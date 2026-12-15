@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1 · 2026-12-15
+- Release fix: the Roku zip step ran `roku/package.sh` directly, which fails when the file loses its "executable" flag (as it does when committed from Windows), so the v0.4.0 release never got made. It now runs through `bash`.
+
 ## 0.4.0 · 2026-12-15
 Stage 4: the Roku app.
 - **Roku app** (`roku/`): link with a code, then Home (Continue watching, My list, recently added), My list with live progress and reasons, Search (watch what you have, add what you don't), Library, show and movie pages, and a player with resume, "Up next" and progress saved per person

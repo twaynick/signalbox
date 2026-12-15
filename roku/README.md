@@ -8,7 +8,7 @@ The Roku app shows your **Home** screen (Continue watching, My list, recently ad
 ## Try it on your TV (sideloading)
 
 1. **Turn on developer mode on the Roku.** With the Roku remote, press **Home ×3, Up ×2, Right, Left, Right, Left, Right**. Accept the agreement, set a password, and note the address it shows (like `http://192.168.1.50`). The TV restarts.
-2. **Get the app zip.** Use `signalbox-roku-vX.Y.Z.zip` from the GitHub release, or build it yourself with `./roku/package.sh`, which creates `dist/signalbox-roku.zip`.
+2. **Get the app zip.** Use `signalbox-roku-vX.Y.Z.zip` from the GitHub release, or build it yourself with `bash roku/package.sh`, which creates `dist/signalbox-roku.zip`.
 3. **Install it.** Open the Roku's address in a browser on the same network, sign in as `rokudev` with your password, choose **Upload**, pick the zip, and press **Install with zip**.
 4. **On the TV:** enter your SignalBox address (like `192.168.1.130:1111`). The TV then shows a code. In SignalBox on your phone or computer, open **Settings → TVs** (or `http://<server>:1111/link`) and type the code.
 

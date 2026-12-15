@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v6
       - name: Build the Roku zip
         run: |
-          ./roku/package.sh
+          bash roku/package.sh
           mv dist/signalbox-roku.zip "dist/signalbox-roku-${GITHUB_REF_NAME}.zip"
       - name: Attach it to the release (making the release if there isn't one yet)
         env:
