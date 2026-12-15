@@ -1,0 +1,30 @@
+# SignalBox: all you need to run it.
+#   1. Save this file in an empty folder
+#   2. docker compose up -d
+#   3. docker logs signalbox    (shows the one-time setup code)
+#   4. Open http://<this-server's-ip>:1111
+# Update later with: docker compose pull && docker compose up -d
+services:
+  signalbox:
+    image: ghcr.io/twaynick/signalbox:latest
+    container_name: signalbox
+    restart: unless-stopped
+    ports:
+      - "1111:1111"
+    environment:
+      - TZ=America/Chicago          # your time zone, for release dates and air times
+      # - SB_TRUST_PROXY=1          # only when SignalBox sits behind a reverse proxy (Caddy, Nginx…)
+    volumes:
+      - signalbox-config:/config    # people, settings, requests and service keys
+      # For the built-in video player: your movies and shows, read-only.
+      # Then tell SignalBox where they are in Settings → Video playback.
+      # - /mnt/media:/media:ro
+    # To convert video with an Intel or AMD graphics chip, pass it in.
+    # The group number is the host's "render" group: getent group render | cut -d: -f3
+    # devices:
+    #   - /dev/dri/renderD128:/dev/dri/renderD128
+    # group_add:
+    #   - "993"
+
+volumes:
+  signalbox-config:

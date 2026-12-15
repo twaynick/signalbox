@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="PosterItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="show" />
+        <field id="focusPercent" type="float" onChange="onFocus" />
+        <field id="rowFocusPercent" type="float" />
+        <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+        <field id="rowListHasFocus" type="boolean" onChange="onFocus" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/PosterItem.brs" />
+    <script type="text/brightscript" uri="pkg:/source/bslib.brs" />
+    <children>
+        <Poster id="art" width="220" height="330" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+        <Label id="initials" width="220" height="330" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+        <Rectangle id="track" width="220" height="8" translation="[0,322]" color="0x000000AA" visible="false" />
+        <Rectangle id="fill" width="0" height="8" translation="[0,322]" color="0x00E5FFFF" visible="false" />
+        <Group id="badge" translation="[10,10]" visible="false">
+            <Poster id="badgeBg" uri="pkg:/images/pill.9.png" width="140" height="34" blendColor="0x0A0C10E6" />
+            <Label id="badgeText" translation="[12,4]" width="200" />
+        </Group>
+        <Poster id="ring" uri="pkg:/images/ring.9.png" width="236" height="346" translation="[-8,-8]" blendColor="0x00E5FFFF" opacity="0" />
+        <Label id="title" width="220" translation="[0,344]" color="0xE6EDF5FF" />
+        <Label id="sub" width="220" translation="[0,382]" color="0x8798ADFF" />
+    </children>
+</component>

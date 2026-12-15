@@ -1,0 +1,210 @@
+"""Browser check for stage 2: library, video player, books and the audiobook player.
+
+Run:  python3 tests/ui_player.py [out-dir]
+"""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright, expect
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "tests" / "out")
+OUT.mkdir(parents=True, exist_ok=True)
+failures = []
+
+
+def check(cond, what):
+    print(("ok   " if cond else "FAIL ") + what)
+    if not cond:
+        failures.append(what)
+
+
+def watch(page, label):
+    errs = []
+    page.on("console", lambda m: errs.append(f"{label}: {m.text}") if m.type == "error" else None)
+    page.on("pageerror", lambda e: errs.append(f"{label} pageerror: {e}"))
+    return errs
+
+
+def wait_js(page, expr, timeout=15000):
+    """Polls an expression (wait_for_function would need eval, which our CSP rightly blocks)."""
+    waited = 0
+    while waited < timeout:
+        if page.evaluate(expr):
+            return True
+        page.wait_for_timeout(200)
+        waited += 200
+    raise AssertionError(f"timed out waiting for: {expr}")
+
+
+def sign_in(page, base, user, pw):
+    page.goto(base)
+    page.fill("#user", user)
+    page.fill("#pw", pw)
+    page.get_by_role("button", name="Sign in").click()
+    expect(page.get_by_role("link", name="Library", exact=True)).to_be_visible()
+
+
+proc = subprocess.Popen(["node", "tests/dev.js"], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+info = json.loads(proc.stdout.readline())
+base = info["base"]
+try:
+    with sync_playwright() as pw:
+        b = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
+
+        # ---------- Mom on a laptop ----------
+        ctx = b.new_context(viewport={"width": 1280, "height": 860})
+        page = ctx.new_page()
+        errs = watch(page, "mom")
+        sign_in(page, base, "mom", "mom-password-1")
+        expect(page.locator("#books .li").first).to_be_visible()
+        cw = page.locator("section").filter(has=page.get_by_role("heading", name="Continue watching"))
+        expect(cw.locator(".pcard")).to_have_count(2)
+        expect(cw).to_contain_text("Up next")
+        page.wait_for_timeout(600)
+        page.screenshot(path=str(OUT / "20-dashboard-continue.png"), full_page=True)
+
+        page.get_by_role("link", name="Library", exact=True).click()
+        expect(page.locator(".pgrid .pcard")).to_have_count(3)
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(OUT / "21-library.png"), full_page=True)
+
+        page.goto(base + "/#/movie/5")
+        expect(page.locator(".notice")).to_contain_text("converts this one")
+        page.goto(base + "/#/movie/6")
+        expect(page.locator(".notice")).to_contain_text("Dolby Digital Plus")
+        page.goto(base + "/#/movie/2")
+        expect(page.get_by_role("link", name="▶ Resume at 41:40")).to_be_visible()
+        page.screenshot(path=str(OUT / "22-movie.png"), full_page=True)
+
+        # Play from the start (the test clip is 20 seconds)
+        page.get_by_role("link", name="Start over").click()
+        video = page.locator("video")
+        expect(video).to_be_visible()
+        wait_js(page, "document.querySelector('video') && document.querySelector('video').currentTime > 1.5", 15000)
+        check(True, "the movie plays")
+        page.mouse.move(400, 400)
+        page.screenshot(path=str(OUT / "23-player.png"))
+        page.keyboard.press("ArrowRight")
+        t = page.evaluate("document.querySelector('video').currentTime")
+        check(t > 9, f"arrow key skips ahead ({t:.1f}s)")
+        page.evaluate("document.querySelector('video').pause()")
+        page.wait_for_timeout(500)
+        page.get_by_role("link", name="Back").click()
+        expect(page.get_by_role("heading", name="Paddington in Peru")).to_be_visible()
+        expect(page.get_by_text("% watched ·")).to_be_visible()  # saved where she stopped (the test clip is short)
+
+        # A show: the next episode after the one she finished, then "Up next"
+        page.goto(base + "/#/show/10")
+        expect(page.get_by_role("link", name="▶ Play S4 · E2")).to_be_visible()
+        page.screenshot(path=str(OUT / "24-show.png"), full_page=True)
+        page.get_by_role("link", name="▶ Play S4 · E2").click()
+        wait_js(page, "document.querySelector('video') && document.querySelector('video').readyState >= 1", 15000)
+        page.evaluate("const v=document.querySelector('video'); v.currentTime = v.duration - 3")
+        expect(page.locator(".upnext")).to_contain_text("S4 · E3")
+        page.screenshot(path=str(OUT / "25-up-next.png"))
+        page.get_by_role("link", name="Back").click()
+
+        # Converting: Dolby Digital Plus audio (Chrome can't), then an old XviD .avi
+        page.goto(base + "/#/movie/6")
+        expect(page.locator(".notice")).to_contain_text("converts")
+        page.get_by_role("link", name="▶ Play").click()
+        expect(page.locator(".watch .chip")).to_have_text("Converting audio")
+        wait_js(page, "document.querySelector('video') && document.querySelector('video').currentTime > 1.5", 20000)
+        check(True, "Dolby Digital Plus file plays with converted audio")
+        page.get_by_label("Audio track").select_option(label="Español · AAC · Mono")
+        wait_js(page, "document.querySelector('video') && document.querySelector('video').currentTime > 0.8", 20000)
+        check(True, "switching audio track keeps playing")
+        # Skip far ahead: the conversion restarts at the new spot and the clock shows the real time
+        page.evaluate("const r=document.querySelector('.vbar input.range'); r.value='750'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change'))")
+        wait_js(page, "(() => { const t = document.querySelector('.vtime').textContent; return /^0:1[5-9]/.test(t); })()", 20000)
+        check(True, "seeking in a converted stream lands at the right time")
+        page.mouse.move(500, 300)
+        page.screenshot(path=str(OUT / "32-converting-audio.png"))
+        page.goto(base + "/#/watch/movie/5")
+        expect(page.locator(".watch .chip")).to_contain_text("Converting · ")
+        wait_js(page, "document.querySelector('video') && document.querySelector('video').currentTime > 1.5", 30000)
+        check(True, "old XviD file plays fully converted")
+        page.mouse.move(500, 300)
+        page.screenshot(path=str(OUT / "33-converting-video.png"))
+        page.goto(base + "/#/library")
+
+        # Books
+        page.get_by_role("link", name="Books").first.click()
+        expect(page.locator(".pgrid .pcard")).to_have_count(3)
+        page.screenshot(path=str(OUT / "26-books.png"), full_page=True)
+        page.locator(".pgrid .pcard").filter(has_text="Project Hail Mary").click()
+        expect(page.get_by_role("heading", name="Chapters")).to_be_visible()
+        page.get_by_role("button", name="▶ Play").click()
+        expect(page.locator("#player .mini")).to_be_visible()
+        wait_js(page, "document.querySelector('#player .vtime') && document.querySelector('#player .vtime').textContent !== '0:00'", 15000)
+        page.locator(".chap").nth(2).click()  # chapter 3 is in the second file
+        page.wait_for_timeout(1500)
+        expect(page.locator("#player .ch")).to_have_text("Chapter 3")
+        page.screenshot(path=str(OUT / "27-book-playing.png"), full_page=True)
+        # Keeps playing while she moves around
+        page.get_by_role("link", name="My list").click()
+        expect(page.get_by_role("heading", name="My list")).to_be_visible()
+        before = page.locator("#player .vtime").first.inner_text()
+        page.wait_for_timeout(2200)
+        after = page.locator("#player .vtime").first.inner_text()
+        check(before != after, f"book keeps playing across pages ({before} → {after})")
+        page.screenshot(path=str(OUT / "28-mini-player.png"))
+        check(not errs, f"mom: no errors {errs}")
+        ctx.close()
+
+        # ---------- Phone ----------
+        ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        page = ctx.new_page()
+        errs = watch(page, "phone")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.goto(base + "/#/library")
+        expect(page.locator(".pgrid .pcard").first).to_be_visible()
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(OUT / "29-phone-library.png"), full_page=True)
+        w = page.evaluate("document.scrollingElement.scrollWidth")
+        check(w <= 391, f"phone library: no sideways scroll ({w})")
+        page.goto(base + "/#/book/li_2")
+        page.get_by_role("button", name="▶ Resume at 0:20").click()
+        expect(page.locator("#player .mini")).to_be_visible()
+        page.wait_for_timeout(800)
+        page.screenshot(path=str(OUT / "30-phone-book.png"), full_page=False)
+        w = page.evaluate("document.scrollingElement.scrollWidth")
+        check(w <= 391, f"phone book: no sideways scroll ({w})")
+        check(not errs, f"phone: no errors {errs}")
+        ctx.close()
+
+        # ---------- Admin: Settings → Video playback ----------
+        ctx = b.new_context(viewport={"width": 1280, "height": 900})
+        page = ctx.new_page()
+        errs = watch(page, "admin")
+        sign_in(page, base, "tanner", "correct-horse-battery")
+        page.goto(base + "/#/settings/playback")
+        page.get_by_role("button", name="Test this method").click()
+        expect(page.locator(".msg.ok").filter(has_text="Converted 4 seconds")).to_be_visible(timeout=60000)
+        page.get_by_role("button", name="Save and check").click()
+        expect(page.locator(".msg.ok").filter(has_text="Radarr: Found")).to_be_visible()
+        expect(page.locator(".msg.ok").filter(has_text="Sonarr: Found")).to_be_visible()
+        page.screenshot(path=str(OUT / "31-settings-playback.png"), full_page=True)
+        # Link a TV: the TV asks for a code, the admin types it in
+        import urllib.request
+        req = urllib.request.Request(base + "/api/tv/pair/start", data=b'{"deviceName":"Living Room TV","model":"Roku TV"}', headers={"Content-Type": "application/json", "X-SignalBox": "1"}, method="POST")
+        pair = json.loads(urllib.request.urlopen(req).read())
+        page.goto(base + "/link")
+        expect(page.get_by_role("heading", name="Link a TV")).to_be_visible()
+        page.fill("#tv-code", pair["code"].lower())
+        page.get_by_label("Shared TV").check() if page.get_by_label("Shared TV").count() else None
+        page.get_by_role("button", name="Link TV").click()
+        expect(page.locator(".msg.ok")).to_contain_text("Linked")
+        expect(page.locator(".li").filter(has_text="Living Room TV")).to_contain_text("Shared")
+        page.screenshot(path=str(OUT / "34-settings-tvs.png"), full_page=True)
+        check(not errs, f"admin: no errors {errs}")
+        ctx.close()
+        b.close()
+finally:
+    proc.terminate()
+
+print(f"\n{len(failures)} failure(s)")
+sys.exit(1 if failures else 0)

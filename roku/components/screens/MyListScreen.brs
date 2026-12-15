@@ -1,0 +1,92 @@
+sub init()
+  m.top.FindNode("title").font = fnt("bold", 72)
+  live = m.top.FindNode("live")
+  live.font = fnt("mono", 26)
+  who = m.global.profileName
+  if who = invalid then who = ""
+  live.text = "UPDATES LIVE · " + UCase(who)
+  m.top.FindNode("empty").font = fnt("regular", 34)
+  m.list = m.top.FindNode("list")
+  m.list.ObserveField("itemSelected", "onSelect")
+  m.refresh = m.top.FindNode("refresh")
+  m.refresh.ObserveField("fire", "load")
+  m.states = {}
+end sub
+
+sub onTakeFocus()
+  if m.loaded <> true then
+    m.loaded = true
+    load()
+    m.refresh.control = "start"
+  end if
+  if m.list.content <> invalid and m.list.content.GetChildCount() > 0 then
+    m.list.SetFocus(true)
+  else
+    m.top.SetFocus(true)
+  end if
+end sub
+sub onResumed()
+  load()
+end sub
+sub onLeaving()
+  m.refresh.control = "stop"
+end sub
+
+sub load()
+  if not m.top.visible then return
+  apiCall("list", "GET", "/api/tv/list")
+end sub
+
+sub handleApi(id as string, r as object)
+  if id <> "list" or not r.ok then return
+  items = r.data.items
+  first = m.states.Count() = 0
+  ' Tell them when something finishes while they're looking
+  for each x in items
+    key = x.id.ToStr()
+    if not first and m.states.DoesExist(key) and m.states[key] <> "ready" and x.progress.state = "ready" then showToast(x.title + " is ready", "Press OK on it to watch")
+    m.states[key] = x.progress.state
+  end for
+  root = m.list.content
+  same = root <> invalid and root.GetChildCount() = items.Count()
+  if same then
+    for i = 0 to items.Count() - 1
+      if root.GetChild(i).rid <> items[i].id.ToStr() then same = false
+    end for
+  end if
+  if same then
+    ' Update in place so the focus doesn't jump
+    for i = 0 to items.Count() - 1
+      n = root.GetChild(i)
+      p = items[i].progress
+      n.label = p.label
+      n.state = p.state
+      n.pct = p.pct
+      n.why = p.why
+    end for
+  else
+    root = CreateObject("roSGNode", "ContentNode")
+    for each x in items
+      lib = ""
+      if x.libraryId <> invalid then lib = x.libraryId.ToStr()
+      item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), rid: x.id.ToStr(), mkind: x.type, lib: lib, label: x.progress.label, state: x.progress.state, pct: x.progress.pct, why: x.progress.why })
+    end for
+    m.list.content = root
+  end if
+  empty = m.top.FindNode("empty")
+  if items.Count() = 0 then
+    empty.text = "Your list is empty. Use Search on the home screen to add a movie or show, and you'll see it come in here."
+  else
+    empty.text = ""
+    if m.top.visible and not m.list.HasFocus() then m.list.SetFocus(true)
+  end if
+end sub
+
+sub onSelect()
+  x = m.list.content.GetChild(m.list.itemSelected)
+  if x.lib = "" then
+    showToast(x.title, x.why)
+    return
+  end if
+  go("DetailsScreen", { kind: x.mkind, id: x.lib })
+end sub

@@ -1,0 +1,88 @@
+// Everything SignalBox remembers lives in one JSON file in the /config volume:
+// people, sessions, connected services (with their keys), request settings and requests.
+// Writes go to a temp file first and are renamed into place, so a crash never leaves half a file.
+
+import { mkdirSync, readFileSync, renameSync, writeFileSync, chmodSync, existsSync, accessSync, constants } from 'node:fs';
+import { join } from 'node:path';
+
+const DIR = process.env.SB_CONFIG_DIR || '/config';
+const FILE = join(DIR, 'signalbox.json');
+const VERSION = 1;
+
+const blank = () => ({
+  version: VERSION,
+  users: [],
+  sessions: {},
+  services: {},
+  requestSettings: {
+    memberAutoApprove: false,
+    movie: { qualityProfileId: null, rootFolderPath: null },
+    show: { qualityProfileId: null, rootFolderPath: null, monitor: 'all' },
+  },
+  requests: [],
+  // Where SignalBox can read your media: Radarr/Sonarr root folder → path inside this container
+  playback: { mappings: {} },
+  // Each person's place in movies, episodes and books: { [userId]: { 'movie:12': { pos, dur, at, done } } }
+  progress: {},
+  nextId: 1,
+  setupCode: null,
+});
+
+let data;
+let timer = null;
+
+function cantWrite(err) {
+  const uid = typeof process.getuid === 'function' ? process.getuid() : '?';
+  console.error(`[signalbox] Can't write to ${DIR} (${err.code}). SignalBox runs as user ${uid}, and that folder belongs to someone else.`);
+  console.error('[signalbox] Fix it once, then start SignalBox again:');
+  console.error(`[signalbox]   named volume:  docker run --rm -v signalbox-config:/config alpine chown -R ${uid}:${uid} /config`);
+  console.error(`[signalbox]   folder:        sudo chown -R ${uid}:${uid} <the folder mapped to ${DIR}>`);
+  process.exit(1);
+}
+
+export function load() {
+  try {
+    mkdirSync(DIR, { recursive: true });
+    accessSync(DIR, constants.W_OK);
+    if (existsSync(FILE)) accessSync(FILE, constants.R_OK | constants.W_OK);
+  } catch (err) {
+    if (err.code === 'EACCES' || err.code === 'EPERM') cantWrite(err);
+    throw err;
+  }
+  if (existsSync(FILE)) {
+    const parsed = JSON.parse(readFileSync(FILE, 'utf8'));
+    const b = blank();
+    data = { ...b, ...parsed, requestSettings: { ...b.requestSettings, ...(parsed.requestSettings || {}) }, playback: { ...b.playback, ...(parsed.playback || {}) } };
+  } else {
+    data = blank();
+    saveNow();
+  }
+  return data;
+}
+
+export function get() {
+  if (!data) load();
+  return data;
+}
+
+export function saveNow() {
+  if (timer) { clearTimeout(timer); timer = null; }
+  const tmp = `${FILE}.tmp`;
+  writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  renameSync(tmp, FILE);
+  try { chmodSync(FILE, 0o600); } catch { /* some volumes don't support it */ }
+}
+
+/** Batches quick successive changes into one write. */
+export function save() {
+  if (timer) return;
+  timer = setTimeout(() => { timer = null; saveNow(); }, 250);
+}
+
+export function nextId() {
+  const id = data.nextId++;
+  save();
+  return id;
+}
+
+export const configDir = DIR;

@@ -1,0 +1,51 @@
+# Changelog
+
+## 0.4.0 · 2026-12-15
+Stage 4: the Roku app.
+- **Roku app** (`roku/`): link with a code, then Home (Continue watching, My list, recently added), My list with live progress and reasons, Search (watch what you have, add what you don't), Library, show and movie pages, and a player with resume, "Up next" and progress saved per person
+- **Shared TVs:** an admin can link a family TV that asks "Who's watching?"; personal TVs act as the person who linked them
+- **Linking TVs:** Settings → TVs (and `/link`) to type the code from the TV, see linked TVs, and remove them; removing one cuts it off straight away. A TV can also unlink itself.
+- **TV playback:** files the TV can play go as they are; everything else is converted to HLS with 6-second parts made on demand, so the TV can seek anywhere (seeking far restarts the conversion at that spot)
+- TVs get their own keys: a token for the TV API and a media key for pictures and video only; neither works anywhere else
+- Website for signalbox.site (`site/`): home, privacy policy and terms of use
+- Releases attach the Roku app zip; the release check also makes sure `roku/manifest` matches the tag
+- License: AGPL-3.0-or-later; SECURITY.md and issue forms
+
+## 0.3.1 · 2026-12-15
+- The container runs as its own user, ID 10001, instead of 1000 (often your own account on the server)
+- If SignalBox can't write its config folder, the log says exactly which command fixes it
+- `deploy/docker-compose.yml`: the one file a server needs once the image is published
+
+## 0.3.0 · 2026-12-15
+Stage 3: converting what browsers can't play.
+- SignalBox looks inside each file (ffprobe) and picks the lightest option: play it as it is, convert only the audio (DTS, TrueHD, Dolby Digital in Chrome…), or convert the picture too (XviD/AVI, 10-bit H.264, HEVC where unsupported)
+- Converting starts at any point, so skipping ahead works; the clock and progress stay in real time
+- Audio track picker (switching to a non-default track converts the audio) and a quality picker (Original, 1080p, 720p, 480p)
+- If a browser says it can play a file and then can't, the player switches to converting by itself
+- Hardware converting: Intel/AMD (VA-API), NVIDIA (NVENC) or Intel Quick Sync, with automatic fallback to software; Settings → Video playback has a real test encode
+- A limit on conversions at once (one per person), and a switch to turn converting off
+- HDR is tone-mapped to normal range when the picture is converted (where ffmpeg supports it)
+- The admin's Now playing card shows people watching in SignalBox, and whether they're converting
+- The Docker image now includes ffmpeg (plus Intel/AMD video drivers on x86)
+- GitHub Actions workflow that tests, builds (amd64 + arm64) and publishes the image to ghcr.io when you push a version tag
+
+## 0.2.0 · 2026-12-15
+Stage 2: the players.
+- Library: your Radarr movies and Sonarr shows with files, filter and sort, show pages with seasons and episodes
+- Video player: neon controls, keyboard shortcuts, resume where you left off, "Up next" with a countdown between episodes
+- Each file is checked before playing; anything a browser can't play (DTS, TrueHD, AVI…) says why instead of failing
+- Each person has their own progress; Continue watching on the dashboard and in the Library
+- Settings → Video playback: point SignalBox at your media folders and check it finds a real file
+- Books: your Audiobookshelf library, book pages with chapters, and an audiobook player that keeps playing while you move around the app (speed, ±30 s, lock-screen controls on phones), with each person's own progress
+- Files are only ever streamed by library id, from inside your media folders (links and ../ tricks are refused)
+
+## 0.1.1 · 2026-12-15
+- Default port is now 1111
+
+## 0.1.0 · 2026-12-15
+First working prototype (stage 1, web).
+- First-run setup with a code from the container log; admin + member accounts
+- Services: Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf (tested before saving)
+- Dashboard: now playing, downloads (pause/resume all), requests waiting, recently added, coming up, books in progress, service health
+- Built-in requests straight to Radarr/Sonarr with approvals, per-person and global auto-approve, quality/folder/episode choices
+- My list: live progress with a plain reason for every state, and a pop-up when something is ready

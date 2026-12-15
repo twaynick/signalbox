@@ -1,0 +1,73 @@
+// Real (tiny) media files for the player tests, made with ffmpeg once and copied into a pretend media folder:
+//   <root>/movies/...   ← what Radarr calls /data/movies
+//   <root>/tv/...       ← what Sonarr calls /data/tv
+//   <root>/outside.mp4  ← a file that must never be served
+//   <root>/books/...    ← audiobook parts served by the pretend Audiobookshelf
+
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const CACHE = join(tmpdir(), 'signalbox-fixtures-v2');
+
+function ff(args, out) {
+  if (existsSync(out)) return out;
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out]);
+  return out;
+}
+
+export function hasFfmpeg() {
+  try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; }
+}
+
+function sources() {
+  mkdirSync(CACHE, { recursive: true });
+  const mp4 = ff(['-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '20',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '48k', '-shortest', '-movflags', '+faststart'], join(CACHE, 'clip.mp4'));
+  const mkv = ff(['-i', mp4, '-c', 'copy'], join(CACHE, 'clip.mkv'));
+  // Dolby Digital Plus (English) + AAC (Spanish): Chrome can't play the first, so SignalBox converts the audio
+  const eac3 = ff(['-i', mp4, '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-map', '0:v', '-map', '0:a', '-map', '1:a', '-t', '20',
+    '-c:v', 'copy', '-c:a:0', 'eac3', '-b:a:0', '192k', '-ac:a:0', '6', '-c:a:1', 'aac', '-b:a:1', '64k',
+    '-metadata:s:a:0', 'language=eng', '-metadata:s:a:0', 'title=English 5.1', '-metadata:s:a:1', 'language=spa', '-metadata:s:a:1', 'title=Español',
+    '-disposition:a:0', 'default', '-disposition:a:1', '0'], join(CACHE, 'eac3.mkv'));
+  // An old XviD rip: nothing in it plays in a browser, so SignalBox converts everything
+  const avi = ff(['-f', 'lavfi', '-i', 'testsrc=size=480x270:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=44100', '-t', '20',
+    '-c:v', 'mpeg4', '-q:v', '8', '-c:a', 'libmp3lame', '-b:a', '64k', '-shortest'], join(CACHE, 'old.avi'));
+  const part1 = ff(['-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=22050', '-t', '30', '-c:a', 'libmp3lame', '-b:a', '32k'], join(CACHE, 'part1.mp3'));
+  const part2 = ff(['-f', 'lavfi', '-i', 'sine=frequency=520:sample_rate=22050', '-t', '30', '-c:a', 'libmp3lame', '-b:a', '32k'], join(CACHE, 'part2.mp3'));
+  return { mp4, mkv, eac3, avi, part1, part2 };
+}
+
+// Radarr/Sonarr paths (as they'd see them) → which fixture goes there
+export const MOVIE_FILES = {
+  2: '/data/movies/Paddington in Peru (2024)/Paddington.in.Peru.2024.1080p.WEB-DL.mp4',
+  5: '/data/movies/Back to the Future (1985)/Back.to.the.Future.1985.DVDRip.XviD.avi',
+  6: '/data/movies/Wicked (2024)/Wicked.2024.1080p.WEB-DL.DDP5.1.mkv',
+  7: '/data/movies/../outside.mp4', // a broken (or hostile) path from Radarr
+  8: '/data/movies/Linked (2020)/Linked.mp4', // a symlink pointing out of the media folder
+};
+export const EPISODE_FILES = (n) => `/data/tv/The Bear/Season 04/The.Bear.S04E0${n}.1080p.mkv`;
+export const SEV_FILES = (n) => `/data/tv/Severance/Season 02/Severance.S02E${String(n).padStart(2, '0')}.1080p.mp4`;
+
+export function makeMediaRoot() {
+  const src = sources();
+  const root = mkdtempSync(join(tmpdir(), 'sb-media-'));
+  const place = (arrPath, from) => {
+    const real = join(root, arrPath.replace(/^\/data\//, ''));
+    mkdirSync(dirname(real), { recursive: true });
+    copyFileSync(from, real);
+  };
+  place(MOVIE_FILES[2], src.mp4);
+  place(MOVIE_FILES[5], src.avi);
+  place(MOVIE_FILES[6], src.eac3);
+  copyFileSync(src.mp4, join(root, 'outside.mp4'));
+  mkdirSync(join(root, 'movies/Linked (2020)'), { recursive: true });
+  symlinkSync(join(root, 'outside.mp4'), join(root, 'movies/Linked (2020)/Linked.mp4'));
+  for (const n of [1, 2, 3]) place(EPISODE_FILES(n), src.mkv);
+  for (const n of [1, 2, 3, 4]) place(SEV_FILES(n), src.mp4);
+  mkdirSync(join(root, 'books'), { recursive: true });
+  copyFileSync(src.part1, join(root, 'books/part1.mp3'));
+  copyFileSync(src.part2, join(root, 'books/part2.mp3'));
+  return { root, movies: join(root, 'movies'), tv: join(root, 'tv'), books: join(root, 'books') };
+}

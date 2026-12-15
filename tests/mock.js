@@ -1,0 +1,318 @@
+// Pretend Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf for the tests.
+// Each runs on its own port and answers just enough of the real API for SignalBox.
+
+import http from 'node:http';
+import { deflateSync, crc32 } from 'node:zlib';
+import { createReadStream, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { MOVIE_FILES, EPISODE_FILES, SEV_FILES } from './media.js';
+
+// A small two-tone poster so artwork shows up in screenshots (and doesn't 404)
+function posterPng(seed, w = 60, h = 90) {
+  let x = 0;
+  for (const ch of String(seed)) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
+  const hue = x % 360;
+  const rgb = (l) => { const c = (1 - Math.abs(2 * l - 1)) * 0.6; const hp = hue / 60; const X = c * (1 - Math.abs((hp % 2) - 1)); const [r, g, b] = hp < 1 ? [c, X, 0] : hp < 2 ? [X, c, 0] : hp < 3 ? [0, c, X] : hp < 4 ? [0, X, c] : hp < 5 ? [X, 0, c] : [c, 0, X]; const m = l - c / 2; return [r + m, g + m, b + m].map((v) => Math.round(v * 255)); };
+  const rows = [];
+  for (let y = 0; y < h; y++) {
+    const [r, g, b] = rgb(0.18 + 0.3 * (y / h));
+    const row = Buffer.alloc(1 + w * 3);
+    for (let i = 0; i < w; i++) row.set([r, g, b], 1 + i * 3);
+    rows.push(row);
+  }
+  const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0); return Buffer.concat([len, td, crc]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+}
+function png(res, seed, square = false) {
+  res.writeHead(200, { 'Content-Type': 'image/png' });
+  res.end(posterPng(seed, 60, square ? 60 : 90));
+}
+
+export const KEYS = { radarr: 'radarr-key', sonarr: 'sonarr-key', sabnzbd: 'sab-key', jellyfin: 'jf-key', plex: 'plex-token', audiobookshelf: 'abs-token' };
+export const QB = { username: 'admin', password: 'qb-pass' };
+
+const DAY = 86400000;
+const iso = (ms) => new Date(ms).toISOString();
+
+const file = (id, path, mediaInfo, quality = 'WEBDL-1080p', size = 1.4e9) => ({
+  id, path, relativePath: path.split('/').slice(-2).join('/'), size, dateAdded: new Date(Date.now() - id * 3600e3).toISOString(),
+  quality: { quality: { name: quality } }, mediaInfo: { resolution: '1920x1080', subtitles: 'English', audioChannels: 2, ...mediaInfo },
+});
+
+export function makeState({ hostile = false } = {}) {
+  const now = Date.now();
+  return {
+    calls: [],
+    movies: [
+      { id: 1, tmdbId: 974576, title: 'Conclave', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 120 },
+      { id: 2, tmdbId: 516729, title: 'Paddington in Peru', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
+      { id: 3, tmdbId: 426063, title: 'Nosferatu', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 132 },
+      { id: 5, tmdbId: 105, title: 'Back to the Future', year: 1985, hasFile: true, isAvailable: true, monitored: true, runtime: 116, overview: 'Marty McFly is accidentally sent thirty years into the past.', genres: ['Adventure', 'Comedy'], movieFile: file(205, MOVIE_FILES[5], { videoCodec: 'XviD', audioCodec: 'MP3', resolution: '720x400' }, 'DVD', 7.0e8) },
+      { id: 6, tmdbId: 402431, title: 'Wicked', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 160, overview: 'Elphaba and Glinda meet at Shiz University.', genres: ['Fantasy', 'Musical'], movieFile: file(206, MOVIE_FILES[6], { videoCodec: 'h264', audioCodec: 'EAC3', audioLanguages: 'English / Spanish' }) },
+      ...(hostile ? [
+        { id: 7, tmdbId: 999007, title: 'Outside', year: 2020, hasFile: true, isAvailable: true, monitored: true, runtime: 90, movieFile: file(207, MOVIE_FILES[7], { videoCodec: 'x264', audioCodec: 'AAC' }) },
+        { id: 8, tmdbId: 999008, title: 'Linked', year: 2020, hasFile: true, isAvailable: true, monitored: true, runtime: 90, movieFile: file(208, MOVIE_FILES[8], { videoCodec: 'x264', audioCodec: 'AAC' }) },
+      ] : []),
+      { id: 4, tmdbId: 900001, title: 'Starfall Harbor', year: 2027, hasFile: false, isAvailable: false, monitored: true, runtime: 0, digitalRelease: iso(now + 78 * DAY), inCinemas: iso(now + 20 * DAY) },
+    ],
+    // Not in Radarr yet: only found by search
+    movieCatalog: [
+      { tmdbId: 693134, title: 'Dune: Part Two', year: 2024, runtime: 166, overview: 'Paul Atreides unites with the Fremen.' },
+      { tmdbId: 1184918, title: 'The Wild Robot', year: 2024, runtime: 102, overview: 'A robot shipwrecked on an island learns to adapt.' },
+      { tmdbId: 1064213, title: 'Anora', year: 2024, runtime: 139, overview: 'A young woman from Brooklyn meets the son of an oligarch.' },
+    ],
+    series: [
+      { id: 10, tvdbId: 422598, title: 'The Bear', year: 2022, network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
+      { id: 11, tvdbId: 371980, title: 'Severance', year: 2022, network: 'Apple TV+', monitored: true, overview: 'Mark leads a team of office workers whose memories have been surgically divided.', statistics: { episodeFileCount: 19, episodeCount: 19, totalEpisodeCount: 19, lastAired: iso(now - 30 * DAY) }, seasons: [{ seasonNumber: 2, statistics: { episodeFileCount: 4 } }], nextAiring: iso(now + 40 * DAY) },
+    ],
+    seriesCatalog: [
+      { tvdbId: 403245, title: 'Shrinking', year: 2023, network: 'Apple TV+', overview: 'A grieving therapist starts telling his clients exactly what he thinks.' },
+      { tvdbId: 397424, title: 'Only Murders in the Building', year: 2021, network: 'Hulu', overview: 'Three strangers share an obsession with true crime.' },
+    ],
+    movieQueue: [
+      { movieId: 1, title: 'Conclave.2024.1080p.WEB-DL', size: 8e9, sizeleft: 2.88e9, timeleft: '00:06:10', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet' },
+    ],
+    seriesQueue: [
+      { seriesId: 10, title: 'The.Bear.S04E04.1080p', size: 2e9, sizeleft: 1.1e9, timeleft: '00:04:30', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'qBittorrent', protocol: 'torrent', episode: { seasonNumber: 4, episodeNumber: 4 } },
+    ],
+    episodes: [
+      ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: 300 + n, seriesId: 10, seasonNumber: 4, episodeNumber: n, title: ['Groundhog Day', 'Worms', 'Scallops', 'Soubise', 'Replicants', 'Sophie', 'Bears', 'Green'][n - 1], hasFile: n <= 3, episodeFileId: n <= 3 ? 3000 + n : 0, runtime: 32, airDateUtc: iso(now - (10 - n) * DAY), overview: `Episode ${n} of the fourth season.` })),
+      ...[1, 2, 3, 4].map((n) => ({ id: 400 + n, seriesId: 11, seasonNumber: 2, episodeNumber: n, title: ['Hello, Ms. Cobel', 'Goodbye, Mrs. Selvig', 'Who Is Alive?', 'Woe\'s Hollow'][n - 1], hasFile: true, episodeFileId: 4000 + n, runtime: 50, airDateUtc: iso(now - (60 - n * 7) * DAY), overview: 'Lumon has a new hire.' })),
+    ],
+    episodeFiles: [
+      ...[1, 2, 3].map((n) => ({ ...file(3000 + n, EPISODE_FILES(n), { videoCodec: 'h264', audioCodec: 'AAC' }), seriesId: 10 })),
+      ...[1, 2, 3, 4].map((n) => ({ ...file(4000 + n, SEV_FILES(n), { videoCodec: 'x264', audioCodec: 'AAC' }), seriesId: 11 })),
+    ],
+    sabPaused: false,
+    qbStopped: false,
+    qbFails: 0,
+  };
+}
+
+const lookupMovie = (m) => ({ ...m, images: [], id: m.id || 0, overview: m.overview || '' });
+const lookupShow = (s) => ({ ...s, images: [], id: s.id || 0, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }], overview: s.overview || '' });
+
+function json(res, status, data) {
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(JSON.stringify(data));
+}
+async function body(req) {
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+function arrHandler(state, kind) {
+  const key = kind === 'movie' ? KEYS.radarr : KEYS.sonarr;
+  return async (req, res, url) => {
+    if (req.headers['x-api-key'] !== key) return json(res, 401, { error: 'Unauthorized' });
+    const p = url.pathname.replace(/^\/api\/v3/, '');
+    const q = url.searchParams;
+    state.calls.push(`${kind}:${req.method} ${p}`);
+    if (p === '/system/status') return json(res, 200, { appName: kind === 'movie' ? 'Radarr' : 'Sonarr', version: kind === 'movie' ? '5.14.0.9383' : '4.0.11.2680' });
+    if (p === '/qualityprofile') return json(res, 200, [{ id: 4, name: 'HD-1080p' }, { id: 5, name: 'Ultra-HD' }]);
+    if (p === '/rootfolder') return json(res, 200, [{ path: kind === 'movie' ? '/data/movies' : '/data/tv', freeSpace: 2.4e12 }]);
+    if (p === '/config/indexer') return json(res, 200, { rssSyncInterval: 15 });
+    if (p === '/calendar') return json(res, 200, []);
+
+    if (kind === 'movie') {
+      if (p === '/movie/lookup') {
+        const term = q.get('term') || '';
+        const all = [...state.movies, ...state.movieCatalog];
+        const m = /^tmdb:(\d+)$/.exec(term);
+        const hits = m ? all.filter((x) => x.tmdbId === Number(m[1])) : all.filter((x) => x.title.toLowerCase().includes(term.toLowerCase()));
+        return json(res, 200, hits.map(lookupMovie));
+      }
+      if (p === '/movie' && req.method === 'GET') return json(res, 200, state.movies.filter((x) => !q.get('tmdbId') || x.tmdbId === Number(q.get('tmdbId'))));
+      if (p === '/movie' && req.method === 'POST') {
+        const b = JSON.parse(await body(req));
+        const added = { id: 100 + state.movies.length, tmdbId: b.tmdbId, title: b.title, year: b.year, hasFile: false, isAvailable: true, monitored: true, qualityProfileId: b.qualityProfileId, rootFolderPath: b.rootFolderPath, addOptions: b.addOptions };
+        state.movies.push(added);
+        return json(res, 201, added);
+      }
+      const one = /^\/movie\/(\d+)$/.exec(p);
+      if (one) {
+        const m = state.movies.find((x) => x.id === Number(one[1]));
+        return m ? json(res, 200, m) : json(res, 404, { message: 'NotFound' });
+      }
+      if (p === '/queue') return json(res, 200, { records: state.movieQueue });
+    } else {
+      if (p === '/series/lookup') {
+        const term = q.get('term') || '';
+        const all = [...state.series, ...state.seriesCatalog];
+        const m = /^tvdb:(\d+)$/.exec(term);
+        const hits = m ? all.filter((x) => x.tvdbId === Number(m[1])) : all.filter((x) => x.title.toLowerCase().includes(term.toLowerCase()));
+        return json(res, 200, hits.map(lookupShow));
+      }
+      if (p === '/series' && req.method === 'GET') return json(res, 200, state.series.filter((x) => !q.get('tvdbId') || x.tvdbId === Number(q.get('tvdbId'))));
+      if (p === '/series' && req.method === 'POST') {
+        const b = JSON.parse(await body(req));
+        const added = { id: 100 + state.series.length, tvdbId: b.tvdbId, title: b.title, year: b.year, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 10, totalEpisodeCount: 10 }, addOptions: b.addOptions };
+        state.series.push(added);
+        return json(res, 201, added);
+      }
+      const one = /^\/series\/(\d+)$/.exec(p);
+      if (one) {
+        const s = state.series.find((x) => x.id === Number(one[1]));
+        return s ? json(res, 200, s) : json(res, 404, { message: 'NotFound' });
+      }
+      if (p === '/queue') return json(res, 200, { records: state.seriesQueue });
+      if (p === '/episode') return json(res, 200, state.episodes.filter((e) => e.seriesId === Number(q.get('seriesId'))));
+      if (p === '/episodefile') return json(res, 200, state.episodeFiles.filter((f) => f.seriesId === Number(q.get('seriesId'))));
+      const ep = /^\/episode\/(\d+)$/.exec(p);
+      if (ep) {
+        const e = state.episodes.find((x) => x.id === Number(ep[1]));
+        return e ? json(res, 200, e) : json(res, 404, { message: 'NotFound' });
+      }
+    }
+    return json(res, 404, { message: 'NotFound' });
+  };
+}
+
+function sabHandler(state) {
+  return (req, res, url) => {
+    const q = url.searchParams;
+    if (q.get('apikey') !== KEYS.sabnzbd) return json(res, 200, { status: false, error: 'API Key Incorrect' });
+    const mode = q.get('mode');
+    if (mode === 'pause') { state.sabPaused = true; return json(res, 200, { status: true }); }
+    if (mode === 'resume') { state.sabPaused = false; return json(res, 200, { status: true }); }
+    if (mode === 'queue') {
+      return json(res, 200, {
+        queue: {
+          version: '4.4.1', paused: state.sabPaused, status: state.sabPaused ? 'Paused' : 'Downloading', kbpersec: state.sabPaused ? '0' : '52000',
+          slots: [
+            { nzo_id: 'SABnzbd_nzo_1', filename: 'Conclave.2024.1080p.WEB-DL', percentage: '64', mb: '7629', mbleft: '2746', timeleft: '0:06:10', status: state.sabPaused ? 'Paused' : 'Downloading' },
+            { nzo_id: 'SABnzbd_nzo_2', filename: 'Some.Show.S02E01.1080p', percentage: '0', mb: '1800', mbleft: '1800', timeleft: '0:00:00', status: 'Queued' },
+          ],
+        },
+      });
+    }
+    return json(res, 200, { status: false, error: 'not implemented' });
+  };
+}
+
+function qbHandler(state) {
+  return async (req, res, url) => {
+    const p = url.pathname.replace(/^\/api\/v2/, '');
+    if (p === '/auth/login') {
+      const f = new URLSearchParams(await body(req));
+      if (f.get('username') === QB.username && f.get('password') === QB.password) {
+        res.writeHead(200, { 'Set-Cookie': 'SID=mock-sid; HttpOnly; path=/', 'Content-Type': 'text/plain' });
+        return res.end('Ok.');
+      }
+      state.qbFails++;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end('Fails.');
+    }
+    if (!/SID=mock-sid/.test(req.headers.cookie || '')) { res.writeHead(403); return res.end('Forbidden'); }
+    if (p === '/app/version') { res.writeHead(200); return res.end('v5.0.2'); }
+    if (p === '/transfer/info') return json(res, 200, { dl_info_speed: state.qbStopped ? 0 : 9.5e6 });
+    if (p === '/torrents/info') {
+      return json(res, 200, [
+        { hash: 'a'.repeat(40), name: 'The.Bear.S04E04.1080p', progress: 0.45, size: 2e9, amount_left: 1.1e9, eta: 270, state: state.qbStopped ? 'stoppedDL' : 'downloading', dlspeed: 9.5e6 },
+        { hash: 'b'.repeat(40), name: 'Seeding.Thing.2023', progress: 1, size: 1e9, amount_left: 0, eta: 8640000, state: 'stalledUP', dlspeed: 0 },
+      ]);
+    }
+    if (p === '/torrents/stop') { state.qbStopped = true; res.writeHead(200); return res.end(); }
+    if (p === '/torrents/start') { state.qbStopped = false; res.writeHead(200); return res.end(); }
+    res.writeHead(404); res.end();
+  };
+}
+
+function jfHandler() {
+  return (req, res, url) => {
+    if (req.headers['x-emby-token'] !== KEYS.jellyfin) return json(res, 401, {});
+    const im = /^\/Items\/([a-f0-9]{32})\/Images\/Primary$/.exec(url.pathname);
+    if (im) return png(res, im[1]);
+    if (url.pathname === '/System/Info') return json(res, 200, { Version: '10.10.3', ServerName: 'mock' });
+    if (url.pathname === '/Sessions') {
+      return json(res, 200, [{ Id: 's1', UserName: 'mom', DeviceName: 'Living Room Roku', PlayState: { PositionTicks: 26e9 * 10, IsPaused: false, PlayMethod: 'DirectPlay' }, NowPlayingItem: { Type: 'Movie', Name: 'Paddington in Peru', ProductionYear: 2024, Id: 'c'.repeat(32), RunTimeTicks: 106 * 60e7, MediaStreams: [{ Type: 'Video', Height: 1080 }] } }]);
+    }
+    if (url.pathname === '/Items') {
+      return json(res, 200, { Items: [
+        { Type: 'Movie', Name: 'Paddington in Peru', ProductionYear: 2024, Id: 'c'.repeat(32), DateCreated: new Date(Date.now() - DAY).toISOString() },
+        { Type: 'Episode', SeriesName: 'The Bear', SeriesId: 'd'.repeat(32), ParentIndexNumber: 4, IndexNumber: 3, Name: 'Ep 3', Id: 'e'.repeat(32), DateCreated: new Date(Date.now() - 2 * DAY).toISOString() },
+        { Type: 'Episode', SeriesName: 'Severance', SeriesId: 'f'.repeat(32), ParentIndexNumber: 2, IndexNumber: 10, Name: 'Finale', Id: '1'.repeat(32), DateCreated: new Date(Date.now() - 4 * DAY).toISOString() },
+      ] });
+    }
+    return json(res, 404, {});
+  };
+}
+
+function plexHandler() {
+  return (req, res, url) => {
+    if (req.headers['x-plex-token'] !== KEYS.plex) return json(res, 401, {});
+    if (url.pathname === '/') return json(res, 200, { MediaContainer: { version: '1.41.3.9314', machineIdentifier: 'mock' } });
+    if (url.pathname === '/status/sessions') {
+      return json(res, 200, { MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }] } });
+    }
+    if (url.pathname === '/photo/:/transcode') return png(res, url.searchParams.get('url'));
+    if (url.pathname === '/library/recentlyAdded') return json(res, 200, { MediaContainer: { Metadata: [] } });
+    return json(res, 404, {});
+  };
+}
+
+const BOOK = (id) => ({
+  id, mediaType: 'book', addedAt: Date.now() - 86400000,
+  media: {
+    duration: 60,
+    metadata: { title: { li_1: 'Project Hail Mary', li_2: 'Dungeon Crawler Carl', li_3: 'The Hobbit' }[id], authorName: { li_1: 'Andy Weir', li_2: 'Matt Dinniman', li_3: 'J.R.R. Tolkien' }[id], narratorName: 'Ray Porter', description: '<p>A lone astronaut must save the earth &amp; himself.</p>', publishedYear: '2021', genres: ['Science Fiction'] },
+    audioFiles: [{ index: 1, ino: 'ino1', duration: 30, mimeType: 'audio/mpeg' }, { index: 2, ino: 'ino2', duration: 30, mimeType: 'audio/mpeg' }],
+    chapters: [{ id: 0, start: 0, end: 15, title: 'Chapter 1' }, { id: 1, start: 15, end: 30, title: 'Chapter 2' }, { id: 2, start: 30, end: 45, title: 'Chapter 3' }, { id: 3, start: 45, end: 60, title: 'Chapter 4' }],
+  },
+});
+
+function sendRange(req, res, path, type) {
+  const size = statSync(path).size;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
+  if (m && (m[1] || m[2])) {
+    const start = m[1] ? Number(m[1]) : size - Number(m[2]);
+    const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    res.writeHead(206, { 'Content-Type': type, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1, 'Accept-Ranges': 'bytes' });
+    return createReadStream(path, { start, end }).pipe(res);
+  }
+  res.writeHead(200, { 'Content-Type': type, 'Content-Length': size, 'Accept-Ranges': 'bytes' });
+  createReadStream(path).pipe(res);
+}
+
+function absHandler(state, media) {
+  return (req, res, url) => {
+    if (url.pathname === '/status') return json(res, 200, { serverVersion: '2.17.5', isInit: true });
+    if (req.headers.authorization !== `Bearer ${KEYS.audiobookshelf}`) return json(res, 401, {});
+    const cover = /^\/api\/items\/([\w-]+)\/cover$/.exec(url.pathname);
+    if (cover) return png(res, cover[1], true);
+    if (url.pathname === '/api/me') return json(res, 200, { username: 'tanner', mediaProgress: [{ libraryItemId: 'li_1', progress: 0.42 }, { libraryItemId: 'li_2', progress: 0.08 }] });
+    if (url.pathname === '/api/libraries') return json(res, 200, { libraries: [{ id: 'lib_books', name: 'Audiobooks', mediaType: 'book' }] });
+    const item = (id, title, author, narrator, duration, ago) => ({ id, addedAt: Date.now() - ago * DAY, media: { duration, metadata: { title, authorName: author, narratorName: narrator } } });
+    if (url.pathname === '/api/me/items-in-progress') return json(res, 200, { libraryItems: [item('li_1', 'Project Hail Mary', 'Andy Weir', 'Ray Porter', 58000, 30), item('li_2', 'Dungeon Crawler Carl', 'Matt Dinniman', 'Jeff Hays', 49000, 12)] });
+    const one = /^\/api\/items\/(li_\d)$/.exec(url.pathname);
+    if (one) return json(res, 200, BOOK(one[1]));
+    const f = /^\/api\/items\/(li_\d)\/file\/(ino[12])$/.exec(url.pathname);
+    if (f && media) return sendRange(req, res, join(media.books, f[2] === 'ino1' ? 'part1.mp3' : 'part2.mp3'), 'audio/mpeg');
+    if (url.pathname === '/api/libraries/lib_books/search') return json(res, 200, { book: ['li_1', 'li_2', 'li_3'].map(BOOK).filter((b) => b.media.metadata.title.toLowerCase().includes((url.searchParams.get('q') || '').toLowerCase())).map((libraryItem) => ({ libraryItem })) });
+    if (url.pathname === '/api/libraries/lib_books/items') return json(res, 200, { total: 3, results: [item('li_3', 'The Hobbit', 'J.R.R. Tolkien', 'Andy Serkis', 37000, 1), item('li_2', 'Dungeon Crawler Carl', 'Matt Dinniman', 'Jeff Hays', 49000, 12), item('li_1', 'Project Hail Mary', 'Andy Weir', 'Ray Porter', 58000, 30)] });
+    return json(res, 404, {});
+  };
+}
+
+/** Starts every pretend service. Returns their URLs, the shared state, and a stop() function. */
+export async function startMocks({ media = null, hostile = false } = {}) {
+  const state = makeState({ hostile });
+  const handlers = {
+    radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
+    jellyfin: jfHandler(state), plex: plexHandler(state), audiobookshelf: absHandler(state, media),
+  };
+  const servers = {};
+  const urls = {};
+  for (const [name, h] of Object.entries(handlers)) {
+    const s = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://mock');
+      Promise.resolve(h(req, res, url)).catch((e) => json(res, 500, { error: e.message }));
+    });
+    await new Promise((r) => s.listen(0, '127.0.0.1', r));
+    servers[name] = s;
+    urls[name] = `http://127.0.0.1:${s.address().port}`;
+  }
+  return { state, urls, stop: () => Promise.all(Object.values(servers).map((s) => new Promise((r) => s.close(r)))) };
+}

@@ -1,0 +1,195 @@
+// TVs: linking with a code, personal and shared TVs, the TV API, media keys, and HLS conversion.
+// Run: node --test tests/tv.test.js   (needs ffmpeg)
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startMocks, KEYS } from './mock.js';
+import { makeMediaRoot, hasFfmpeg } from './media.js';
+
+const skip = !hasFfmpeg() && 'ffmpeg is needed';
+process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-tv-'));
+process.env.TZ = 'America/Chicago';
+let mocks, server, base, media;
+
+async function call(path, { method = 'GET', body, headers = {}, cookie, raw = false } = {}) {
+  const h = { ...headers };
+  if (cookie) h.Cookie = cookie;
+  if (body !== undefined) h['Content-Type'] = 'application/json';
+  if (method !== 'GET') h['X-SignalBox'] = '1';
+  const res = await fetch(base + path, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+  if (raw) return res;
+  const text = await res.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = text; }
+  return { status: res.status, data, headers: res.headers };
+}
+async function login(username, password) {
+  const res = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ username, password }) });
+  return res.headers.get('set-cookie').split(';')[0];
+}
+const probe = (buf) => {
+  const f = join(tmpdir(), `sb-seg-${Math.random().toString(36).slice(2)}.ts`);
+  writeFileSync(f, buf);
+  return JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_streams', '-show_format', f]).toString());
+};
+
+let adminCookie, momCookie, momId;
+const ROKU = 'hevc=1&ac3=1&eac3=1&maxHeight=1080';
+
+before(async () => {
+  if (skip) return;
+  media = makeMediaRoot();
+  mocks = await startMocks({ media });
+  const store = await import('../src/store.js');
+  const auth = await import('../src/auth.js');
+  const { createServer } = await import('../src/server.js');
+  store.load();
+  server = createServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+  const setup = await fetch(`${base}/api/setup`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ code: auth.setupCode(), username: 'tanner', password: 'correct-horse-battery' }) });
+  adminCookie = setup.headers.get('set-cookie').split(';')[0];
+  for (const [sid, key] of [['radarr', KEYS.radarr], ['sonarr', KEYS.sonarr]]) {
+    assert.equal((await call(`/api/settings/services/${sid}/save`, { method: 'POST', body: { url: mocks.urls[sid], key }, cookie: adminCookie })).status, 200);
+  }
+  await call('/api/settings/playback', { method: 'POST', body: { mappings: [{ from: '/data/movies', to: media.movies }, { from: '/data/tv', to: media.tv }] }, cookie: adminCookie });
+  const mom = await call('/api/people', { method: 'POST', body: { username: 'mom', password: 'mom-password-1', displayName: 'Mom' }, cookie: adminCookie });
+  momId = mom.data.person.id;
+  momCookie = await login('mom', 'mom-password-1');
+});
+after(async () => {
+  if (skip) return;
+  await new Promise((r) => server.close(r));
+  await mocks.stop();
+});
+
+let personal; // { token, mediaKey }
+const tvGet = (path, token, profile) => call(path, { headers: { Authorization: `Bearer ${token}`, ...(profile ? { 'X-SignalBox-Profile': String(profile) } : {}) } });
+
+test('a TV links with a code typed in by someone signed in', { skip }, async () => {
+  const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Living Room TV', model: 'Roku TV 7000X' } });
+  assert.equal(start.status, 200);
+  assert.match(start.data.code, /^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
+  const poll = { pairId: start.data.pairId, poll: start.data.poll };
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: poll })).data.status, 'waiting');
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: { ...poll, poll: 'wrong' } })).data.status, 'expired');
+
+  assert.equal((await call('/api/tvs/link', { method: 'POST', body: { code: 'ZZZ-ZZZ' }, cookie: momCookie })).status, 404);
+  assert.equal((await call('/api/tvs/link', { method: 'POST', body: { code: start.data.code, shared: true }, cookie: momCookie })).status, 403, 'only admins link shared TVs');
+  assert.equal((await call('/api/tvs/link', { method: 'POST', body: { code: start.data.code } })).status, 401, 'must be signed in');
+  const linked = await call('/api/tvs/link', { method: 'POST', body: { code: start.data.code.toLowerCase().replace('-', ' ') }, cookie: momCookie });
+  assert.equal(linked.status, 200);
+  assert.equal(linked.data.tv.name, 'Living Room TV');
+
+  const got = await call('/api/tv/pair/poll', { method: 'POST', body: poll });
+  assert.equal(got.data.status, 'linked');
+  assert.match(got.data.token, /^sbtv_/);
+  personal = got.data;
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: poll })).data.status, 'expired', 'secrets are handed over once');
+
+  const me = await tvGet('/api/tv/me', personal.token);
+  assert.equal(me.data.user.name, 'Mom');
+  assert.equal(me.data.tv.shared, false);
+  const list = await call('/api/tvs', { cookie: momCookie });
+  assert.equal(list.data.tvs.length, 1);
+  assert.ok(!JSON.stringify(list.data).includes(personal.token));
+});
+
+test('the TV API: home rails, details and how to play each file', { skip }, async () => {
+  const home = await tvGet('/api/tv/home', personal.token);
+  assert.equal(home.status, 200);
+  assert.ok(home.data.movies.some((m) => m.title === 'Paddington in Peru'));
+  assert.ok(home.data.shows.some((s) => s.title === 'The Bear'));
+  assert.equal((await tvGet('/api/tv/show/10', personal.token)).data.episodes.length, 3);
+
+  const pad = await tvGet(`/api/tv/play/movie/2?${ROKU}`, personal.token);
+  assert.equal(pad.data.mode, 'direct');
+  assert.equal(pad.data.streamFormat, 'mp4');
+  assert.equal(pad.data.url, '/api/stream/movie/2');
+  const wicked = await tvGet(`/api/tv/play/movie/6?${ROKU}`, personal.token);
+  assert.equal(wicked.data.mode, 'direct', 'Roku TVs play Dolby Digital Plus');
+  assert.equal(wicked.data.streamFormat, 'mkv');
+  const noDolby = await tvGet('/api/tv/play/movie/6?hevc=1&ac3=0&eac3=0', personal.token);
+  assert.equal(noDolby.data.mode, 'hls');
+  const old = await tvGet(`/api/tv/play/movie/5?${ROKU}`, personal.token);
+  assert.equal(old.data.mode, 'hls');
+  assert.match(old.data.url, /^\/api\/play\/movie\/5\/hls\/index\.m3u8\?/);
+
+  // The TV's token only opens the TV API, not the web app's
+  assert.equal((await tvGet('/api/people', personal.token)).status, 401);
+  assert.equal((await tvGet('/api/settings/services', personal.token)).status, 401);
+});
+
+test('pictures and video open with the media key, and nothing else does', { skip }, async () => {
+  const ok = await call(`/api/stream/movie/2?k=${personal.mediaKey}`, { raw: true, headers: { Range: 'bytes=0-99' } });
+  assert.equal(ok.status, 206);
+  assert.equal((await call('/api/stream/movie/2', { raw: true })).status, 401);
+  assert.equal((await call('/api/stream/movie/2?k=nope', { raw: true })).status, 401);
+  assert.equal((await call(`/api/list?k=${personal.mediaKey}`)).status, 401, 'the media key is only for media');
+  assert.equal((await call(`/api/tv/home?k=${personal.mediaKey}`)).status, 401);
+});
+
+test('HLS: the whole file in 6-second parts, made on demand, and seeking far restarts at the right time', { skip }, async () => {
+  const list = await call(`/api/play/movie/5/hls/index.m3u8?k=${personal.mediaKey}&audio=0&height=480`, { raw: true });
+  assert.equal(list.status, 200);
+  assert.equal(list.headers.get('content-type'), 'application/vnd.apple.mpegurl');
+  const text = await list.text();
+  const parts = text.split('\n').filter((l) => /^\d+\.ts\?/.test(l));
+  assert.equal(parts.length, 4, '20 seconds → 6 + 6 + 6 + 2');
+  assert.match(parts[0], new RegExp(`^0\\.ts\\?k=${personal.mediaKey}&audio=0&height=480$`));
+  assert.match(text, /#EXTINF:2\.0\d\d,/);
+  assert.match(text, /#EXT-X-ENDLIST/);
+
+  const seg0 = await call(`/api/play/movie/5/hls/${parts[0]}`, { raw: true });
+  assert.equal(seg0.status, 200);
+  assert.equal(seg0.headers.get('content-type'), 'video/mp2t');
+  const p0 = probe(Buffer.from(await seg0.arrayBuffer()));
+  assert.equal(p0.streams.find((s) => s.codec_type === 'video').codec_name, 'h264');
+  assert.equal(p0.streams.find((s) => s.codec_type === 'audio').codec_name, 'aac');
+  assert.ok(Math.abs(Number(p0.format.duration) - 6) < 0.6, `part 0 is ~6 s (got ${p0.format.duration})`);
+
+  const seg3 = await call(`/api/play/movie/5/hls/${parts[3]}`, { raw: true });
+  assert.equal(seg3.status, 200);
+  const p3 = probe(Buffer.from(await seg3.arrayBuffer()));
+  assert.ok(Math.abs(Number(p3.format.start_time) - 18) < 2, `part 3 starts near 0:18 (got ${p3.format.start_time})`);
+  assert.equal((await call(`/api/play/movie/5/hls/9.ts?k=${personal.mediaKey}`, { raw: true })).status, 404);
+});
+
+test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { skip }, async () => {
+  const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Basement TV' } });
+  await call('/api/tvs/link', { method: 'POST', body: { code: start.data.code, shared: true }, cookie: adminCookie });
+  const t = (await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: start.data.pairId, poll: start.data.poll } })).data;
+  assert.equal(t.shared, true);
+  const me = await tvGet('/api/tv/me', t.token);
+  assert.equal(me.data.user, null);
+  assert.deepEqual(me.data.profiles.map((x) => x.name).sort(), ['Mom', 'tanner']);
+  assert.equal((await tvGet('/api/tv/home', t.token)).status, 409, 'pick a profile first');
+  const asMom = await tvGet('/api/tv/me', t.token, momId);
+  assert.equal(asMom.data.user.name, 'Mom');
+  await call('/api/tv/progress', { method: 'POST', body: { key: 'movie:2', pos: 900, dur: 6360 }, headers: { Authorization: `Bearer ${t.token}`, 'X-SignalBox-Profile': String(momId) } });
+  const momWeb = await call('/api/continue', { cookie: momCookie });
+  assert.ok(momWeb.data.watching.items.some((x) => x.kind === 'movie' && x.id === 2), 'progress from the TV shows up for Mom on the web');
+  assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}`, { raw: true })).status, 401, 'shared TV media needs a profile');
+  assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true, headers: { Range: 'bytes=0-9' } })).status, 206);
+
+  // Removing a TV cuts it off straight away
+  const tvs = await call('/api/tvs', { cookie: adminCookie });
+  assert.equal(tvs.data.tvs.length, 2, 'admins see every TV');
+  const basement = tvs.data.tvs.find((x) => x.name === 'Basement TV');
+  assert.equal((await call(`/api/tvs/${basement.id}/remove`, { method: 'POST', cookie: momCookie })).status, 404, 'members can only remove their own');
+  assert.equal((await call(`/api/tvs/${basement.id}/remove`, { method: 'POST', cookie: adminCookie })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', t.token, momId)).status, 401);
+
+  // A TV can unlink itself
+  const s2 = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Bedroom TV' } });
+  await call('/api/tvs/link', { method: 'POST', body: { code: s2.data.code }, cookie: momCookie });
+  const t2 = (await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: s2.data.pairId, poll: s2.data.poll } })).data;
+  assert.equal((await call('/api/tv/unlink', { method: 'POST', headers: { Authorization: `Bearer ${t2.token}` } })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', t2.token)).status, 401);
+  assert.ok(!(await call('/api/tvs', { cookie: momCookie })).data.tvs.some((x) => x.name === 'Bedroom TV'));
+  assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true })).status, 401);
+});

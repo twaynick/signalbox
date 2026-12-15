@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="MainScene" extends="Scene">
+    <interface>
+        <field id="deepLink" type="assocarray" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/api.brs" />
+    <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+    <script type="text/brightscript" uri="pkg:/source/bslib.brs" />
+    <children>
+        <Rectangle id="bg" width="1920" height="1080" color="0x0A0C10FF" />
+        <Poster id="grid" uri="pkg:/images/bg_fhd.jpg" width="1920" height="1080" />
+        <Group id="screens" />
+        <Group id="toast" visible="false" translation="[1290,930]">
+            <Poster id="toastBox" uri="pkg:/images/card.9.png" width="580" height="100" blendColor="0x0E1A16FF" />
+            <Poster uri="pkg:/images/ring.9.png" width="580" height="100" blendColor="0x00FF9DAA" />
+            <Poster uri="pkg:/images/nav_check.png" width="40" height="40" translation="[28,30]" blendColor="0x00FF9DFF" />
+            <Label id="toastText" translation="[88,16]" width="470" color="0xE6EDF5FF" />
+            <Label id="toastSub" translation="[88,56]" width="470" color="0x8798ADFF" />
+        </Group>
+        <Timer id="toastTimer" duration="5" />
+    </children>
+</component>

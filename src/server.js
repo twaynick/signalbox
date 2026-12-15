@@ -1,0 +1,505 @@
+// SignalBox: one small Node server that serves the web app, signs people in, and talks to your services.
+// No dependencies beyond Node 22. Settings, people and requests live in /config/signalbox.json.
+
+import http from 'node:http';
+import { readFile, stat } from 'node:fs/promises';
+import { extname, join, normalize } from 'node:path';
+import { Readable } from 'node:stream';
+import * as store from './store.js';
+import * as auth from './auth.js';
+import * as services from './services/index.js';
+import * as catalog from './services/catalog.js';
+import * as arr from './services/arr.js';
+import * as downloads from './services/downloads.js';
+import * as media from './services/media.js';
+import * as requests from './requests.js';
+import * as library from './library.js';
+import * as books from './books.js';
+import * as progress from './progress.js';
+import { createReadStream } from 'node:fs';
+import * as transcode from './transcode.js';
+import * as tv from './tv.js';
+import { isInt, redact, UpstreamError } from './util.js';
+
+const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
+const PORT = Number(process.env.PORT) || 1111;
+const TRUST_PROXY = process.env.SB_TRUST_PROXY === '1';
+const PUBLIC = new URL('../public/', import.meta.url).pathname;
+const MAX_BODY = 16 * 1024;
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon', '.woff2': 'font/woff2', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8',
+  '.webmanifest': 'application/manifest+json',
+};
+
+const CSP = [
+  "default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "connect-src 'self'",
+  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+].join('; ');
+
+function headers(extra = {}) {
+  return {
+    'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy': CSP, ...extra,
+  };
+}
+
+function send(res, status, data, extra = {}) {
+  res.writeHead(status, headers({ 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra }));
+  res.end(JSON.stringify(data));
+}
+
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const c of req) {
+    size += c.length;
+    if (size > MAX_BODY) throw new UpstreamError('Request too large', 413);
+    chunks.push(c);
+  }
+  if (!size) return {};
+  try {
+    const v = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+  } catch {
+    throw new UpstreamError('Bad JSON', 400);
+  }
+}
+
+const clientIp = (req) => {
+  if (TRUST_PROXY && req.headers['x-forwarded-for']) return String(req.headers['x-forwarded-for']).split(',').pop().trim();
+  return req.socket.remoteAddress || '';
+};
+const isHttps = (req) => !!req.socket.encrypted || (TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
+
+/** Runs one card's loader; a broken service shows as an error on its card only. */
+async function section(fn) {
+  try {
+    return await fn();
+  } catch (err) {
+    console.error(`[signalbox] ${err.message}${err.detail ? ` | ${err.detail}` : ''}`);
+    return { configured: true, error: err.message };
+  }
+}
+
+const ANY = 'any';
+const ADMIN = 'admin';
+const id = (m) => Number(m[1]);
+
+// [method, path, who may call it, handler(match, body, query, user, req, res)]
+const routes = [
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, connected: services.connected(), version: VERSION, canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
+
+  // Dashboard
+  ['GET', /^\/api\/live$/, ANY, async (_m, _b, _q, u) => {
+    const pending = requests.pendingCount();
+    if (u.role !== 'admin') return { at: Date.now(), pending };
+    const [dl, playing, ours] = await Promise.all([section(downloads.all), section(media.nowPlaying), progress.watchingNow().catch(() => [])]);
+    let play = playing;
+    if (ours.length) {
+      // People watching in SignalBox's own player, alongside Plex and Jellyfin
+      const theirs = playing && !playing.error && playing.sessions ? playing.sessions : [];
+      const errors = [...((playing && playing.errors) || []), ...(playing && playing.error ? [playing.error] : [])];
+      play = { configured: true, sessions: [...ours, ...theirs], errors };
+    }
+    return { at: Date.now(), downloads: dl, playing: play, pending };
+  }],
+  ['GET', /^\/api\/health$/, ADMIN, () => services.health()],
+  ['GET', /^\/api\/recent$/, ANY, () => section(media.recentlyAdded)],
+  ['GET', /^\/api\/calendar$/, ANY, () => section(() => arr.calendar(services.connected()))],
+  ['GET', /^\/api\/books$/, ADMIN, () => section(media.books)],
+
+  // Search and lists
+  ['GET', /^\/api\/search$/, ANY, (_m, _b, q) => arr.search(q.get('term'), q.get('type'), services.connected())],
+  ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => requests.list(u)],
+  ['POST', /^\/api\/list$/, ANY, (_m, b, _q, u) => requests.create(u, b)],
+  ['POST', /^\/api\/list\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => requests.remove(u, id(m))],
+
+  // Requests (admin)
+  ['GET', /^\/api\/requests$/, ADMIN, (_m, _b, _q, u) => requests.list(u, true)],
+  ['POST', /^\/api\/requests\/(\d+)\/approve$/, ADMIN, (m, _b, _q, u) => requests.approve(u, id(m))],
+  ['POST', /^\/api\/requests\/(\d+)\/deny$/, ADMIN, (m, b, _q, u) => requests.deny(u, id(m), b.note)],
+
+  // Downloads (admin)
+  ['GET', /^\/api\/downloads$/, ADMIN, () => downloads.all()],
+  ['POST', /^\/api\/downloads\/(pause|resume)$/, ADMIN, (m) => downloads.pauseAll(m[1] === 'pause')],
+
+  // Settings → Services
+  ['GET', /^\/api\/settings\/services$/, ADMIN, () => ({ services: catalog.listForAdmin() })],
+  ['POST', /^\/api\/settings\/services\/([a-z]+)\/test$/, ADMIN, (m, b) => services.test(m[1], b)],
+  ['POST', /^\/api\/settings\/services\/([a-z]+)\/save$/, ADMIN, (m, b) => services.save(m[1], b)],
+  ['POST', /^\/api\/settings\/services\/([a-z]+)\/remove$/, ADMIN, (m) => services.remove(m[1])],
+
+  // Settings → Requests
+  ['GET', /^\/api\/settings\/requests$/, ADMIN, async () => {
+    const c = services.connected();
+    const [movie, show] = await Promise.all([
+      c.radarr ? section(() => arr.getOptions('movie')) : null,
+      c.sonarr ? section(() => arr.getOptions('show')) : null,
+    ]);
+    return { settings: store.get().requestSettings, options: { movie, show }, monitorChoices: arr.SHOW_MONITOR };
+  }],
+  ['POST', /^\/api\/settings\/requests$/, ADMIN, (_m, b) => {
+    const s = store.get().requestSettings;
+    if (b.memberAutoApprove !== undefined) s.memberAutoApprove = !!b.memberAutoApprove;
+    for (const kind of ['movie', 'show']) {
+      const x = b[kind];
+      if (!x || typeof x !== 'object') continue;
+      if (x.qualityProfileId !== undefined) s[kind].qualityProfileId = isInt(x.qualityProfileId) ? Number(x.qualityProfileId) : null;
+      if (x.rootFolderPath !== undefined) s[kind].rootFolderPath = typeof x.rootFolderPath === 'string' ? x.rootFolderPath.slice(0, 500) : null;
+      if (kind === 'show' && x.monitor !== undefined && arr.SHOW_MONITOR.includes(x.monitor)) s.show.monitor = x.monitor;
+    }
+    store.saveNow();
+    return { settings: s };
+  }],
+
+  // Library and the video player (everyone)
+  ['GET', /^\/api\/library\/movies$/, ANY, (_m, _b, q, u) => library.movies(u, q)],
+  ['GET', /^\/api\/library\/shows$/, ANY, (_m, _b, q, u) => library.shows(u, q)],
+  ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, (m, _b, _q, u) => library.movie(u, m[1])],
+  ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, (m, _b, _q, u) => library.show(u, m[1])],
+  ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
+  ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
+    const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);
+    return { watching, listening };
+  }],
+  ['POST', /^\/api\/progress$/, ANY, (_m, b, _q, u) => progress.save(u, b)],
+  ['POST', /^\/api\/progress\/clear$/, ANY, (_m, b, _q, u) => progress.clearOne(u, b.key)],
+
+  // Books (everyone)
+  ['GET', /^\/api\/books\/list$/, ANY, async (_m, _b, q, u) => {
+    const d = await books.list(q);
+    const map = library.progressMap(u);
+    return { ...d, items: d.items.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) })) };
+  }],
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => ({ ...(await books.item(m[1])), progress: library.progressOf(library.progressMap(u), `book:${m[1]}`) })],
+
+  // What to do with a file: play it as it is, or convert audio or video while it plays
+  ['GET', /^\/api\/play\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q) => {
+    const file = await library.fileFor(m[1], m[2]);
+    const tl = await transcode.tools();
+    if (!tl.ffmpeg) return { duration: 0, mode: 'direct', why: [], audioTracks: [], canConvert: false, note: 'ffmpeg isn\'t installed, so files play as they are' };
+    const p = await transcode.probe(file);
+    const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1' };
+    const d = transcode.decide(p, caps, { audio: q.get('audio'), height: q.get('height') });
+    const conv = transcode.settings();
+    return {
+      duration: p.duration, mode: d.mode, why: d.why, audio: d.audio, height: d.height || null,
+      canConvert: conv.enabled, maxHeight: conv.maxHeight, busy: transcode.activeSessions().length >= conv.maxSessions,
+      video: p.video ? { codec: transcode.nice(p.video.codec), height: p.video.height, hdr: p.video.hdr } : null,
+      audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })),
+      subtitles: p.subs.length,
+    };
+  }],
+
+  // Settings → Video playback
+  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions() })],
+  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => ({ settings: transcode.saveSettings(b) })],
+  ['POST', /^\/api\/settings\/convert\/test$/, ADMIN, (_m, b) => transcode.testMethod(b.method)],
+  ['GET', /^\/api\/settings\/playback$/, ADMIN, () => library.playbackSettings()],
+  ['POST', /^\/api\/settings\/playback$/, ADMIN, (_m, b) => library.savePlayback(b)],
+  ['POST', /^\/api\/settings\/playback\/check$/, ADMIN, () => library.checkPlayback()],
+
+  // Settings → People
+  ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers() })],
+  ['POST', /^\/api\/people$/, ADMIN, async (_m, b) => ({ person: await auth.addMember(b) })],
+  ['POST', /^\/api\/people\/(\d+)$/, ADMIN, async (m, b, _q, u) => ({ person: await auth.updateUser(u, id(m), b) })],
+  ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); tv.forgetUser(id(m)); store.saveNow(); return { ok: true }; }],
+
+  // TVs linked to SignalBox
+  ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => tv.devices(u)],
+  ['POST', /^\/api\/tvs\/link$/, ANY, (_m, b, _q, u) => tv.link(u, b)],
+  ['POST', /^\/api\/tvs\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => tv.remove(u, id(m))],
+];
+
+/* ---------- The TV app's API (Authorization: Bearer sbtv_…) ---------- */
+
+const tvShape = (x, kind) => ({ kind, id: x.id, title: x.title, year: x.year || null, poster: x.poster || null, fanart: x.fanart || null, overview: x.overview || '' });
+
+const tvRoutes = [
+  ['GET', /^\/api\/tv\/me$/, false, (_m, _b, _q, u, t) => ({
+    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, role: u.role } : null,
+    profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
+  })],
+  // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
+  ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
+  ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u) => {
+    const c = services.connected();
+    const [cont, list, movies, shows] = await Promise.all([
+      section(() => progress.continueWatching(u)),
+      c.radarr || c.sonarr ? section(() => requests.list(u)) : { items: [] },
+      c.radarr ? library.allMovies().catch(() => []) : [],
+      c.sonarr ? library.allShows().catch(() => []) : [],
+    ]);
+    return {
+      continue: (cont.items || []).map((x) => ({ ...x, poster: x.poster || null })),
+      myList: (list.items || []).slice(0, 20).map((r) => ({ id: r.id, type: r.type, title: r.title, year: r.year, poster: r.poster, state: r.progress.state, label: r.progress.label, pct: r.progress.pct, why: r.progress.why })),
+      movies: movies.filter((x) => x.hasFile).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'movie')),
+      shows: shows.filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
+    };
+  }],
+  ['GET', /^\/api\/tv\/library\/(movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
+  ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
+  ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
+  ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
+  ['GET', /^\/api\/tv\/list$/, true, (_m, _b, _q, u) => requests.list(u)],
+  ['POST', /^\/api\/tv\/list$/, true, (_m, b, _q, u) => requests.create(u, b)],
+  ['POST', /^\/api\/tv\/list\/(\d+)\/remove$/, true, (m, _b, _q, u) => requests.remove(u, id(m))],
+  ['GET', /^\/api\/tv\/search$/, true, (_m, _b, q) => arr.search(q.get('term'), q.get('type'), services.connected())],
+  ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u) => progress.save(u, b)],
+  // How the TV should play something: the file as it is, or converted HLS. URLs are relative; the TV adds its media key.
+  ['GET', /^\/api\/tv\/play\/(movie|episode)\/(\d{1,10})$/, true, async (m, _b, q, u) => {
+    const file = await library.fileFor(m[1], m[2]);
+    const tl = await transcode.tools();
+    const caps = tvCaps(q);
+    const info = m[1] === 'movie' ? await library.movie(u, m[2]) : await library.episode(u, m[2]);
+    const resume = info.progress && !info.progress.done && info.progress.pos > 30 ? Math.floor(info.progress.pos) : 0;
+    const title = m[1] === 'movie' ? info.title : `${info.show} · S${info.season} · E${info.number} · ${info.title}`;
+    const ext = file.ext.replace('.', '');
+    const fmt = ext === 'mkv' ? 'mkv' : 'mp4';
+    if (!tl.ffmpeg) return { mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt, resume, duration: 0, why: [], title, next: info.next || null };
+    const p = await transcode.probe(file);
+    let d = transcode.decide(p, caps, { audio: q.get('audio') });
+    // The TV tried the file as it is and couldn't play it: convert, whatever the decision said
+    if (q.get('force') === '1' && d.mode === 'direct') d = { ...d, mode: 'full', why: ['This TV couldn\'t play the file as it is'], height: Math.min(caps.maxHeight, transcode.settings().maxHeight, (p.video && p.video.height) || 1080) };
+    if (d.mode === 'none') throw new UpstreamError(d.why.join('. '), 422);
+    const base = { duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null };
+    if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
+    if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
+    const qs = new URLSearchParams({ audio: String(d.audio), height: String(d.height || 1080) });
+    return { ...base, mode: 'hls', height: d.height, url: `/api/play/${m[1]}/${m[2]}/hls/index.m3u8?${qs}`, streamFormat: 'hls' };
+  }],
+];
+
+function tvCaps(q) {
+  const on = (k) => q.get(k) === '1';
+  return { client: 'roku', hevc: on('hevc'), hevc10: on('hevc10'), vp9: on('vp9'), av1: on('av1'), ac3: on('ac3'), eac3: on('eac3'), dts: on('dts'), maxHeight: Number(q.get('maxHeight')) || 1080 };
+}
+
+async function pipeImage(res, upstream) {
+  const type = upstream.headers.get('content-type') || '';
+  if (!upstream.ok || !type.startsWith('image/') || type.includes('svg')) {
+    res.writeHead(404, headers({ 'Cache-Control': 'no-store' }));
+    return res.end();
+  }
+  res.writeHead(200, headers({ 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' }));
+  Readable.fromWeb(upstream.body).pipe(res);
+}
+
+async function api(req, res, url) {
+  const p = url.pathname;
+
+  // Signed out
+  if (p === '/api/state' && req.method === 'GET') {
+    return send(res, 200, { setup: auth.needsSetup(), user: auth.who(req), version: VERSION });
+  }
+  if (req.method === 'POST') {
+    // Every change must come from this app's own pages (a header other sites can't send without asking)
+    if (req.headers['x-signalbox'] !== '1') return send(res, 403, { error: 'Missing app header' });
+    const origin = req.headers.origin;
+    if (origin && origin !== 'null') {
+      let host = '';
+      try { host = new URL(origin).host; } catch { /* bad origin */ }
+      if (host !== req.headers.host) return send(res, 403, { error: 'Cross-site request refused' });
+    }
+  }
+  // A TV asking for a code, then checking whether someone has typed it in yet
+  if (p === '/api/tv/pair/start' && req.method === 'POST') return send(res, 200, tv.startPair(await readJson(req)));
+  if (p === '/api/tv/pair/poll' && req.method === 'POST') return send(res, 200, tv.pollPair(await readJson(req)));
+
+  // A linked TV
+  if (p.startsWith('/api/tv/') && req.headers.authorization) {
+    const t = tv.fromRequest(req);
+    if (!t) return send(res, 401, { error: 'This TV isn\'t linked anymore' });
+    for (const [method, re, needsUser, fn] of tvRoutes) {
+      const m = p.match(re);
+      if (!m || req.method !== method) continue;
+      if (needsUser && !t.user) return send(res, 409, { error: 'Pick a profile first' });
+      const body = method === 'POST' ? await readJson(req) : {};
+      return send(res, 200, await fn(m, body, url.searchParams, t.user, t.tv));
+    }
+    return send(res, 404, { error: 'Not found' });
+  }
+
+  if (p === '/api/setup' && req.method === 'POST') {
+    const b = await readJson(req);
+    await auth.createFirstAdmin(b);
+    const { token, user } = await auth.signIn({ username: b.username, password: b.password }, clientIp(req));
+    return send(res, 200, { user }, { 'Set-Cookie': auth.cookie(token, isHttps(req)) });
+  }
+  if (p === '/api/login' && req.method === 'POST') {
+    const b = await readJson(req);
+    const { token, user } = await auth.signIn(b, clientIp(req));
+    return send(res, 200, { user }, { 'Set-Cookie': auth.cookie(token, isHttps(req)) });
+  }
+  if (p === '/api/logout' && req.method === 'POST') {
+    const u = auth.who(req);
+    if (u) auth.signOut(u.sessionHash);
+    return send(res, 200, { ok: true }, { 'Set-Cookie': auth.cookie('', isHttps(req)) });
+  }
+
+  // Signed in from here on (a TV's media key also works, for pictures and video only)
+  let user = auth.who(req);
+  if (!user && req.method === 'GET' && /^\/api\/(stream|img|play\/(movie|episode)\/\d+\/hls)\//.test(p)) {
+    const t = tv.fromMediaKey(url);
+    if (t) user = t.user;
+  }
+  if (!user) return send(res, 401, { error: 'Please sign in' });
+
+  // Media: video files straight from disk, book audio through Audiobookshelf
+  const vid = /^\/api\/stream\/(movie|episode)\/(\d{1,10})$/.exec(p);
+  if (vid && (req.method === 'GET' || req.method === 'HEAD')) return streamFile(req, res, await library.fileFor(vid[1], vid[2]));
+  const hls = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/hls\/(index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
+  if (hls && req.method === 'GET') {
+    const q = url.searchParams;
+    const file = await library.fileFor(hls[1], hls[2]);
+    const probe = await transcode.probe(file);
+    const audio = Math.max(0, Math.min(probe.audio.length - 1, Number(q.get('audio')) || 0));
+    const height = Math.min(Number(q.get('height')) || 1080, transcode.settings().maxHeight);
+    if (hls[3] === 'index.m3u8') {
+      const keep = new URLSearchParams();
+      for (const k of ['k', 'p']) if (q.get(k)) keep.set(k, q.get(k));
+      keep.set('audio', String(audio));
+      keep.set('height', String(height));
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+      return res.end(transcode.hlsPlaylist(probe.duration, keep.toString()));
+    }
+    let title = '';
+    try { title = hls[1] === 'movie' ? ((await library.allMovies()).find((x) => x.id === Number(hls[2])) || {}).title : (await library.episode(user, hls[2])).show; } catch { /* only for the admin's list */ }
+    return transcode.hlsSegment(req, res, { key: `${user.id}|${hls[1]}:${hls[2]}|${audio}|${height}`, user, file, p: probe, n: Number(hls[4]), audio, height, title });
+  }
+  const conv = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/stream$/.exec(p);
+  if (conv && req.method === 'GET') {
+    const q = url.searchParams;
+    const file = await library.fileFor(conv[1], conv[2]);
+    const probe = await transcode.probe(file);
+    const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1' };
+    const d = transcode.decide(probe, caps, { audio: q.get('audio'), height: q.get('height') });
+    // The browser can ask for more conversion than needed (say, a lower quality), never less
+    const mode = d.mode === 'full' || q.get('mode') === 'full' ? 'full' : 'audio';
+    const height = Math.min(Number(q.get('height')) || transcode.settings().maxHeight, transcode.settings().maxHeight);
+    let title = '';
+    try { title = conv[1] === 'movie' ? ((await library.allMovies()).find((x) => x.id === Number(conv[2])) || {}).title : (await library.episode(user, conv[2])).show; } catch { /* only for the admin's list */ }
+    return transcode.stream(req, res, user, file, probe, { mode, start: Math.max(0, Math.min(Number(q.get('start')) || 0, probe.duration || 0)), audio: d.audio, height, title });
+  }
+  const aud = /^\/api\/stream\/book\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9_-]{1,64})$/.exec(p);
+  if (aud && (req.method === 'GET' || req.method === 'HEAD')) return books.stream(req, res, aud[1], aud[2]);
+
+  const img = /^\/api\/img\/(plex|jellyfin|audiobookshelf)$/.exec(p);
+  if (img && req.method === 'GET') return pipeImage(res, await media.image(img[1], url.searchParams));
+
+  for (const [method, re, who, fn] of routes) {
+    const m = p.match(re);
+    if (!m) continue;
+    if (req.method !== method) continue;
+    if (who === ADMIN && user.role !== 'admin') return send(res, 403, { error: 'Only an admin can do that' });
+    const body = method === 'POST' ? await readJson(req) : {};
+    const { sessionHash, ...me } = user;
+    const result = await fn(m, body, url.searchParams, { ...me, sessionHash }, req, res);
+    return send(res, 200, result);
+  }
+  return send(res, 404, { error: 'Not found' });
+}
+
+const VIDEO_TYPE = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm' };
+
+/** Sends a file with byte ranges, so the player can seek without downloading everything. */
+function streamFile(req, res, file) {
+  const type = VIDEO_TYPE[file.ext] || 'application/octet-stream';
+  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' };
+  const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
+  let start = 0;
+  let end = file.size - 1;
+  let status = 200;
+  if (range && (range[1] || range[2])) {
+    if (range[1]) {
+      start = Number(range[1]);
+      if (range[2]) end = Math.min(Number(range[2]), file.size - 1);
+    } else {
+      start = Math.max(0, file.size - Number(range[2])); // the last N bytes
+    }
+    if (start > end || start >= file.size) {
+      res.writeHead(416, { ...base, 'Content-Range': `bytes */${file.size}` });
+      return res.end();
+    }
+    status = 206;
+    base['Content-Range'] = `bytes ${start}-${end}/${file.size}`;
+  }
+  res.writeHead(status, { ...base, 'Content-Length': String(end - start + 1) });
+  if (req.method === 'HEAD') return res.end();
+  const rs = createReadStream(file.path, { start, end, highWaterMark: 256 * 1024 });
+  rs.on('error', () => res.destroy());
+  req.on('close', () => rs.destroy());
+  rs.pipe(res);
+}
+
+async function staticFile(req, res, url) {
+  let rel = decodeURIComponent(url.pathname);
+  if (rel === '/' || !extname(rel)) rel = '/index.html'; // the app handles its own pages
+  const file = normalize(join(PUBLIC, rel));
+  if (!file.startsWith(PUBLIC)) return send(res, 404, { error: 'Not found' });
+  try {
+    const st = await stat(file);
+    if (!st.isFile()) throw new Error('not a file');
+    const ext = extname(file);
+    const body = await readFile(file);
+    res.writeHead(200, headers({
+      'Content-Type': TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache',
+    }));
+    res.end(req.method === 'HEAD' ? undefined : body);
+  } catch {
+    res.writeHead(404, headers({ 'Content-Type': 'text/plain; charset=utf-8' }));
+    res.end('Not found');
+  }
+}
+
+export function createServer() {
+  return http.createServer(async (req, res) => {
+    let url;
+    try {
+      url = new URL(req.url, 'http://signalbox');
+    } catch {
+      return send(res, 400, { error: 'Bad address' });
+    }
+    if (url.pathname === '/healthz') return send(res, 200, { ok: true, version: VERSION });
+    try {
+      if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+      if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });
+      return await staticFile(req, res, url);
+    } catch (err) {
+      const status = err instanceof UpstreamError ? err.status : 500;
+      console.error(`[signalbox] ${req.method} ${url.pathname}: ${err.message}${err.detail ? ` | ${err.detail}` : ''}`);
+      if (!res.headersSent) send(res, status, { error: err instanceof UpstreamError ? err.message : 'Something went wrong in SignalBox' });
+      else res.destroy();
+    }
+  });
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  store.load();
+  const server = createServer();
+  server.requestTimeout = 120000;
+  server.listen(PORT, () => {
+    console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
+    const code = auth.setupCode();
+    if (code) {
+      console.log('');
+      console.log('  ┌──────────────────────────────────────────────┐');
+      console.log(`  │  SignalBox setup code:  ${code.slice(0, 4)} ${code.slice(4)}            │`);
+      console.log('  │  Open SignalBox in a browser and enter it    │');
+      console.log('  │  to create the admin account.                │');
+      console.log('  └──────────────────────────────────────────────┘');
+      console.log('');
+    } else {
+      const on = catalog.CATALOG.filter((c) => catalog.svc(c.id)).map((c) => c.name);
+      console.log(`[signalbox] connected: ${on.join(', ') || 'nothing yet'}`);
+    }
+  });
+  const stop = () => { transcode.killAll(); try { store.saveNow(); } catch { /* ignore */ } process.exit(0); };
+  process.on('SIGTERM', stop);
+  process.on('SIGINT', stop);
+  process.on('unhandledRejection', (err) => console.error('[signalbox] unhandled', redact(err && err.message)));
+}

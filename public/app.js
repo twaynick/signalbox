@@ -1,0 +1,1727 @@
+// SignalBox web app. Plain JavaScript, no build step.
+// Every bit of text from a service goes in with textContent, never as HTML.
+
+/* ================= Helpers ================= */
+
+const app = document.getElementById('app');
+const S = { me: null, connected: {}, version: '', timers: [], lastStates: new Map(), health: null };
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  if (props) {
+    for (const [k, v] of Object.entries(props)) {
+      if (v == null || v === false) continue;
+      if (k === 'class') el.className = v;
+      else if (k === 'text') el.textContent = v;
+      else if (k === 'style') el.style.cssText = v; // CSSOM, which the strict CSP allows (style attributes it doesn't)
+      else if (k.startsWith('on') && typeof v === 'function') el.addEventListener(k.slice(2), v);
+      else if (k in el && typeof v !== 'string') el[k] = v;
+      else el.setAttribute(k, v === true ? '' : v);
+    }
+  }
+  add(el, kids);
+  return el;
+}
+function add(el, ...kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k == null || k === false) continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+  return el;
+}
+const clear = (el, ...kids) => { el.replaceChildren(); return add(el, kids); };
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (method !== 'GET') headers['X-SignalBox'] = '1';
+  const res = await fetch(`/api${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  let data = {};
+  try { data = await res.json(); } catch { /* empty */ }
+  if (res.status === 401 && !['/login', '/setup', '/state'].includes(path)) {
+    S.me = null;
+    stopTimers();
+    renderLogin('You were signed out. Please sign in again.');
+    throw new Error('Signed out');
+  }
+  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status})`);
+  return data;
+}
+
+function every(ms, fn) {
+  fn();
+  const t = setInterval(() => { if (!document.hidden) fn(); }, ms);
+  S.timers.push(t);
+}
+function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
+
+function toast(text, sub, kind = 'ok') {
+  const box = document.getElementById('toasts');
+  const t = h('div', { class: `toast${kind === 'err' ? ' err' : ''}` },
+    h('span', { class: 'ic', 'aria-hidden': 'true', text: kind === 'err' ? '!' : '✓' }),
+    h('div', null, h('div', { text }), sub ? h('div', { class: 'muted', style: 'font-size:13px', text: sub }) : null));
+  box.append(t);
+  setTimeout(() => t.remove(), kind === 'err' ? 7000 : 5000);
+}
+
+const fmtBytes = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024))); return `${(b / 1024 ** i).toFixed(i >= 3 ? 1 : 0)} ${u[i]}`; };
+const fmtSpeed = (bps) => { const mb = (bps || 0) / 1048576; return mb >= 1 ? [mb.toFixed(1), 'MB/s'] : [Math.round((bps || 0) / 1024), 'KB/s']; };
+const fmtLeft = (s) => { if (s == null) return ''; if (s < 60) return '<1 min'; const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
+const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const hr = Math.round(m / 60); if (hr < 24) return `${hr} h ago`; const d = Math.round(hr / 24); return d === 1 ? 'yesterday' : `${d} days ago`; };
+const whenDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+const whenTime = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const initials = (t) => String(t || '?').replace(/^(the|a|an)\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+const SAFE_IMG = /^(\/api\/img\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/)/;
+
+function poster(src, title, cls = '') {
+  const box = h('div', { class: `poster ${cls}`, 'aria-hidden': 'true' });
+  if (src && SAFE_IMG.test(src)) {
+    const img = h('img', { src, alt: '', loading: 'lazy' });
+    img.addEventListener('error', () => clear(box, initials(title)));
+    box.append(img);
+  } else box.append(initials(title));
+  return box;
+}
+function avatar(name, color, size = 30) {
+  return h('span', { class: 'avatar', style: `background:${/^#[0-9a-f]{6}$/i.test(color || '') ? color : '#8798ad'};width:${size}px;height:${size}px`, 'aria-hidden': 'true', text: initials(name).slice(0, 1) });
+}
+function bar(pct, color = 'var(--cyan)', big = false) {
+  const p = Math.max(0, Math.min(100, Number(pct) || 0));
+  return h('div', { class: `trk${big ? ' big' : ''}`, role: 'progressbar', 'aria-valuenow': String(p), 'aria-valuemin': '0', 'aria-valuemax': '100' },
+    h('i', { style: `width:${p}%;background:${color};box-shadow:0 0 10px ${color}` }));
+}
+function busy(btn, on, label) {
+  if (on) { btn.dataset.label = btn.textContent; btn.disabled = true; clear(btn, h('span', { class: 'spin', 'aria-hidden': 'true' }), label || btn.textContent); }
+  else { btn.disabled = false; clear(btn, label || btn.dataset.label || ''); }
+}
+function msg(box, text, kind = 'err') { clear(box, text ? h('div', { class: `msg ${kind}`, role: kind === 'err' ? 'alert' : 'status', text }) : null); }
+
+const logo = () => h('img', { src: 'logo.svg', width: 30, height: 30, alt: '' });
+const wordmark = () => h('span', { class: 'word' }, h('span', { class: 's', text: 'SIGNAL' }), h('span', { class: 'b', text: 'BOX' }));
+
+/* My list state → color */
+const STATE_COLOR = {
+  downloading: 'var(--cyan)', partial: 'var(--cyan)', importing: 'var(--green)', ready: 'var(--green)', queued: '#5fb8c9',
+  waiting: 'var(--amber)', searching: 'var(--amber)', unreleased: 'var(--muted)', paused: 'var(--muted)', unknown: 'var(--muted)',
+  stuck: 'var(--red)', denied: 'var(--red)', missing: 'var(--red)',
+};
+
+/* ================= Start ================= */
+
+async function boot() {
+  let st;
+  try {
+    st = await api('/state');
+  } catch (err) {
+    clear(app, h('div', { class: 'gate' }, h('div', { class: 'card' }, h('h1', { text: 'Can\'t reach SignalBox' }), h('p', { class: 'sub', text: err.message }))));
+    return;
+  }
+  S.version = st.version;
+  if (st.setup) return renderSetup();
+  if (!st.user) return renderLogin();
+  await loadMe();
+  route();
+}
+
+async function loadMe() {
+  const d = await api('/me');
+  S.me = d.user;
+  S.connected = d.connected;
+  S.version = d.version;
+  S.canConvert = !!d.canConvert;
+}
+
+window.addEventListener('hashchange', () => { if (S.me) route(); });
+
+function route() {
+  stopTimers();
+  S.cleanup.splice(0).forEach((fn) => { try { fn(); } catch { /* keep going */ } });
+  const hash = location.hash.replace(/^#/, '') || (location.pathname === '/link' ? '/tvs' : '/');
+  const [path, query] = hash.split('?');
+  const admin = S.me.role === 'admin';
+  window.scrollTo(0, 0);
+  if (path === '/list') return renderList();
+  if (path === '/library') return renderLibrary(new URLSearchParams(query || ''));
+  let mm;
+  if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
+  if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
+  if ((mm = /^\/watch\/(movie|episode)\/(\d+)$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
+  if (path === '/books') return renderBooks(new URLSearchParams(query || ''));
+  if ((mm = /^\/book\/([\w-]{1,64})$/.exec(path))) return renderBook(mm[1]);
+  if (path === '/account') return renderSettings('account');
+  if (path === '/tvs') return renderSettings('tvs');
+  if (admin && path === '/requests') return renderRequests();
+  if (admin && path === '/downloads') return renderDownloads();
+  if (admin && path.startsWith('/settings')) return renderSettings(path.split('/')[2] || 'services', new URLSearchParams(query || ''));
+  return renderDashboard();
+}
+
+/* ================= First run and sign in ================= */
+
+function gate(title, sub, form) {
+  clear(app, h('div', { class: 'gate' }, h('main', { class: 'card' },
+    h('div', { class: 'brand' }, logo(), wordmark()),
+    h('h1', { text: title }), h('p', { class: 'sub', text: sub }), form)));
+}
+
+function renderSetup() {
+  document.title = 'Set up SignalBox';
+  const out = h('div');
+  const code = h('input', { class: 'input code-input', id: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 9, required: true, placeholder: '0000 0000' });
+  const name = h('input', { class: 'input', id: 'dname', autocomplete: 'name', placeholder: 'Tanner' });
+  const user = h('input', { class: 'input', id: 'user', autocomplete: 'username', required: true, autocapitalize: 'off', spellcheck: false });
+  const pw = h('input', { class: 'input', id: 'pw', type: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
+  const pw2 = h('input', { class: 'input', id: 'pw2', type: 'password', autocomplete: 'new-password', required: true });
+  const go = h('button', { class: 'btn primary', type: 'submit', style: 'width:100%', text: 'Create admin account' });
+  const form = h('form', { class: 'stack', novalidate: true },
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Setup code' }), code,
+      h('p', { class: 'hint' }, 'It\'s in the container log. Run ', h('code', { class: 'mono', text: 'docker logs signalbox' }), ' on the server.')),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Your name' }), name),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), pw, h('p', { class: 'hint', text: 'At least 10 characters.' })),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password again' }), pw2),
+    out, go);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (pw.value !== pw2.value) return msg(out, 'The two passwords don\'t match');
+    busy(go, true, 'Creating…');
+    try {
+      await api('/setup', { method: 'POST', body: { code: code.value, username: user.value.trim(), password: pw.value, displayName: name.value.trim() } });
+      await loadMe();
+    } catch (err) {
+      msg(out, err.message);
+      busy(go, false);
+      return;
+    }
+    location.hash = '#/settings/services?welcome=1';
+    route();
+  });
+  gate('Welcome to SignalBox', 'Create the admin account. You\'ll connect your services next.', form);
+  code.focus();
+}
+
+function renderLogin(note) {
+  document.title = 'Sign in · SignalBox';
+  const out = h('div');
+  if (note) msg(out, note, 'ok');
+  const user = h('input', { class: 'input', id: 'user', autocomplete: 'username', required: true, autocapitalize: 'off', spellcheck: false });
+  const pw = h('input', { class: 'input', id: 'pw', type: 'password', autocomplete: 'current-password', required: true });
+  const go = h('button', { class: 'btn primary', type: 'submit', style: 'width:100%', text: 'Sign in' });
+  const form = h('form', { class: 'stack' },
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), pw),
+    out, go);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(go, true, 'Signing in…');
+    try {
+      await api('/login', { method: 'POST', body: { username: user.value.trim(), password: pw.value } });
+      await loadMe();
+    } catch (err) {
+      msg(out, err.message);
+      busy(go, false);
+      pw.select();
+      return;
+    }
+    route();
+  });
+  gate('Sign in', 'Your homelab, all in one place.', form);
+  user.focus();
+}
+
+/* ================= Shell ================= */
+
+function shell(active, ...content) {
+  const admin = S.me.role === 'admin';
+  const c = S.connected;
+  const watchable = [c.radarr || c.sonarr ? ['/library', 'Library'] : null, c.audiobookshelf ? ['/books', 'Books'] : null].filter(Boolean);
+  const links = admin
+    ? [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ['/requests', 'Requests'], ['/downloads', 'Downloads'], ['/settings/services', 'Settings']]
+    : [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ['/account', 'Account']];
+  const pendingBadge = h('span', { class: 'count', hidden: true });
+  const healthPill = h('a', { class: 'pill', href: '#/settings/services', hidden: true, 'aria-label': 'Services' });
+  const nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
+    links.map(([href, label]) => h('a', { class: `nl${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null }, label, href === '/requests' ? pendingBadge : null)),
+    admin ? healthPill : null,
+    h('span', { class: 'me' }, avatar(S.me.displayName, S.me.color),
+      h('button', { class: 'btn small ghost', type: 'button', text: 'Sign out', onclick: signOut })));
+  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), nav),
+    h('main', { class: 'page', id: 'main' }, content));
+  if (admin) {
+    every(15000, async () => {
+      try {
+        const l = await api('/live');
+        pendingBadge.hidden = !l.pending;
+        pendingBadge.textContent = l.pending;
+        pendingBadge.setAttribute('aria-label', `${l.pending} waiting`);
+      } catch { /* the page shows its own errors */ }
+    });
+    every(30000, async () => {
+      try {
+        const hlt = await api('/health');
+        S.health = hlt;
+        healthPill.hidden = !hlt.total;
+        const down = hlt.total - hlt.up;
+        clear(healthPill, h('span', { class: `dot${down ? ' down' : ''}` }), `${hlt.up} / ${hlt.total} up`);
+      } catch { /* ignore */ }
+    });
+  }
+  return document.getElementById('main');
+}
+
+async function signOut() {
+  try { await api('/logout', { method: 'POST' }); } catch { /* ignore */ }
+  S.me = null;
+  stopTimers();
+  location.hash = '';
+  renderLogin('Signed out.');
+}
+
+/* ================= Dashboard ================= */
+
+function card(title, right, ...body) {
+  return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: title }), right), body);
+}
+
+function renderDashboard() {
+  document.title = 'Dashboard · SignalBox';
+  const admin = S.me.role === 'admin';
+  const c = S.connected;
+  const anyService = Object.values(c).some(Boolean);
+  const now = new Date();
+  const heroTitle = h('h1');
+  const heroLbl = h('p', { class: 'lbl', text: `// ${now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` });
+  const hero = h('div', { class: 'hero' }, heroLbl, heroTitle);
+  if (admin) add(heroTitle, ['All signals ', h('span', { class: 'glow', text: 'green.' })]);
+  else add(heroTitle, ['Hi ', h('span', { class: 'glow', text: `${S.me.displayName}.` })]);
+
+  const main = shell('/', hero);
+
+  if (admin && !anyService) {
+    clear(heroTitle, 'Let\'s get ', h('span', { class: 'glow', text: 'connected.' }));
+    add(main, [h('section', { class: 'card', style: 'text-align:center;padding:40px' },
+      h('h2', { text: 'Connect your first service' }),
+      h('p', { class: 'muted', style: 'margin:10px auto 20px;max-width:520px', text: 'Start with Radarr and Sonarr so people can request movies and shows, then add your download clients and media servers.' }),
+      h('a', { class: 'btn primary', href: '#/settings/services', text: 'Open Settings → Services' }))]);
+    return;
+  }
+
+  const grid = h('div', { class: 'g' });
+
+  // Stat tiles (admin)
+  const tiles = h('div', { class: 'tiles' });
+  const tile = (label, href) => {
+    const big = h('div', { class: 'big', text: '–' });
+    const sub = h('div', { class: 'sub', text: ' ' });
+    tiles.append(h('a', { class: 'card tile', href }, h('div', { class: 'lbl', text: label }), big, sub));
+    return { big, sub };
+  };
+  let tStream, tDown, tReq, tSvc, tBooks;
+  if (admin) {
+    if (c.plex || c.jellyfin || c.radarr || c.sonarr) tStream = tile('Streaming now', '#playing');
+    if (c.sabnzbd || c.qbittorrent) tDown = tile('Downloading', '#/downloads');
+    if (c.radarr || c.sonarr) tReq = tile('Requests', '#/requests');
+    if (c.audiobookshelf) tBooks = tile('Listening', '#books');
+    tSvc = tile('Services', '#/settings/services');
+    add(main, tiles);
+  }
+  add(main, grid);
+
+  // Continue watching (everyone)
+  if (c.radarr || c.sonarr) {
+    const sec = card('Continue watching', h('a', { class: 'lbl', href: '#/library', style: 'color:var(--cyan)', text: 'Library →' }), h('div', { class: 'row-scroll' }));
+    sec.classList.add('s12');
+    sec.hidden = true;
+    grid.append(sec);
+    paintContinue(sec);
+  }
+
+  // Now playing (admin)
+  let playingBody, downBody, pauseBtn;
+  if (admin && (c.plex || c.jellyfin || c.radarr || c.sonarr)) {
+    playingBody = h('div', { class: 'divided' });
+    const sec = card('Now playing', h('span', { class: 'lbl', id: 'playing-sum' }), playingBody);
+    sec.id = 'playing';
+    sec.classList.add('s7');
+    grid.append(sec);
+  }
+  if (admin && (c.sabnzbd || c.qbittorrent)) {
+    downBody = h('div', { class: 'divided' });
+    pauseBtn = h('button', { class: 'btn small', type: 'button', text: 'Pause all' });
+    pauseBtn.addEventListener('click', async () => {
+      const pausing = pauseBtn.dataset.paused !== '1';
+      busy(pauseBtn, true, pausing ? 'Pausing…' : 'Resuming…');
+      try { await api(`/downloads/${pausing ? 'pause' : 'resume'}`, { method: 'POST' }); } catch (err) { toast('Couldn\'t change downloads', err.message, 'err'); }
+      busy(pauseBtn, false, pausing ? 'Resume all' : 'Pause all');
+      pauseBtn.dataset.paused = pausing ? '1' : '0';
+    });
+    const sec = card('Downloads', pauseBtn, downBody, h('a', { class: 'lbl', href: '#/downloads', style: 'display:block;margin-top:12px;color:var(--cyan)', text: 'All downloads →' }));
+    sec.classList.add(playingBody ? 's5' : 's12');
+    grid.append(sec);
+  }
+
+  // My list (everyone)
+  let listBody;
+  if (c.radarr || c.sonarr) {
+    listBody = h('div', { class: 'divided' });
+    const sec = card('My list', h('a', { class: 'lbl', href: '#/list', style: 'color:var(--cyan)', text: 'Open my list →' }), listBody);
+    sec.classList.add(admin ? 's7' : 's12');
+    grid.append(sec);
+  }
+
+  // Waiting for OK (admin)
+  let waitBody;
+  if (admin && (c.radarr || c.sonarr)) {
+    waitBody = h('div', { class: 'divided' });
+    const sec = card('Waiting for your OK', h('a', { class: 'lbl', href: '#/requests', style: 'color:var(--cyan)', text: 'All requests →' }), waitBody);
+    sec.classList.add('s5');
+    grid.append(sec);
+  }
+
+  // Recently added (everyone, if a media server is connected)
+  let recentBody;
+  if (c.plex || c.jellyfin) {
+    recentBody = h('div', { class: 'shelf' });
+    const sec = card('Recently added', null, recentBody);
+    sec.classList.add('s12');
+    grid.append(sec);
+  }
+
+  // Coming up
+  let calBody;
+  if (c.radarr || c.sonarr) {
+    calBody = h('div', { class: 'divided' });
+    const sec = card('Coming up', h('span', { class: 'lbl', text: 'Next 7 days' }), calBody);
+    sec.classList.add(c.audiobookshelf ? 's5' : 's12');
+    grid.append(sec);
+  }
+
+  // Books: this person's own listening (everyone)
+  let booksBody;
+  if (c.audiobookshelf) {
+    booksBody = h('div');
+    const sec = card('Continue listening', h('a', { class: 'lbl', href: '#/books', style: 'color:var(--cyan)', text: 'All books →' }), booksBody);
+    sec.id = 'books';
+    sec.classList.add(c.radarr || c.sonarr ? 's7' : 's12');
+    grid.append(sec);
+  }
+
+  // Services (admin)
+  let svcBody;
+  if (admin) {
+    svcBody = h('div', { class: 'tiles', style: 'margin:0;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))' });
+    const sec = card('Services', h('a', { class: 'lbl', href: '#/settings/services', style: 'color:var(--cyan)', text: 'Manage →' }), svcBody);
+    sec.classList.add('s12');
+    grid.append(sec);
+  }
+
+  /* --- loaders --- */
+  if (admin) {
+    every(3000, async () => {
+      let l;
+      try { l = await api('/live'); } catch { return; }
+      if (tReq) {
+        tReq.big.textContent = l.pending;
+        tReq.sub.textContent = l.pending ? 'waiting on you' : 'nothing waiting';
+        tReq.sub.className = `sub${l.pending ? ' amber' : ''}`;
+      }
+      if (playingBody && l.playing) paintPlaying(playingBody, l.playing, tStream);
+      if (downBody && l.downloads) paintDownloadsMini(downBody, l.downloads, tDown, pauseBtn);
+    });
+    every(30000, async () => {
+      let hlt;
+      try { hlt = await api('/health'); } catch { return; }
+      const down = hlt.services.filter((x) => !x.up);
+      tSvc.big.replaceChildren(String(hlt.up), h('small', { text: ` / ${hlt.total} up` }));
+      tSvc.sub.textContent = down.length ? `${down.map((x) => x.name).join(', ')} down` : 'all answering';
+      tSvc.sub.className = `sub${down.length ? ' amber' : ''}`;
+      clear(heroTitle, ...(down.length
+        ? [`${down.length} signal${down.length === 1 ? '' : 's'} `, h('span', { style: 'color:var(--red);text-shadow:0 0 22px rgba(255,84,112,.5)', text: 'down.' })]
+        : ['All signals ', h('span', { class: 'glow', text: 'green.' })]));
+      clear(svcBody, hlt.services.map((x) => h('a', { class: 'card tile', href: `#/settings/services?open=${x.id}`, style: 'padding:14px 16px' },
+        h('div', { class: 'row' }, h('span', { class: `dot${x.up ? '' : ' down'}` }), h('b', { style: 'color:var(--white)', text: x.name })),
+        h('div', { class: 'sub', style: 'margin-top:4px', text: x.up ? `${x.ms} ms` : x.error }))));
+    });
+  }
+  if (listBody) {
+    every(5000, async () => {
+      let d;
+      try { d = await api('/list'); } catch (err) { clear(listBody, h('p', { class: 'err-line', text: err.message })); return; }
+      watchReady(d.items);
+      if (!d.items.length) {
+        clear(listBody, h('div', { class: 'empty' }, h('b', { text: 'Nothing on your list yet' }), 'Add a movie or show and watch it come in here.', h('div', { style: 'margin-top:14px' }, h('a', { class: 'btn primary', href: '#/list', text: 'Find something' }))));
+        return;
+      }
+      clear(listBody, d.items.slice(0, admin ? 4 : 6).map((it) => {
+        const color = STATE_COLOR[it.progress.state] || 'var(--cyan)';
+        return h('div', { class: 'li' }, poster(it.poster, it.title),
+          h('div', { class: 'grow' },
+            h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: it.title }), h('span', { class: 'mono', style: `color:${color};font-size:12px;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap`, text: it.progress.label })),
+            h('div', { style: 'margin:8px 0 6px' }, bar(it.progress.pct, color)),
+            h('div', { class: 'meta', text: it.progress.why })));
+      }));
+    });
+  }
+  if (waitBody) {
+    every(5000, async () => {
+      let d;
+      try { d = await api('/requests'); } catch (err) { clear(waitBody, h('p', { class: 'err-line', text: err.message })); return; }
+      const pending = d.items.filter((x) => x.status === 'pending');
+      if (!pending.length) { clear(waitBody, h('div', { class: 'empty' }, h('b', { text: 'All caught up' }), 'New requests from your people show up here.')); return; }
+      clear(waitBody, pending.slice(0, 4).map((it) => pendingRow(it, () => {})));
+    });
+  }
+  if (recentBody) {
+    api('/recent').then((d) => {
+      if (d.error) return clear(recentBody, h('p', { class: 'err-line', text: d.error }));
+      if (!d.items || !d.items.length) return clear(recentBody, h('p', { class: 'muted', text: 'Nothing new yet.' }));
+      clear(recentBody, d.items.slice(0, 7).map((it) => h('div', null, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
+    }).catch(() => {});
+  }
+  if (calBody) {
+    api('/calendar').then((d) => {
+      if (d.error) return clear(calBody, h('p', { class: 'err-line', text: d.error }));
+      if (!d.items || !d.items.length) return clear(calBody, h('p', { class: 'muted', text: 'Nothing airing or releasing in the next week.' }));
+      clear(calBody, d.items.slice(0, 6).map((it) => h('div', { class: 'li', style: 'padding:10px 0' },
+        h('div', { class: 'mono', style: 'width:92px;flex:none;color:var(--cyan);font-size:13px', text: whenDay(it.at) }),
+        h('div', { class: 'grow' }, h('b', { class: 'ellipsis', style: 'display:block', text: it.title }), h('div', { class: 'meta', text: `${it.detail}${it.type === 'episode' ? ` · ${whenTime(it.at)}` : ''}` })),
+        it.hasFile ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Ready' }) : null)));
+    }).catch(() => {});
+  }
+  if (booksBody) {
+    (async () => {
+      let d;
+      try { d = await api('/continue'); } catch { return; }
+      const l = d.listening || {};
+      if (l.error) return clear(booksBody, h('p', { class: 'err-line', text: l.error }));
+      if (tBooks) { tBooks.big.textContent = (l.items || []).length; tBooks.sub.textContent = 'books in progress (yours)'; }
+      if ((l.items || []).length) {
+        clear(booksBody, h('div', { class: 'divided' }, l.items.slice(0, 4).map((b) => h('a', { class: 'li', href: `#/book/${b.id}`, style: 'color:inherit' },
+          poster(b.cover, b.title, 'book'),
+          h('div', { class: 'grow' }, h('b', { class: 'ellipsis', style: 'display:block', text: b.title }),
+            h('div', { class: 'meta', text: [b.author, `${hoursMin(b.left)} left`].filter(Boolean).join(' · ') }),
+            h('div', { style: 'margin-top:8px' }, bar(b.pct, 'var(--amber)'))),
+          h('span', { class: 'mono', style: 'color:var(--amber)', text: `${b.pct}%` })))));
+        return;
+      }
+      let r;
+      try { r = await api('/books/list?limit=4'); } catch (err) { return clear(booksBody, h('p', { class: 'err-line', text: err.message })); }
+      if (!r.items.length) return clear(booksBody, h('p', { class: 'muted', text: 'No books yet.' }));
+      clear(booksBody, h('p', { class: 'muted', style: 'margin-bottom:10px', text: 'Nothing in progress. Newest in the library:' }),
+        h('div', { class: 'divided' }, r.items.map((b) => h('a', { class: 'li', href: `#/book/${b.id}`, style: 'color:inherit' }, poster(b.cover, b.title, 'book'),
+          h('div', { class: 'grow' }, h('b', { class: 'ellipsis', style: 'display:block', text: b.title }), h('div', { class: 'meta', text: [b.author, b.durationSec ? hoursMin(b.durationSec) : ''].filter(Boolean).join(' · ') }))))));
+    })();
+  }
+}
+
+function paintPlaying(body, p, t) {
+  if (p.error) return clear(body, h('p', { class: 'err-line', text: p.error }));
+  const ss = p.sessions || [];
+  const sum = document.getElementById('playing-sum');
+  const tc = ss.filter((s) => s.method === 'Transcoding').length;
+  if (sum) sum.textContent = ss.length ? `${ss.length} stream${ss.length === 1 ? '' : 's'}${tc ? ` · ${tc} transcode` : ''}` : '';
+  if (t) {
+    t.big.textContent = ss.length;
+    const n = (srv) => ss.filter((s) => s.server === srv).length;
+    t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') : 'nobody watching';
+  }
+  if (!ss.length) return clear(body, h('div', { class: 'empty' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex and Jellyfin show up here.'));
+  clear(body, ss.map((s) => h('div', { class: 'li' }, poster(s.poster, s.title),
+    h('div', { class: 'grow' },
+      h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: s.title }), h('span', { class: 'tag', style: `color:${s.server === 'plex' ? 'var(--amber)' : s.server === 'signalbox' ? 'var(--cyan)' : 'var(--violet)'}`, text: s.server === 'plex' ? 'Plex' : s.server === 'signalbox' ? 'SignalBox' : 'Jellyfin' })),
+      h('div', { class: 'meta', text: [s.detail, s.user, s.device, [s.quality, s.method].filter(Boolean).join(' ')].filter(Boolean).join(' · ') }),
+      h('div', { style: 'margin-top:8px' }, bar(s.durationMs ? (s.positionMs / s.durationMs) * 100 : 0, s.state === 'paused' ? 'var(--muted)' : 'var(--cyan)'))))));
+}
+
+function paintDownloadsMini(body, d, t, pauseBtn) {
+  if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+  const [n, u] = fmtSpeed(d.speedBps);
+  const paused = d.clients.length > 0 && d.clients.every((c) => c.paused);
+  if (pauseBtn && !pauseBtn.disabled) { pauseBtn.dataset.paused = paused ? '1' : '0'; pauseBtn.textContent = paused ? 'Resume all' : 'Pause all'; }
+  if (t) {
+    t.big.replaceChildren(paused ? 'Paused' : n, paused ? '' : h('small', { text: ` ${u}` }));
+    t.sub.textContent = `${d.items.length} in queue · ${d.clients.map((c) => c.name).join(' + ')}`;
+  }
+  const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }));
+  if (!d.items.length) return clear(body, errs, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
+  clear(body, errs, d.items.slice(0, 5).map((it) => h('div', { style: 'padding:11px 0' },
+    h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'NZB' : 'TOR' }),
+      h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
+      h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),
+    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')))));
+}
+
+/* Tell people when something on their list becomes ready */
+function watchReady(items) {
+  const first = S.lastStates.size === 0;
+  for (const it of items) {
+    const prev = S.lastStates.get(it.id);
+    if (!first && prev && prev !== 'ready' && it.progress.state === 'ready') toast(`${it.title} is ready`, 'Enjoy the show.');
+    S.lastStates.set(it.id, it.progress.state);
+  }
+}
+
+/* ================= My list ================= */
+
+function listItem(it, { onRemove, showWho } = {}) {
+  const p = it.progress;
+  const color = STATE_COLOR[p.state] || 'var(--cyan)';
+  const acts = h('div', { class: 'acts' });
+  if (onRemove) {
+    const rm = h('button', { class: 'btn small ghost', type: 'button', text: 'Remove' });
+    rm.addEventListener('click', async () => {
+      busy(rm, true, 'Removing…');
+      try { await api(`/list/${it.id}/remove`, { method: 'POST' }); onRemove(); } catch (err) { toast('Couldn\'t remove it', err.message, 'err'); busy(rm, false); }
+    });
+    acts.append(rm);
+  }
+  return h('article', { class: `mi ${p.state}` }, poster(it.poster, it.title),
+    h('div', { class: 'grow' },
+      h('div', { class: 'top-line' },
+        h('h3', { class: 'ellipsis' }, it.title, it.year ? h('span', { class: 'muted', style: 'font-weight:400', text: ` · ${it.year}` }) : null),
+        h('span', { class: 'state', style: `color:${color}`, text: p.label })),
+      bar(p.pct, color, true),
+      h('p', { class: 'why', text: p.why }),
+      showWho && it.who ? h('div', { class: 'row', style: 'margin-top:8px;font-size:13px' }, avatar(it.who.name, it.who.color, 22), h('span', { class: 'muted', text: `${it.who.name} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ago(it.createdAt)}` })) : null,
+      acts.childElementCount ? acts : null));
+}
+
+function renderList() {
+  document.title = 'My list · SignalBox';
+  const c = S.connected;
+  const main = shell('/list',
+    h('div', { class: 'title-row' }, h('h1', { text: 'My list' }), h('span', { class: 'lbl', text: 'Updates live' })));
+
+  if (!c.radarr && !c.sonarr) {
+    add(main, h('section', { class: 'card empty' }, h('b', { text: 'Requests aren\'t set up yet' }),
+      S.me.role === 'admin' ? h('span', null, 'Connect Radarr or Sonarr in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.') : 'Ask your admin to connect Radarr and Sonarr.'));
+    return;
+  }
+
+  // Search
+  let type = 'all';
+  const input = h('input', { class: 'input', type: 'search', id: 'find', placeholder: 'Find a movie or show to add', 'aria-label': 'Find a movie or show', autocomplete: 'off' });
+  const segBtns = [['all', 'All'], ['movie', 'Movies'], ['show', 'Shows']].filter(([k]) => k === 'all' || (k === 'movie' ? c.radarr : c.sonarr))
+    .map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === type ? 'true' : 'false', text: label, onclick: (e) => { type = k; segBtns.forEach((b) => b.setAttribute('aria-pressed', b === e.currentTarget ? 'true' : 'false')); find(); } }));
+  const results = h('div');
+  const searchCard = h('section', { class: 'card', style: 'margin-bottom:24px' },
+    h('form', { class: 'searchbar', role: 'search', onsubmit: (e) => { e.preventDefault(); find(); } }, input, segBtns.length > 2 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Type' }, segBtns) : null, h('button', { class: 'btn primary', type: 'submit', text: 'Search' })),
+    results);
+  const listBox = h('div', { class: 'mylist' });
+  add(main, searchCard, listBox);
+
+  let mineIds = new Set();
+  let seq = 0;
+  let debounce;
+  input.addEventListener('input', () => { clearTimeout(debounce); debounce = setTimeout(find, 450); });
+
+  async function find() {
+    const term = input.value.trim();
+    if (term.length < 2) { clear(results); return; }
+    const my = ++seq;
+    clear(results, h('p', { class: 'muted', style: 'margin-top:16px' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Searching…'));
+    let d;
+    try { d = await api(`/search?term=${encodeURIComponent(term)}&type=${type}`); } catch (err) { if (my === seq) clear(results, h('p', { class: 'err-line', style: 'margin-top:16px', text: err.message })); return; }
+    if (my !== seq) return;
+    const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-top:12px', text: e }));
+    if (!d.results.length) return clear(results, errs, h('p', { class: 'muted', style: 'margin-top:16px', text: `Nothing found for “${term}”.` }));
+    clear(results, errs, h('div', { class: 'results' }, d.results.map((r) => {
+      const key = `${r.type}:${r.extId}`;
+      const btn = h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
+      if (mineIds.has(key)) { btn.disabled = true; btn.textContent = 'On your list'; }
+      btn.addEventListener('click', async () => {
+        busy(btn, true, 'Adding…');
+        try {
+          const out = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId } });
+          const st = out.request.status;
+          toast(out.already ? `${r.title} is already on your list` : `Added ${r.title}`, st === 'pending' ? 'Waiting for the admin\'s OK. You\'ll see it start here.' : st === 'approved' ? 'It\'s on its way. Watch the progress below.' : '');
+          busy(btn, false, 'On your list');
+          btn.disabled = true;
+          mineIds.add(key);
+          loadList();
+        } catch (err) {
+          toast('Couldn\'t add it', err.message, 'err');
+          busy(btn, false, 'Add to my list');
+        }
+      });
+      return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'),
+        h('div', null, h('div', { class: 't', text: r.title }), h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : `Show${r.seasons ? ` · ${r.seasons} season${r.seasons === 1 ? '' : 's'}` : ''}`].filter(Boolean).join(' · ') }),
+          r.libraryId ? h('div', { class: 'd', style: 'color:var(--green)', text: r.type === 'movie' && r.hasFile ? 'In the library' : 'Already being tracked' }) : null),
+        btn);
+    })));
+  }
+
+  async function loadList() {
+    let d;
+    try { d = await api('/list'); } catch (err) { clear(listBox, h('p', { class: 'err-line', text: err.message })); return; }
+    watchReady(d.items);
+    mineIds = new Set(d.items.map((x) => `${x.type}:${x.extId}`));
+    if (!d.items.length) {
+      clear(listBox, h('div', { class: 'card empty' }, h('b', { text: 'Your list is empty' }), 'Search above for a movie or show. You\'ll see its progress here, and why if it\'s not moving yet.'));
+      return;
+    }
+    clear(listBox, d.items.map((it) => listItem(it, { onRemove: loadList })));
+  }
+  every(4000, loadList);
+  if (matchMedia('(min-width: 641px)').matches) input.focus();
+}
+
+/* ================= Requests (admin) ================= */
+
+function pendingRow(it, after) {
+  const out = h('div');
+  const approve = h('button', { class: 'btn small good', type: 'button', text: 'Approve' });
+  const deny = h('button', { class: 'btn small warn', type: 'button', text: 'Deny' });
+  const note = h('input', { class: 'input', placeholder: 'Reason (optional, they\'ll see it)', 'aria-label': 'Reason for denying', maxlength: 200, style: 'min-height:34px' });
+  const confirmDeny = h('button', { class: 'btn small warn', type: 'button', text: 'Deny it' });
+  const denyRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, note, confirmDeny);
+  approve.addEventListener('click', async () => {
+    busy(approve, true, 'Approving…');
+    try { await api(`/requests/${it.id}/approve`, { method: 'POST' }); toast(`Approved ${it.title}`, 'Sent to ' + (it.type === 'movie' ? 'Radarr' : 'Sonarr')); after(); } catch (err) { msg(out, err.message); busy(approve, false); }
+  });
+  deny.addEventListener('click', () => { denyRow.hidden = !denyRow.hidden; if (!denyRow.hidden) note.focus(); });
+  confirmDeny.addEventListener('click', async () => {
+    busy(confirmDeny, true, 'Denying…');
+    try { await api(`/requests/${it.id}/deny`, { method: 'POST', body: { note: note.value } }); after(); } catch (err) { msg(out, err.message); busy(confirmDeny, false); }
+  });
+  return h('div', { class: 'li', style: 'align-items:flex-start' }, poster(it.poster, it.title),
+    h('div', { class: 'grow' },
+      h('b', { style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
+      h('div', { class: 'row', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ago(it.createdAt)}` })),
+      it.error ? h('p', { class: 'err-line', style: 'margin-bottom:8px', text: `Last try: ${it.error}` }) : null,
+      h('div', { class: 'btns' }, approve, deny), denyRow, out));
+}
+
+function renderRequests() {
+  document.title = 'Requests · SignalBox';
+  const pendingBox = h('div', { class: 'divided' });
+  const allBox = h('div', { class: 'mylist' });
+  const main = shell('/requests',
+    h('div', { class: 'title-row' }, h('h1', { text: 'Requests' }), h('a', { class: 'btn', href: '#/settings/requests', text: 'Approval rules' })),
+    h('section', { class: 'card', style: 'margin-bottom:24px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Waiting for your OK' })), pendingBox),
+    h('h2', { style: 'margin:0 0 14px', text: 'Everyone\'s lists' }), allBox);
+  void main;
+  async function load() {
+    let d;
+    try { d = await api('/requests'); } catch (err) { clear(allBox, h('p', { class: 'err-line', text: err.message })); return; }
+    const pending = d.items.filter((x) => x.status === 'pending');
+    clear(pendingBox, pending.length ? pending.map((it) => pendingRow(it, load)) : h('div', { class: 'empty' }, h('b', { text: 'All caught up' }), 'When someone adds something that needs your OK, it shows up here.'));
+    const rest = d.items.filter((x) => x.status !== 'pending');
+    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), 'Lists from everyone show up here with live progress.'));
+  }
+  every(5000, load);
+}
+
+/* ================= Downloads (admin) ================= */
+
+function renderDownloads() {
+  document.title = 'Downloads · SignalBox';
+  const clients = h('div', { class: 'row wrap' });
+  const pause = h('button', { class: 'btn', type: 'button', text: 'Pause all' });
+  const resume = h('button', { class: 'btn', type: 'button', text: 'Resume all' });
+  const list = h('div', { class: 'divided' });
+  const main = shell('/downloads',
+    h('div', { class: 'title-row' }, h('h1', { text: 'Downloads' }), h('div', { class: 'btns' }, pause, resume)),
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, clients), list));
+  void main;
+  for (const [btn, action] of [[pause, 'pause'], [resume, 'resume']]) {
+    btn.addEventListener('click', async () => {
+      busy(btn, true);
+      try { const r = await api(`/downloads/${action}`, { method: 'POST' }); (r.errors || []).forEach((e) => toast('One client didn\'t answer', e, 'err')); } catch (err) { toast('Couldn\'t change downloads', err.message, 'err'); }
+      busy(btn, false);
+    });
+  }
+  every(2000, async () => {
+    let d;
+    try { d = await api('/downloads'); } catch (err) { clear(list, h('p', { class: 'err-line', text: err.message })); return; }
+    if (!d.configured) {
+      clear(clients);
+      clear(list, h('div', { class: 'empty' }, h('b', { text: 'No download clients connected' }), h('a', { href: '#/settings/services', text: 'Connect SABnzbd or qBittorrent' })));
+      return;
+    }
+    clear(clients, d.clients.map((cl) => {
+      const [n, u] = fmtSpeed(cl.speedBps);
+      return h('span', { class: 'pill' }, h('span', { class: `dot${cl.paused ? ' off' : ''}` }), `${cl.name} · ${cl.paused ? 'paused' : `${n} ${u}`} · ${cl.count}`);
+    }), (d.errors || []).map((e) => h('span', { class: 'err-line', text: e })));
+    if (!d.items.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
+    clear(list, d.items.map((it) => h('div', { style: 'padding:14px 0' },
+      h('div', { class: 'row' },
+        h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent' }),
+        h('span', { class: 'grow ellipsis', style: 'color:var(--bright)', text: it.name }),
+        h('span', { class: 'mono', style: 'color:var(--muted);font-size:13px;white-space:nowrap', text: `${Math.round(it.percent)}% · ${fmtBytes(it.leftBytes)} left${it.secondsLeft != null && it.state === 'downloading' ? ` · ${fmtLeft(it.secondsLeft)}` : ''}` })),
+      h('div', { class: 'row', style: 'margin-top:8px' }, h('div', { class: 'grow' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')),
+        h('span', { class: 'mono', style: 'font-size:12px;width:110px;text-align:right;color:var(--muted);text-transform:uppercase;letter-spacing:.1em', text: it.state })))));
+  });
+}
+
+/* ================= Settings ================= */
+
+const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)' };
+
+function renderSettings(tab, q = new URLSearchParams()) {
+  const admin = S.me.role === 'admin';
+  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['tvs', 'TVs'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
+  if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
+  document.title = `${tabs.find(([k]) => k === tab)[1]} · Settings · SignalBox`;
+  const body = h('div');
+  const href = (k) => (admin ? `#/settings/${k}` : `#/${k}`);
+  const main = shell(admin ? '/settings/services' : '/account',
+    h('div', { class: 'title-row' }, h('h1', { text: admin ? 'Settings' : 'Account' }), h('span', { class: 'lbl', text: `SignalBox v${S.version}` })),
+    h('div', { class: 'settings' },
+      h('nav', { class: 'side', 'aria-label': 'Settings' }, tabs.map(([k, label]) => h('a', { href: href(k), class: k === tab ? 'on' : '', 'aria-current': k === tab ? 'page' : null, text: label }))),
+      body));
+  void main;
+  if (tab === 'services') return settingsServices(body, q);
+  if (tab === 'people') return settingsPeople(body);
+  if (tab === 'requests') return settingsRequests(body);
+  if (tab === 'playback') return settingsPlayback(body);
+  if (tab === 'tvs') return settingsTvs(body, q);
+  return settingsAccount(body);
+}
+
+async function settingsServices(body, q) {
+  let d;
+  try { d = await api('/settings/services'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+  const welcome = q.get('welcome') === '1';
+  const intro = welcome
+    ? h('section', { class: 'card', style: 'margin-bottom:20px;border-color:rgba(0,229,255,.4)' }, h('h2', { text: `You're in, ${S.me.displayName}.` }),
+      h('p', { class: 'muted', style: 'margin-top:8px', text: 'Connect your services below. Each one is tested before it\'s saved. Radarr and Sonarr are the ones that make requests work; the rest light up the dashboard.' }))
+    : null;
+  const cats = [...new Set(d.services.map((s) => s.category))];
+  clear(body, intro, cats.map((cat) => [
+    h('h2', { class: 'lbl cat', text: cat }),
+    h('div', { class: 'stack' }, d.services.filter((s) => s.category === cat).map((s) => serviceCard(s, q.get('open') === s.id || (welcome && !s.connected && s.id === 'radarr')))),
+  ]));
+}
+
+function serviceCard(s, open) {
+  const status = h('span', { class: 'pill' });
+  const paint = () => clear(status, h('span', { class: `dot${s.connected ? '' : ' off'}` }), s.connected ? `Connected${s.version ? ` · v${String(s.version).replace(/^v/, '')}` : ''}` : 'Not connected');
+  paint();
+  const out = h('div');
+  const url = h('input', { class: 'input', value: s.url || '', placeholder: `http://192.168.1.20:${s.port}`, autocomplete: 'off', spellcheck: false, 'aria-label': `${s.name} address` });
+  const fields = [h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Address' }), url, h('p', { class: 'hint', text: `Usually port ${s.port}. Use the address SignalBox can reach, like the LAN IP.` }))];
+  let user, secret;
+  if (s.auth === 'login') {
+    user = h('input', { class: 'input', value: s.username || '', autocomplete: 'off', 'aria-label': `${s.name} username` });
+    secret = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: s.hasSecret ? '•••••••• saved' : '', 'aria-label': `${s.name} password` });
+    fields.push(h('div', { class: 'form-grid' }, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), secret)));
+  } else {
+    secret = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: s.hasSecret ? '•••••••• saved (leave blank to keep)' : '', 'aria-label': `${s.name} ${s.keyLabel}`, spellcheck: false });
+    fields.push(h('label', { class: 'f' }, h('span', { class: 'lbl', text: s.keyLabel }), secret));
+  }
+  fields.push(h('p', { class: 'hint', text: `Where to find it: ${s.where}` }));
+  const form = () => (s.auth === 'login' ? { url: url.value, username: user.value, password: secret.value } : { url: url.value, key: secret.value });
+  const testBtn = h('button', { class: 'btn', type: 'button', text: 'Test' });
+  const saveBtn = h('button', { class: 'btn primary', type: 'submit', text: s.connected ? 'Save changes' : 'Test and save' });
+  const removeBtn = h('button', { class: 'btn warn ghost', type: 'button', text: 'Disconnect', hidden: !s.connected });
+  testBtn.addEventListener('click', async () => {
+    busy(testBtn, true, 'Testing…');
+    try { const r = await api(`/settings/services/${s.id}/test`, { method: 'POST', body: form() }); msg(out, `It answered in ${r.ms} ms${r.version ? ` · ${s.name} ${r.version}` : ''}${r.as ? ` · signed in as ${r.as}` : ''}.`, 'ok'); } catch (err) { msg(out, err.message); }
+    busy(testBtn, false);
+  });
+  const f = h('form', { class: 'body', novalidate: true }, fields, out, h('div', { class: 'btns' }, saveBtn, testBtn, removeBtn));
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(saveBtn, true, 'Testing…');
+    try {
+      const r = await api(`/settings/services/${s.id}/save`, { method: 'POST', body: form() });
+      Object.assign(s, { connected: true, version: r.version || '', hasSecret: true, url: url.value });
+      secret.value = '';
+      secret.placeholder = '•••••••• saved (leave blank to keep)';
+      paint();
+      removeBtn.hidden = false;
+      msg(out, `Connected${r.version ? ` to ${s.name} ${r.version}` : ''}.`, 'ok');
+      const me = await api('/me'); S.connected = me.connected;
+      busy(saveBtn, false, 'Save changes');
+    } catch (err) { msg(out, err.message); busy(saveBtn, false); }
+  });
+  removeBtn.addEventListener('click', async () => {
+    if (removeBtn.dataset.sure !== '1') { removeBtn.dataset.sure = '1'; removeBtn.textContent = 'Click again to disconnect'; return; }
+    busy(removeBtn, true);
+    try {
+      await api(`/settings/services/${s.id}/remove`, { method: 'POST' });
+      Object.assign(s, { connected: false, version: '', hasSecret: false });
+      paint(); secret.value = ''; secret.placeholder = ''; removeBtn.hidden = true; removeBtn.dataset.sure = '';
+      msg(out, `${s.name} disconnected. Its key was deleted from SignalBox.`, 'ok');
+      const me = await api('/me'); S.connected = me.connected;
+    } catch (err) { msg(out, err.message); }
+    busy(removeBtn, false, 'Disconnect');
+  });
+  const det = h('details', { class: 'svc', open: !!open },
+    h('summary', null,
+      h('span', { class: 'mono-logo', style: `background:${MONO_COLOR[s.category] || 'var(--cyan)'}`, 'aria-hidden': 'true', text: s.name.slice(0, 2) }),
+      h('span', { class: 'grow' }, h('b', { style: 'color:var(--white);display:block', text: s.name }), h('span', { class: 'muted', style: 'font-size:13px', text: s.does })),
+      status),
+    f);
+  return det;
+}
+
+async function settingsPeople(body) {
+  const listBox = h('div', { class: 'divided' });
+  const out = h('div');
+  const name = h('input', { class: 'input', placeholder: 'Mom', autocomplete: 'off' });
+  const user = h('input', { class: 'input', placeholder: 'mom', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
+  const pw = h('input', { class: 'input', type: 'text', autocomplete: 'off', spellcheck: false });
+  const role = h('select', { class: 'input' }, h('option', { value: 'member', text: 'Member' }), h('option', { value: 'admin', text: 'Admin' }));
+  const auto = h('input', { type: 'checkbox' });
+  const gen = h('button', { class: 'btn small', type: 'button', text: 'Make one up' });
+  gen.addEventListener('click', () => {
+    const words = ['amber', 'signal', 'harbor', 'pixel', 'cedar', 'comet', 'river', 'maple', 'orbit', 'tango', 'velvet', 'lantern'];
+    const r = new Uint32Array(4); crypto.getRandomValues(r);
+    pw.value = `${words[r[0] % words.length]}-${words[r[1] % words.length]}-${words[r[2] % words.length]}-${10 + (r[3] % 90)}`;
+  });
+  const addBtn = h('button', { class: 'btn primary', type: 'submit', text: 'Add person' });
+  const form = h('form', { class: 'stack' },
+    h('div', { class: 'form-grid' },
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Name' }), name),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), h('div', { class: 'row' }, pw, gen), h('p', { class: 'hint', text: 'At least 10 characters. Give it to them; they can change it under Account.' })),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Role' }), role, h('p', { class: 'hint', text: 'Members request and track their own list. Only admins approve, see downloads and change settings.' }))),
+    h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve their requests automatically' }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Skip your OK for this person.' })), auto),
+    out, h('div', { class: 'btns' }, addBtn));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(addBtn, true, 'Adding…');
+    try {
+      const r = await api('/people', { method: 'POST', body: { displayName: name.value, username: user.value.trim(), password: pw.value, role: role.value, autoApprove: auto.checked } });
+      msg(out, `Added ${r.person.displayName}. They sign in as “${r.person.username}”.`, 'ok');
+      form.reset(); load();
+    } catch (err) { msg(out, err.message); }
+    busy(addBtn, false, 'Add person');
+  });
+  clear(body,
+    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'People' }), h('span', { class: 'lbl', text: 'Everyone has their own list' })), listBox),
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Add someone' })), form));
+
+  async function load() {
+    let d;
+    try { d = await api('/people'); } catch (err) { return clear(listBox, h('p', { class: 'err-line', text: err.message })); }
+    clear(listBox, d.people.map((p) => personRow(p, load)));
+  }
+  load();
+}
+
+function personRow(p, reload) {
+  const self = p.id === S.me.id;
+  const out = h('div');
+  const auto = h('input', { type: 'checkbox', checked: p.autoApprove || p.role === 'admin', disabled: p.role === 'admin', 'aria-label': `Approve ${p.displayName}'s requests automatically` });
+  auto.addEventListener('change', async () => {
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { autoApprove: auto.checked } }); toast(auto.checked ? `${p.displayName}'s requests go straight through now` : `${p.displayName}'s requests wait for your OK now`); } catch (err) { msg(out, err.message); auto.checked = !auto.checked; }
+  });
+  const role = h('select', { class: 'input', style: 'width:auto;min-height:34px', 'aria-label': `${p.displayName}'s role`, disabled: self },
+    h('option', { value: 'member', text: 'Member', selected: p.role === 'member' }), h('option', { value: 'admin', text: 'Admin', selected: p.role === 'admin' }));
+  role.addEventListener('change', async () => {
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { role: role.value } }); reload(); } catch (err) { msg(out, err.message); }
+  });
+  const newPw = h('input', { class: 'input', type: 'text', placeholder: 'New password', autocomplete: 'off', style: 'min-height:34px', 'aria-label': `New password for ${p.displayName}` });
+  const setPw = h('button', { class: 'btn small', type: 'button', text: 'Set' });
+  const pwRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, newPw, setPw);
+  setPw.addEventListener('click', async () => {
+    busy(setPw, true);
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { password: newPw.value } }); msg(out, `Password changed. ${self ? '' : `${p.displayName} was signed out everywhere.`}`, 'ok'); pwRow.hidden = true; newPw.value = ''; } catch (err) { msg(out, err.message); }
+    busy(setPw, false, 'Set');
+  });
+  const pwBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Reset password', onclick: () => { pwRow.hidden = !pwRow.hidden; if (!pwRow.hidden) newPw.focus(); } });
+  const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove', hidden: self });
+  rm.addEventListener('click', async () => {
+    if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
+    try { await api(`/people/${p.id}/remove`, { method: 'POST' }); reload(); } catch (err) { msg(out, err.message); }
+  });
+  return h('div', { class: 'li', style: 'align-items:flex-start;padding:16px 0' }, avatar(p.displayName, p.color, 38),
+    h('div', { class: 'grow' },
+      h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null),
+      h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
+      h('div', { class: 'btns', style: 'margin-top:10px' }, role, pwBtn, rm), pwRow, out));
+}
+
+async function settingsRequests(body) {
+  let d;
+  try { d = await api('/settings/requests'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+  const s = d.settings;
+  const out = h('div');
+  const auto = h('input', { type: 'checkbox', checked: !!s.memberAutoApprove });
+  const sel = (choices, current, label) => h('select', { class: 'input', 'aria-label': label }, choices.map(([v, t]) => h('option', { value: v, text: t, selected: String(v) === String(current) })));
+  const blocks = [];
+  const picks = {};
+  for (const kind of ['movie', 'show']) {
+    const o = d.options[kind];
+    const app = kind === 'movie' ? 'Radarr' : 'Sonarr';
+    if (!o) { blocks.push(h('section', { class: 'card', style: 'margin-top:20px' }, h('h2', { text: kind === 'movie' ? 'Movies' : 'Shows' }), h('p', { class: 'muted', style: 'margin-top:8px', text: `Connect ${app} to request ${kind === 'movie' ? 'movies' : 'shows'}.` }))); continue; }
+    if (o.error) { blocks.push(h('section', { class: 'card', style: 'margin-top:20px' }, h('h2', { text: kind === 'movie' ? 'Movies' : 'Shows' }), h('p', { class: 'err-line', style: 'margin-top:8px', text: o.error }))); continue; }
+    const prof = sel(o.profiles.map((p) => [p.id, p.name]), s[kind].qualityProfileId ?? (o.profiles[0] && o.profiles[0].id), `${app} quality profile`);
+    const folder = sel(o.folders.map((f) => [f.path, `${f.path} · ${fmtBytes(f.freeBytes)} free`]), s[kind].rootFolderPath ?? (o.folders[0] && o.folders[0].path), `${app} folder`);
+    picks[kind] = { prof, folder };
+    const fields = [h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Quality' }), prof), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Save to' }), folder)];
+    if (kind === 'show') {
+      const MON = { all: 'Every season', latestSeason: 'Just the latest season', firstSeason: 'Just the first season', future: 'Only new episodes from now on' };
+      picks.show.monitor = sel(d.monitorChoices.map((m) => [m, MON[m] || m]), s.show.monitor, 'Which episodes');
+      fields.push(h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Which episodes' }), picks.show.monitor));
+    }
+    blocks.push(h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: kind === 'movie' ? 'Movies → Radarr' : 'Shows → Sonarr' })), h('div', { class: 'form-grid' }, fields)));
+  }
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
+  const form = h('form', null,
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Approvals' })),
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve everyone\'s requests automatically' }),
+        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When off, members\' requests wait for an admin\'s OK (unless you turned on auto-approve for that person in People). Admins never need approval.' })), auto)),
+    blocks, h('div', { style: 'margin-top:20px' }, out, h('div', { class: 'btns', style: 'margin-top:10px' }, save)));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const b = { memberAutoApprove: auto.checked };
+    for (const kind of ['movie', 'show']) {
+      if (!picks[kind]) continue;
+      b[kind] = { qualityProfileId: Number(picks[kind].prof.value), rootFolderPath: picks[kind].folder.value };
+      if (kind === 'show') b.show.monitor = picks.show.monitor.value;
+    }
+    busy(save, true, 'Saving…');
+    try { await api('/settings/requests', { method: 'POST', body: b }); msg(out, 'Saved. New requests use these settings.', 'ok'); } catch (err) { msg(out, err.message); }
+    busy(save, false, 'Save');
+  });
+  clear(body, form);
+}
+
+function settingsAccount(body) {
+  const out = h('div');
+  const cur = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
+  const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true, minlength: 10 });
+  const pw2 = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', required: true });
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Change password' });
+  const form = h('form', { class: 'stack', style: 'max-width:420px' },
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Current password' }), cur),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'New password' }), pw, h('p', { class: 'hint', text: 'At least 10 characters. Your other devices get signed out.' })),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'New password again' }), pw2), out, save);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (pw.value !== pw2.value) return msg(out, 'The two new passwords don\'t match');
+    busy(save, true, 'Saving…');
+    try { await api('/me/password', { method: 'POST', body: { current: cur.value, password: pw.value } }); form.reset(); msg(out, 'Password changed. Other devices were signed out.', 'ok'); } catch (err) { msg(out, err.message); }
+    busy(save, false, 'Change password');
+  });
+  clear(body,
+    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'li' }, avatar(S.me.displayName, S.me.color, 46),
+      h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
+      h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form));
+}
+
+/* ================= Stage 2: shared bits ================= */
+
+const SVG = 'http://www.w3.org/2000/svg';
+const ICON = {
+  play: 'M8 5.5v13l11-6.5z', pause: 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z',
+  full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
+  vol: 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z',
+  mute: 'M4 9h4l5-4v14l-5-4H4zM16 9.4l1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1 2.1 2.1-1.4 1.4-2.1-2.1-2.1 2.1L16 14l2.1-2.1z',
+  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
+};
+function icon(name) {
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG, 'path');
+  p.setAttribute('d', ICON[name]);
+  s.append(p);
+  return s;
+}
+const clock = (sec) => {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+};
+const hoursMin = (sec) => { const m = Math.round((sec || 0) / 60); return m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`; };
+function setRange(r, pct, buffered) {
+  r.style.setProperty('--p', `${Math.max(0, Math.min(100, pct || 0))}%`);
+  if (buffered != null) r.style.setProperty('--b', `${Math.max(0, Math.min(100, buffered))}%`);
+}
+function saveProgress(key, pos, dur, keepalive = false, extra = {}) {
+  if (!S.me || !dur) return Promise.resolve();
+  return fetch('/api/progress', { method: 'POST', keepalive, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ key, pos, dur, ...extra }) }).catch(() => {});
+}
+S.cleanup = [];
+function onLeave(fn) { S.cleanup.push(fn); }
+
+function pcard(href, src, title, sub, opts = {}) {
+  const wrap = h('div', { class: 'pwrap' }, poster(src, title, `lg${opts.book ? ' book' : ''}`));
+  if (opts.pct > 0 && opts.pct < 100) wrap.append(h('div', { class: 'pbar' }, h('i', { style: `width:${opts.pct}%` })));
+  if (opts.done) wrap.append(h('span', { class: 'seen', 'aria-label': 'Finished', text: '✓' }));
+  return h('a', { class: 'pcard', href }, wrap, h('div', { class: 't', text: title }), sub ? h('div', { class: 'd', text: sub }) : null);
+}
+
+/* ================= Library ================= */
+
+function renderLibrary(q) {
+  document.title = 'Library · SignalBox';
+  const c = S.connected;
+  const tabs = [c.radarr ? ['movies', 'Movies'] : null, c.sonarr ? ['shows', 'Shows'] : null].filter(Boolean);
+  let tab = tabs.some(([k]) => k === q.get('tab')) ? q.get('tab') : (tabs[0] || [])[0];
+  const main = shell('/library', h('div', { class: 'title-row' }, h('h1', { text: 'Library' }), h('span', { class: 'lbl', id: 'lib-count' })));
+  if (!tabs.length) {
+    add(main, h('section', { class: 'card empty' }, h('b', { text: 'Nothing to show yet' }), S.me.role === 'admin' ? h('span', null, 'Connect Radarr or Sonarr in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.') : 'Ask your admin to connect Radarr and Sonarr.'));
+    return;
+  }
+  const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
+  const segBtns = tabs.map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === tab ? 'true' : 'false', text: label, onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); history.replaceState(null, '', `#/library?tab=${tab}`); load(true); } }));
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title' });
+  const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }));
+  const grid = h('div', { class: 'pgrid' });
+  const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
+  add(main, cw, h('div', { class: 'toolbar' }, tabs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies or shows' }, segBtns) : null, filter, sort), grid, more);
+  let offset = 0;
+  let seq = 0;
+  let deb;
+  filter.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => load(true), 300); });
+  sort.addEventListener('change', () => load(true));
+  more.addEventListener('click', () => load(false));
+  async function load(reset) {
+    const my = ++seq;
+    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
+    let d;
+    try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
+    if (my !== seq) return;
+    if (reset) clear(grid);
+    document.getElementById('lib-count').textContent = `${d.total} ${tab === 'movies' ? 'movie' : 'show'}${d.total === 1 ? '' : 's'}`;
+    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : `No ${tab} with files yet.` }));
+    add(grid, d.items.map((it) => (tab === 'movies'
+      ? pcard(`#/movie/${it.id}`, it.poster, it.title, it.year ? String(it.year) : '', { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })
+      : pcard(`#/show/${it.id}`, it.poster, it.title, `${it.episodes} episode${it.episodes === 1 ? '' : 's'}`))));
+    offset = d.offset + d.items.length;
+    more.hidden = offset >= d.total;
+  }
+  load(true);
+  paintContinue(cw);
+}
+
+async function paintContinue(section, onlyBooks = false) {
+  let d;
+  try { d = await api('/continue'); } catch { return; }
+  const list = section.querySelector('.row-scroll');
+  const items = onlyBooks ? (d.listening.items || []) : (d.watching.items || []);
+  if (!items.length) { section.hidden = true; return; }
+  section.hidden = false;
+  clear(list, items.map((it) => (onlyBooks
+    ? pcard(`#/book/${it.id}`, it.cover, it.title, `${it.pct}% · ${hoursMin(it.left)} left`, { pct: it.pct, book: true })
+    : pcard(`#/watch/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'episode' ? `${it.up ? 'Up next · ' : ''}${it.detail}` : `${hoursMin(it.left)} left`, { pct: it.pct }))));
+}
+
+function playNotice(play) {
+  if (!play || play.direct === 'yes') return null;
+  const browserSays = play.direct === 'maybe' && play.codecs.length ? document.createElement('video').canPlayType(`video/mp4; codecs="${play.codecs.join(',')}"`) : '';
+  if (play.direct === 'maybe' && browserSays) return null; // this browser says it can
+  const no = play.direct === 'no' || (play.direct === 'maybe' && play.codecs.length && !browserSays);
+  if (S.canConvert) {
+    return h('div', { class: 'notice' },
+      h('b', { text: no ? 'SignalBox converts this one while you watch' : 'This might need converting in some browsers' }),
+      h('span', { class: 'muted', text: no ? 'Your browser can\'t play the file as it is, so the server converts it on the fly. It starts a moment slower, and skipping far ahead takes a second.' : 'If your browser can\'t play it as it is, SignalBox converts it automatically.' }),
+      h('ul', null, play.reasons.map((r) => h('li', { text: r }))));
+  }
+  return h('div', { class: `notice${no ? ' no' : ''}` },
+    h('b', { text: no ? 'This browser can\'t play this file as it is' : 'This file might not play in every browser' }),
+    h('span', { class: 'muted', text: no ? 'Converting is turned off on this server. Play it in Jellyfin or Plex.' : 'Give it a try. If it doesn\'t play, Jellyfin or Plex will.' }),
+    h('ul', null, play.reasons.map((r) => h('li', { text: r }))));
+}
+const playChips = (f) => (f ? h('div', { class: 'chips' },
+  f.quality ? h('span', { class: 'chip', text: f.quality }) : null,
+  f.play.label ? h('span', { class: `chip ${f.play.direct === 'yes' ? 'ok' : f.play.direct}`, text: f.play.label }) : null,
+  f.subtitles ? h('span', { class: 'chip', text: `Subs: ${f.subtitles.split('/').slice(0, 3).join(', ')}` }) : null,
+  h('span', { class: 'chip', text: fmtBytes(f.size) })) : null);
+
+async function renderMovie(id) {
+  const main = shell('/library', h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  let m;
+  try { m = await api(`/library/movie/${id}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
+  document.title = `${m.title} · SignalBox`;
+  const p = m.progress;
+  const resume = p && !p.done && p.pos > 30;
+  const notice = m.file ? playNotice(m.file.play) : null;
+  const blocked = !!(notice && notice.classList.contains('no'));
+  clear(main,
+    m.fanart ? h('div', { class: 'backdrop', style: `background-image:url("${encodeURI(m.fanart)}")`, 'aria-hidden': 'true' }) : null,
+    h('a', { class: 'lbl', href: '#/library?tab=movies', style: 'display:inline-block;margin-bottom:18px;color:var(--cyan)', text: '← Library' }),
+    h('div', { class: 'detail' },
+      h('div', { class: 'poster-col' }, poster(m.poster, m.title, 'lg')),
+      h('div', null,
+        h('h1', { text: m.title }),
+        h('div', { class: 'meta-line' }, [m.year, m.runtime ? hoursMin(m.runtime * 60) : null, m.rating, m.genres.join(', ')].filter(Boolean).map((x) => h('span', { text: x }))),
+        playChips(m.file),
+        notice,
+        h('div', { class: 'btns' },
+          h('a', { class: `btn primary big${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null, text: resume ? `▶ Resume at ${clock(p.pos)}` : '▶ Play' }),
+          resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
+          p ? h('button', { class: 'btn big ghost', type: 'button', text: p.done ? 'Mark unwatched' : 'Mark watched', onclick: async () => { if (p.done) await api('/progress/clear', { method: 'POST', body: { key: `movie:${m.id}` } }); else await api('/progress', { method: 'POST', body: { key: `movie:${m.id}`, pos: (m.runtime || 1) * 60, dur: (m.runtime || 1) * 60 } }); renderMovie(id); } })
+            : h('button', { class: 'btn big ghost', type: 'button', text: 'Mark watched', onclick: async () => { await api('/progress', { method: 'POST', body: { key: `movie:${m.id}`, pos: (m.runtime || 1) * 60, dur: (m.runtime || 1) * 60 } }); renderMovie(id); } })),
+        p && !p.done && p.pos > 0 ? h('div', { style: 'max-width:420px;margin-top:16px' }, bar(p.pct), h('p', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null,
+        h('p', { class: 'overview', text: m.overview }))));
+}
+
+async function renderShow(id) {
+  const main = shell('/library', h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  let s;
+  try { s = await api(`/library/show/${id}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
+  document.title = `${s.title} · SignalBox`;
+  const next = s.episodes.find((e) => e.id === s.next);
+  let season = next ? next.season : s.seasons[0];
+  const list = h('div', { class: 'eps' });
+  const segBtns = s.seasons.map((n) => h('button', { type: 'button', 'aria-pressed': n === season ? 'true' : 'false', text: `Season ${n}`, onclick: () => { season = n; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', s.seasons[i] === n ? 'true' : 'false')); paint(); } }));
+  function paint() {
+    clear(list, s.episodes.filter((e) => e.season === season).map((e) => {
+      const p = e.progress;
+      const blocked = !S.canConvert && e.file && e.file.play.direct === 'no';
+      return h('div', { class: `ep${p && p.done ? ' done' : ''}` },
+        h('div', { class: 'n', text: p && p.done ? '✓' : String(e.number) }),
+        h('div', { style: 'min-width:0' },
+          h('b', { text: `${e.number}. ${e.title}` }),
+          h('div', { class: 'meta', style: 'font-size:13px;color:var(--muted)' }, [e.runtime ? `${e.runtime} min` : '', e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '', e.file ? e.file.play.label : ''].filter(Boolean).join(' · ')),
+          e.overview ? h('div', { class: 'ov', text: e.overview }) : null,
+          p && !p.done && p.pos > 0 ? bar(p.pct) : null,
+          blocked ? h('div', { class: 'err-line', style: 'font-size:13px;margin-top:4px', text: e.file.play.reasons[0] }) : null),
+        h('a', { class: `btn small${e.id === s.next ? ' primary' : ''}`, href: `#/watch/episode/${e.id}`, 'aria-label': `Play episode ${e.number}`, text: p && !p.done && p.pos > 30 ? 'Resume' : 'Play' }));
+    }));
+  }
+  clear(main,
+    s.fanart ? h('div', { class: 'backdrop', style: `background-image:url("${encodeURI(s.fanart)}")`, 'aria-hidden': 'true' }) : null,
+    h('a', { class: 'lbl', href: '#/library?tab=shows', style: 'display:inline-block;margin-bottom:18px;color:var(--cyan)', text: '← Library' }),
+    h('div', { class: 'detail' },
+      h('div', { class: 'poster-col' }, poster(s.poster, s.title, 'lg')),
+      h('div', null,
+        h('h1', { text: s.title }),
+        h('div', { class: 'meta-line' }, [s.year, s.network, s.rating, s.genres.join(', ')].filter(Boolean).map((x) => h('span', { text: x }))),
+        h('p', { class: 'overview', text: s.overview }),
+        next ? h('div', { class: 'btns', style: 'margin-bottom:26px' }, h('a', { class: 'btn primary big', href: `#/watch/episode/${next.id}`, text: `▶ ${next.progress && next.progress.pos > 30 && !next.progress.done ? 'Resume' : 'Play'} S${next.season} · E${next.number}` })) : null,
+        s.seasons.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Season', style: 'margin-bottom:8px;flex-wrap:wrap' }, segBtns) : h('h2', { class: 'lbl', style: 'margin-bottom:8px', text: `Season ${season}` }),
+        list)));
+  paint();
+}
+
+/* ================= Video player ================= */
+
+function browserCaps() {
+  const v = document.createElement('video');
+  const ok = (t) => (v.canPlayType(t) ? '1' : '0');
+  return { hevc: ok('video/mp4; codecs="hvc1.1.6.L120.90"'), ac3: ok('audio/mp4; codecs="ac-3"'), eac3: ok('audio/mp4; codecs="ec-3"') };
+}
+
+async function renderWatch(kind, id, q) {
+  stopAudio(true);
+  let info;
+  try { info = await api(`/library/${kind}/${id}`); } catch (err) { shell('/library', h('p', { class: 'err-line', text: err.message })); return; }
+  const isEp = kind === 'episode';
+  const title = isEp ? info.show : info.title;
+  const sub = isEp ? `S${info.season} · E${info.number} · ${info.title}` : (info.year ? String(info.year) : '');
+  document.title = `${title} · SignalBox`;
+  const backHref = isEp ? `#/show/${info.seriesId}` : `#/movie/${info.id}`;
+  const key = `${kind}:${info.id}`;
+  const caps = browserCaps();
+
+  const video = h('video', { playsinline: true, preload: 'metadata', 'aria-label': title });
+  const playBtn = h('button', { class: 'vbtn main', type: 'button', 'aria-label': 'Play' }, icon('play'));
+  const seek = h('input', { class: 'range', type: 'range', min: 0, max: 1000, value: 0, step: 1, 'aria-label': 'Position' });
+  const time = h('span', { class: 'vtime', text: '0:00 / 0:00' });
+  const muteBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Mute' }, icon('vol'));
+  const vol = h('input', { class: 'range vvol', type: 'range', min: 0, max: 100, value: 100, 'aria-label': 'Volume' });
+  const speed = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Speed' }, [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, text: `${v}×`, selected: v === 1 })));
+  const audioSel = h('select', { class: 'input vspeed', style: 'width:auto;max-width:220px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Audio track', hidden: true });
+  const qualSel = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
+  const fullBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Full screen' }, icon('full'));
+  const nextBtn = info.next ? h('a', { class: 'vbtn', href: `#/watch/episode/${info.next.id}`, text: 'Next episode ›' }) : null;
+  const modeChip = h('span', { class: 'chip', style: 'margin-left:auto' });
+  const overlay = h('div');
+  const root = h('div', { class: 'watch', role: 'region', 'aria-label': 'Video player' }, video,
+    h('div', { class: 'vtop' }, h('a', { class: 'vbtn', href: backHref, 'aria-label': 'Back' }, icon('back')), h('div', { style: 'min-width:0' }, h('h1', { class: 'ellipsis', text: title }), h('div', { class: 'sub', text: sub })), modeChip),
+    h('div', { class: 'vbar' }, seek,
+      h('div', { class: 'vrow' }, playBtn,
+        h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds', text: '−10', onclick: () => seekTo(now() - 10) }),
+        h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekTo(now() + 30) }),
+        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, qualSel, speed, nextBtn, fullBtn)),
+    overlay);
+  clear(app, root);
+
+  const showMsg = (heading, text, reasons = []) => clear(overlay, h('div', { class: 'vmsg' }, h('div', { class: 'card' },
+    h('h2', { text: heading }), h('p', { class: 'muted', style: 'margin:10px 0', text }), reasons.length ? h('ul', { class: 'muted', style: 'margin:0 0 14px;padding-left:18px' }, reasons.map((r) => h('li', { text: r }))) : null,
+    h('a', { class: 'btn primary', href: backHref, text: 'Go back' }))));
+
+  // Ask the server how to play it: as it is, or converted
+  let plan;
+  const askPlan = async (extra = {}) => api(`/play/${kind}/${info.id}?${new URLSearchParams({ ...caps, ...extra })}`);
+  try { plan = await askPlan(); } catch (err) { return showMsg('This can\'t play yet', err.message); }
+  if (plan.mode === 'none') return showMsg('This file can\'t play', plan.why.join('. '));
+  if (plan.mode !== 'direct' && !plan.canConvert) return showMsg('This browser can\'t play this file as it is', 'Converting is turned off on this server, so play it in Jellyfin or Plex instead.', plan.why);
+  if (plan.mode !== 'direct' && plan.busy) return showMsg('The server is busy', 'It\'s already converting as many videos as it\'s allowed to. Try again in a few minutes.', plan.why);
+
+  let mode = plan.mode;
+  let audioN = plan.audio;
+  let height = null;
+  let offset = 0; // converted streams start at `offset` seconds into the file
+  let pendingSeek = 0;
+  let started = false;
+  const total = () => plan.duration || (Number.isFinite(video.duration) ? video.duration : 0);
+  const now = () => (mode === 'direct' ? 0 : offset) + (video.currentTime || 0);
+  const bufferedEnd = () => (video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0);
+  const src = (start) => (mode === 'direct'
+    ? `/api/stream/${kind}/${info.id}`
+    : `/api/play/${kind}/${info.id}/stream?${new URLSearchParams({ ...caps, start: String(Math.floor(start)), audio: String(audioN), mode, ...(height ? { height: String(height) } : {}) })}`);
+  function paintMode() {
+    const label = mode === 'direct' ? 'Direct play' : mode === 'audio' ? 'Converting audio' : `Converting · ${plan.height || height || plan.maxHeight}p`;
+    modeChip.textContent = label;
+    modeChip.className = `chip ${mode === 'direct' ? 'ok' : 'maybe'}`;
+    modeChip.title = plan.why.join('. ');
+  }
+  function load(start, autoplay = true) {
+    clear(overlay);
+    if (mode === 'direct') { pendingSeek = start; if (!video.src.endsWith(src(0))) video.src = src(0); else video.currentTime = start; }
+    else { offset = Math.max(0, start); pendingSeek = 0; video.src = src(offset); }
+    paintMode();
+    if (autoplay) video.play().catch(() => {});
+  }
+  function seekTo(t) {
+    t = Math.max(0, Math.min(t, (total() || 1) - 1));
+    if (mode === 'direct') { video.currentTime = t; return; }
+    if (t >= offset && t - offset <= bufferedEnd() - 0.5) video.currentTime = t - offset; // already have it
+    else load(t, !video.paused || !started);
+  }
+
+  // Audio tracks and quality
+  if (plan.audioTracks.length > 1) {
+    audioSel.hidden = false;
+    add(audioSel, plan.audioTracks.map((a) => h('option', { value: a.n, text: a.label, selected: a.n === audioN })));
+    audioSel.addEventListener('change', async () => {
+      const at = now();
+      try { plan = await askPlan({ audio: audioSel.value, ...(height ? { height } : {}) }); } catch (err) { toast('Couldn\'t switch tracks', err.message, 'err'); return; }
+      mode = plan.mode; audioN = plan.audio;
+      load(at, !video.paused);
+    });
+  }
+  const heights = [2160, 1080, 720, 480].filter((x) => x <= plan.maxHeight && (!plan.video || x < plan.video.height - 8));
+  if (plan.canConvert && heights.length) {
+    qualSel.hidden = false;
+    add(qualSel, h('option', { value: '', text: 'Original' }), heights.map((x) => h('option', { value: x, text: `${x}p` })));
+    qualSel.addEventListener('change', async () => {
+      const at = now();
+      height = Number(qualSel.value) || null;
+      try { plan = await askPlan({ audio: String(audioN), ...(height ? { height } : {}) }); } catch (err) { toast('Couldn\'t change quality', err.message, 'err'); return; }
+      mode = height ? 'full' : plan.mode;
+      load(at, !video.paused);
+    });
+  }
+
+  const p = info.progress;
+  const from = q.get('from') != null ? Number(q.get('from')) : (p && !p.done && p.pos > 30 ? p.pos : 0);
+  video.addEventListener('loadedmetadata', () => {
+    if (mode === 'direct' && pendingSeek > 0 && pendingSeek < video.duration - 5) { video.currentTime = pendingSeek; pendingSeek = 0; }
+    video.play().catch(() => {}); // autoplay may need a tap
+  }, { once: false });
+  load(from, true);
+  if (from > 30) {
+    const chip = h('div', { class: 'resume-chip' }, h('span', { text: `Resumed at ${clock(from)}` }), h('button', { class: 'btn small', type: 'button', text: 'Start over', onclick: () => { seekTo(0); chip.remove(); } }));
+    root.append(chip);
+    setTimeout(() => chip.remove(), 7000);
+  }
+
+  video.addEventListener('error', () => {
+    if (!video.getAttribute('src')) return;
+    if (mode === 'direct' && plan.canConvert) {
+      // The browser said it could, then couldn't: convert instead
+      mode = 'audio';
+      plan.why = ['Your browser stopped on this file, so SignalBox is converting it'];
+      toast('Switching to converted playback', 'Your browser couldn\'t play the file as it is.');
+      load(now(), true);
+      return;
+    }
+    showMsg('This video didn\'t play', mode === 'direct' ? 'Your browser couldn\'t play this file, and converting is turned off.' : 'Converting stopped. The server may be busy, or ffmpeg hit a problem with this file.', plan.why);
+  });
+  const paintPlay = () => { clear(playBtn, icon(video.paused ? 'play' : 'pause')); playBtn.setAttribute('aria-label', video.paused ? 'Play' : 'Pause'); };
+  const checkIn = (keepalive = false) => { if (started && total()) saveProgress(key, now(), total(), keepalive, { mode, paused: video.paused }); };
+  video.addEventListener('play', () => { started = true; paintPlay(); poke(); });
+  video.addEventListener('pause', () => { paintPlay(); root.classList.remove('idle'); checkIn(); });
+  playBtn.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+  video.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+  video.addEventListener('dblclick', () => toggleFull());
+  let dragging = false;
+  seek.addEventListener('input', () => { dragging = true; const t = (seek.value / 1000) * total(); time.textContent = `${clock(t)} / ${clock(total())}`; setRange(seek, seek.value / 10); });
+  seek.addEventListener('change', () => { seekTo((seek.value / 1000) * total()); dragging = false; });
+  video.addEventListener('timeupdate', () => {
+    const d = total();
+    if (!d) return;
+    if (!dragging) { seek.value = String(Math.round((now() / d) * 1000)); time.textContent = `${clock(now())} / ${clock(d)}`; }
+    const buf = (mode === 'direct' ? 0 : offset) + bufferedEnd();
+    setRange(seek, dragging ? seek.value / 10 : (now() / d) * 100, (buf / d) * 100);
+    if (info.next && d - now() < 25 && !root.querySelector('.upnext')) upNext(false);
+  });
+  vol.addEventListener('input', () => { video.volume = vol.value / 100; video.muted = vol.value === '0'; setRange(vol, Number(vol.value)); });
+  setRange(vol, 100);
+  muteBtn.addEventListener('click', () => { video.muted = !video.muted; });
+  video.addEventListener('volumechange', () => { clear(muteBtn, icon(video.muted ? 'mute' : 'vol')); muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute'); });
+  speed.addEventListener('change', () => { video.playbackRate = Number(speed.value); });
+  const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen && root.requestFullscreen().catch(() => {}));
+  fullBtn.addEventListener('click', toggleFull);
+
+  // Hide the controls while watching
+  let idleT;
+  function poke() { root.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused) root.classList.add('idle'); }, 3000); }
+  root.addEventListener('mousemove', poke);
+  root.addEventListener('touchstart', poke, { passive: true });
+  const keys = (e) => {
+    if (e.target.closest && e.target.closest('input,select,textarea')) return;
+    if (e.key === ' ' || e.key === 'k') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
+    else if (e.key === 'ArrowLeft') seekTo(now() - 10);
+    else if (e.key === 'ArrowRight') seekTo(now() + 10);
+    else if (e.key === 'f') toggleFull();
+    else if (e.key === 'm') video.muted = !video.muted;
+    else if (e.key === 'Escape' && !document.fullscreenElement) location.hash = backHref;
+    else return;
+    poke();
+  };
+  document.addEventListener('keydown', keys);
+
+  function upNext(ended) {
+    if (!info.next) return;
+    let n = ended ? 10 : null;
+    const count = h('span');
+    let tick;
+    const card = h('div', { class: 'upnext', role: 'status' },
+      h('div', { class: 'lbl', text: 'Up next' }),
+      h('b', { style: 'display:block;color:var(--white);margin:6px 0 12px', text: `S${info.next.season} · E${info.next.number} · ${info.next.title}` }),
+      h('div', { class: 'btns' }, h('a', { class: 'btn primary', href: `#/watch/episode/${info.next.id}` }, 'Play now', count), h('button', { class: 'btn ghost', type: 'button', text: 'Dismiss', onclick: () => { clearInterval(tick); card.remove(); } })));
+    root.querySelector('.upnext')?.remove();
+    root.append(card);
+    if (n != null) {
+      count.textContent = ` (${n})`;
+      tick = setInterval(() => { n -= 1; count.textContent = ` (${n})`; if (n <= 0) { clearInterval(tick); location.hash = `#/watch/episode/${info.next.id}`; } }, 1000);
+      S.timers.push(tick);
+    }
+  }
+  video.addEventListener('ended', () => {
+    if (mode !== 'direct' && total() - now() > 5) return; // a converted stream that stopped early isn't the end
+    saveProgress(key, total(), total());
+    if (info.next) upNext(true); else root.classList.remove('idle');
+  });
+
+  every(10000, () => { if (!video.paused) checkIn(); });
+  onLeave(() => {
+    if (!video.ended) checkIn(true);
+    document.removeEventListener('keydown', keys);
+    clearTimeout(idleT);
+    video.pause();
+    video.removeAttribute('src');
+    video.load();
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  });
+  window.addEventListener('pagehide', () => checkIn(true), { once: true });
+  playBtn.focus();
+}
+
+/* ================= Books ================= */
+
+function renderBooks(q) {
+  document.title = 'Books · SignalBox';
+  const main = shell('/books', h('div', { class: 'title-row' }, h('h1', { text: 'Books' }), h('span', { class: 'lbl', id: 'book-count' })));
+  if (!S.connected.audiobookshelf) {
+    add(main, h('section', { class: 'card empty' }, h('b', { text: 'No book server connected' }), S.me.role === 'admin' ? h('span', null, 'Connect Audiobookshelf in ', h('a', { href: '#/settings/services?open=audiobookshelf', text: 'Settings → Services' }), '.') : 'Ask your admin to connect Audiobookshelf.'));
+    return;
+  }
+  const cl = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue listening' })), h('div', { class: 'row-scroll' }));
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Search books, authors, narrators', 'aria-label': 'Search books', value: q.get('q') || '' });
+  const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }));
+  const grid = h('div', { class: 'pgrid books' });
+  const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
+  add(main, cl, h('div', { class: 'toolbar' }, filter, sort), grid, more);
+  let offset = 0;
+  let seq = 0;
+  let deb;
+  filter.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => load(true), 350); });
+  sort.addEventListener('change', () => load(true));
+  more.addEventListener('click', () => load(false));
+  async function load(reset) {
+    const my = ++seq;
+    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
+    let d;
+    try { d = await api(`/books/list?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '48' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
+    if (my !== seq) return;
+    if (reset) clear(grid);
+    document.getElementById('book-count').textContent = d.total ? `${d.total} book${d.total === 1 ? '' : 's'}` : '';
+    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: d.note || (filter.value ? 'Nothing matches that.' : 'No books yet.') }));
+    add(grid, d.items.map((b) => pcard(`#/book/${b.id}`, b.cover, b.title, b.author, { book: true, pct: b.progress ? b.progress.pct : 0, done: b.progress && b.progress.done })));
+    offset = d.offset + d.items.length;
+    more.hidden = !d.total || offset >= d.total || !!filter.value.trim();
+  }
+  load(true);
+  paintContinue(cl, true);
+}
+
+async function renderBook(id) {
+  const main = shell('/books', h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  let b;
+  try { b = await api(`/books/item/${encodeURIComponent(id)}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
+  document.title = `${b.title} · SignalBox`;
+  const p = b.progress;
+  const playing = A.book && A.book.id === b.id;
+  const at = playing ? A.pos() : (p && !p.done ? p.pos : 0);
+  const chapList = h('div', { class: 'chapters' }, b.chapters.map((c, i) => h('button', { class: 'chap', type: 'button', 'data-i': String(i), onclick: () => playBook(b, c.start) },
+    h('span', { class: 'ellipsis', text: c.title }), h('span', { class: 'mono', text: clock(c.start) }))));
+  const markChapter = () => {
+    const t = A.book && A.book.id === b.id ? A.pos() : at;
+    const i = b.chapters.findIndex((c) => t >= c.start && t < c.end);
+    chapList.querySelectorAll('.chap').forEach((el) => el.classList.toggle('on', Number(el.dataset.i) === i));
+  };
+  clear(main,
+    h('a', { class: 'lbl', href: '#/books', style: 'display:inline-block;margin-bottom:18px;color:var(--cyan)', text: '← Books' }),
+    h('div', { class: 'detail' },
+      h('div', { class: 'poster-col' }, poster(b.cover, b.title, 'lg book')),
+      h('div', null,
+        h('h1', { text: b.title }),
+        h('div', { class: 'meta-line' }, [b.author, b.narrator ? `Read by ${b.narrator}` : '', hoursMin(b.durationSec), b.publishedYear].filter(Boolean).map((x) => h('span', { text: x }))),
+        b.series ? h('div', { class: 'chips' }, h('span', { class: 'chip', text: b.series })) : null,
+        b.hasEbookOnly ? h('div', { class: 'notice' }, h('b', { text: 'This one has no audio' }), h('span', { class: 'muted', text: 'It\'s an ebook. Reading in SignalBox comes later.' })) : h('div', { class: 'btns' },
+          h('button', { class: 'btn primary big', type: 'button', style: 'border-color:var(--amber);color:var(--amber)', text: playing ? 'Playing below' : at > 10 ? `▶ Resume at ${clock(at)}` : '▶ Play', onclick: (e) => { playBook(b, at); e.currentTarget.textContent = 'Playing below'; } }),
+          at > 10 ? h('button', { class: 'btn big', type: 'button', text: 'Start over', onclick: () => playBook(b, 0) }) : null),
+        p && !p.done && p.pos > 0 ? h('div', { style: 'max-width:420px;margin-top:16px' }, bar(p.pct, 'var(--amber)'), h('p', { class: 'hint', text: `${p.pct}% · ${hoursMin(p.dur - p.pos)} left` })) : null,
+        b.description ? h('p', { class: 'overview', text: b.description }) : null,
+        b.chapters.length ? h('section', { class: 'card', style: 'margin-top:10px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Chapters' }), h('span', { class: 'lbl', text: `${b.chapters.length}` })), chapList) : null)));
+  markChapter();
+  every(2000, markChapter);
+}
+
+/* ---------- The audio player itself: one <audio>, kept across pages ---------- */
+
+const A = { el: null, book: null, track: 0, saveT: null, pos: () => 0 };
+const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.8];
+
+function playBook(book, startSec = 0) {
+  if (!book.tracks.length) return;
+  if (!A.el) {
+    A.el = new Audio();
+    A.el.preload = 'auto';
+    A.el.addEventListener('ended', () => {
+      if (A.track < A.book.tracks.length - 1) loadTrack(A.track + 1, 0, true);
+      else { saveProgress(`book:${A.book.id}`, A.book.durationSec, A.book.durationSec); paintMini(); }
+    });
+    A.el.addEventListener('timeupdate', paintMini);
+    A.el.addEventListener('play', paintMini);
+    A.el.addEventListener('pause', () => { paintMini(); if (A.book) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec); });
+    A.el.addEventListener('error', () => toast('That book didn\'t play', 'Audiobookshelf didn\'t send the audio. Check that it\'s running.', 'err'));
+    A.pos = () => (A.book ? A.book.tracks[A.track].start + (A.el.currentTime || 0) : 0);
+    window.addEventListener('pagehide', () => { if (A.book && !A.el.paused) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec, true); });
+  }
+  if (A.book && A.book.id !== book.id) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec);
+  A.book = book;
+  const i = Math.max(0, book.tracks.findLastIndex((t) => startSec >= t.start));
+  loadTrack(i, startSec - book.tracks[i].start, true);
+  buildMini();
+  clearInterval(A.saveT);
+  A.saveT = setInterval(() => { if (A.book && !A.el.paused) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec); }, 15000);
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: book.title, artist: book.author, album: book.narrator ? `Read by ${book.narrator}` : '', artwork: [{ src: book.cover, sizes: '300x300' }] });
+    navigator.mediaSession.setActionHandler('play', () => A.el.play());
+    navigator.mediaSession.setActionHandler('pause', () => A.el.pause());
+    navigator.mediaSession.setActionHandler('seekbackward', () => seekBook(A.pos() - 30));
+    navigator.mediaSession.setActionHandler('seekforward', () => seekBook(A.pos() + 30));
+  }
+}
+
+function loadTrack(i, offset, autoplay) {
+  A.track = i;
+  const t = A.book.tracks[i];
+  const src = `/api/stream/book/${encodeURIComponent(A.book.id)}/${encodeURIComponent(t.ino)}`;
+  if (!A.el.src.endsWith(src)) A.el.src = src;
+  const go = () => { A.el.currentTime = Math.max(0, offset); if (autoplay) A.el.play().catch(() => {}); };
+  if (A.el.readyState >= 1 && A.el.src.endsWith(src)) go(); else A.el.addEventListener('loadedmetadata', go, { once: true });
+}
+
+function seekBook(sec) {
+  if (!A.book) return;
+  sec = Math.max(0, Math.min(A.book.durationSec - 1, sec));
+  const i = Math.max(0, A.book.tracks.findLastIndex((t) => sec >= t.start));
+  if (i === A.track) A.el.currentTime = sec - A.book.tracks[i].start;
+  else loadTrack(i, sec - A.book.tracks[i].start, !A.el.paused);
+}
+
+const M = {};
+function buildMini() {
+  const box = document.getElementById('player');
+  const b = A.book;
+  M.play = h('button', { class: 'vbtn main', type: 'button', 'aria-label': 'Pause', onclick: () => (A.el.paused ? A.el.play() : A.el.pause()) }, icon('pause'));
+  M.seek = h('input', { class: 'range amber', type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Position in book' });
+  M.time = h('span', { class: 'vtime', style: 'font-size:13px' });
+  M.left = h('span', { class: 'vtime extra', style: 'font-size:13px;color:var(--muted)' });
+  M.ch = h('div', { class: 'ch ellipsis' });
+  M.speed = h('button', { class: 'vbtn extra', type: 'button', 'aria-label': 'Speed', text: `${A.el.playbackRate}×`, onclick: () => { const i = (SPEEDS.indexOf(A.el.playbackRate) + 1) % SPEEDS.length; A.el.playbackRate = SPEEDS[i]; M.speed.textContent = `${SPEEDS[i]}×`; } });
+  M.dragging = false;
+  M.seek.addEventListener('input', () => { M.dragging = true; setRange(M.seek, M.seek.value / 10); M.time.textContent = clock((M.seek.value / 1000) * b.durationSec); });
+  M.seek.addEventListener('change', () => { seekBook((M.seek.value / 1000) * b.durationSec); M.dragging = false; });
+  clear(box, h('div', { class: 'mini', role: 'region', 'aria-label': 'Audiobook player' },
+    h('a', { class: 'who', href: `#/book/${b.id}` }, poster(b.cover, b.title, 'book'), h('div', { style: 'min-width:0' }, h('div', { class: 'tt ellipsis', text: b.title }), M.ch)),
+    h('div', { class: 'ctl' },
+      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': 'Back 30 seconds', text: '−30', onclick: () => seekBook(A.pos() - 30) }),
+      M.play,
+      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekBook(A.pos() + 30) })),
+    h('div', { class: 'seekw' }, M.time, M.seek, M.left),
+    h('div', { class: 'ctl' }, M.speed, h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Close player', onclick: () => stopAudio(false) }, icon('close')))));
+  box.hidden = false;
+  document.body.classList.add('has-player');
+  paintMini();
+}
+
+function paintMini() {
+  if (!A.book || !M.seek) return;
+  const pos = A.pos();
+  const d = A.book.durationSec || 1;
+  clear(M.play, icon(A.el.paused ? 'play' : 'pause'));
+  M.play.setAttribute('aria-label', A.el.paused ? 'Play' : 'Pause');
+  if (!M.dragging) { M.seek.value = String(Math.round((pos / d) * 1000)); setRange(M.seek, (pos / d) * 100); M.time.textContent = clock(pos); }
+  M.left.textContent = `−${clock(d - pos)}`;
+  const ch = A.book.chapters.find((c) => pos >= c.start && pos < c.end);
+  M.ch.textContent = ch ? ch.title : (A.book.author || '');
+}
+
+function stopAudio(keepBar) {
+  if (!A.el || !A.book) return;
+  if (!A.el.paused) A.el.pause();
+  if (keepBar) return;
+  saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec);
+  clearInterval(A.saveT);
+  A.el.removeAttribute('src');
+  A.el.load();
+  A.book = null;
+  const box = document.getElementById('player');
+  box.hidden = true;
+  clear(box);
+  document.body.classList.remove('has-player');
+}
+
+/* ================= Settings → Video playback ================= */
+
+async function settingsPlayback(body) {
+  let d;
+  try { d = await api('/settings/playback'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+  const out = h('div');
+  const checkOut = h('div', { class: 'stack' });
+  const inputs = [];
+  const blocks = d.apps.map((a) => h('section', { class: 'card', style: 'margin-top:20px' },
+    h('div', { class: 'card-head' }, h('h2', { text: a.kind === 'movie' ? 'Movies (Radarr)' : 'Shows (Sonarr)' })),
+    a.error ? h('p', { class: 'err-line', text: a.error }) : null,
+    a.folders.length ? h('div', { class: 'stack' }, a.folders.map((f) => {
+      const inp = h('input', { class: 'input', value: f.to, placeholder: f.from.startsWith('/') ? `/media${f.from.slice(f.from.lastIndexOf('/'))}` : '/media/movies', spellcheck: false, autocomplete: 'off', 'aria-label': `Where SignalBox sees ${f.from}` });
+      inputs.push([f.from, inp]);
+      return h('div', { class: 'form-grid' },
+        h('label', { class: 'f' }, h('span', { class: 'lbl', text: `${a.app} calls it` }), h('input', { class: 'input', value: f.from, readonly: true, tabindex: -1 })),
+        h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'SignalBox finds it at' }), inp));
+    })) : (!a.error ? h('p', { class: 'muted', text: `${a.app} has no root folders yet.` }) : null)));
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save and check' });
+  const form = h('form', null,
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Your media folders' })),
+      h('p', { class: 'muted', text: 'The video player reads your movie and show files straight from disk. Give the SignalBox container read-only access to them, then say where each Radarr/Sonarr folder shows up inside SignalBox.' }),
+      h('p', { class: 'hint', style: 'margin-top:12px', text: 'In docker-compose.yml, under volumes, add a line like this one (left side: the folder on your server; right side: where SignalBox sees it), then run docker compose up -d:' }),
+      h('pre', { class: 'mono', style: 'background:#0c0f14;border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;margin:10px 0 0;color:var(--cyan2)', text: '      - /mnt/media:/media:ro' }),
+      h('p', { class: 'hint', style: 'margin-top:10px', text: 'If SignalBox sees the files at the same path Radarr and Sonarr use, you can leave the boxes empty.' })),
+    blocks,
+    h('div', { style: 'margin-top:20px' }, out, h('div', { class: 'btns', style: 'margin-top:10px' }, save)),
+    checkOut);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(save, true, 'Saving…');
+    try {
+      await api('/settings/playback', { method: 'POST', body: { mappings: inputs.map(([from, inp]) => ({ from, to: inp.value.trim() })) } });
+      msg(out, 'Saved.', 'ok');
+      busy(save, true, 'Checking…');
+      const r = await api('/settings/playback/check', { method: 'POST' });
+      clear(checkOut, r.results.map((x) => h('div', { class: `msg ${x.ok ? 'ok' : x.ok === false ? 'err' : ''}`, style: 'margin-top:10px', text: `${x.app}: ${x.message}` })));
+    } catch (err) { msg(out, err.message); }
+    busy(save, false, 'Save and check');
+  });
+  clear(body, form, h('div', { id: 'convert-card' }));
+  settingsConvert(document.getElementById('convert-card'));
+}
+
+async function settingsConvert(box) {
+  let d;
+  try { d = await api('/settings/convert'); } catch (err) { return clear(box, h('p', { class: 'err-line', text: err.message })); }
+  const s = d.settings;
+  const t = d.tools;
+  const NAME = { software: 'Software (any CPU)', vaapi: 'Intel / AMD graphics (VA-API)', nvenc: 'NVIDIA (NVENC)', qsv: 'Intel Quick Sync (QSV)' };
+  const enabled = h('input', { type: 'checkbox', checked: s.enabled });
+  const method = h('select', { class: 'input', 'aria-label': 'How to convert video' }, d.methods.map((m) => h('option', { value: m, selected: m === s.method, text: `${NAME[m]}${t.encoders[m] ? '' : ' · not in this ffmpeg'}${m === 'vaapi' && t.encoders.vaapi && !t.dri ? ' · no GPU passed in' : ''}` })));
+  const maxH = h('select', { class: 'input', 'aria-label': 'Highest quality when converting' }, d.heights.map((x) => h('option', { value: x, selected: x === s.maxHeight, text: `${x}p` })));
+  const maxS = h('select', { class: 'input', 'aria-label': 'Conversions at once' }, [1, 2, 3, 4, 6, 8].map((x) => h('option', { value: x, selected: x === s.maxSessions, text: String(x) })));
+  const out = h('div');
+  const testBtn = h('button', { class: 'btn', type: 'button', text: 'Test this method' });
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
+  testBtn.addEventListener('click', async () => {
+    busy(testBtn, true, 'Testing…');
+    try { const r = await api('/settings/convert/test', { method: 'POST', body: { method: method.value } }); msg(out, r.message, r.ok ? 'ok' : 'err'); } catch (err) { msg(out, err.message); }
+    busy(testBtn, false, 'Test this method');
+  });
+  const form = h('form', { class: 'card', style: 'margin-top:20px' },
+    h('div', { class: 'card-head' }, h('h2', { text: 'Converting' }), h('span', { class: 'lbl', text: t.ffmpeg ? `ffmpeg ${t.ffmpeg}` : 'ffmpeg not found' })),
+    h('p', { class: 'muted', style: 'margin-bottom:6px', text: 'When a browser can\'t play a file as it is, SignalBox converts it while it plays. Usually only the audio needs it, which is cheap. Converting the picture is the heavy part; a graphics chip makes it far lighter.' }),
+    h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Convert files that won\'t play as they are' })), enabled),
+    h('div', { class: 'form-grid' },
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Convert the picture with' }), method, h('p', { class: 'hint', text: 'If the chosen one fails, SignalBox falls back to software.' })),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Highest quality when converting' }), maxH),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Conversions at the same time' }), maxS, h('p', { class: 'hint', text: 'Each person gets one at a time. Software converting of 1080p takes about one CPU core per stream.' }))),
+    d.active.length ? h('div', { style: 'margin-top:14px' }, h('div', { class: 'lbl', style: 'margin-bottom:6px', text: 'Converting right now' }), d.active.map((a) => h('div', { class: 'meta', text: `${a.title || 'Video'} · ${a.mode === 'full' ? `picture + sound (${a.method})` : 'sound only'} · ${ago(a.startedAt)}` }))) : null,
+    h('div', { style: 'margin-top:14px' }, out),
+    h('div', { class: 'btns', style: 'margin-top:10px' }, save, testBtn));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(save, true, 'Saving…');
+    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value) } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
+    busy(save, false, 'Save');
+  });
+  clear(box, form);
+}
+
+/* ================= Settings → TVs ================= */
+
+async function settingsTvs(body, q = new URLSearchParams()) {
+  const admin = S.me.role === 'admin';
+  const out = h('div');
+  const code = h('input', { class: 'input code-input', id: 'tv-code', placeholder: 'ABC-123', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, value: q.get('code') || '', 'aria-label': 'Code shown on the TV' });
+  const name = h('input', { class: 'input', placeholder: 'Living room', maxlength: 40, autocomplete: 'off', 'aria-label': 'Name for this TV' });
+  const shared = h('input', { type: 'checkbox' });
+  const go = h('button', { class: 'btn primary', type: 'submit', text: 'Link TV' });
+  const listBox = h('div', { class: 'divided' });
+  const form = h('form', { class: 'stack' },
+    h('div', { class: 'form-grid' },
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Code on the TV' }), code),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Name (optional)' }), name)),
+    admin ? h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Shared TV' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Everyone picks their own profile on it, like a family TV. Leave off for a TV that\'s just yours.' })), shared) : null,
+    out, h('div', { class: 'btns' }, go));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(go, true, 'Linking…');
+    try {
+      const r = await api('/tvs/link', { method: 'POST', body: { code: code.value, name: name.value, shared: admin && shared.checked } });
+      msg(out, `Linked “${r.tv.name}”. The TV will be ready in a few seconds.`, 'ok');
+      form.reset();
+      load();
+    } catch (err) { msg(out, err.message); }
+    busy(go, false, 'Link TV');
+  });
+  clear(body,
+    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Link a TV' })),
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Open SignalBox on the TV. It shows a 6-letter code; type it here. Codes last 10 minutes.' }), form),
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: admin ? 'All TVs' : 'Your TVs' })), listBox));
+  async function load() {
+    let d;
+    try { d = await api('/tvs'); } catch (err) { return clear(listBox, h('p', { class: 'err-line', text: err.message })); }
+    if (!d.tvs.length) return clear(listBox, h('div', { class: 'empty' }, h('b', { text: 'No TVs yet' }), 'Linked TVs show up here.'));
+    clear(listBox, d.tvs.map((t) => {
+      const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove' });
+      rm.addEventListener('click', async () => {
+        if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
+        try { await api(`/tvs/${t.id}/remove`, { method: 'POST' }); load(); } catch (err) { toast('Couldn\'t remove it', err.message, 'err'); }
+      });
+      return h('div', { class: 'li' },
+        h('span', { class: 'mono-logo', style: `background:${t.shared ? 'var(--amber)' : 'var(--cyan)'}`, 'aria-hidden': 'true', text: 'TV' }),
+        h('div', { class: 'grow' },
+          h('div', { class: 'row wrap' }, h('b', { text: t.name }), h('span', { class: 'tag', style: `color:${t.shared ? 'var(--amber)' : 'var(--cyan)'}`, text: t.shared ? 'Shared' : 'Personal' })),
+          h('div', { class: 'meta', text: [t.model, admin ? `linked by ${t.owner}` : '', `last seen ${ago(t.lastSeen)}`].filter(Boolean).join(' · ') })),
+        rm);
+    }));
+  }
+  load();
+  if (!code.value) code.focus();
+}
+
+boot();

@@ -1,0 +1,306 @@
+// Your library, as Radarr and Sonarr know it: movies and shows that have files, their episodes,
+// where each file lives on disk, and whether a browser can play it as-is.
+
+import { realpath, stat } from 'node:fs/promises';
+import { extname, sep } from 'node:path';
+import * as store from './store.js';
+import { client, poster } from './services/arr.js';
+import { svc } from './services/catalog.js';
+import { cached, isInt, num, UpstreamError } from './util.js';
+
+const caches = [];
+const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
+export const clearCaches = () => caches.forEach((c) => c.clear());
+
+const fanart = (item) => {
+  const img = (item.images || []).find((i) => i.coverType === 'fanart');
+  const url = img && (img.remoteUrl || img.url);
+  return url && url.startsWith('https://image.tmdb.org/') ? url : (url && url.startsWith('https://artworks.thetvdb.com/') ? url : null);
+};
+const blurb = (s, n = 600) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
+
+/* ---------- Can a browser play this file as it is? ---------- */
+
+const VIDEO = { x264: 'h264', h264: 'h264', avc: 'h264', x265: 'hevc', h265: 'hevc', hevc: 'hevc', vp9: 'vp9', av1: 'av1', vp8: 'vp8', mpeg4: 'mpeg4', xvid: 'mpeg4', divx: 'mpeg4', mpeg2: 'mpeg2', mpeg2video: 'mpeg2', vc1: 'vc1', wmv: 'vc1' };
+const AUDIO_NAME = (a) => {
+  const x = String(a || '').toLowerCase().replace(/[\s-]/g, '');
+  if (!x) return '';
+  if (x.startsWith('aac')) return 'aac';
+  if (x === 'eac3' || x === 'ddp' || x.includes('eac3') || x.includes('dd+')) return 'eac3';
+  if (x === 'ac3' || x === 'dd') return 'ac3';
+  if (x.startsWith('dts')) return 'dts';
+  if (x.includes('truehd')) return 'truehd';
+  if (x.includes('opus')) return 'opus';
+  if (x.includes('flac')) return 'flac';
+  if (x.includes('mp3') || x === 'mpeg') return 'mp3';
+  if (x.includes('vorbis')) return 'vorbis';
+  if (x.includes('pcm')) return 'pcm';
+  return x;
+};
+const PRETTY = { h264: 'H.264', hevc: 'HEVC (H.265)', vp9: 'VP9', av1: 'AV1', vp8: 'VP8', mpeg4: 'MPEG-4 (XviD/DivX)', mpeg2: 'MPEG-2', vc1: 'VC-1', aac: 'AAC', eac3: 'Dolby Digital Plus', ac3: 'Dolby Digital', dts: 'DTS', truehd: 'Dolby TrueHD', opus: 'Opus', flac: 'FLAC', mp3: 'MP3', vorbis: 'Vorbis', pcm: 'PCM' };
+const CONTAINERS = { '.mp4': 'mp4', '.m4v': 'mp4', '.mov': 'mov', '.mkv': 'mkv', '.webm': 'webm', '.avi': 'avi', '.ts': 'ts', '.m2ts': 'ts', '.wmv': 'wmv', '.mpg': 'mpeg', '.mpeg': 'mpeg' };
+export const VIDEO_EXTS = new Set(Object.keys(CONTAINERS));
+
+/**
+ * What the file is made of and whether it plays straight in a browser.
+ * direct: 'yes' (every modern browser), 'maybe' (some browsers/devices — the page asks its own browser), or 'no'.
+ */
+export function playability(path, mi = {}) {
+  const container = CONTAINERS[extname(String(path || '')).toLowerCase()] || 'unknown';
+  const vRaw = String(mi.videoCodec || '').toLowerCase().replace(/[\s.-]/g, '');
+  const video = VIDEO[vRaw] || vRaw || '';
+  const audio = AUDIO_NAME(mi.audioCodec);
+  const hdr = String(mi.videoDynamicRangeType || mi.videoDynamicRange || '').trim();
+  const reasons = [];
+  let direct = 'yes';
+  const worst = (lvl) => { if (lvl === 'no' || (lvl === 'maybe' && direct === 'yes')) direct = lvl; };
+
+  if (['avi', 'ts', 'wmv', 'mpeg', 'unknown'].includes(container)) { worst('no'); reasons.push(`Browsers can't open .${extname(path).slice(1) || '?'} files`); }
+  if (video && ['h264', 'vp9', 'av1', 'vp8'].includes(video)) { /* fine */ } else if (video === 'hevc') { worst('maybe'); reasons.push('HEVC video plays in Safari, Edge and Chrome on most newer computers, but not everywhere'); } else if (video) { worst('no'); reasons.push(`Browsers can't play ${PRETTY[video] || video} video`); }
+  if (!audio || ['aac', 'mp3', 'opus', 'flac', 'vorbis'].includes(audio)) { /* fine */ } else if (audio === 'ac3' || audio === 'eac3') { worst('maybe'); reasons.push(`${PRETTY[audio]} audio plays in Safari and Edge, not in Chrome or Firefox`); } else { worst('no'); reasons.push(`Browsers can't play ${PRETTY[audio] || audio} audio`); }
+  if (/dv|dolby ?vision/i.test(hdr) && direct !== 'no') { worst('maybe'); reasons.push('Dolby Vision may look washed out in a browser'); }
+
+  return {
+    direct, reasons, container, video, audio,
+    label: [PRETTY[video] || video.toUpperCase(), PRETTY[audio] || audio.toUpperCase(), container !== 'unknown' ? container.toUpperCase() : ''].filter(Boolean).join(' · '),
+    // For the page to ask its own browser about the "maybe" cases
+    mime: container === 'webm' ? 'video/webm' : container === 'mkv' ? 'video/x-matroska' : 'video/mp4',
+    codecs: [video === 'hevc' ? 'hvc1.1.6.L120.90' : null, audio === 'eac3' ? 'ec-3' : audio === 'ac3' ? 'ac-3' : null].filter(Boolean),
+  };
+}
+
+const fileShape = (f) => (f ? {
+  id: f.id, size: num(f.size), quality: (f.quality && f.quality.quality && f.quality.quality.name) || '',
+  resolution: (f.mediaInfo && f.mediaInfo.resolution) || '', subtitles: (f.mediaInfo && f.mediaInfo.subtitles) || '',
+  play: playability(f.path || f.relativePath, f.mediaInfo || {}),
+} : null);
+
+/* ---------- Movies ---------- */
+
+const allMovies = remember(60000, async () => {
+  const list = (await client('movie').call('/movie', { timeout: 30000 })) || [];
+  return list.map((m) => ({
+    id: m.id, title: m.title, sortTitle: m.sortTitle || m.title.toLowerCase(), year: num(m.year) || null, runtime: num(m.runtime),
+    overview: blurb(m.overview), genres: (m.genres || []).slice(0, 3), poster: poster(m), fanart: fanart(m),
+    added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0,
+    hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
+  }));
+});
+
+/* ---------- Shows ---------- */
+
+const allShows = remember(60000, async () => {
+  const list = (await client('show').call('/series', { timeout: 30000 })) || [];
+  return list.map((s) => {
+    const st = s.statistics || {};
+    return {
+      id: s.id, title: s.title, sortTitle: s.sortTitle || s.title.toLowerCase(), year: num(s.year) || null, network: s.network || '',
+      overview: blurb(s.overview), genres: (s.genres || []).slice(0, 3), poster: poster(s), fanart: fanart(s),
+      episodesOnDisk: num(st.episodeFileCount), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
+      seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
+      rating: s.certification || '',
+    };
+  });
+});
+
+const episodesOf = remember(30000, async (seriesId) => {
+  const { call } = client('show');
+  const [eps, files] = await Promise.all([call('/episode', { params: { seriesId } }), call('/episodefile', { params: { seriesId } })]);
+  const byId = new Map((files || []).map((f) => [f.id, f]));
+  return (eps || []).map((e) => ({
+    id: e.id, seriesId: e.seriesId, season: e.seasonNumber, number: e.episodeNumber, title: e.title || `Episode ${e.episodeNumber}`,
+    overview: blurb(e.overview, 400), airDate: e.airDateUtc || null, runtime: num(e.runtime),
+    hasFile: !!e.hasFile, file: e.hasFile ? byId.get(e.episodeFileId) || null : null,
+  })).sort((a, b) => a.season - b.season || a.number - b.number);
+});
+
+/* ---------- Lists for the Library page ---------- */
+
+function page(items, q) {
+  const term = String(q.get('q') || '').trim().toLowerCase().slice(0, 80);
+  let out = term ? items.filter((x) => x.title.toLowerCase().includes(term)) : items;
+  out = q.get('sort') === 'title' ? [...out].sort((a, b) => a.sortTitle.localeCompare(b.sortTitle)) : [...out].sort((a, b) => b.added - a.added);
+  const offset = Math.max(0, Math.floor(num(q.get('offset'))));
+  const limit = Math.max(1, Math.min(120, Math.floor(num(q.get('limit'), 60)) || 60));
+  return { total: out.length, offset, items: out.slice(offset, offset + limit) };
+}
+
+export async function movies(user, q) {
+  if (!svc('radarr')) return { configured: false, total: 0, items: [] };
+  const list = (await allMovies()).filter((m) => m.hasFile);
+  const p = page(list, q);
+  const prog = progressMap(user);
+  return { configured: true, ...p, items: p.items.map((m) => ({ id: m.id, title: m.title, year: m.year, poster: m.poster, progress: progressOf(prog, `movie:${m.id}`) })) };
+}
+
+export async function shows(user, q) {
+  if (!svc('sonarr')) return { configured: false, total: 0, items: [] };
+  const list = (await allShows()).filter((s) => s.episodesOnDisk > 0);
+  const p = page(list, q);
+  return { configured: true, ...p, items: p.items.map((s) => ({ id: s.id, title: s.title, year: s.year, poster: s.poster, episodes: s.episodesOnDisk })) };
+}
+
+export async function movie(user, id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const m = (await allMovies()).find((x) => x.id === Number(id));
+  if (!m) throw new UpstreamError('That movie isn\'t in Radarr', 404);
+  const prog = progressMap(user);
+  return {
+    id: m.id, title: m.title, year: m.year, runtime: m.runtime, overview: m.overview, genres: m.genres, poster: m.poster, fanart: m.fanart, rating: m.rating,
+    file: fileShape(m.file), progress: progressOf(prog, `movie:${m.id}`),
+  };
+}
+
+export async function show(user, id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const s = (await allShows()).find((x) => x.id === Number(id));
+  if (!s) throw new UpstreamError('That show isn\'t in Sonarr', 404);
+  const eps = await episodesOf(s.id);
+  const prog = progressMap(user);
+  const episodes = eps.filter((e) => e.season > 0 && e.hasFile).map((e) => ({
+    id: e.id, season: e.season, number: e.number, title: e.title, overview: e.overview, airDate: e.airDate, runtime: e.runtime,
+    file: fileShape(e.file), progress: progressOf(prog, `episode:${e.id}`),
+  }));
+  // Where to pick up: the episode in progress, else the first one not finished after the last one watched
+  let next = episodes.find((e) => e.progress && !e.progress.done && e.progress.pos > 0);
+  if (!next) {
+    const lastDone = episodes.map((e, i) => (e.progress && e.progress.done ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
+    next = episodes[lastDone + 1] || null;
+  }
+  return {
+    id: s.id, title: s.title, year: s.year, network: s.network, overview: s.overview, genres: s.genres, poster: s.poster, fanart: s.fanart, rating: s.rating,
+    seasons: [...new Set(episodes.map((e) => e.season))], episodes, next: next ? next.id : null,
+  };
+}
+
+/** One episode with its show, and the next episode on disk (for "Next episode"). */
+export async function episode(user, id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const e = await client('show').call(`/episode/${id}`).catch((err) => { if (err.status === 404) throw new UpstreamError('That episode isn\'t in Sonarr', 404); throw err; });
+  const eps = (await episodesOf(e.seriesId)).filter((x) => x.season > 0 && x.hasFile);
+  const i = eps.findIndex((x) => x.id === Number(id));
+  const me = eps[i];
+  if (!me) throw new UpstreamError('That episode has no file yet', 404);
+  const s = (await allShows()).find((x) => x.id === e.seriesId) || {};
+  const nxt = eps[i + 1] || null;
+  return {
+    id: me.id, seriesId: e.seriesId, show: s.title || '', season: me.season, number: me.number, title: me.title, poster: s.poster || null, fanart: s.fanart || null,
+    file: fileShape(me.file), progress: progressOf(progressMap(user), `episode:${me.id}`),
+    next: nxt ? { id: nxt.id, season: nxt.season, number: nxt.number, title: nxt.title } : null,
+  };
+}
+
+/* ---------- Where the file is, from inside this container ---------- */
+
+const rootFolders = remember(5 * 60000, async (kind) => ((await client(kind).call('/rootfolder')) || []).map((f) => f.path));
+
+/** The Radarr/Sonarr path, rewritten with the admin's folder mapping (or unchanged when the paths match). */
+export function mapPath(path) {
+  const maps = Object.entries(store.get().playback.mappings || {}).sort((a, b) => b[0].length - a[0].length);
+  const norm = (p) => p.replace(/[\\/]+$/, '');
+  for (const [from, to] of maps) {
+    const f = norm(from);
+    if (path === f || path.startsWith(`${f}/`) || path.startsWith(`${f}\\`)) return { path: norm(to) + path.slice(f.length).replace(/\\/g, '/'), root: norm(to) };
+  }
+  return null;
+}
+
+/** The real file to stream for a movie or episode id. Never takes a path from the browser. */
+export async function fileFor(kind, id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  let file;
+  if (kind === 'movie') {
+    const m = (await allMovies()).find((x) => x.id === Number(id));
+    file = m && m.file;
+  } else {
+    const e = await client('show').call(`/episode/${id}`).catch(() => null);
+    file = e && e.hasFile ? (await episodesOf(e.seriesId)).find((x) => x.id === e.id)?.file : null;
+  }
+  if (!file || !file.path) throw new UpstreamError('There\'s no file for that yet', 404);
+  if (!VIDEO_EXTS.has(extname(file.path).toLowerCase())) throw new UpstreamError('That isn\'t a video file', 400);
+  const mapped = mapPath(file.path);
+  const roots = await rootFolders(kind === 'movie' ? 'movie' : 'show').catch(() => []);
+  const target = mapped || (roots.some((r) => file.path.startsWith(r.replace(/[\\/]+$/, '') + '/')) ? { path: file.path, root: roots.find((r) => file.path.startsWith(r.replace(/[\\/]+$/, '') + '/')).replace(/[\\/]+$/, '') } : null);
+  if (!target) throw new UpstreamError('SignalBox can\'t see your media folders yet. An admin can set that up in Settings → Video playback.', 409);
+  // The real file must still be inside that folder after following links
+  let real, root;
+  try {
+    [real, root] = await Promise.all([realpath(target.path), realpath(target.root)]);
+  } catch {
+    if (!mapped) throw new UpstreamError('SignalBox can\'t see your media folders yet. An admin can set that up in Settings → Video playback.', 409);
+    throw new UpstreamError(`SignalBox can't find the file at ${target.path}. Check the media folder in docker-compose.yml and Settings → Video playback.`, 404);
+  }
+  if (!real.startsWith(root + sep)) throw new UpstreamError('That file is outside your media folder', 403);
+  const st = await stat(real);
+  return { path: real, size: st.size, ext: extname(real).toLowerCase(), mtime: st.mtimeMs };
+}
+
+/* ---------- Settings → Video playback ---------- */
+
+export async function playbackSettings() {
+  const kinds = [];
+  if (svc('radarr')) kinds.push(['movie', 'Radarr']);
+  if (svc('sonarr')) kinds.push(['show', 'Sonarr']);
+  const maps = store.get().playback.mappings || {};
+  const out = [];
+  for (const [kind, app] of kinds) {
+    let roots = [];
+    let error = '';
+    try { roots = await rootFolders(kind); } catch (err) { error = err.message; }
+    out.push({ kind, app, error, folders: roots.map((r) => ({ from: r, to: maps[r.replace(/[\\/]+$/, '')] || maps[r] || '' })) });
+  }
+  return { apps: out };
+}
+
+export function savePlayback(body) {
+  const maps = {};
+  for (const m of Array.isArray(body.mappings) ? body.mappings.slice(0, 40) : []) {
+    const from = String((m && m.from) || '').trim().replace(/[\\/]+$/, '');
+    const to = String((m && m.to) || '').trim().replace(/[\\/]+$/, '');
+    if (!from || !to) continue;
+    if (!to.startsWith('/') || to.includes('..') || to.length > 500) throw new UpstreamError(`“${to}” should be a full path inside the container, like /media/movies`, 400);
+    maps[from] = to;
+  }
+  store.get().playback.mappings = maps;
+  store.saveNow();
+  return { ok: true };
+}
+
+/** Tries one real file in each folder, so the admin knows straight away whether the mapping works. */
+export async function checkPlayback() {
+  const results = [];
+  const tries = [];
+  if (svc('radarr')) tries.push(['movie', 'Radarr', async () => (await allMovies()).find((m) => m.hasFile)]);
+  if (svc('sonarr')) {
+    tries.push(['show', 'Sonarr', async () => {
+      for (const s of (await allShows()).filter((x) => x.episodesOnDisk > 0).slice(0, 5)) {
+        const e = (await episodesOf(s.id)).find((x) => x.hasFile && x.file);
+        if (e) return { id: e.id, title: `${s.title} S${e.season}E${e.number}` };
+      }
+      return null;
+    }]);
+  }
+  for (const [kind, app, pick] of tries) {
+    try {
+      const item = await pick();
+      if (!item) { results.push({ app, ok: null, message: `${app} has no files yet to try` }); continue; }
+      const f = await fileFor(kind === 'movie' ? 'movie' : 'episode', item.id);
+      results.push({ app, ok: true, message: `Found ${item.title} (${(f.size / 1e9).toFixed(1)} GB)` });
+    } catch (err) {
+      results.push({ app, ok: false, message: err.message });
+    }
+  }
+  return { results };
+}
+
+/* ---------- Progress (shared with books) ---------- */
+
+export function progressMap(user) {
+  return store.get().progress[user.id] || {};
+}
+export function progressOf(map, key) {
+  const p = map[key];
+  return p ? { pos: p.pos, dur: p.dur, done: !!p.done, at: p.at, pct: p.dur ? Math.min(100, Math.round((p.pos / p.dur) * 100)) : 0 } : null;
+}
+
+export { allMovies, allShows, episodesOf };

@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy policy · SignalBox</title>
+<meta name="description" content="How the SignalBox apps handle your information.">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/logo.svg" width="30" height="30" alt=""><span>SIGNAL<b>BOX</b></span></a>
+  <nav><a href="/">Home</a><a href="https://github.com/twaynick/signalbox">GitHub</a><a href="/privacy/" aria-current="page">Privacy</a><a href="/terms/">Terms</a></nav>
+</header>
+<main>
+<p class="lbl">// Effective December 15, 2026</p>
+<h1>Privacy policy</h1>
+<p>This policy covers the SignalBox apps, including the SignalBox Roku app, and the SignalBox server software. The short version: <b>SignalBox runs on a server you (or someone in your household) control, and the apps talk only to that server. The SignalBox project doesn't run any service that collects, receives or stores your information.</b></p>
+
+<h2>Who runs what</h2>
+<p>SignalBox is free, open-source software. Each household installs it on their own server. Whoever installs it (the "admin") controls that server and the information on it. The SignalBox project, which publishes the software, has no access to anyone's SignalBox server, account or data.</p>
+
+<h2>What the Roku app stores on your TV</h2>
+<ul>
+  <li>The address of your SignalBox server, which you type in.</li>
+  <li>A device token and a media key that your server issues when you link the TV. These let the TV sign in to your server and play video. Unlinking the TV in the app, or removing it in SignalBox, makes them stop working.</li>
+</ul>
+
+<h2>What the Roku app sends, and where</h2>
+<p>Everything below goes <b>only to your own SignalBox server</b>, at the address you entered:</p>
+<ul>
+  <li>When linking: the TV's name and model (from the Roku settings), so you can recognize it in SignalBox.</li>
+  <li>Which video and audio formats the TV can play, so the server knows whether to convert a file.</li>
+  <li>What you browse, search for, add to your list and watch, and where you stopped, so you can resume and see your list's progress.</li>
+</ul>
+<p>Movie and show artwork may be loaded straight from The Movie Database (image.tmdb.org) or TheTVDB (artworks.thetvdb.com), because those are the addresses your server gives the TV. Those requests are subject to those services' own privacy policies.</p>
+
+<h2>What we don't do</h2>
+<ul>
+  <li>No analytics, tracking, advertising or crash reporting in the apps.</li>
+  <li>No accounts with the SignalBox project, and nothing sent to the project.</li>
+  <li>No selling or sharing of information, because the project never receives any.</li>
+</ul>
+
+<h2>Your server</h2>
+<p>Your SignalBox server stores the people in your household, their sign-in details (passwords are stored only as secure hashes), their lists, requests and watch progress, linked TVs, and the connection details for the services the admin connects (like Radarr or Plex). It stays on that server. To see, change or delete your information, ask your SignalBox admin. Admins can remove people and TVs in Settings, and removing SignalBox's config volume deletes everything.</p>
+
+<h2>Roku</h2>
+<p>Roku collects its own information about your device and how you use it, under <a href="https://www.roku.com/legal/privacy">Roku's privacy policy</a>. The SignalBox project doesn't receive any of it.</p>
+
+<h2>Children</h2>
+<p>SignalBox isn't directed at children under 13, and the project collects no information from anyone. Content restrictions for children are up to the admin of each server.</p>
+
+<h2>Changes</h2>
+<p>If this policy changes, the new version is posted here with a new effective date.</p>
+
+<h2>Contact</h2>
+<p>Questions about this policy: <a href="https://github.com/twaynick/signalbox/issues">open an issue on GitHub</a>.</p>
+</main>
+<footer><span>SignalBox is free, open-source software (AGPL-3.0).</span><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a><a href="https://github.com/twaynick/signalbox/issues">Report a problem</a></footer>
+</body>
+</html>

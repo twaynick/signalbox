@@ -1,0 +1,69 @@
+// Runs SignalBox against the pretend services, already set up with people and requests.
+// Used by the browser tests; handy for trying the UI too:  node tests/dev.js [--blank]
+// Prints one JSON line with the address when it's ready.
+
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startMocks, KEYS, QB } from './mock.js';
+import { makeMediaRoot, hasFfmpeg } from './media.js';
+
+const blank = process.argv.includes('--blank');
+process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-dev-'));
+const port = Number(process.env.PORT) || 0;
+
+const media = hasFfmpeg() ? makeMediaRoot() : null;
+const mocks = await startMocks({ media });
+const store = await import('../src/store.js');
+const auth = await import('../src/auth.js');
+const { createServer } = await import('../src/server.js');
+store.load();
+const server = createServer();
+await new Promise((r) => server.listen(port, '127.0.0.1', r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const jar = {};
+async function call(who, path, body) {
+  const res = await fetch(base + path, {
+    method: body ? 'POST' : 'GET',
+    headers: { ...(body ? { 'Content-Type': 'application/json', 'X-SignalBox': '1' } : {}), ...(jar[who] ? { Cookie: jar[who] } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const set = res.headers.get('set-cookie');
+  if (set) jar[who] = set.split(';')[0];
+  const data = await res.json();
+  if (!res.ok) throw new Error(`${path}: ${data.error}`);
+  return data;
+}
+
+const code = auth.setupCode();
+if (!blank) {
+  await call('admin', '/api/setup', { code, username: 'tanner', password: 'correct-horse-battery', displayName: 'Tanner' });
+  const conns = {
+    radarr: { url: mocks.urls.radarr, key: KEYS.radarr }, sonarr: { url: mocks.urls.sonarr, key: KEYS.sonarr },
+    sabnzbd: { url: mocks.urls.sabnzbd, key: KEYS.sabnzbd }, qbittorrent: { url: mocks.urls.qbittorrent, username: QB.username, password: QB.password },
+    jellyfin: { url: mocks.urls.jellyfin, key: KEYS.jellyfin }, plex: { url: mocks.urls.plex, key: KEYS.plex },
+    audiobookshelf: { url: mocks.urls.audiobookshelf, key: KEYS.audiobookshelf },
+  };
+  for (const [id, b] of Object.entries(conns)) await call('admin', `/api/settings/services/${id}/save`, b);
+  await call('admin', '/api/people', { displayName: 'Mom', username: 'mom', password: 'mom-password-1' });
+  await call('admin', '/api/people', { displayName: 'Jake', username: 'jake', password: 'jake-password-1', autoApprove: true });
+  await call('mom', '/api/login', { username: 'mom', password: 'mom-password-1' });
+  for (const [type, extId] of [['movie', 974576], ['show', 422598], ['movie', 426063], ['movie', 900001], ['movie', 516729]]) await call('mom', '/api/list', { type, extId });
+  await call('mom', '/api/list', { type: 'movie', extId: 693134 }); // waits for approval
+  await call('mom', '/api/list', { type: 'show', extId: 397424 }); // waits for approval
+  await call('admin', '/api/list', { type: 'show', extId: 371980 });
+  await call('admin', '/api/list', { type: 'movie', extId: 974576 });
+  if (media) {
+    await call('admin', '/api/settings/playback', { mappings: [{ from: '/data/movies', to: media.movies }, { from: '/data/tv', to: media.tv }] });
+    // Somebody's been watching and listening
+    await call('mom', '/api/progress', { key: 'movie:2', pos: 2500, dur: 6360 });
+    await call('mom', '/api/progress', { key: 'episode:301', pos: 1910, dur: 1920 });
+    await call('mom', '/api/progress', { key: 'book:li_2', pos: 20, dur: 60 });
+    await call('admin', '/api/progress', { key: 'episode:402', pos: 1200, dur: 3000 });
+    await call('admin', '/api/progress', { key: 'book:li_1', pos: 25, dur: 60 });
+  }
+}
+
+console.log(JSON.stringify({ base, code, mocks: mocks.urls, media: media && media.root }));
+process.on('SIGTERM', async () => { server.close(); await mocks.stop(); process.exit(0); });

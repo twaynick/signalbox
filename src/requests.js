@@ -1,0 +1,227 @@
+// Built-in requests: anyone can add a movie or show to their list; it goes straight to Radarr/Sonarr
+// (right away for admins and auto-approved people, after an admin's OK for everyone else).
+// Each item's live state comes from Radarr/Sonarr, with a plain reason when it isn't moving,
+// so nobody has to ask the admin "when will it be ready?".
+
+import * as store from './store.js';
+import * as arr from './services/arr.js';
+import { svc } from './services/catalog.js';
+import { userById } from './auth.js';
+import { isInt, UpstreamError } from './util.js';
+
+const TZ = process.env.TZ || 'America/Chicago';
+const KIND_SVC = { movie: 'radarr', show: 'sonarr' };
+const APP = { movie: 'Radarr', show: 'Sonarr' };
+
+const day = (iso) => new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', day: 'numeric' }).format(new Date(iso));
+const dayYear = (iso) => {
+  const d = new Date(iso);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return new Intl.DateTimeFormat('en-US', { timeZone: TZ, month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(d);
+};
+export function minutesText(sec) {
+  if (sec == null) return '';
+  if (sec < 90) return 'about a minute left';
+  const m = Math.round(sec / 60);
+  if (m < 60) return `about ${m} min left`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return h >= 24 ? `about ${Math.round(h / 24)} day${Math.round(h / 24) === 1 ? '' : 's'} left` : `about ${h} h${r ? ` ${r} min` : ''} left`;
+}
+
+function settings() {
+  return store.get().requestSettings;
+}
+
+/* ---------- Make, approve, deny, remove ---------- */
+
+export async function create(user, body) {
+  const type = body.type === 'show' ? 'show' : body.type === 'movie' ? 'movie' : null;
+  if (!type) throw new UpstreamError('Pick a movie or a show', 400);
+  if (!isInt(body.extId)) throw new UpstreamError('Bad title id', 400);
+  if (!svc(KIND_SVC[type])) throw new UpstreamError(`${APP[type]} isn't connected yet, so ${type === 'movie' ? 'movies' : 'shows'} can't be requested`, 400);
+  const extId = Number(body.extId);
+  const db = store.get();
+  const mine = db.requests.find((r) => r.userId === user.id && r.type === type && r.extId === extId && r.status !== 'denied');
+  if (mine) return { request: mine, already: true };
+
+  const info = await arr.lookupOne(type, extId);
+  const req = {
+    id: store.nextId(), userId: user.id, type, extId,
+    title: String(info.title || '').slice(0, 200), year: info.year, poster: info.poster,
+    status: 'pending', createdAt: Date.now(), decidedAt: null, decidedBy: null, note: '', libraryId: null, error: '',
+  };
+  db.requests.unshift(req);
+
+  // Already in the library (or already approved for someone else): nothing to approve, just track it
+  const twin = db.requests.find((r) => r !== req && r.type === type && r.extId === extId && r.status === 'approved' && r.libraryId);
+  if (info.libraryId || twin) {
+    Object.assign(req, { status: 'approved', libraryId: info.libraryId || twin.libraryId, decidedAt: Date.now(), note: 'Already in the library' });
+  } else if (user.role === 'admin' || user.autoApprove || settings().memberAutoApprove) {
+    await sendToLibrary(req, user, 'Approved automatically');
+  }
+  store.saveNow();
+  return { request: req };
+}
+
+async function sendToLibrary(req, by, note) {
+  try {
+    const added = await arr.add(req.type, req.extId, settings()[req.type]);
+    Object.assign(req, { status: 'approved', libraryId: added.libraryId, decidedAt: Date.now(), decidedBy: by.id, note, error: '' });
+  } catch (err) {
+    req.error = err.message;
+    throw err;
+  } finally {
+    arr.clearCaches();
+    store.saveNow();
+  }
+  // Anyone else waiting on the same title gets it too
+  for (const r of store.get().requests) {
+    if (r !== req && r.status === 'pending' && r.type === req.type && r.extId === req.extId) {
+      Object.assign(r, { status: 'approved', libraryId: req.libraryId, decidedAt: Date.now(), decidedBy: by.id, note: 'Approved with another request for the same title', error: '' });
+    }
+  }
+}
+
+function find(id) {
+  const r = store.get().requests.find((x) => x.id === Number(id));
+  if (!r) throw new UpstreamError('That request is gone', 404);
+  return r;
+}
+
+export async function approve(admin, id) {
+  const r = find(id);
+  if (r.status === 'approved') return { request: r };
+  await sendToLibrary(r, admin, 'Approved');
+  return { request: r };
+}
+
+export function deny(admin, id, note) {
+  const r = find(id);
+  if (r.status === 'approved') throw new UpstreamError('That one is already approved. Remove it from Radarr/Sonarr instead.', 400);
+  Object.assign(r, { status: 'denied', decidedAt: Date.now(), decidedBy: admin.id, note: String(note || '').trim().slice(0, 200), error: '' });
+  store.saveNow();
+  return { request: r };
+}
+
+export function remove(user, id) {
+  const r = find(id);
+  if (r.userId !== user.id && user.role !== 'admin') throw new UpstreamError('That isn\'t on your list', 403);
+  const db = store.get();
+  db.requests = db.requests.filter((x) => x !== r);
+  store.saveNow();
+  return { ok: true };
+}
+
+/* ---------- Where each one is, in words ---------- */
+
+const out = (state, label, pct, why, extra = {}) => ({ state, label, pct, why, ...extra });
+
+async function movieProgress(r) {
+  const [m, q, rss] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie')]);
+  if (!m) return out('missing', 'Removed', 0, 'This movie was removed from Radarr. Ask the admin if you still want it.');
+  if (m.hasFile) return out('ready', 'Ready', 100, r.note === 'Already in the library' ? 'Already in the library' : 'Downloaded and ready to watch', { ready: true });
+  const mine = q.filter((x) => x.libraryId === r.libraryId);
+  if (mine.length) return queueState(mine, 'Radarr');
+  if (!m.monitored) return out('paused', 'Not wanted', 0, 'Radarr isn\'t looking for this one right now. The admin can turn it back on.');
+  if (!m.isAvailable) {
+    const now = Date.now();
+    const digital = m.digitalRelease && Date.parse(m.digitalRelease) > now ? m.digitalRelease : null;
+    const disc = m.physicalRelease && Date.parse(m.physicalRelease) > now ? m.physicalRelease : null;
+    const theaters = m.inCinemas && Date.parse(m.inCinemas) > now ? m.inCinemas : null;
+    if (digital) return out('unreleased', 'Not out yet', 0, `Comes out digitally ${dayYear(digital)}. It downloads automatically that day.`, { date: digital });
+    if (disc) return out('unreleased', 'Not out yet', 0, `Comes out on disc ${dayYear(disc)}. It downloads automatically once it's out.`, { date: disc });
+    if (theaters) return out('unreleased', 'In theaters soon', 0, `In theaters ${dayYear(theaters)}. It downloads automatically when the digital release comes out.`, { date: theaters });
+    return out('unreleased', 'Not out yet', 0, 'No digital release date yet. It downloads automatically once it\'s out.');
+  }
+  return out('searching', 'Searching', 12, `No copy found yet. SignalBox checks again every ${rss} minutes, no need to ask.`);
+}
+
+async function showProgress(r) {
+  const [s, q, rss] = await Promise.all([arr.series(r.libraryId), arr.queue('show'), arr.rssInterval('show')]);
+  if (!s) return out('missing', 'Removed', 0, 'This show was removed from Sonarr. Ask the admin if you still want it.');
+  const st = s.statistics || {};
+  const have = Number(st.episodeFileCount) || 0;
+  const want = Number(st.episodeCount) || 0;
+  const mine = q.filter((x) => x.libraryId === r.libraryId);
+  const next = s.nextAiring && Date.parse(s.nextAiring) > Date.now() ? s.nextAiring : null;
+
+  if (mine.length) {
+    const base = queueState(mine, 'Sonarr');
+    if (have > 0 && base.state === 'downloading') {
+      const eps = mine.filter((x) => x.episode).map((x) => x.episode).sort((a, b) => a.season - b.season || a.number - b.number);
+      const now = eps.length === 1 ? `S${eps[0].season} E${eps[0].number} downloading now` : `${mine.length} more downloading now`;
+      return out('partial', `${have} of ${want} ready`, want ? Math.round((have / want) * 100) : base.pct,
+        `${have} episode${have === 1 ? ' is' : 's are'} ready to watch · ${now}`, { have, want, secondsLeft: base.secondsLeft });
+    }
+    return { ...base, have, want };
+  }
+  if (want > 0 && have >= want) {
+    return out('ready', 'Ready', 100, next ? `All caught up · next episode ${day(next)}` : `All ${have} episode${have === 1 ? '' : 's'} ready to watch`, { ready: true, have, want });
+  }
+  if (want === 0) {
+    return next
+      ? out('unreleased', 'Not out yet', 0, `First episode airs ${dayYear(next)}. It downloads automatically after it airs.`, { date: next })
+      : out('unreleased', 'Not out yet', 0, 'No air date yet. Episodes download automatically as they air.');
+  }
+  if (have > 0) {
+    return out('partial', `${have} of ${want} ready`, Math.round((have / want) * 100),
+      `${have} ready to watch. Sonarr is still looking for the other ${want - have} and checks every ${rss} minutes.`, { have, want });
+  }
+  if (!s.monitored) return out('paused', 'Not wanted', 0, 'Sonarr isn\'t looking for this one right now. The admin can turn it back on.');
+  return out('searching', 'Searching', 12, `No copies found yet. SignalBox checks again every ${rss} minutes, no need to ask.`, { have, want });
+}
+
+/** One or more queue entries for the same title, as a single state. */
+function queueState(items, app) {
+  const size = items.reduce((a, x) => a + x.sizeBytes, 0);
+  const left = items.reduce((a, x) => a + x.leftBytes, 0);
+  const pct = size > 0 ? Math.round(((size - left) / size) * 100) : 0;
+  const secs = items.map((x) => x.secondsLeft).filter((x) => x != null);
+  const secondsLeft = secs.length ? Math.max(...secs) : null;
+  const stuck = items.find((x) => x.health === 'warning' || x.health === 'error' || x.state === 'failedpending' || x.state === 'failed');
+  if (stuck && (stuck.state === 'importpending' || stuck.state === 'failedpending' || stuck.state === 'failed')) {
+    return out('stuck', 'Needs the admin', pct, `Downloaded, but ${app} couldn't move it into the library${stuck.problem ? ` (${stuck.problem.slice(0, 120)})` : ''}. The admin can see this too.`, { problem: stuck.problem });
+  }
+  if (items.some((x) => x.state === 'importing' || x.state === 'importpending' || x.status === 'completed')) {
+    return out('importing', 'Almost ready', 100, 'Finished downloading · moving it into the library now');
+  }
+  if (items.every((x) => x.status === 'paused')) return out('queued', 'Paused', pct, 'Downloads are paused right now. It picks up where it left off when they resume.');
+  if (items.every((x) => x.status === 'queued' || x.status === 'delay')) {
+    return out('queued', 'In line', pct, items.some((x) => x.status === 'delay') ? 'Waiting a little in case a better copy shows up, then it starts' : 'In line to download, behind other downloads');
+  }
+  const what = items.length > 1 ? `${items.length} episodes downloading` : '';
+  const eta = minutesText(secondsLeft);
+  return out('downloading', `Downloading ${pct}%`, pct, [what, eta ? eta.charAt(0).toUpperCase() + eta.slice(1) : 'Working out the time left'].filter(Boolean).join(' · '), { secondsLeft });
+}
+
+async function progressOf(r) {
+  if (r.status === 'pending') return out('waiting', 'Waiting for OK', 0, r.error ? 'The admin tried to approve this, but it didn\'t go through yet' : 'An admin needs to approve this first. You\'ll see it start here.');
+  if (r.status === 'denied') return out('denied', 'Not approved', 0, r.note ? `The admin said: ${r.note}` : 'The admin passed on this one');
+  if (!r.libraryId) return out('waiting', 'Waiting', 0, 'Getting it set up');
+  if (!svc(KIND_SVC[r.type])) return out('unknown', 'Unknown', 0, `${APP[r.type]} isn't connected right now`);
+  try {
+    return r.type === 'movie' ? await movieProgress(r) : await showProgress(r);
+  } catch (err) {
+    return out('unknown', 'Checking…', 0, `Couldn't reach ${APP[r.type]} just now. It'll try again in a moment.`);
+  }
+}
+
+const shape = (r, p, withWho) => ({
+  id: r.id, type: r.type, extId: r.extId, libraryId: r.status === 'approved' ? r.libraryId : null, title: r.title, year: r.year, poster: r.poster, status: r.status,
+  createdAt: r.createdAt, decidedAt: r.decidedAt, note: r.note, error: r.error, progress: p,
+  ...(withWho ? { who: (() => { const u = userById(r.userId); return u ? { id: u.id, name: u.displayName, color: u.color } : { id: r.userId, name: 'Removed person', color: '#8798ad' }; })() } : {}),
+});
+
+const ORDER = { stuck: 0, downloading: 1, partial: 2, importing: 3, queued: 4, waiting: 5, searching: 6, unreleased: 7, unknown: 8, paused: 9, ready: 10, missing: 11, denied: 12 };
+
+/** Someone's own list, or (admins) everyone's. */
+export async function list(user, everyone = false) {
+  const db = store.get();
+  const mine = everyone && user.role === 'admin' ? db.requests : db.requests.filter((r) => r.userId === user.id);
+  const items = await Promise.all(mine.slice(0, 200).map(async (r) => shape(r, await progressOf(r), everyone)));
+  items.sort((a, b) => (ORDER[a.progress.state] ?? 20) - (ORDER[b.progress.state] ?? 20) || b.createdAt - a.createdAt);
+  return { items, pending: db.requests.filter((r) => r.status === 'pending').length };
+}
+
+export const pendingCount = () => store.get().requests.filter((r) => r.status === 'pending').length;

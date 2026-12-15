@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SignalBox · Your homelab, all in one place</title>
+<meta name="description" content="SignalBox is a free, self-hosted control center for your homelab: requests, downloads, a video and audiobook player, and a Roku app.">
+<link rel="icon" href="/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<header>
+  <a class="brand" href="/"><img src="/logo.svg" width="30" height="30" alt=""><span>SIGNAL<b>BOX</b></span></a>
+  <nav><a href="/" aria-current="page">Home</a><a href="https://github.com/twaynick/signalbox">GitHub</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
+</header>
+<main>
+<p class="lbl">// Self-hosted · Free · Open source</p>
+<h1>Your homelab, all in one place.</h1>
+<p>SignalBox is a control center you run on your own server. It brings your services together in one neon dashboard, built for the whole household:</p>
+<ul>
+  <li><b>Requests without the back-and-forth.</b> Everyone adds movies and shows to their own list, and each item shows live progress, with a plain reason when it isn't moving yet.</li>
+  <li><b>Watch and listen.</b> A video player for your Radarr and Sonarr library that converts what a device can't play, and an audiobook player for Audiobookshelf.</li>
+  <li><b>On the TV.</b> A Roku app with your list, your library and the same live progress.</li>
+  <li><b>For the admin.</b> Downloads from SABnzbd and qBittorrent, service health, approvals, and people.</li>
+</ul>
+<div class="card">
+  <p class="lbl">Install on Proxmox (run on the host)</p>
+  <pre>bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"</pre>
+  <p class="lbl gap">Or on any Docker host</p>
+  <pre>curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/docker-compose.yml
+docker compose up -d</pre>
+</div>
+<p>Setup, supported services and updates are in the <a href="https://github.com/twaynick/signalbox#readme">README on GitHub</a>.</p>
+</main>
+<footer><span>SignalBox is free, open-source software (AGPL-3.0).</span><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a><a href="https://github.com/twaynick/signalbox/issues">Report a problem</a></footer>
+</body>
+</html>

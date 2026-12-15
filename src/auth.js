@@ -1,0 +1,223 @@
+// Sign-in, people and sessions.
+// Passwords: scrypt with a per-person salt. Sessions: a random token in an HttpOnly cookie;
+// only its SHA-256 is stored, so a copy of the config file can't be used to sign in.
+// Repeated wrong passwords lock that name (from that address) out for a while.
+
+import { randomBytes, scrypt as scryptCb, createHash, randomInt } from 'node:crypto';
+import { promisify } from 'node:util';
+import * as store from './store.js';
+import { safeEqual, UpstreamError } from './util.js';
+
+const scrypt = promisify(scryptCb);
+const COOKIE = 'sb_session';
+const SESSION_DAYS = 30;
+const MAX_FAILS = 5;
+const LOCK_MINUTES = 15;
+export const MIN_PASSWORD = 10;
+const NAME = /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,31}$/;
+const COLORS = ['#00e5ff', '#ffc230', '#ff4fd8', '#00ff9d', '#a78bfa', '#ff7849'];
+
+/* ---------- Passwords ---------- */
+
+export async function hashPassword(pw) {
+  const salt = randomBytes(16);
+  const key = await scrypt(pw, salt, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$${salt.toString('base64')}$${key.toString('base64')}`;
+}
+
+async function checkPassword(pw, stored) {
+  const [kind, salt, key] = String(stored || '').split('$');
+  if (kind !== 'scrypt' || !salt || !key) return false;
+  const got = await scrypt(pw, Buffer.from(salt, 'base64'), 64, { N: 16384, r: 8, p: 1 });
+  return safeEqual(got.toString('base64'), key);
+}
+
+function validPassword(pw) {
+  if (typeof pw !== 'string' || pw.length < MIN_PASSWORD) throw new UpstreamError(`Passwords need at least ${MIN_PASSWORD} characters`, 400);
+  if (pw.length > 200) throw new UpstreamError('That password is too long', 400);
+}
+
+function validName(name) {
+  if (typeof name !== 'string' || !NAME.test(name)) throw new UpstreamError('Usernames are 2–32 letters, numbers, dots, dashes or underscores', 400);
+}
+
+/* ---------- First run ---------- */
+
+// Until the first admin exists, creating one needs a code printed to the container's log,
+// so someone else on your network can't claim a fresh install before you do.
+export function setupCode() {
+  const db = store.get();
+  if (db.users.length) return null;
+  if (!db.setupCode) {
+    db.setupCode = String(randomInt(0, 1e8)).padStart(8, '0');
+    store.saveNow();
+  }
+  return db.setupCode;
+}
+
+export const needsSetup = () => store.get().users.length === 0;
+
+export async function createFirstAdmin({ code, username, password, displayName }) {
+  const db = store.get();
+  if (db.users.length) throw new UpstreamError('SignalBox is already set up', 409);
+  if (!db.setupCode || !safeEqual(String(code || '').replace(/\s/g, ''), db.setupCode)) throw new UpstreamError('That setup code doesn\'t match the one in the container log', 403);
+  validName(username);
+  validPassword(password);
+  const user = await newUser({ username, password, displayName, role: 'admin' });
+  db.setupCode = null;
+  store.saveNow();
+  return user;
+}
+
+/* ---------- People ---------- */
+
+async function newUser({ username, password, displayName, role, autoApprove = false }) {
+  const db = store.get();
+  if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) throw new UpstreamError('Someone already has that username', 409);
+  const user = {
+    id: store.nextId(),
+    username,
+    displayName: String(displayName || username).trim().slice(0, 40) || username,
+    role: role === 'admin' ? 'admin' : 'member',
+    pass: await hashPassword(password),
+    autoApprove: !!autoApprove,
+    color: COLORS[db.users.length % COLORS.length],
+    createdAt: Date.now(),
+  };
+  db.users.push(user);
+  store.saveNow();
+  return user;
+}
+
+export const publicUser = (u) => u && ({
+  id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, createdAt: u.createdAt,
+});
+
+export const userById = (id) => store.get().users.find((u) => u.id === id) || null;
+export const listUsers = () => store.get().users.map(publicUser);
+
+export async function addMember(body) {
+  validName(body.username);
+  validPassword(body.password);
+  const u = await newUser({ username: body.username, password: body.password, displayName: body.displayName, role: body.role === 'admin' ? 'admin' : 'member', autoApprove: body.autoApprove });
+  return publicUser(u);
+}
+
+export async function updateUser(actor, id, body) {
+  const db = store.get();
+  const u = db.users.find((x) => x.id === id);
+  if (!u) throw new UpstreamError('No one with that id', 404);
+  if (body.displayName !== undefined) u.displayName = String(body.displayName).trim().slice(0, 40) || u.username;
+  if (body.autoApprove !== undefined) u.autoApprove = !!body.autoApprove;
+  if (body.role !== undefined) {
+    const role = body.role === 'admin' ? 'admin' : 'member';
+    if (u.role === 'admin' && role !== 'admin' && db.users.filter((x) => x.role === 'admin').length === 1) throw new UpstreamError('SignalBox needs at least one admin', 400);
+    u.role = role;
+  }
+  if (body.password !== undefined) {
+    validPassword(body.password);
+    u.pass = await hashPassword(body.password);
+    endSessionsFor(u.id, actor.id === u.id ? actor.sessionHash : null);
+  }
+  store.saveNow();
+  return publicUser(u);
+}
+
+export function removeUser(actor, id) {
+  const db = store.get();
+  const u = db.users.find((x) => x.id === id);
+  if (!u) throw new UpstreamError('No one with that id', 404);
+  if (u.id === actor.id) throw new UpstreamError('You can\'t remove yourself', 400);
+  if (u.role === 'admin' && db.users.filter((x) => x.role === 'admin').length === 1) throw new UpstreamError('SignalBox needs at least one admin', 400);
+  db.users = db.users.filter((x) => x.id !== id);
+  endSessionsFor(id);
+  store.saveNow();
+}
+
+export async function changeOwnPassword(actor, { current, password }) {
+  const u = userById(actor.id);
+  if (!(await checkPassword(String(current || ''), u.pass))) throw new UpstreamError('Your current password isn\'t right', 403);
+  validPassword(password);
+  u.pass = await hashPassword(password);
+  endSessionsFor(u.id, actor.sessionHash);
+  store.saveNow();
+}
+
+/* ---------- Sign in / out ---------- */
+
+const fails = new Map(); // "name|ip" → { count, until }
+const sha = (s) => createHash('sha256').update(s).digest('hex');
+
+export async function signIn({ username, password }, ip) {
+  const name = String(username || '').trim().toLowerCase();
+  const key = `${name}|${ip}`;
+  const f = fails.get(key);
+  if (f && f.until > Date.now()) {
+    const mins = Math.ceil((f.until - Date.now()) / 60000);
+    throw new UpstreamError(`Too many wrong tries. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`, 429);
+  }
+  const u = store.get().users.find((x) => x.username.toLowerCase() === name);
+  // Check a password even for unknown names, so the answer takes the same time either way
+  const ok = await checkPassword(String(password || ''), u ? u.pass : 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA');
+  if (!u || !ok) {
+    const expired = f && f.until && f.until <= Date.now(); // a finished lockout starts the count over
+    const count = (f && !expired ? f.count : 0) + 1;
+    fails.set(key, { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : 0 });
+    throw new UpstreamError('That username and password don\'t match', 401);
+  }
+  fails.delete(key);
+  const token = randomBytes(32).toString('base64url');
+  const db = store.get();
+  db.sessions[sha(token)] = { userId: u.id, created: Date.now(), seen: Date.now() };
+  pruneSessions();
+  store.saveNow();
+  return { token, user: publicUser(u) };
+}
+
+export function signOut(hash) {
+  const db = store.get();
+  if (hash && db.sessions[hash]) { delete db.sessions[hash]; store.saveNow(); }
+}
+
+function endSessionsFor(userId, keep = null) {
+  const db = store.get();
+  for (const [h, s] of Object.entries(db.sessions)) if (s.userId === userId && h !== keep) delete db.sessions[h];
+}
+
+function pruneSessions() {
+  const db = store.get();
+  const cutoff = Date.now() - SESSION_DAYS * 86400000;
+  for (const [h, s] of Object.entries(db.sessions)) if (s.seen < cutoff || !userById(s.userId)) delete db.sessions[h];
+}
+
+function readCookie(req) {
+  const raw = req.headers.cookie || '';
+  for (const part of raw.split(';')) {
+    const [k, ...v] = part.trim().split('=');
+    if (k === COOKIE) return v.join('=');
+  }
+  return '';
+}
+
+/** The signed-in person for this request, or null. */
+export function who(req) {
+  const token = readCookie(req);
+  if (!token || token.length > 100) return null;
+  const hash = sha(token);
+  const s = store.get().sessions[hash];
+  if (!s) return null;
+  if (s.seen < Date.now() - SESSION_DAYS * 86400000) { signOut(hash); return null; }
+  const u = userById(s.userId);
+  if (!u) return null;
+  if (Date.now() - s.seen > 3600000) { s.seen = Date.now(); store.save(); }
+  return { ...publicUser(u), sessionHash: hash };
+}
+
+export function cookie(token, secure) {
+  const attrs = [`${COOKIE}=${token}`, 'Path=/', 'HttpOnly', 'SameSite=Lax', `Max-Age=${token ? SESSION_DAYS * 86400 : 0}`];
+  if (secure) attrs.push('Secure');
+  return attrs.join('; ');
+}
+
+// For tests
+export const _resetLockouts = () => fails.clear();

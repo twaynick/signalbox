@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The video player: plays the file as it is when the TV can, or SignalBox's converted stream -->
+<component name="PlayerScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x000000FF" />
+    <Video id="video" width="1920" height="1080" enableUI="true" />
+    <Group id="message" visible="false" translation="[460,360]">
+      <Poster uri="pkg:/images/card.9.png" width="1000" height="360" />
+      <Label id="msgTitle" translation="[50,40]" width="900" color="0xFFFFFFFF" />
+      <Label id="msgText" translation="[50,110]" width="900" wrap="true" maxLines="5" lineSpacing="6" color="0xC8D6E5FF" />
+    </Group>
+    <Group id="upNext" visible="false" translation="[1220,700]">
+      <Poster uri="pkg:/images/card.9.png" width="620" height="230" />
+      <Poster uri="pkg:/images/ring.9.png" width="620" height="230" blendColor="0x00E5FFFF" />
+      <Label id="upKicker" translation="[36,30]" text="UP NEXT" color="0x00E5FFFF" />
+      <Label id="upTitle" translation="[36,72]" width="550" color="0xFFFFFFFF" />
+      <Label id="upCount" translation="[36,150]" width="550" color="0x8798ADFF" />
+    </Group>
+    <Timer id="upTimer" duration="1" repeat="true" />
+  </children>
+</component>

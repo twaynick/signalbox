@@ -1,0 +1,93 @@
+# Builds the SignalBox Docker image and publishes it to GitHub's container registry (ghcr.io)
+# whenever you push a version tag like v0.3.0. The image stays private until you change it
+# in the package's settings on GitHub.
+
+name: Release image
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch: # lets you re-run it by hand from the Actions tab
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install ffmpeg (the player tests make tiny video files)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: The tag must match package.json
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          want="v$(node -p "require('./package.json').version")"
+          if [ "$want" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} doesn't match package.json ($want). Fix one of them and tag again."
+            exit 1
+          fi
+          roku="v$(grep ^major_version= roku/manifest | cut -d= -f2).$(grep ^minor_version= roku/manifest | cut -d= -f2).$(grep ^build_version= roku/manifest | cut -d= -f2)"
+          if [ "$roku" != "${GITHUB_REF_NAME}" ]; then
+            echo "::error::roku/manifest says $roku but the tag is ${GITHUB_REF_NAME}. Update major/minor/build_version in roku/manifest."
+            exit 1
+          fi
+      - run: npm test
+      - name: Check the Roku app (BrighterScript)
+        run: npx --yes -p brighterscript@0.73 bsc --project roku/bsconfig.json
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-qemu-action@v4 # builds the ARM version too (Raspberry Pi, Apple Silicon)
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}
+          # v0.3.0 → tags 0.3.0, 0.3 and latest
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The Roku app, as a zip attached to the GitHub release (to sideload, or to upload to the Roku developer dashboard)
+  roku:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the Roku zip
+        run: |
+          ./roku/package.sh
+          mv dist/signalbox-roku.zip "dist/signalbox-roku-${GITHUB_REF_NAME}.zip"
+      - name: Attach it to the release (making the release if there isn't one yet)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "SignalBox $GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" "dist/signalbox-roku-${GITHUB_REF_NAME}.zip" --clobber

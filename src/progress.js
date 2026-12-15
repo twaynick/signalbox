@@ -1,0 +1,121 @@
+// Where each person is in each movie, episode and book. Kept by SignalBox, per person.
+
+import * as store from './store.js';
+import * as library from './library.js';
+import * as books from './books.js';
+import { svc } from './services/catalog.js';
+import { num, UpstreamError } from './util.js';
+
+const KEY = /^(movie|episode):(\d{1,10})$|^book:([a-zA-Z0-9_-]{1,64})$/;
+const MAX_PER_PERSON = 2000;
+
+/** Saves a position. Finished = near the end (credits count as finished for video). */
+export function save(user, body) {
+  const key = String(body.key || '');
+  const m = KEY.exec(key);
+  if (!m) throw new UpstreamError('Bad item', 400);
+  const dur = Math.max(0, num(body.dur));
+  const pos = Math.max(0, Math.min(dur || Infinity, num(body.pos)));
+  if (!Number.isFinite(pos) || !Number.isFinite(dur) || dur > 400 * 3600) throw new UpstreamError('Bad position', 400);
+  const isBook = key.startsWith('book:');
+  const done = body.done === true || (dur > 0 && (isBook ? dur - pos < Math.min(30, dur * 0.02) : pos >= dur * 0.93 || dur - pos < Math.min(90, dur * 0.05)));
+  const all = store.get().progress;
+  const mine = (all[user.id] = all[user.id] || {});
+  mine[key] = { pos: done ? 0 : Math.round(pos * 10) / 10, dur: Math.round(dur), at: Date.now(), done };
+  // Keep the file small: forget the oldest finished items past the limit
+  const keys = Object.keys(mine);
+  if (keys.length > MAX_PER_PERSON) {
+    keys.sort((a, b) => mine[a].at - mine[b].at).slice(0, keys.length - MAX_PER_PERSON).forEach((k) => delete mine[k]);
+  }
+  store.save();
+  if (!isBook) live.set(user.id, { userId: user.id, name: user.displayName, key, pos, dur, at: Date.now(), mode: ['direct', 'audio', 'full'].includes(body.mode) ? body.mode : 'direct', paused: !!body.paused });
+  return { ok: true, done };
+}
+
+/* Who's watching in SignalBox right now (from the player's regular check-ins) */
+const live = new Map();
+export async function watchingNow() {
+  const cutoff = Date.now() - 45000;
+  const out = [];
+  for (const [uid, x] of live) {
+    if (x.at < cutoff) { live.delete(uid); continue; }
+    const [kind, id] = x.key.split(':');
+    let title = '';
+    let detail = '';
+    let poster = null;
+    try {
+      if (kind === 'movie') {
+        const m = (await library.allMovies()).find((v) => v.id === Number(id));
+        if (m) { title = m.title; detail = m.year ? String(m.year) : ''; poster = m.poster; }
+      } else {
+        const e = await library.episode({ id: uid }, id);
+        title = e.show; detail = `S${e.season} · E${e.number} · ${e.title}`; poster = e.poster;
+      }
+    } catch { /* gone */ }
+    out.push({ id: `sb-${uid}`, server: 'signalbox', title: title || 'Something', detail, user: x.name, device: 'SignalBox player', state: x.paused ? 'paused' : 'playing',
+      quality: '', method: x.mode === 'full' ? 'Converting video' : x.mode === 'audio' ? 'Converting audio' : 'Direct Play', positionMs: x.pos * 1000, durationMs: x.dur * 1000, poster });
+  }
+  return out;
+}
+
+export function clearOne(user, key) {
+  if (!KEY.test(String(key || ''))) throw new UpstreamError('Bad item', 400);
+  const mine = store.get().progress[user.id];
+  if (mine) { delete mine[key]; store.save(); }
+  return { ok: true };
+}
+
+/** "Continue watching": things started and not finished, newest first, plus the next episode after a finished one. */
+export async function continueWatching(user) {
+  const mine = store.get().progress[user.id] || {};
+  const entries = Object.entries(mine).filter(([k]) => !k.startsWith('book:')).sort((a, b) => b[1].at - a[1].at).slice(0, 40);
+  const out = [];
+  const seenShows = new Set();
+  const [movies, shows] = await Promise.all([
+    svc('radarr') ? library.allMovies().catch(() => []) : [],
+    svc('sonarr') ? library.allShows().catch(() => []) : [],
+  ]);
+  for (const [key, p] of entries) {
+    if (out.length >= 12) break;
+    const [kind, id] = key.split(':');
+    if (kind === 'movie') {
+      if (p.done) continue;
+      const m = movies.find((x) => x.id === Number(id));
+      if (m && m.hasFile) out.push({ kind: 'movie', id: m.id, title: m.title, detail: m.year ? String(m.year) : '', poster: m.poster, fanart: m.fanart, pct: p.dur ? Math.round((p.pos / p.dur) * 100) : 0, left: Math.max(0, p.dur - p.pos), at: p.at });
+    } else if (svc('sonarr')) {
+      let ep;
+      try { ep = await library.episode(user, id); } catch { continue; }
+      if (seenShows.has(ep.seriesId)) continue;
+      const show = shows.find((s) => s.id === ep.seriesId);
+      let target = ep;
+      let pct = p.dur ? Math.round((p.pos / p.dur) * 100) : 0;
+      let left = Math.max(0, p.dur - p.pos);
+      if (p.done) {
+        if (!ep.next) continue;
+        const nextP = mine[`episode:${ep.next.id}`];
+        if (nextP && nextP.done) continue;
+        target = { ...ep.next, show: ep.show };
+        pct = nextP && nextP.dur ? Math.round((nextP.pos / nextP.dur) * 100) : 0;
+        left = null;
+      }
+      seenShows.add(ep.seriesId);
+      out.push({ kind: 'episode', id: target.id, seriesId: ep.seriesId, title: ep.show, detail: `S${target.season} · E${target.number} · ${target.title}`, poster: show ? show.poster : ep.poster, fanart: show ? show.fanart : null, pct, left, up: p.done, at: p.at });
+    }
+  }
+  return { items: out };
+}
+
+/** "Continue listening": books started and not finished. */
+export async function continueListening(user) {
+  if (!svc('audiobookshelf')) return { configured: false, items: [] };
+  const mine = store.get().progress[user.id] || {};
+  const entries = Object.entries(mine).filter(([k, p]) => k.startsWith('book:') && !p.done).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+  const items = [];
+  for (const [key, p] of entries) {
+    try {
+      const b = await books.item(key.slice(5));
+      items.push({ id: b.id, title: b.title, author: b.author, narrator: b.narrator, cover: b.cover, pct: p.dur ? Math.round((p.pos / p.dur) * 100) : 0, left: Math.max(0, p.dur - p.pos), at: p.at });
+    } catch { /* removed from Audiobookshelf */ }
+  }
+  return { configured: true, items };
+}

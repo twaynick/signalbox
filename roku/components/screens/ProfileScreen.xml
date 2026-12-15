@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared TV: pick who's watching -->
+<component name="ProfileScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/ProfileScreen.brs" />
+  <children>
+    <Poster uri="pkg:/images/mark_96.png" width="96" height="96" translation="[912,110]" />
+    <Label id="title" text="Who's watching?" width="1920" horizAlign="center" translation="[0,250]" color="0xFFFFFFFF" />
+    <MarkupGrid id="grid" itemComponentName="ProfileItem" itemSize="[220,300]" itemSpacing="[60,0]" numRows="1" numColumns="6" drawFocusFeedback="false" translation="[180,440]" />
+    <Label id="hint" width="1920" horizAlign="center" translation="[0,900]" color="0x8798ADFF" text="Each person keeps their own place, list and requests." />
+  </children>
+</component>

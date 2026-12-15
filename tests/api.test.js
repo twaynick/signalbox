@@ -1,0 +1,314 @@
+// End-to-end tests against pretend services: first run, sign-in, services, people, requests and progress.
+// Run: node --test tests/
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, statSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startMocks, KEYS, QB } from './mock.js';
+
+const dir = mkdtempSync(join(tmpdir(), 'sb-test-'));
+process.env.SB_CONFIG_DIR = dir;
+process.env.TZ = 'America/Chicago';
+
+let mocks, server, base, store, auth;
+
+before(async () => {
+  mocks = await startMocks();
+  store = await import('../src/store.js');
+  auth = await import('../src/auth.js');
+  const { createServer } = await import('../src/server.js');
+  store.load();
+  server = createServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  await new Promise((r) => server.close(r));
+  await mocks.stop();
+});
+
+/** A tiny browser: keeps its own cookie. */
+function client() {
+  let cookie = '';
+  const call = async (path, { method = 'GET', body, headers = {}, raw = false } = {}) => {
+    const h = { ...headers };
+    if (cookie) h.Cookie = cookie;
+    if (body !== undefined) h['Content-Type'] = 'application/json';
+    if (method !== 'GET' && !('X-SignalBox' in headers)) h['X-SignalBox'] = '1';
+    const res = await fetch(base + path, { method, headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0].endsWith('=') ? '' : set.split(';')[0];
+    if (raw) return res;
+    const text = await res.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = text; }
+    return { status: res.status, data, headers: res.headers };
+  };
+  return { call, get cookie() { return cookie; } };
+}
+
+const admin = client();
+const mom = client();
+const dad = client();
+const ADMIN_PW = 'correct-horse-battery';
+const conns = () => ({
+  radarr: { url: mocks.urls.radarr, key: KEYS.radarr },
+  sonarr: { url: mocks.urls.sonarr, key: KEYS.sonarr },
+  sabnzbd: { url: mocks.urls.sabnzbd, key: KEYS.sabnzbd },
+  qbittorrent: { url: mocks.urls.qbittorrent, username: QB.username, password: QB.password },
+  jellyfin: { url: mocks.urls.jellyfin, key: KEYS.jellyfin },
+  plex: { url: mocks.urls.plex, key: KEYS.plex },
+  audiobookshelf: { url: mocks.urls.audiobookshelf, key: KEYS.audiobookshelf },
+});
+const byTitle = (items, t) => items.find((x) => x.title === t);
+
+test('a fresh install asks for setup and needs the code from the log', async () => {
+  const s = await admin.call('/api/state');
+  assert.equal(s.data.setup, true);
+  const code = auth.setupCode();
+  assert.match(code, /^\d{8}$/);
+  const wrong = await admin.call('/api/setup', { method: 'POST', body: { code: '12345678', username: 'tanner', password: ADMIN_PW } });
+  assert.equal(wrong.status, 403);
+  const short = await admin.call('/api/setup', { method: 'POST', body: { code, username: 'tanner', password: 'short' } });
+  assert.equal(short.status, 400);
+  const ok = await admin.call('/api/setup', { method: 'POST', body: { code: `${code.slice(0, 4)} ${code.slice(4)}`, username: 'tanner', password: ADMIN_PW, displayName: 'Tanner' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.user.role, 'admin');
+  assert.ok(admin.cookie.startsWith('sb_session='));
+  const again = await client().call('/api/setup', { method: 'POST', body: { code, username: 'evil', password: 'evil-password-1' } });
+  assert.equal(again.status, 409);
+  assert.equal((await admin.call('/api/state')).data.setup, false);
+});
+
+test('changes need the app header and the same origin', async () => {
+  const noHeader = await admin.call('/api/settings/requests', { method: 'POST', body: {}, headers: { 'X-SignalBox': undefined } });
+  assert.equal(noHeader.status, 403);
+  const cross = await admin.call('/api/settings/requests', { method: 'POST', body: {}, headers: { Origin: 'https://evil.example' } });
+  assert.equal(cross.status, 403);
+  const signedOut = await client().call('/api/list');
+  assert.equal(signedOut.status, 401);
+});
+
+test('services are tested before saving, and keys never come back to the browser', async () => {
+  const bad = await admin.call('/api/settings/services/radarr/save', { method: 'POST', body: { url: mocks.urls.radarr, key: 'wrong' } });
+  assert.notEqual(bad.status, 200);
+  assert.match(bad.data.error, /API key/);
+  assert.equal(store.get().services.radarr, undefined);
+
+  const swapped = await admin.call('/api/settings/services/radarr/test', { method: 'POST', body: { url: mocks.urls.sonarr, key: KEYS.sonarr } });
+  assert.equal(swapped.status, 400);
+  assert.match(swapped.data.error, /not Radarr/);
+
+  const badQb = await admin.call('/api/settings/services/qbittorrent/test', { method: 'POST', body: { url: mocks.urls.qbittorrent, username: 'admin', password: 'nope' } });
+  assert.equal(badQb.status, 400);
+
+  for (const [id, body] of Object.entries(conns())) {
+    const r = await admin.call(`/api/settings/services/${id}/save`, { method: 'POST', body });
+    assert.equal(r.status, 200, `${id}: ${JSON.stringify(r.data)}`);
+  }
+  // Saving again with a blank key keeps the saved one
+  const keep = await admin.call('/api/settings/services/radarr/save', { method: 'POST', body: { url: mocks.urls.radarr, key: '' } });
+  assert.equal(keep.status, 200);
+  assert.equal(store.get().services.radarr.key, KEYS.radarr);
+
+  const list = await admin.call('/api/settings/services');
+  const text = JSON.stringify(list.data);
+  for (const secret of [...Object.values(KEYS), QB.password]) assert.ok(!text.includes(secret), `leaked ${secret}`);
+  assert.ok(list.data.services.every((s) => s.connected));
+
+  const me = await admin.call('/api/me');
+  assert.equal(me.data.connected.radarr, true);
+  assert.equal(statSync(join(dir, 'signalbox.json')).mode & 0o777, 0o600);
+});
+
+test('admin adds people; members can\'t reach admin things', async () => {
+  const r = await admin.call('/api/people', { method: 'POST', body: { displayName: 'Mom', username: 'mom', password: 'mom-password-1' } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.person.role, 'member');
+  assert.ok(!JSON.stringify(r.data).includes('scrypt'));
+  await admin.call('/api/people', { method: 'POST', body: { displayName: 'Dad', username: 'dad', password: 'dad-password-1' } });
+  const dup = await admin.call('/api/people', { method: 'POST', body: { username: 'MOM', password: 'another-pass-1' } });
+  assert.equal(dup.status, 409);
+
+  assert.equal((await mom.call('/api/login', { method: 'POST', body: { username: 'mom', password: 'mom-password-1' } })).status, 200);
+  assert.equal((await dad.call('/api/login', { method: 'POST', body: { username: 'Dad', password: 'dad-password-1' } })).status, 200);
+  for (const [m, p] of [['GET', '/api/requests'], ['GET', '/api/downloads'], ['GET', '/api/settings/services'], ['GET', '/api/people'], ['POST', '/api/downloads/pause'], ['POST', '/api/requests/1/approve'], ['GET', '/api/health']]) {
+    const res = await mom.call(p, { method: m, body: m === 'POST' ? {} : undefined });
+    assert.equal(res.status, 403, `${m} ${p}`);
+  }
+  const live = await mom.call('/api/live');
+  assert.equal(live.status, 200);
+  assert.equal(live.data.downloads, undefined);
+  const me = await mom.call('/api/me');
+  assert.ok(!JSON.stringify(me.data).includes(KEYS.radarr));
+});
+
+test('a member\'s request waits for approval, then goes to Radarr with the chosen settings', async () => {
+  await admin.call('/api/settings/requests', { method: 'POST', body: { movie: { qualityProfileId: 5, rootFolderPath: '/data/movies' } } });
+  const s = await mom.call('/api/search?term=dune&type=all');
+  assert.equal(s.status, 200);
+  const dune = s.data.results.find((x) => x.title === 'Dune: Part Two');
+  assert.ok(dune);
+
+  const before = mocks.state.calls.filter((c) => c === 'movie:POST /movie').length;
+  const r = await mom.call('/api/list', { method: 'POST', body: { type: 'movie', extId: dune.extId } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.request.status, 'pending');
+  assert.equal(mocks.state.calls.filter((c) => c === 'movie:POST /movie').length, before, 'nothing sent before approval');
+
+  const twice = await mom.call('/api/list', { method: 'POST', body: { type: 'movie', extId: dune.extId } });
+  assert.equal(twice.data.already, true);
+
+  let l = await mom.call('/api/list');
+  assert.equal(byTitle(l.data.items, 'Dune: Part Two').progress.state, 'waiting');
+
+  const ok = await admin.call(`/api/requests/${r.data.request.id}/approve`, { method: 'POST' });
+  assert.equal(ok.status, 200);
+  const added = mocks.state.movies.find((m) => m.tmdbId === dune.extId);
+  assert.equal(added.qualityProfileId, 5);
+  assert.equal(added.rootFolderPath, '/data/movies');
+  assert.equal(added.addOptions.searchForMovie, true);
+
+  l = await mom.call('/api/list');
+  const p = byTitle(l.data.items, 'Dune: Part Two').progress;
+  assert.equal(p.state, 'searching');
+  assert.match(p.why, /every 15 minutes/);
+
+  // Dad asks for the same movie later: it's already on its way, so no approval needed
+  const d = await dad.call('/api/list', { method: 'POST', body: { type: 'movie', extId: dune.extId } });
+  assert.equal(d.data.request.status, 'approved');
+});
+
+test('My list explains every state in plain words', async () => {
+  const want = [['movie', 974576], ['movie', 516729], ['movie', 426063], ['movie', 900001], ['show', 422598], ['show', 371980]];
+  for (const [type, extId] of want) {
+    const r = await mom.call('/api/list', { method: 'POST', body: { type, extId } });
+    assert.equal(r.data.request.status, 'approved', `${type} ${extId} is already in the library`);
+  }
+  const l = await mom.call('/api/list');
+  const st = (t) => byTitle(l.data.items, t).progress;
+  assert.equal(st('Conclave').state, 'downloading');
+  assert.equal(st('Conclave').pct, 64);
+  assert.match(st('Conclave').why, /About 6 min left/);
+  assert.equal(st('Paddington in Peru').state, 'ready');
+  assert.equal(st('Nosferatu').state, 'searching');
+  assert.equal(st('Starfall Harbor').state, 'unreleased');
+  assert.match(st('Starfall Harbor').why, /^Comes out digitally [A-Z][a-z]{2} \d{1,2}/);
+  assert.equal(st('The Bear').state, 'partial');
+  assert.equal(st('The Bear').label, '3 of 8 ready');
+  assert.match(st('The Bear').why, /3 episodes are ready to watch · S4 E4 downloading now/);
+  assert.equal(st('Severance').state, 'ready');
+  assert.match(st('Severance').why, /All caught up · next episode/);
+  // Downloading things sort first, ready ones last
+  assert.equal(l.data.items[0].title, 'Conclave');
+  assert.equal(l.data.items.at(-1).progress.state, 'ready');
+
+  // Import problems are called out
+  mocks.state.movieQueue[0] = { ...mocks.state.movieQueue[0], sizeleft: 0, status: 'completed', trackedDownloadState: 'importPending', trackedDownloadStatus: 'warning', statusMessages: [{ messages: ['No files found are eligible for import'] }] };
+  await new Promise((r) => setTimeout(r, 2100)); // queue cache
+  const l2 = await mom.call('/api/list');
+  assert.equal(byTitle(l2.data.items, 'Conclave').progress.state, 'stuck');
+  assert.match(byTitle(l2.data.items, 'Conclave').progress.why, /No files found/);
+  mocks.state.movieQueue[0] = { ...mocks.state.movieQueue[0], sizeleft: 2.88e9, status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', statusMessages: [] };
+});
+
+test('admins skip approval; denials carry the admin\'s reason', async () => {
+  await admin.call('/api/settings/requests', { method: 'POST', body: { show: { monitor: 'latestSeason' } } });
+  const r = await admin.call('/api/list', { method: 'POST', body: { type: 'show', extId: 403245 } });
+  assert.equal(r.data.request.status, 'approved');
+  const added = mocks.state.series.find((x) => x.tvdbId === 403245);
+  assert.equal(added.addOptions.monitor, 'latestSeason');
+  assert.equal(added.addOptions.searchForMissingEpisodes, true);
+
+  const a = await mom.call('/api/list', { method: 'POST', body: { type: 'movie', extId: 1064213 } });
+  assert.equal(a.data.request.status, 'pending');
+  const no = await admin.call(`/api/requests/${a.data.request.id}/deny`, { method: 'POST', body: { note: 'Not this one, sorry' } });
+  assert.equal(no.status, 200);
+  const l = await mom.call('/api/list');
+  assert.equal(byTitle(l.data.items, 'Anora').progress.state, 'denied');
+  assert.match(byTitle(l.data.items, 'Anora').progress.why, /Not this one, sorry/);
+
+  // Members only see their own list and can't remove other people's things
+  const dadList = await dad.call('/api/list');
+  assert.ok(dadList.data.items.every((x) => x.title === 'Dune: Part Two'));
+  const theirs = await dad.call(`/api/list/${a.data.request.id}/remove`, { method: 'POST' });
+  assert.equal(theirs.status, 403);
+  const all = await admin.call('/api/requests');
+  assert.ok(all.data.items.some((x) => x.who && x.who.name === 'Mom'));
+});
+
+test('auto-approve for one person sends their requests straight through', async () => {
+  const people = await admin.call('/api/people');
+  const dadId = people.data.people.find((p) => p.username === 'dad').id;
+  await admin.call(`/api/people/${dadId}`, { method: 'POST', body: { autoApprove: true } });
+  const r = await dad.call('/api/list', { method: 'POST', body: { type: 'movie', extId: 1184918 } });
+  assert.equal(r.data.request.status, 'approved');
+});
+
+test('downloads from both clients show together, and pause/resume reaches both', async () => {
+  const d = await admin.call('/api/downloads');
+  assert.equal(d.status, 200);
+  assert.equal(d.data.items.length, 3, 'two usenet + one torrent (seeding ones left out)');
+  assert.ok(d.data.speedBps > 0);
+  const p = await admin.call('/api/downloads/pause', { method: 'POST' });
+  assert.equal(p.status, 200);
+  assert.equal(mocks.state.sabPaused, true);
+  assert.equal(mocks.state.qbStopped, true);
+  await admin.call('/api/downloads/resume', { method: 'POST' });
+  assert.equal(mocks.state.sabPaused, false);
+  assert.equal(mocks.state.qbStopped, false);
+
+  const live = await admin.call('/api/live');
+  assert.equal(live.data.playing.sessions.length, 2);
+  const books = await admin.call('/api/books');
+  assert.equal(books.data.inProgress[0].title, 'Project Hail Mary');
+  assert.equal(books.data.inProgress[0].progress, 42);
+  const h = await admin.call('/api/health');
+  assert.equal(h.data.up, 7);
+});
+
+test('wrong passwords lock that name out for a while', async () => {
+  const c = client();
+  for (let i = 0; i < 5; i++) assert.equal((await c.call('/api/login', { method: 'POST', body: { username: 'dad', password: 'nope' } })).status, 401);
+  const locked = await c.call('/api/login', { method: 'POST', body: { username: 'dad', password: 'dad-password-1' } });
+  assert.equal(locked.status, 429);
+  auth._resetLockouts();
+});
+
+test('changing your password signs out your other devices', async () => {
+  const other = client();
+  await other.call('/api/login', { method: 'POST', body: { username: 'mom', password: 'mom-password-1' } });
+  assert.equal((await other.call('/api/list')).status, 200);
+  const wrong = await mom.call('/api/me/password', { method: 'POST', body: { current: 'nope', password: 'mom-password-2' } });
+  assert.equal(wrong.status, 403);
+  const ok = await mom.call('/api/me/password', { method: 'POST', body: { current: 'mom-password-1', password: 'mom-password-2' } });
+  assert.equal(ok.status, 200);
+  assert.equal((await mom.call('/api/list')).status, 200, 'this device stays signed in');
+  assert.equal((await other.call('/api/list')).status, 401, 'the other one is signed out');
+});
+
+test('the last admin can\'t be removed or demoted', async () => {
+  const people = await admin.call('/api/people');
+  const me = people.data.people.find((p) => p.username === 'tanner');
+  assert.equal((await admin.call(`/api/people/${me.id}`, { method: 'POST', body: { role: 'member' } })).status, 400);
+  assert.equal((await admin.call(`/api/people/${me.id}/remove`, { method: 'POST' })).status, 400);
+});
+
+test('the web app is served with strict headers and no path tricks', async () => {
+  const res = await admin.call('/', { raw: true });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-security-policy'), /script-src 'self'/);
+  assert.equal(res.headers.get('x-frame-options'), 'DENY');
+  assert.match(await res.text(), /<title>SignalBox<\/title>/);
+  const deep = await admin.call('/list', { raw: true });
+  assert.equal(deep.status, 200);
+  const sneaky = await fetch(`${base}/%2e%2e/package.json`);
+  assert.equal(sneaky.status, 404);
+  const img = await client().call('/api/img/plex?path=/library/metadata/1/thumb');
+  assert.equal(img.status, 401);
+  const saved = readFileSync(join(dir, 'signalbox.json'), 'utf8');
+  assert.ok(!saved.includes(ADMIN_PW), 'passwords are hashed');
+  assert.ok(!saved.includes(admin.cookie.split('=')[1]), 'session tokens are hashed');
+});

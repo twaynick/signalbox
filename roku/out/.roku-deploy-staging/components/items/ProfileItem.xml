@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<component name="ProfileItem" extends="Group">
+    <interface>
+        <field id="itemContent" type="node" onChange="show" />
+        <field id="focusPercent" type="float" onChange="onFocus" />
+        <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+    </interface>
+    <script type="text/brightscript" uri="pkg:/components/common.brs" />
+    <script type="text/brightscript" uri="pkg:/components/items/ProfileItem.brs" />
+    <script type="text/brightscript" uri="pkg:/source/bslib.brs" />
+    <children>
+        <Poster id="face" uri="pkg:/images/pill.9.png" width="220" height="220" />
+        <Label id="initial" width="220" height="220" horizAlign="center" vertAlign="center" color="0x0A0C10FF" />
+        <Poster id="ring" uri="pkg:/images/ring.9.png" width="244" height="244" translation="[-12,-12]" blendColor="0xFFFFFFFF" opacity="0" />
+        <Label id="name" width="220" horizAlign="center" translation="[0,244]" color="0xC8D6E5FF" />
+    </children>
+</component>

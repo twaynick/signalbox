@@ -1,0 +1,8 @@
+name: Idea or app request
+description: Something SignalBox should do, or a service it should support
+labels: [idea]
+body:
+  - type: textarea
+    id: what
+    attributes: { label: What you'd like, description: "For a new service: its name, a link, and what you'd want to see from it" }
+    validations: { required: true }
