@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0 · 2026-12-16
+Fixes and additions from the first look at 0.7–0.9.
+- **Recently added under Now playing fits again.** The posters were squashed into small squares because they borrowed a style meant for the audiobook player. They now sit five across (three on a phone) at full poster size. The Library card's results had the same problem and are fixed too.
+- **More like this** on movie and show pages: up to 12 titles from your own library that share genres, a collection (sequels), a studio or a network, newest-alike first. Things you've already finished go to the back. Nothing is looked up outside your server.
+- **Find releases, one episode at a time.** The season list now has **Season packs · Episodes · All** tabs, and a row of episode numbers (green on disk, gold missing). Pick a number to search for just that episode; **Whole season** goes back. It opens on Season packs when there are any, else on Episodes, and says when no packs exist yet.
+- Find releases also: **sort** by the app's own order, smallest, lowest bitrate or newest; each pack shows its size per episode and an estimated bitrate; the smallest good pack is marked; a line compares grabbing every episode one by one with the smallest pack; long lists show 40 at a time with **Show more**.
+- Cards that use two services (Downloads with SABnzbd and qBittorrent, Now playing with Plex and Jellyfin) show both logos side by side.
+
 ## 0.9.0 · 2026-12-16
 Scan to link, server and web side. The TV app shows the QR code in a later release, once the TV has been checked.
 - **/link?code=ABC-123:** the page a phone opens from the TV's QR code. After signing in it shows "Living Room TV (Roku Ultra) wants to link", whose profile it will use, and one **Link** button. No typing. Admins can make it a shared TV from the same page; members link TVs to their own profile only.

@@ -186,6 +186,7 @@ const routes = [
   ['POST', /^\/api\/releases\/search$/, ADMIN, (_m, b) => releases.start(b)],
   ['GET', /^\/api\/releases\/job\/([\w-]{1,20})$/, ADMIN, (m) => releases.get(m[1])],
   ['POST', /^\/api\/releases\/grab$/, ADMIN, (_m, b) => releases.grab(b)],
+  ['GET', /^\/api\/library\/(movie|show)\/(\d+)\/similar$/, ANY, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
   ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
     const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);
@@ -274,6 +275,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
+  ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
   ['GET', /^\/api\/tv\/list$/, true, (_m, _b, _q, u) => requests.list(u)],
   ['POST', /^\/api\/tv\/list$/, true, (_m, b, _q, u) => requests.create(u, b)],

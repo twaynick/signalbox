@@ -554,3 +554,33 @@ test('the Library filters On disk, Partial and Missing, with counts', async () =
   assert.ok(movies.items.every((x) => x.hasFile && x.size > 0));
   assert.equal((await mom.call('/api/library/movies?status=partial')).data.total, 0, 'movies are never partial');
 });
+
+test('More like this comes from your own library: shared genres first, never the title itself', async () => {
+  const r = await mom.call('/api/library/movie/2/similar');
+  assert.equal(r.status, 200);
+  const ids = r.data.items.map((x) => `${x.kind}:${x.id}`);
+  assert.ok(ids.includes('movie:5'), 'Back to the Future shares Comedy with Paddington');
+  assert.ok(!ids.includes('movie:2'));
+  assert.ok(!ids.includes('movie:6'), 'Wicked shares nothing');
+  assert.ok(r.data.items.every((x) => x.poster !== undefined && x.title));
+  assert.deepEqual((await mom.call('/api/library/movie/9999/similar')).data, { items: [] });
+  assert.equal(mocks.state.calls.filter((c) => /lookup|discover|importlist/.test(c) && c.includes('similar')).length, 0);
+});
+
+test('admins get every episode of a show for Find releases, and can search for one episode', async () => {
+  const s = (await admin.call('/api/library/show/10')).data;
+  const e5 = s.admin.episodes.find((e) => e.season === 4 && e.number === 5);
+  assert.deepEqual([e5.hasFile, e5.aired, e5.title], [false, true, 'Replicants']);
+  assert.equal((await mom.call('/api/library/show/10')).data.admin, undefined);
+  const start = await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'episode', id: e5.id } });
+  let job;
+  for (let i = 0; i < 40; i++) {
+    job = (await admin.call(`/api/releases/job/${start.data.job}`)).data;
+    if (job.status !== 'searching') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(job.status, 'done');
+  assert.equal(job.releases.length, 1);
+  assert.deepEqual(job.releases[0].episodes, [5]);
+  assert.ok(mocks.state.calls.includes('show:GET /release'));
+});

@@ -81,6 +81,7 @@ const allMovies = remember(60000, async () => {
     added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0,
     hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
     size: num(m.sizeOnDisk) || num(m.movieFile && m.movieFile.size), monitored: m.monitored !== false,
+    allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null, studio: m.studio || '',
     slug: String(m.titleSlug || m.tmdbId || ''),
   }));
 });
@@ -112,6 +113,7 @@ const allShows = remember(60000, async () => {
     return {
       id: s.id, title: s.title, sortTitle: s.sortTitle || s.title.toLowerCase(), year: num(s.year) || null, network: s.network || '',
       overview: blurb(s.overview), genres: (s.genres || []).slice(0, 3), poster: poster(s), fanart: fanart(s),
+      allGenres: s.genres || [],
       episodesOnDisk: num(st.episodeFileCount), episodesWanted: num(st.episodeCount), size: num(st.sizeOnDisk), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
       seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
       // Every season Sonarr knows (not just the ones with files), for the admin's "Find releases"
@@ -242,7 +244,56 @@ export async function show(user, id) {
       const mine = episodes.filter((e) => e.season === n);
       return { number: n, episodes: mine.length, watched: mine.filter((e) => e.progress && e.progress.done).length, poster: (s.seasonPosters && s.seasonPosters[n]) || s.poster };
     }),
-    ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : '', { seasons: s.allSeasons }),
+    ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : '', {
+      seasons: s.allSeasons,
+      // Every episode, on disk or not, so Find releases can search for just one
+      episodes: user && user.role === 'admin' ? eps.filter((e) => e.season > 0).map((e) => ({
+        id: e.id, season: e.season, number: e.number, title: e.title, hasFile: e.hasFile, runtime: e.runtime,
+        aired: !!(e.airDate && Date.parse(e.airDate) <= Date.now()),
+      })) : [],
+    }),
+  };
+}
+
+/* ---------- More like this: other titles from your own library, nothing from outside ---------- */
+
+/** Scores how alike two titles are: shared genres most, then the same collection, studio or network, and how close the years are. */
+function likeness(a, b) {
+  const ga = new Set(a.allGenres.map((g) => g.toLowerCase()));
+  const gb = b.allGenres.map((g) => g.toLowerCase());
+  const shared = gb.filter((g) => ga.has(g)).length;
+  if (!shared && !(a.collection && a.collection === b.collection)) return 0;
+  let s = shared / Math.max(1, Math.min(ga.size, gb.length)) * 3 + shared * 0.5;
+  if (a.collection && a.collection === b.collection) s += 4;
+  if (a.studio && a.studio === b.studio) s += 0.6;
+  if (a.network && a.network === b.network) s += 0.8;
+  if (a.rating && a.rating === b.rating) s += 0.4;
+  if (a.year && b.year) s += Math.max(0, 1 - Math.abs(a.year - b.year) / 15);
+  return s;
+}
+
+/** Up to 12 movies and shows on disk most like this one. Things you've finished go to the back. */
+export async function similar(user, kind, id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const [ms, ss] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
+  const me = (kind === 'movie' ? ms : ss).find((x) => x.id === Number(id));
+  if (!me) return { items: [] };
+  const prog = progressMap(user);
+  const pool = [
+    ...ms.filter((m) => m.hasFile).map((m) => ({ ...m, kind: 'movie' })),
+    ...ss.filter((s) => s.episodesOnDisk > 0).map((s) => ({ ...s, kind: 'show' })),
+  ].filter((x) => !(x.kind === kind && x.id === me.id));
+  const scored = pool.map((x) => {
+    let s = likeness(me, x);
+    if (x.kind !== kind) s *= 0.8; // same kind first, but a show can suit a movie fan
+    const p = x.kind === 'movie' ? progressOf(prog, `movie:${x.id}`) : null;
+    if (p && p.done) s *= 0.5;
+    return { x, s, p };
+  }).filter((r) => r.s > 1).sort((a, b) => b.s - a.s || b.x.added - a.x.added).slice(0, 12);
+  return {
+    items: scored.map(({ x, p }) => (x.kind === 'movie'
+      ? { kind: 'movie', id: x.id, title: x.title, year: x.year, poster: x.poster, progress: p }
+      : { kind: 'show', id: x.id, title: x.title, year: x.year, poster: x.poster, episodes: x.episodesOnDisk })),
   };
 }
 

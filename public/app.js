@@ -583,13 +583,13 @@ function paintPlaying(body, p, t) {
   if (!ss.length) {
     if (body.dataset.idle === '1') return; // already showing the strip; it doesn't need redrawing every few seconds
     body.dataset.idle = '1';
-    const strip = h('div', { class: 'row-scroll mini' });
+    const strip = h('div', { class: 'recent-grid' });
     clear(body, h('div', { class: 'empty', style: 'padding-bottom:14px' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex and Jellyfin show up here.'),
       h('div', { class: 'idle-strip', hidden: true }, h('p', { class: 'lbl', text: 'Recently added · tap to check' }), strip));
     recentlyAdded().then((items) => {
       if (!items.length || !strip.isConnected) return;
       strip.parentNode.hidden = false;
-      clear(strip, items.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'show' ? plural(it.episodes, 'episode') : (it.year ? String(it.year) : ''))));
+      clear(strip, items.slice(0, 5).map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'show' ? plural(it.episodes, 'episode') : (it.year ? String(it.year) : ''))));
     });
     return;
   }
@@ -706,7 +706,7 @@ function libraryCard() {
           return clear(out, h('p', { class: 'muted', style: 'margin-top:12px' }, `Nothing in your library matches “${term}”. `,
             h('button', { class: 'linkbtn', type: 'button', text: 'Look for it to add →', onclick: () => modeSeg.querySelectorAll('button')[1].click() })));
         }
-        clear(out, h('div', { class: 'row-scroll mini', style: 'margin-top:14px' }, d.items.map((it) => {
+        clear(out, h('div', { class: 'row-scroll tight', style: 'margin-top:14px' }, d.items.map((it) => {
           const kind = it.kind || (path === 'movies' ? 'movie' : 'show');
           return pcard(`#/${kind}/${it.id}`, it.poster, it.title, kind === 'show' ? plural(it.episodes, 'episode') : (it.year ? String(it.year) : ''), { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done });
         })), d.total > d.items.length ? h('a', { class: 'lbl', style: 'display:block;margin-top:8px;color:var(--cyan)', href: `#/library?tab=${type === 'movie' ? 'movies' : type === 'show' ? 'shows' : 'all'}`, text: `All ${d.total} matches in the Library →` }) : null);
@@ -716,7 +716,7 @@ function libraryCard() {
       if (my !== seq) return;
       const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-top:12px', text: e }));
       if (!d.results.length) return clear(out, errs, h('p', { class: 'muted', style: 'margin-top:12px', text: `Nothing found for “${term}”.` }));
-      clear(out, errs, h('div', { class: 'row-scroll mini adds', style: 'margin-top:14px' }, d.results.map((r) => {
+      clear(out, errs, h('div', { class: 'row-scroll tight adds', style: 'margin-top:14px' }, d.results.map((r) => {
         const open = r.libraryId ? `#/${r.type}/${r.libraryId}` : null;
         const btn = open ? h('a', { class: 'btn small', href: open, text: 'Open' }) : h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
         if (!open) {
@@ -1504,13 +1504,27 @@ async function renderMovie(id) {
         resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
         h('button', { class: 'btn big', type: 'button', text: p && p.done ? 'Mark unwatched' : 'Mark watched', onclick: toggleWatched }),
         adminMenu([
-          { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr' }) },
+          { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', runtime: m.runtime }) },
           { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
           { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           m.admin && m.admin.open ? { label: 'Open in Radarr ↗', href: m.admin.open } : null,
         ])),
       p && !p.done && p.pos > 0 ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null),
-    m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null);
+    m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
+    moreLikeThis('movie', m.id));
+}
+
+/** "More like this": titles from your own library with the same genres, collection, studio or network. Hidden when there's nothing. */
+function moreLikeThis(kind, id) {
+  const row = h('div', { class: 'row-scroll' });
+  const sec = h('section', { class: 'drow', 'aria-label': 'More like this', hidden: true }, h('h2', { class: 'lbl', text: 'More like this' }), row);
+  api(`/library/${kind}/${id}/similar`).then((d) => {
+    if (!d.items.length || !sec.isConnected) return;
+    clear(row, d.items.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title,
+      it.kind === 'show' ? `Show · ${plural(it.episodes, 'episode')}` : (it.year ? String(it.year) : ''), { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })));
+    sec.hidden = false;
+  }).catch(() => {});
+  return sec;
 }
 
 /** The episode to start with: the one in progress or next unwatched, else the very first (watching again). */
@@ -1542,7 +1556,7 @@ async function renderShow(id) {
         start ? h('a', { class: 'btn play big', href: `#/watch/episode/${start.ep.id}`, text: `▶ ${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}` }) : null,
         start && !start.again ? h('a', { class: 'btn big', href: `#/show/${s.id}/season/${start.ep.season}`, text: `Season ${start.ep.season}` }) : null,
         adminMenu([
-          { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), season: start ? start.ep.season : null }) },
+          { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
@@ -1551,7 +1565,8 @@ async function renderShow(id) {
     seasons.length ? h('section', { class: 'drow', 'aria-label': 'Seasons' }, h('h2', { class: 'lbl', text: 'Seasons' }),
       h('div', { class: 'row-scroll seasons' }, seasons.map((x) => pcard(`#/show/${s.id}/season/${x.number}`, x.poster, `Season ${x.number}`,
         x.watched && x.watched < x.episodes ? `${x.watched} of ${x.episodes} watched` : plural(x.episodes, 'episode'),
-        { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes, fallback: s.poster })))) : null);
+        { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes, fallback: s.poster })))) : null,
+    moreLikeThis('show', s.id));
 }
 
 function episodeRow(e, isNext) {
@@ -1602,7 +1617,7 @@ async function renderSeason(id, n) {
       h('span', { class: 'muted', text: 'Episodes show up here as soon as they download.' }),
       h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' },
         h('a', { class: 'btn primary', href: `#/show/${s.id}`, text: `Back to ${s.title}` }),
-        S.me.role === 'admin' ? h('button', { class: 'btn', type: 'button', text: 'Find releases', onclick: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), season: num }) }) : null)));
+        S.me.role === 'admin' ? h('button', { class: 'btn', type: 'button', text: 'Find releases', onclick: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: num }) }) : null)));
     return;
   }
   const watched = eps.filter((e) => e.progress && e.progress.done).length;
@@ -1616,7 +1631,7 @@ async function renderSeason(id, n) {
       h('div', { class: 'dbtns' },
         h('a', { class: 'btn play big', href: `#/watch/episode/${playFirst.id}`, text: `▶ ${fp && !fp.done && fp.pos > 30 ? 'Resume' : 'Play'} E${playFirst.number}` }),
         adminMenu([
-          { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), season: num }) },
+          { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: num }) },
           { label: 'Search this season', post: `/library/show/${s.id}/season/${num}/search`, sub: 'Sonarr looks for the missing episodes, or a season pack.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
@@ -1646,95 +1661,165 @@ const QUALITY_BANDS = [['all', 'Any quality'], ['2160', '4K'], ['1080', '1080p']
 const SIZE_BANDS = [['0', 'Any size'], ['2', 'Under 2 GB'], ['5', 'Under 5 GB'], ['10', 'Under 10 GB'], ['20', 'Under 20 GB'], ['50', 'Under 50 GB']];
 
 function releasePanel(o) {
-  const season = o.kind === 'season';
-  let cur = season ? (o.season || (o.seasons.find((x) => x.want > x.have) || o.seasons[0] || {}).number) : null;
-  let job = null;
-  let poll = null;
-  const head = h('h2', { text: o.title });
+  const show = o.kind === 'season';
+  const eps = o.episodes || [];
+  const P = {
+    season: show ? (o.season || (o.seasons.find((x) => x.want > x.have) || o.seasons[0] || {}).number) : null,
+    ep: null, mode: 'all', sort: 'best', limit: 40, job: null, poll: null, seq: 0,
+  };
   const sub = h('p', { class: 'muted', style: 'margin-top:4px' });
   const status = h('div', { class: 'rel-status', role: 'status' });
   const list = h('div', { class: 'rel-list' });
-  const packs = h('input', { type: 'checkbox', checked: season });
+  const tabsBox = h('div', { class: 'rel-tabs' });
+  const epBox = h('div', { class: 'rel-eps' });
+  const foot = h('p', { class: 'hint rel-foot' });
   const hideBad = h('input', { type: 'checkbox' });
   const quality = h('select', { class: 'input', 'aria-label': 'Quality' }, QUALITY_BANDS.map(([v, t]) => h('option', { value: v, text: t })));
   const size = h('select', { class: 'input', 'aria-label': 'Size' }, SIZE_BANDS.map(([v, t]) => h('option', { value: v, text: t })));
+  const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, [['best', `${o.app}'s best first`], ['size', 'Smallest first'], ['bitrate', 'Lowest bitrate first'], ['age', 'Newest first']].map(([v, t]) => h('option', { value: v, text: t })));
   const again = h('button', { class: 'btn small', type: 'button', text: 'Search again', hidden: true, onclick: () => search(true) });
-  const picker = season && o.seasons.length ? h('select', { class: 'input', 'aria-label': 'Season', onchange: (e) => { cur = Number(e.target.value); search(false); } },
-    o.seasons.map((x) => h('option', { value: x.number, selected: x.number === cur, text: `Season ${x.number}${x.want ? ` · ${x.have} of ${x.want} on disk` : ''}` }))) : null;
-  const close = () => { clearInterval(poll); dlg.close(); };
+  const picker = show && o.seasons.length ? h('select', { class: 'input', 'aria-label': 'Season', onchange: (e) => { P.season = Number(e.target.value); P.ep = null; search(false); } },
+    o.seasons.map((x) => h('option', { value: x.number, selected: x.number === P.season, text: `Season ${x.number}${x.want ? ` · ${x.have} of ${x.want} on disk` : ''}` }))) : null;
+  const close = () => { clearInterval(P.poll); if (dlg.open) dlg.close(); };
   const dlg = h('dialog', { class: 'sheet rel', 'aria-label': `Find releases for ${o.title}` },
     h('div', { class: 'sheet-head' },
-      h('div', { class: 'grow' }, h('p', { class: 'lbl', text: `// Find releases · ${o.app}` }), head, sub),
+      h('div', { class: 'grow' }, h('p', { class: 'lbl', text: `// Find releases · ${o.app}` }), h('h2', { text: o.title }), sub),
       h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })),
-    h('div', { class: 'toolbar rel-tools' }, picker, quality, size,
-      season ? h('label', { class: 'mini-switch' }, packs, h('span', { text: 'Season packs first' })) : null,
-      h('label', { class: 'mini-switch' }, hideBad, h('span', { text: 'Hide rejected' })), again),
-    status, list);
-  dlg.addEventListener('close', () => { clearInterval(poll); dlg.remove(); });
+    h('div', { class: 'toolbar rel-tools' }, picker, quality, size, sort, h('label', { class: 'mini-switch' }, hideBad, h('span', { text: 'Hide rejected' })), again),
+    show ? tabsBox : null, show ? epBox : null, status, list, foot);
+  dlg.addEventListener('close', () => { clearInterval(P.poll); dlg.remove(); });
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
-  for (const el of [packs, hideBad, quality, size]) el.addEventListener('change', paint);
+  for (const el of [hideBad, quality, size, sort]) el.addEventListener('change', () => { P.limit = 40; paint(); });
   document.body.append(dlg);
   dlg.showModal();
   onLeave(close);
+
+  const seasonEps = () => eps.filter((e) => e.season === P.season);
+  const epCount = () => { const x = (o.seasons || []).find((y) => y.number === P.season); return (x && x.want) || seasonEps().filter((e) => e.aired).length || seasonEps().length; };
+  /** Minutes of video in one release, for the bitrate estimate: the movie, or the episodes it covers. */
+  function minutesIn(r) {
+    if (!show) return o.runtime || 0;
+    const mine = seasonEps();
+    const runs = mine.map((e) => e.runtime).filter(Boolean).sort((a, b) => a - b);
+    const per = runs.length ? runs[Math.floor(runs.length / 2)] : 0;
+    const n = r.fullSeason ? epCount() : Math.max(1, r.episodes.length);
+    return per * n;
+  }
+  const mbps = (r) => { const m = minutesIn(r); return m ? Math.round((r.size * 8) / (m * 60) / 1e5) / 10 : null; };
   search(false);
 
   async function search(fresh) {
-    clearInterval(poll);
-    sub.textContent = season ? `Season ${cur}` : 'Movie';
+    clearInterval(P.poll);
+    const my = ++P.seq;
+    const e = P.ep ? seasonEps().find((x) => x.number === P.ep) : null;
+    sub.textContent = show ? (e ? `Season ${P.season} · Episode ${e.number}${e.title ? ` · ${e.title}` : ''}` : `Season ${P.season}`) : 'Movie';
     again.hidden = true;
+    P.job = null;
+    P.limit = 40;
     clear(list);
+    foot.textContent = '';
+    paintTabs();
+    const body = e ? { kind: 'episode', id: e.id, fresh } : { kind: o.kind, id: o.id, season: P.season, fresh };
     let d;
-    try { d = await api('/releases/search', { method: 'POST', body: { kind: o.kind, id: o.id, season: cur, fresh } }); } catch (err) { return failed(err.message); }
-    show(d);
+    try { d = await api('/releases/search', { method: 'POST', body }); } catch (err) { return failed(err.message); }
+    if (my !== P.seq) return;
+    take(d, my);
     if (d.status === 'searching') {
-      poll = setInterval(async () => {
-        try { show(await api(`/releases/job/${d.job}`)); } catch (err) { clearInterval(poll); failed(err.message); }
+      P.poll = setInterval(async () => {
+        try { const j = await api(`/releases/job/${d.job}`); if (my === P.seq) take(j, my); } catch (err) { clearInterval(P.poll); failed(err.message); }
       }, 1500);
     }
   }
   function failed(text) {
     clear(status, h('p', { class: 'err-line', text }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => search(true) }));
   }
-  function show(d) {
-    job = d;
+  function take(d, my) {
+    if (my !== P.seq) return;
+    P.job = d;
     if (d.status === 'searching') {
       const pct = Math.min(95, Math.round((d.elapsed / d.timeout) * 100));
       clear(status, h('p', null, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` Asking your indexers through ${d.app}… ${d.elapsed} s`),
         h('p', { class: 'hint', text: 'This usually takes 10 to 90 seconds. You can leave it open.' }), h('div', { style: 'margin-top:8px' }, bar(pct)));
       return;
     }
-    clearInterval(poll);
+    clearInterval(P.poll);
     if (d.status === 'failed') return failed(d.error);
     again.hidden = false;
+    // A season search opens on the packs when there are any; one episode shows everything
+    if (show && !P.ep) P.mode = d.releases.some((r) => r.fullSeason) ? 'packs' : 'episodes';
+    else P.mode = 'all';
     paint();
   }
+  /** Season packs · Episodes · All, then a row of episode numbers: pick one to search for just that episode. */
+  function paintTabs() {
+    if (!show) return;
+    const all = (P.job && P.job.status === 'done' && P.job.releases) || [];
+    const packs = all.filter((r) => r.fullSeason).length;
+    const tab = (k, text) => h('button', { type: 'button', 'aria-pressed': P.mode === k ? 'true' : 'false', text, onclick: () => {
+      if (P.ep && k === 'packs') { P.ep = null; return search(false); } // packs only come back from a whole-season search
+      P.mode = k; P.limit = 40; paint();
+    } });
+    clear(tabsBox, h('div', { class: 'seg small', role: 'group', 'aria-label': 'Packs or episodes' },
+      tab('packs', `Season packs${P.job && !P.ep ? ` · ${packs}` : ''}`), tab('episodes', `Episodes${P.job ? ` · ${all.length - packs}` : ''}`), tab('all', 'All')));
+    const mine = seasonEps();
+    if (!mine.length) return clear(epBox);
+    const whole = h('button', { type: 'button', class: 'epn whole', 'aria-pressed': !P.ep ? 'true' : 'false', text: 'Whole season', onclick: () => { if (P.ep) { P.ep = null; search(false); } } });
+    clear(epBox, h('span', { class: 'lbl', text: 'Search one episode' }), h('div', { class: 'epn-row' }, whole, mine.map((e) => h('button', {
+      type: 'button', class: `epn${e.hasFile ? ' has' : e.aired ? ' missing' : ' future'}`, 'aria-pressed': P.ep === e.number ? 'true' : 'false', text: String(e.number),
+      title: `${e.title || `Episode ${e.number}`} · ${e.hasFile ? 'on disk' : e.aired ? 'missing' : 'not aired yet'}`,
+      'aria-label': `Episode ${e.number}${e.title ? `, ${e.title}` : ''}, ${e.hasFile ? 'on disk' : e.aired ? 'missing' : 'not aired yet'}`,
+      onclick: () => { if (P.ep === e.number) return; P.ep = e.number; search(false); },
+    }))), h('span', { class: 'hint', style: 'margin:0', text: 'Green: on disk · gold: missing' }));
+  }
   function paint() {
-    if (!job || job.status !== 'done') return;
-    const all = job.releases;
+    paintTabs();
+    if (!P.job || P.job.status !== 'done') return;
+    const all = P.job.releases;
     const q = quality.value;
     const maxGb = Number(size.value);
     let rows = all.filter((r) => (q === 'all' ? true : q === 'sd' ? r.resolution > 0 && r.resolution < 720 : r.resolution === Number(q)))
       .filter((r) => !maxGb || r.size <= maxGb * 1e9)
       .filter((r) => !(hideBad.checked && r.rejected));
-    if (season && packs.checked) rows = [...rows.filter((r) => r.fullSeason), ...rows.filter((r) => !r.fullSeason)];
+    if (show && P.mode === 'packs') rows = rows.filter((r) => r.fullSeason);
+    if (show && P.mode === 'episodes') rows = rows.filter((r) => !r.fullSeason);
+    if (P.sort !== sort.value) P.sort = sort.value;
+    if (P.sort !== 'best') {
+      const key = { size: (r) => r.size, bitrate: (r) => mbps(r) ?? 1e9, age: (r) => r.ageHours }[P.sort];
+      rows = [...rows].sort((a, b) => (a.rejected - b.rejected) || key(a) - key(b) || a.n - b.n);
+    }
+    const okPacks = all.filter((r) => r.fullSeason && !r.rejected).sort((a, b) => a.size - b.size);
+    const smallest = okPacks[0];
     const nPacks = all.filter((r) => r.fullSeason).length;
-    const when = job.finished && Date.now() - job.finished > 30000 ? ` · from ${ago(job.finished)}` : '';
-    clear(status, h('p', { class: 'muted', text: `${plural(all.length, 'release')}${season ? ` · ${plural(nPacks, 'season pack')}` : ''} · showing ${rows.length}${when}` }));
-    if (!all.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Nothing found' }), `Your indexers have nothing for this ${season ? 'season' : 'movie'} right now. Try again later, or check your indexers in ${job.app}.`));
-    if (!rows.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Nothing matches those filters' }), 'Pick Any quality and Any size to see everything.'));
-    clear(list, rows.map(releaseRow));
+    const when = P.job.finished && Date.now() - P.job.finished > 30000 ? ` · from ${ago(P.job.finished)}` : '';
+    clear(status, h('p', { class: 'muted', text: `${plural(all.length, 'release')}${show && !P.ep ? ` · ${plural(nPacks, 'season pack')}` : ''} · showing ${Math.min(rows.length, P.limit)}${rows.length > P.limit ? ` of ${rows.length}` : ''}${when}` }));
+    // How a pack compares with grabbing every episode on its own
+    foot.textContent = '';
+    if (show && !P.ep && smallest) {
+      const singles = all.filter((r) => !r.fullSeason && !r.rejected && r.episodes.length);
+      const per = {};
+      for (const r of singles) for (const n of r.episodes) per[n] = Math.min(per[n] ?? Infinity, r.size / r.episodes.length);
+      const known = Object.values(per);
+      if (known.length) foot.textContent = `Every episode one by one ≈ ${fmtBytes((known.reduce((a, b) => a + b, 0) / known.length) * epCount())} · smallest season pack ${fmtBytes(smallest.size)}`;
+    }
+    if (!all.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Nothing found' }), `Your indexers have nothing for this ${P.ep ? 'episode' : show ? 'season' : 'movie'} right now. Try again later, or check your indexers in ${P.job.app}.`));
+    if (!rows.length) {
+      const why = show && P.mode === 'packs' && !nPacks ? 'No season packs yet. Look under Episodes, or pick one episode above. Packs usually show up once a season has finished airing.' : 'Change the filters to see more.';
+      return clear(list, h('div', { class: 'empty' }, h('b', { text: show && P.mode === 'packs' && !nPacks ? 'No season packs' : 'Nothing matches' }), why));
+    }
+    clear(list, rows.slice(0, P.limit).map((r) => releaseRow(r, r === smallest)),
+      rows.length > P.limit ? h('button', { class: 'btn small', type: 'button', style: 'margin:12px auto 0;display:flex', text: `Show ${Math.min(40, rows.length - P.limit)} more`, onclick: () => { P.limit += 40; paint(); } }) : null);
   }
-  function releaseRow(r) {
+  function releaseRow(r, isSmallest) {
     const go = h('button', { class: `btn small ${r.rejected ? 'warn' : 'primary'}`, type: 'button', text: r.grabbed ? 'Grabbed' : 'Grab', disabled: !!r.grabbed });
     const confirmBox = h('div', { class: 'rel-confirm', hidden: true });
     go.addEventListener('click', () => {
       clear(confirmBox,
-        h('span', { text: r.rejected ? `${job.app} turned this one down. Grab it anyway?` : `Send this to your download client?` }),
+        h('span', { text: r.rejected ? `${P.job.app} turned this one down. Grab it anyway?` : 'Send this to your download client?' }),
         h('button', { class: `btn small ${r.rejected ? 'warn' : 'primary'}`, type: 'button', text: r.rejected ? 'Grab anyway' : 'Yes, grab it', onclick: async (e) => {
           const b = e.currentTarget;
           busy(b, true, 'Grabbing…');
           try {
-            const out = await api('/releases/grab', { method: 'POST', body: { job: job.job, guid: r.guid, indexerId: r.indexerId } });
+            const out = await api('/releases/grab', { method: 'POST', body: { job: P.job.job, guid: r.guid, indexerId: r.indexerId } });
             r.grabbed = true;
             toast(out.message, 'It shows in Downloads in a moment.');
             clear(confirmBox, h('span', { class: 'ok-line', text: 'Grabbed. ' }), h('a', { href: '#/downloads', text: 'Open Downloads →', onclick: close }));
@@ -1748,13 +1833,17 @@ function releasePanel(o) {
       go.hidden = true;
     });
     const seeds = r.protocol === 'torrent' && r.seeders != null ? `${r.seeders} seeders` : null;
+    const rate = mbps(r);
+    const n = epCount();
     return h('div', { class: `rel-row${r.rejected ? ' bad' : ''}` },
       h('div', { class: 'grow' },
         h('div', { class: 'rel-title', text: r.title }),
         h('div', { class: 'chips' },
           r.fullSeason ? h('span', { class: 'chip up', text: 'Season pack' }) : null,
+          isSmallest ? h('span', { class: 'chip ok', text: 'Smallest pack' }) : null,
           r.quality ? h('span', { class: 'chip', text: r.quality }) : null,
-          h('span', { class: 'chip', text: fmtBytes(r.size) }),
+          h('span', { class: 'chip', text: r.fullSeason && n ? `${fmtBytes(r.size)} · ${fmtBytes(r.size / n)}/ep` : fmtBytes(r.size) }),
+          rate ? h('span', { class: 'chip', title: 'Estimated from the size and the running time', text: `≈ ${rate} Mbps` }) : null,
           h('span', { class: 'chip', text: ageText(r.ageHours) }),
           h('span', { class: 'chip', style: `color:${r.protocol === 'torrent' ? 'var(--green)' : 'var(--amber)'}`, text: r.protocol === 'torrent' ? 'Torrent' : 'Usenet' }),
           seeds ? h('span', { class: `chip${r.seeders < 5 ? ' no' : ''}`, text: seeds }) : null,

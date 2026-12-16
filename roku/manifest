@@ -1,6 +1,6 @@
 title=SignalBox
 major_version=0
-minor_version=9
+minor_version=10
 build_version=0
 mm_icon_focus_fhd=pkg:/images/icon_focus_fhd.png
 mm_icon_focus_hd=pkg:/images/icon_focus_hd.png
