@@ -11,7 +11,6 @@ sub doRequest()
   xfer.SetUrl(server + req.path)
   if Left(server, 5) = "https" then
     xfer.SetCertificatesFile("common:/certs/ca-bundle.crt")
-    xfer.InitClientCertificates()
   end if
   xfer.EnableEncodings(true)
   xfer.RetainBodyOnError(true)

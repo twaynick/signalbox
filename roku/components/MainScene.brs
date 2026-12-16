@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, caps: "", deviceName: "", toast: {} })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, caps: "", deviceName: "", toast: {}, launched: false })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -18,6 +18,9 @@ sub init()
   m.toastTimer = m.top.FindNode("toastTimer")
   m.toastTimer.ObserveField("fire", "hideToast")
   m.global.ObserveField("toast", "onToast")
+  ' A deep link (from Roku search or the home screen) waits until Home is up
+  m.pending = linkFrom(m.global.launchArgs)
+  m.top.ObserveField("deepLink", "onDeepLink")
   start()
 end sub
 
@@ -59,6 +62,7 @@ end sub
 
 ' Where to begin: the address first, then linking, then (on a shared TV) who's watching
 sub start()
+  m.homeShown = false
   clearStack()
   if m.global.server = "" then
     push("SetupScreen", {})
@@ -87,7 +91,7 @@ sub handleApi(id as string, r as object)
     else
       m.global.profileId = ""
       m.global.profileName = r.data.user.name
-      push("HomeScreen", {})
+      showHome()
     end if
   end if
 end sub
@@ -95,6 +99,7 @@ end sub
 sub push(name as string, args as object)
   node = CreateObject("roSGNode", name)
   if node = invalid then return
+  launchBeacons(name)
   node.args = args
   node.ObserveField("nav", "onNav")
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
@@ -154,8 +159,7 @@ sub onNav(event as object)
     m.global.profileId = ""
     start()
   else if n.dest = "home" then
-    clearStack()
-    push("HomeScreen", {})
+    showHome()
   else
     if n.replace = true and m.stack.Count() > 1 then
       old = m.stack.Pop()
@@ -187,4 +191,68 @@ end sub
 
 sub hideToast()
   m.toast.visible = false
+end sub
+
+' Home, plus whatever a waiting deep link asked for on top of it
+sub showHome()
+  clearStack()
+  push("HomeScreen", {})
+  m.homeShown = true
+  if m.pending <> invalid then
+    link = m.pending
+    m.pending = invalid
+    openLink(link)
+  end if
+end sub
+
+' Roku times how long the app takes to start. Setting up, linking, choosing a profile
+' or an error before the first Home count as a "dialog" and are left out of that time;
+' Home sends AppLaunchComplete once its rows are on screen.
+sub launchBeacons(name as string)
+  if m.homeEver = true then return
+  if name = "HomeScreen" then
+    m.homeEver = true
+    if m.dialogOpen = true then m.top.signalBeacon("AppDialogComplete")
+    m.dialogOpen = false
+  else if m.dialogOpen <> true then
+    m.dialogOpen = true
+    m.top.signalBeacon("AppDialogInitiate")
+  end if
+end sub
+
+' Deep links carry contentId and mediaType. contentId is the SignalBox library id,
+' optionally written as "movie:12" or "episode:301".
+function linkFrom(a as dynamic) as dynamic
+  if a = invalid or type(a) <> "roAssociativeArray" then return invalid
+  if a.contentId = invalid or a.mediaType = invalid then return invalid
+  id = a.contentId.ToStr().Trim()
+  kind = LCase(a.mediaType.ToStr().Trim())
+  colon = Instr(1, id, ":")
+  if colon > 0 then id = Mid(id, colon + 1)
+  if id = "" then return invalid
+  if kind = "movie" or kind = "shortformvideo" or kind = "tvspecial" then return { screen: "PlayerScreen", kind: "movie", id: id }
+  if kind = "episode" then return { screen: "PlayerScreen", kind: "episode", id: id }
+  if kind = "series" or kind = "season" then return { screen: "DetailsScreen", kind: "show", id: id }
+  return invalid
+end function
+
+sub onDeepLink()
+  link = linkFrom(m.top.deepLink)
+  if link = invalid then return
+  if m.homeShown then
+    clearStack()
+    push("HomeScreen", {})
+    openLink(link)
+  else
+    m.pending = link
+  end if
+end sub
+
+' Movies and episodes play straight away from where this person left off
+sub openLink(link as object)
+  if link.screen = "PlayerScreen" then
+    push("PlayerScreen", { kind: link.kind, id: link.id, from: -1 })
+  else
+    push("DetailsScreen", { kind: link.kind, id: link.id })
+  end if
 end sub

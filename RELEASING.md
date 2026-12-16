@@ -26,7 +26,7 @@ The workflow is `.github/workflows/release.yml`. The image starts out **private*
 ## After a release
 
 - **The image:** `ghcr.io/twaynick/signalbox:latest` (plus `:0.4.0` and `:0.4`). The package is public, so servers pull it without signing in. Update with `docker compose pull && docker compose up -d`, or `signalbox-update` in an LXC made by the Proxmox script.
-- **The Roku app:** the release on GitHub has `signalbox-roku-vX.Y.Z.zip` attached. Sideload it, or upload it to the Roku developer dashboard. Remember to bump `roku/manifest` along with `package.json`, because the release check compares both with the tag.
+- **The Roku app:** the release on GitHub has `signalbox-roku-vX.Y.Z.zip` attached. Sideload it, or sign it on a TV and upload the `.pkg` to the Roku developer dashboard (see [roku/README.md](roku/README.md)). Remember to bump `roku/manifest` along with `package.json`, because the release check compares both with the tag.
 
 ## Making the image public (once)
 

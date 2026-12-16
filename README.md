@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.4.0 (stage 4: Roku)**
+**v0.4.2 (stage 4: Roku)**
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
 - **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf. Each one is tested before it's saved, and keys never go back to the browser.

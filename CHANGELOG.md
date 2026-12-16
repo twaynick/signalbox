@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.2 · 2026-12-15
+Roku: passes the dashboard's static analysis checks.
+- **Deep links:** Roku launch arguments and roInput events (`contentId` + `mediaType`) play a movie or episode from where you left off, or open a show. Links that arrive before Home are kept until it opens.
+- **Manifest:** `rsg_version=1.3` (set the minimum firmware to 15.1.0 on the dashboard), an HD splash screen, and no more deprecated `subtitle`
+- **Launch timing beacons:** `AppDialogInitiate`/`AppDialogComplete` around setup, linking, "Who's watching?" and start-up errors, and `AppLaunchComplete` once Home has its rows
+- **Memory warnings:** the app asks Roku OS for low-memory warnings (roAppMemoryMonitor, or the device-wide warning on older models) and logs them
+- HTTPS no longer calls the deprecated `InitClientCertificates()`
+- `roku/README.md`: how to sign the app (genkey, Packager, or curl on Linux) and upload the `.pkg` to a beta app; the simulator harness can send deep links
+
 ## 0.4.1 · 2026-12-15
 - Release fix: the Roku zip step ran `roku/package.sh` directly, which fails when the file loses its "executable" flag (as it does when committed from Windows), so the v0.4.0 release never got made. It now runs through `bash`.
 

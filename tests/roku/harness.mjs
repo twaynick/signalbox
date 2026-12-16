@@ -2,6 +2,7 @@
 // Serves the simulator files and the app, and passes /api and /healthz through to SignalBox,
 // all from one address (the simulator needs cross-origin isolation, so everything is same-origin).
 //   node tests/roku/harness.mjs <signalbox-url> <node_modules-dir> <app-zip> [port]
+// In the page: start(registry, deepLink?) launches the app; brs.sendInput({...}) sends a deep link while it runs.
 // (node_modules-dir holds brs-engine and brs-scenegraph: npm i --no-save brs-engine brs-scenegraph)
 import http from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -17,7 +18,7 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8"><style>body{margi
 <script src="brs.api.js"></script>
 <script>
 window.log = [];
-window.start = async (registry) => {
+window.start = async (registry, deepLink) => {
   brs.subscribe('harness', (event, data) => { window.log.push(event + ': ' + (typeof data === 'string' ? data : JSON.stringify(data)).slice(0, 300)); });
   await brs.initialize({
     developerId: 'sbdev', friendlyName: 'Living Room TV', deviceModel: '7000X', displayMode: '1080p',
@@ -25,7 +26,7 @@ window.start = async (registry) => {
     extensions: new Map([[brs.SupportedExtension.SceneGraph, './brs-sg.js']]),
   }, { debugToConsole: true, showStats: false });
   const zip = await (await fetch('app.zip')).arrayBuffer();
-  brs.execute('signalbox.zip', zip, { clearDisplayOnExit: false, entryPoint: true });
+  brs.execute('signalbox.zip', zip, { clearDisplayOnExit: false, entryPoint: true }, deepLink ? new Map(Object.entries(deepLink)) : undefined);
 };
 </script></body></html>`;
 

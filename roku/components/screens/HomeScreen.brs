@@ -73,6 +73,11 @@ end sub
 
 sub handleApi(id as string, r as object)
   if id <> "home" then return
+  ' The first Home answer (rows or an error) means the app has finished starting
+  if m.global.launched <> true then
+    m.global.launched = true
+    m.top.signalBeacon("AppLaunchComplete")
+  end if
   if r.status = 401 then
     go("unlink")
     return
