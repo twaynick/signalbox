@@ -169,6 +169,8 @@ const routes = [
   ['GET', /^\/api\/library\/shows$/, ANY, (_m, _b, q, u) => library.shows(u, q)],
   ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, (m, _b, _q, u) => library.show(u, m[1])],
+  ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
+  ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
   ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
   ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
     const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);

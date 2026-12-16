@@ -5,15 +5,23 @@
 //   <root>/books/...    ← audiobook parts served by the pretend Audiobookshelf
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 
 const CACHE = join(tmpdir(), 'signalbox-fixtures-v2');
 
+// The test files run side by side (node --test), so each one makes its own copy under a private
+// name and then moves it into place in one step: nobody ever reads a half-written clip.
 function ff(args, out) {
   if (existsSync(out)) return out;
-  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, out]);
+  const tmp = join(dirname(out), `.${process.pid}-${basename(out)}`);
+  try {
+    execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args, tmp]);
+    renameSync(tmp, out);
+  } finally {
+    rmSync(tmp, { force: true });
+  }
   return out;
 }
 

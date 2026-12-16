@@ -3,6 +3,7 @@
 Run:  python3 tests/ui_player.py [out-dir]
 """
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -74,12 +75,22 @@ try:
         page.wait_for_timeout(400)
         page.screenshot(path=str(OUT / "21-library.png"), full_page=True)
 
+        # Converting is a quiet chip that explains itself when tapped, not a big box
         page.goto(base + "/#/movie/5")
-        expect(page.locator(".notice")).to_contain_text("converts this one")
+        tip = page.get_by_role("button", name="Converts while playing")
+        expect(tip).to_be_visible()
+        expect(page.locator(".tipbox")).to_be_hidden()
+        tip.click()
+        expect(tip).to_have_attribute("aria-expanded", "true")
+        expect(page.locator(".tipbox")).to_contain_text("converts this one")
         page.goto(base + "/#/movie/6")
-        expect(page.locator(".notice")).to_contain_text("Dolby Digital Plus")
+        page.get_by_role("button", name="Converts while playing").click()
+        expect(page.locator(".tipbox")).to_contain_text("Dolby Digital Plus")
         page.goto(base + "/#/movie/2")
         expect(page.get_by_role("link", name="▶ Resume at 41:40")).to_be_visible()
+        expect(page.get_by_role("heading", name="Paddington in Peru")).to_be_visible()
+        expect(page.locator(".drow .person")).to_have_count(7)  # the cast row
+        expect(page.get_by_role("button", name="More actions")).to_have_count(0)  # members get no admin menu
         page.screenshot(path=str(OUT / "22-movie.png"), full_page=True)
 
         # Play from the start (the test clip is 20 seconds)
@@ -103,6 +114,16 @@ try:
         page.goto(base + "/#/show/10")
         expect(page.get_by_role("link", name="▶ Play S4 · E2")).to_be_visible()
         page.screenshot(path=str(OUT / "24-show.png"), full_page=True)
+        # Show → season → episodes
+        page.locator(".drow .pcard").filter(has_text="Season 4").click()
+        expect(page.get_by_role("heading", name="Season 4")).to_be_visible()
+        rows = page.locator(".elist .erow")
+        expect(rows).to_have_count(3)
+        expect(rows.nth(0)).to_contain_text("Watched")
+        expect(rows.nth(1)).to_contain_text("Up next")
+        expect(rows.nth(1)).to_have_attribute("href", "#/watch/episode/302")
+        page.screenshot(path=str(OUT / "24b-season.png"), full_page=True)
+        page.get_by_role("link", name="← The Bear").click()
         page.get_by_role("link", name="▶ Play S4 · E2").click()
         wait_js(page, "document.querySelector('video') && document.querySelector('video').readyState >= 1", 15000)
         page.evaluate("const v=document.querySelector('video'); v.currentTime = v.duration - 3")
@@ -112,7 +133,7 @@ try:
 
         # Converting: Dolby Digital Plus audio (Chrome can't), then an old XviD .avi
         page.goto(base + "/#/movie/6")
-        expect(page.locator(".notice")).to_contain_text("converts")
+        expect(page.locator(".chip.tip")).to_contain_text("Converts while playing")
         page.get_by_role("link", name="▶ Play").click()
         expect(page.locator(".watch .chip")).to_have_text("Converting audio")
         wait_js(page, "document.querySelector('video') && document.querySelector('video').currentTime > 1.5", 20000)
@@ -176,6 +197,13 @@ try:
         page.screenshot(path=str(OUT / "30-phone-book.png"), full_page=False)
         w = page.evaluate("document.scrollingElement.scrollWidth")
         check(w <= 391, f"phone book: no sideways scroll ({w})")
+        for path, name in (("/#/movie/2", "movie"), ("/#/show/10", "show"), ("/#/show/10/season/4", "season")):
+            page.goto(base + path)
+            expect(page.locator(".dhero h1")).to_be_visible()
+            page.wait_for_timeout(300)
+            page.screenshot(path=str(OUT / f"30-phone-{name}.png"), full_page=True)
+            w = page.evaluate("document.scrollingElement.scrollWidth")
+            check(w <= 391, f"phone {name} page: no sideways scroll ({w})")
         check(not errs, f"phone: no errors {errs}")
         ctx.close()
 
@@ -184,6 +212,17 @@ try:
         page = ctx.new_page()
         errs = watch(page, "admin")
         sign_in(page, base, "tanner", "correct-horse-battery")
+        # The admin's ⋯ menu talks to Radarr
+        page.goto(base + "/#/movie/2")
+        page.get_by_role("button", name="More actions").click()
+        expect(page.get_by_role("menuitem", name="Open in Radarr ↗")).to_have_attribute("href", re.compile(r"/movie/516729$"))
+        page.get_by_role("menuitem", name="Search automatically").click()
+        expect(page.locator(".toast").filter(has_text="Radarr is searching for it")).to_be_visible()
+        expect(page.get_by_role("menu")).to_be_hidden()
+        page.goto(base + "/#/show/10/season/4")
+        page.get_by_role("button", name="More actions").click()
+        page.keyboard.press("Escape")
+        expect(page.get_by_role("menu")).to_be_hidden()
         page.goto(base + "/#/settings/playback")
         page.get_by_role("button", name="Test this method").click()
         expect(page.locator(".msg.ok").filter(has_text="Converted 4 seconds")).to_be_visible(timeout=60000)

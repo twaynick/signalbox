@@ -80,6 +80,7 @@ const allMovies = remember(60000, async () => {
     overview: blurb(m.overview), genres: (m.genres || []).slice(0, 3), poster: poster(m), fanart: fanart(m),
     added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0,
     hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
+    slug: String(m.titleSlug || m.tmdbId || ''),
   }));
 });
 
@@ -113,7 +114,7 @@ const allShows = remember(60000, async () => {
       episodesOnDisk: num(st.episodeFileCount), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
       seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
       seasonPosters: Object.fromEntries((s.seasons || []).map((x) => [x.seasonNumber, picture(x.images, 'poster', 'w500')]).filter(([, u]) => u)),
-      rating: s.certification || '',
+      rating: s.certification || '', slug: String(s.titleSlug || ''),
     };
   });
 });
@@ -198,6 +199,7 @@ export async function movie(user, id) {
   return {
     id: m.id, title: m.title, year: m.year, runtime: m.runtime, overview: m.overview, genres: m.genres, poster: m.poster, fanart: m.fanart, rating: m.rating,
     file: fileShape(m.file), progress: progressOf(prog, `movie:${m.id}`), cast: await castOf(m.id).catch(() => []),
+    ...adminExtras(user, 'radarr', m.slug ? `/movie/${encodeURIComponent(m.slug)}` : ''),
   };
 }
 
@@ -225,7 +227,37 @@ export async function show(user, id) {
       const mine = episodes.filter((e) => e.season === n);
       return { number: n, episodes: mine.length, watched: mine.filter((e) => e.progress && e.progress.done).length, poster: (s.seasonPosters && s.seasonPosters[n]) || s.poster };
     }),
+    ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : ''),
   };
+}
+
+/** Admins also get a link to the title in Radarr/Sonarr (members never see where the services live). */
+function adminExtras(user, service, path) {
+  if (!user || user.role !== 'admin') return {};
+  const conn = svc(service);
+  const base = conn && /^https?:\/\//.test(conn.url) ? conn.url.replace(/\/+$/, '') : '';
+  return { admin: { open: base && path ? base + path : null } };
+}
+
+/* ---------- Admin actions: ask Radarr/Sonarr to search again or re-read a title ---------- */
+
+const COMMANDS = {
+  movie: { search: (id) => ({ name: 'MoviesSearch', movieIds: [id] }), refresh: (id) => ({ name: 'RefreshMovie', movieIds: [id] }) },
+  show: {
+    search: (id, season) => (season ? { name: 'SeasonSearch', seriesId: id, seasonNumber: season } : { name: 'SeriesSearch', seriesId: id }),
+    refresh: (id) => ({ name: 'RefreshSeries', seriesId: id }),
+  },
+};
+
+export async function command(kind, id, action, season = null) {
+  if (!isInt(id) || !COMMANDS[kind] || !COMMANDS[kind][action]) throw new UpstreamError('Bad request', 400);
+  if (season != null && (!isInt(season) || kind !== 'show' || action !== 'search')) throw new UpstreamError('Bad request', 400);
+  const found = kind === 'movie' ? await findMovie(id) : (await allShows()).find((x) => x.id === Number(id));
+  if (!found) throw new UpstreamError(kind === 'movie' ? 'That movie isn\'t in Radarr' : 'That show isn\'t in Sonarr', 404);
+  await client(kind).call('/command', { method: 'POST', body: COMMANDS[kind][action](Number(id), season == null ? null : Number(season)) });
+  if (action === 'refresh') clearCaches();
+  const who = kind === 'movie' ? 'Radarr' : 'Sonarr';
+  return { ok: true, message: action === 'refresh' ? `${who} is re-reading it` : `${who} is searching for it` };
 }
 
 /** One episode with its show, and the next episode on disk (for "Next episode"). */

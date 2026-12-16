@@ -44,6 +44,7 @@ export function makeState({ hostile = false } = {}) {
   const now = Date.now();
   return {
     calls: [],
+    commands: [],
     movies: [
       { id: 1, tmdbId: 974576, title: 'Conclave', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 120 },
       { id: 2, tmdbId: 516729, title: 'Paddington in Peru', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
@@ -63,7 +64,7 @@ export function makeState({ hostile = false } = {}) {
       { tmdbId: 1064213, title: 'Anora', year: 2024, runtime: 139, overview: 'A young woman from Brooklyn meets the son of an oligarch.' },
     ],
     series: [
-      { id: 10, tvdbId: 422598, title: 'The Bear', year: 2022, network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
+      { id: 10, tvdbId: 422598, title: 'The Bear', titleSlug: 'the-bear', year: 2022, network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
       { id: 11, tvdbId: 371980, title: 'Severance', year: 2022, network: 'Apple TV+', monitored: true, overview: 'Mark leads a team of office workers whose memories have been surgically divided.', statistics: { episodeFileCount: 19, episodeCount: 19, totalEpisodeCount: 19, lastAired: iso(now - 30 * DAY) }, seasons: [{ seasonNumber: 2, statistics: { episodeFileCount: 4 } }], nextAiring: iso(now + 40 * DAY) },
     ],
     seriesCatalog: [
@@ -138,6 +139,11 @@ function arrHandler(state, kind) {
     if (p === '/rootfolder') return json(res, 200, [{ path: kind === 'movie' ? '/data/movies' : '/data/tv', freeSpace: 2.4e12 }]);
     if (p === '/config/indexer') return json(res, 200, { rssSyncInterval: 15 });
     if (p === '/calendar') return json(res, 200, []);
+    if (p === '/command' && req.method === 'POST') {
+      const b = JSON.parse(await body(req));
+      state.commands.push({ kind, ...b });
+      return json(res, 201, { id: state.commands.length, name: b.name, status: 'queued' });
+    }
 
     if (kind === 'movie') {
       if (p === '/credit') {

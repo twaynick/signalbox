@@ -149,6 +149,7 @@ function route() {
   let mm;
   if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
   if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
+  if ((mm = /^\/show\/(\d+)\/season\/(\d{1,3})$/.exec(path))) return renderSeason(mm[1], mm[2]);
   if ((mm = /^\/watch\/(movie|episode)\/(\d+)$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
   if (path === '/books') return renderBooks(new URLSearchParams(query || ''));
   if ((mm = /^\/book\/([\w-]{1,64})$/.exec(path))) return renderBook(mm[1]);
@@ -1169,93 +1170,250 @@ async function paintContinue(section, onlyBooks = false) {
     : pcard(`#/watch/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'episode' ? `${it.up ? 'Up next · ' : ''}${it.detail}` : `${hoursMin(it.left)} left`, { pct: it.pct }))));
 }
 
-function playNotice(play) {
+/* ================= Movie, show and season pages (laid out like Plex, matching the TV app) ================= */
+
+/** What the page says about converting: nothing when the file plays as it is, else a quiet chip that explains itself. */
+function playHint(play) {
   if (!play || play.direct === 'yes') return null;
   const browserSays = play.direct === 'maybe' && play.codecs.length ? document.createElement('video').canPlayType(`video/mp4; codecs="${play.codecs.join(',')}"`) : '';
   if (play.direct === 'maybe' && browserSays) return null; // this browser says it can
   const no = play.direct === 'no' || (play.direct === 'maybe' && play.codecs.length && !browserSays);
   if (S.canConvert) {
-    return h('div', { class: 'notice' },
-      h('b', { text: no ? 'SignalBox converts this one while you watch' : 'This might need converting in some browsers' }),
-      h('span', { class: 'muted', text: no ? 'Your browser can\'t play the file as it is, so the server converts it on the fly. It starts a moment slower, and skipping far ahead takes a second.' : 'If your browser can\'t play it as it is, SignalBox converts it automatically.' }),
-      h('ul', null, play.reasons.map((r) => h('li', { text: r }))));
+    return no
+      ? { label: 'Converts while playing', kind: 'maybe', blocked: false, head: 'SignalBox converts this one while you watch', text: 'Your browser can\'t play the file as it is, so the server converts it on the fly. It starts a moment slower, and skipping far ahead takes a second.', reasons: play.reasons }
+      : { label: 'May convert', kind: 'maybe', blocked: false, head: 'This might need converting in some browsers', text: 'If your browser can\'t play it as it is, SignalBox converts it automatically.', reasons: play.reasons };
   }
-  return h('div', { class: `notice${no ? ' no' : ''}` },
-    h('b', { text: no ? 'This browser can\'t play this file as it is' : 'This file might not play in every browser' }),
-    h('span', { class: 'muted', text: no ? 'Converting is turned off on this server. Play it in Jellyfin or Plex.' : 'Give it a try. If it doesn\'t play, Jellyfin or Plex will.' }),
-    h('ul', null, play.reasons.map((r) => h('li', { text: r }))));
+  return no
+    ? { label: 'Won\'t play here', kind: 'no', blocked: true, head: 'This browser can\'t play this file as it is', text: 'Converting is turned off on this server. Play it in Jellyfin or Plex.', reasons: play.reasons }
+    : { label: 'May not play here', kind: 'maybe', blocked: false, head: 'This file might not play in every browser', text: 'Give it a try. If it doesn\'t play, Jellyfin or Plex will.', reasons: play.reasons };
 }
-const playChips = (f) => (f ? h('div', { class: 'chips' },
-  f.quality ? h('span', { class: 'chip', text: f.quality }) : null,
-  f.play.label ? h('span', { class: `chip ${f.play.direct === 'yes' ? 'ok' : f.play.direct}`, text: f.play.label }) : null,
-  f.subtitles ? h('span', { class: 'chip', text: `Subs: ${f.subtitles.split('/').slice(0, 3).join(', ')}` }) : null,
-  h('span', { class: 'chip', text: fmtBytes(f.size) })) : null);
+
+/** File chips: quality, what's inside, subtitles, size, and the converting chip (tap it for the why). */
+function fileChips(f) {
+  if (!f) return { el: null, blocked: false };
+  const hint = playHint(f.play);
+  const tipId = `tip-${Math.random().toString(36).slice(2, 8)}`;
+  const tip = hint ? h('div', { class: `tipbox ${hint.kind}`, id: tipId, role: 'note', hidden: true },
+    h('b', { text: hint.head }), h('span', { text: hint.text }), hint.reasons.length ? h('ul', null, hint.reasons.map((r) => h('li', { text: r }))) : null) : null;
+  const chip = hint ? h('button', { type: 'button', class: `chip tip ${hint.kind}`, 'aria-expanded': 'false', 'aria-controls': tipId, title: `${hint.head}. Tap for details.`, onclick: () => {
+    tip.hidden = !tip.hidden;
+    chip.setAttribute('aria-expanded', tip.hidden ? 'false' : 'true');
+  } }, hint.label, h('span', { class: 'i', 'aria-hidden': 'true', text: 'i' })) : null;
+  return {
+    blocked: !!(hint && hint.blocked),
+    el: h('div', { class: 'dchips' },
+      h('div', { class: 'chips' },
+        f.quality ? h('span', { class: 'chip', text: f.quality }) : null,
+        f.play.label ? h('span', { class: 'chip', text: f.play.label }) : null,
+        f.subtitles ? h('span', { class: 'chip', text: `Subs: ${f.subtitles.split('/').slice(0, 3).join(', ')}` }) : null,
+        f.size ? h('span', { class: 'chip', text: fmtBytes(f.size) }) : null,
+        chip),
+      tip),
+  };
+}
+
+/** The big picture behind the top of the page, faded into the background on the left and bottom. */
+function backdrop(fanart, fallback, short = false) {
+  const src = [fanart, fallback].find((u) => u && SAFE_IMG.test(u));
+  const box = h('div', { class: `dback${short ? ' short' : ''}${src && src !== fanart ? ' soft' : ''}`, 'aria-hidden': 'true' });
+  if (src) {
+    const img = h('img', { src, alt: '' });
+    img.addEventListener('load', () => box.classList.add('in'));
+    img.addEventListener('error', () => img.remove());
+    box.append(img);
+  }
+  return box;
+}
+
+/** The admin's ⋯ menu: things that talk to Radarr/Sonarr. Members never get one. */
+function adminMenu(items) {
+  if (S.me.role !== 'admin') return null;
+  items = items.filter(Boolean);
+  if (!items.length) return null;
+  const menuId = `menu-${Math.random().toString(36).slice(2, 8)}`;
+  const btn = h('button', { class: 'btn big more', type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId }, h('span', { 'aria-hidden': 'true', text: '⋯' }), h('span', { class: 'lab', 'aria-hidden': 'true', text: 'More' }));
+  const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', esc); };
+  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  const esc = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
+  const menu = h('div', { class: 'menu', role: 'menu', id: menuId, hidden: true }, items.map((it) => (it.href
+    ? h('a', { role: 'menuitem', href: it.href, target: '_blank', rel: 'noopener noreferrer', text: it.label, onclick: close })
+    : h('button', { role: 'menuitem', type: 'button', text: it.label, onclick: async (e) => {
+      const b = e.currentTarget;
+      busy(b, true);
+      try { const r = await api(it.post, { method: 'POST', body: {} }); toast(r.message || 'Done', it.sub); close(); } catch (err) { toast('That didn\'t work', err.message, 'err'); } finally { busy(b, false, it.label); }
+    } }))));
+  btn.addEventListener('click', () => {
+    if (!menu.hidden) return close();
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('click', outside, true);
+    document.addEventListener('keydown', esc);
+    const first = menu.querySelector('[role=menuitem]');
+    if (first) first.focus();
+  });
+  onLeave(close);
+  const wrap = h('div', { class: 'menu-wrap' }, btn, menu);
+  return wrap;
+}
+
+const loadingPage = (active) => shell(active, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+const failedPage = (main, err, back, backText) => clear(main, h('section', { class: 'card empty' },
+  h('b', { text: 'Couldn\'t open this' }), h('span', { class: 'muted', text: err.message }),
+  h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' },
+    h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => route() }),
+    h('a', { class: 'btn', href: back, text: backText }))));
+const facts = (list) => h('div', { class: 'facts' }, list.filter(Boolean).map((x, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: '·' }) : null, h('span', { text: String(x) })]));
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function personCard(c) {
+  const ph = h('div', { class: 'face', 'aria-hidden': 'true' });
+  if (c.photo && SAFE_IMG.test(c.photo)) {
+    const img = h('img', { src: c.photo, alt: '', loading: 'lazy' });
+    img.addEventListener('error', () => clear(ph, initials(c.name)));
+    ph.append(img);
+  } else ph.append(initials(c.name));
+  return h('div', { class: 'person' }, ph, h('div', { class: 't', text: c.name }), c.role ? h('div', { class: 'd', text: c.role }) : null);
+}
 
 async function renderMovie(id) {
-  const main = shell('/library', h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const main = loadingPage('/library');
   let m;
-  try { m = await api(`/library/movie/${id}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
+  try { m = await api(`/library/movie/${id}`); } catch (err) { failedPage(main, err, '#/library?tab=movies', 'Back to Library'); return; }
   document.title = `${m.title} · SignalBox`;
   const p = m.progress;
   const resume = p && !p.done && p.pos > 30;
-  const notice = m.file ? playNotice(m.file.play) : null;
-  const blocked = !!(notice && notice.classList.contains('no'));
+  const chips = fileChips(m.file);
+  const blocked = chips.blocked || !m.file;
+  const markBody = { key: `movie:${m.id}`, pos: (m.runtime || 1) * 60, dur: (m.runtime || 1) * 60 };
+  const toggleWatched = async () => {
+    try {
+      if (p && p.done) await api('/progress/clear', { method: 'POST', body: { key: `movie:${m.id}` } });
+      else await api('/progress', { method: 'POST', body: markBody });
+      renderMovie(id);
+    } catch (err) { toast('Couldn\'t save that', err.message, 'err'); }
+  };
   clear(main,
-    m.fanart ? h('div', { class: 'backdrop', style: `background-image:url("${encodeURI(m.fanart)}")`, 'aria-hidden': 'true' }) : null,
-    h('a', { class: 'lbl', href: '#/library?tab=movies', style: 'display:inline-block;margin-bottom:18px;color:var(--cyan)', text: '← Library' }),
-    h('div', { class: 'detail' },
-      h('div', { class: 'poster-col' }, poster(m.poster, m.title, 'lg')),
-      h('div', null,
-        h('h1', { text: m.title }),
-        h('div', { class: 'meta-line' }, [m.year, m.runtime ? hoursMin(m.runtime * 60) : null, m.rating, m.genres.join(', ')].filter(Boolean).map((x) => h('span', { text: x }))),
-        playChips(m.file),
-        notice,
-        h('div', { class: 'btns' },
-          h('a', { class: `btn primary big${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null, text: resume ? `▶ Resume at ${clock(p.pos)}` : '▶ Play' }),
-          resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
-          p ? h('button', { class: 'btn big ghost', type: 'button', text: p.done ? 'Mark unwatched' : 'Mark watched', onclick: async () => { if (p.done) await api('/progress/clear', { method: 'POST', body: { key: `movie:${m.id}` } }); else await api('/progress', { method: 'POST', body: { key: `movie:${m.id}`, pos: (m.runtime || 1) * 60, dur: (m.runtime || 1) * 60 } }); renderMovie(id); } })
-            : h('button', { class: 'btn big ghost', type: 'button', text: 'Mark watched', onclick: async () => { await api('/progress', { method: 'POST', body: { key: `movie:${m.id}`, pos: (m.runtime || 1) * 60, dur: (m.runtime || 1) * 60 } }); renderMovie(id); } })),
-        p && !p.done && p.pos > 0 ? h('div', { style: 'max-width:420px;margin-top:16px' }, bar(p.pct), h('p', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null,
-        h('p', { class: 'overview', text: m.overview }))));
+    backdrop(m.fanart, m.poster),
+    h('a', { class: 'lbl back', href: '#/library?tab=movies', text: '← Library' }),
+    h('section', { class: 'dhero', 'aria-label': m.title },
+      h('h1', { text: m.title }),
+      facts([m.year, m.runtime ? hoursMin(m.runtime * 60) : null, m.rating, m.genres.join(', ')]),
+      chips.el,
+      m.overview ? h('p', { class: 'dsum', text: m.overview }) : null,
+      !m.file ? h('p', { class: 'muted', text: 'There\'s no file for this yet. Once it downloads, it plays here.' }) : null,
+      h('div', { class: 'dbtns' },
+        h('a', { class: `btn play big${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null, text: resume ? `▶ Resume at ${clock(p.pos)}` : '▶ Play' }),
+        resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
+        h('button', { class: 'btn big', type: 'button', text: p && p.done ? 'Mark unwatched' : 'Mark watched', onclick: toggleWatched }),
+        adminMenu([
+          { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
+          { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
+          m.admin && m.admin.open ? { label: 'Open in Radarr ↗', href: m.admin.open } : null,
+        ])),
+      p && !p.done && p.pos > 0 ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null),
+    m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null);
 }
 
-async function renderShow(id) {
-  const main = shell('/library', h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
-  let s;
-  try { s = await api(`/library/show/${id}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
-  document.title = `${s.title} · SignalBox`;
+/** The episode to start with: the one in progress or next unwatched, else the very first (watching again). */
+function startEpisode(s) {
   const next = s.episodes.find((e) => e.id === s.next);
-  let season = next ? next.season : s.seasons[0];
-  const list = h('div', { class: 'eps' });
-  const segBtns = s.seasons.map((n) => h('button', { type: 'button', 'aria-pressed': n === season ? 'true' : 'false', text: `Season ${n}`, onclick: () => { season = n; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', s.seasons[i] === n ? 'true' : 'false')); paint(); } }));
-  function paint() {
-    clear(list, s.episodes.filter((e) => e.season === season).map((e) => {
-      const p = e.progress;
-      const blocked = !S.canConvert && e.file && e.file.play.direct === 'no';
-      return h('div', { class: `ep${p && p.done ? ' done' : ''}` },
-        h('div', { class: 'n', text: p && p.done ? '✓' : String(e.number) }),
-        h('div', { style: 'min-width:0' },
-          h('b', { text: `${e.number}. ${e.title}` }),
-          h('div', { class: 'meta', style: 'font-size:13px;color:var(--muted)' }, [e.runtime ? `${e.runtime} min` : '', e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '', e.file ? e.file.play.label : ''].filter(Boolean).join(' · ')),
-          e.overview ? h('div', { class: 'ov', text: e.overview }) : null,
-          p && !p.done && p.pos > 0 ? bar(p.pct) : null,
-          blocked ? h('div', { class: 'err-line', style: 'font-size:13px;margin-top:4px', text: e.file.play.reasons[0] }) : null),
-        h('a', { class: `btn small${e.id === s.next ? ' primary' : ''}`, href: `#/watch/episode/${e.id}`, 'aria-label': `Play episode ${e.number}`, text: p && !p.done && p.pos > 30 ? 'Resume' : 'Play' }));
-    }));
-  }
+  if (next) return { ep: next, again: false };
+  return s.episodes.length ? { ep: s.episodes[0], again: true } : null;
+}
+const epLabel = (e) => `S${e.season} · E${e.number}`;
+
+async function renderShow(id) {
+  const main = loadingPage('/library');
+  let s;
+  try { s = await api(`/library/show/${id}`); } catch (err) { failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
+  document.title = `${s.title} · SignalBox`;
+  const start = startEpisode(s);
+  const sp = start && start.ep.progress;
+  const resuming = start && !start.again && sp && !sp.done && sp.pos > 30;
+  const seasons = s.seasonInfo || s.seasons.map((n) => ({ number: n, episodes: s.episodes.filter((e) => e.season === n).length, watched: 0, poster: s.poster }));
   clear(main,
-    s.fanart ? h('div', { class: 'backdrop', style: `background-image:url("${encodeURI(s.fanart)}")`, 'aria-hidden': 'true' }) : null,
-    h('a', { class: 'lbl', href: '#/library?tab=shows', style: 'display:inline-block;margin-bottom:18px;color:var(--cyan)', text: '← Library' }),
-    h('div', { class: 'detail' },
-      h('div', { class: 'poster-col' }, poster(s.poster, s.title, 'lg')),
-      h('div', null,
-        h('h1', { text: s.title }),
-        h('div', { class: 'meta-line' }, [s.year, s.network, s.rating, s.genres.join(', ')].filter(Boolean).map((x) => h('span', { text: x }))),
-        h('p', { class: 'overview', text: s.overview }),
-        next ? h('div', { class: 'btns', style: 'margin-bottom:26px' }, h('a', { class: 'btn primary big', href: `#/watch/episode/${next.id}`, text: `▶ ${next.progress && next.progress.pos > 30 && !next.progress.done ? 'Resume' : 'Play'} S${next.season} · E${next.number}` })) : null,
-        s.seasons.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Season', style: 'margin-bottom:8px;flex-wrap:wrap' }, segBtns) : h('h2', { class: 'lbl', style: 'margin-bottom:8px', text: `Season ${season}` }),
-        list)));
-  paint();
+    backdrop(s.fanart, s.poster),
+    h('a', { class: 'lbl back', href: '#/library?tab=shows', text: '← Library' }),
+    h('section', { class: 'dhero', 'aria-label': s.title },
+      h('h1', { text: s.title }),
+      facts([s.year, s.network, s.rating, seasons.length ? plural(seasons.length, 'season') : null, s.genres.join(', ')]),
+      s.overview ? h('p', { class: 'dsum', text: s.overview }) : null,
+      !start ? h('p', { class: 'muted', text: 'No episodes have downloaded yet. They show up here as soon as they do.' }) : null,
+      h('div', { class: 'dbtns' },
+        start ? h('a', { class: 'btn play big', href: `#/watch/episode/${start.ep.id}`, text: `▶ ${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}` }) : null,
+        start && !start.again ? h('a', { class: 'btn big', href: `#/show/${s.id}/season/${start.ep.season}`, text: `Season ${start.ep.season}` }) : null,
+        adminMenu([
+          { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
+          { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
+          s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
+        ])),
+      resuming ? h('div', { class: 'dprog' }, bar(sp.pct), h('span', { class: 'hint', text: `${epLabel(start.ep)} · ${start.ep.title} · ${hoursMin(sp.dur - sp.pos)} left` })) : null),
+    seasons.length ? h('section', { class: 'drow', 'aria-label': 'Seasons' }, h('h2', { class: 'lbl', text: 'Seasons' }),
+      h('div', { class: 'row-scroll seasons' }, seasons.map((x) => pcard(`#/show/${s.id}/season/${x.number}`, x.poster, `Season ${x.number}`,
+        x.watched && x.watched < x.episodes ? `${x.watched} of ${x.episodes} watched` : plural(x.episodes, 'episode'),
+        { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes })))) : null);
+}
+
+function episodeRow(e, isNext) {
+  const p = e.progress;
+  const started = p && !p.done && p.pos > 0;
+  const hint = e.file ? playHint(e.file.play) : null;
+  const blocked = !!(hint && hint.blocked);
+  const still = h('div', { class: 'still', 'aria-hidden': 'true' });
+  if (e.still && SAFE_IMG.test(e.still)) {
+    const img = h('img', { src: e.still, alt: '', loading: 'lazy' });
+    img.addEventListener('error', () => { img.remove(); still.prepend(h('span', { class: 'ph', text: `E${e.number}` })); });
+    still.append(img);
+  } else still.append(h('span', { class: 'ph', text: `E${e.number}` }));
+  still.append(h('span', { class: 'go', text: '▶' }));
+  if (started) still.append(h('div', { class: 'pbar' }, h('i', { style: `width:${p.pct}%` })));
+  if (p && p.done) still.append(h('span', { class: 'seen', text: '✓' }));
+  const air = e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
+  const label = `Play episode ${e.number}, ${e.title}${p && p.done ? ', watched' : ''}`;
+  return h(blocked ? 'div' : 'a', { class: `erow${p && p.done ? ' done' : ''}${blocked ? ' off' : ''}`, href: blocked ? null : `#/watch/episode/${e.id}`, 'aria-label': blocked ? null : label },
+    still,
+    h('div', { class: 'etext' },
+      h('div', { class: 'enum' }, h('span', { text: `Episode ${e.number}` }), isNext ? h('span', { class: 'chip up', text: started ? 'Resume' : 'Up next' }) : null, p && p.done ? h('span', { class: 'chip ok', text: 'Watched' }) : null),
+      h('b', { class: 'etitle', text: e.title }),
+      facts([e.runtime ? `${e.runtime} min` : null, air, started ? `${hoursMin(p.dur - p.pos)} left` : null, hint && !blocked ? hint.label : null]),
+      e.overview ? h('p', { class: 'ov', text: e.overview }) : null,
+      blocked ? h('p', { class: 'err-line', text: `${hint.head}. ${hint.text}` }) : null));
+}
+
+async function renderSeason(id, n) {
+  const main = loadingPage('/library');
+  let s;
+  try { s = await api(`/library/show/${id}`); } catch (err) { failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
+  const num = Number(n);
+  const eps = s.episodes.filter((e) => e.season === num);
+  document.title = `${s.title} · Season ${num} · SignalBox`;
+  const head = [
+    backdrop(s.fanart, s.poster, true),
+    h('a', { class: 'lbl back', href: `#/show/${s.id}`, text: `← ${s.title}` }),
+  ];
+  if (!eps.length) {
+    clear(main, head, h('section', { class: 'card empty' }, h('b', { text: `Season ${num} has nothing to watch yet` }),
+      h('span', { class: 'muted', text: 'Episodes show up here as soon as they download.' }),
+      h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' }, h('a', { class: 'btn primary', href: `#/show/${s.id}`, text: `Back to ${s.title}` }))));
+    return;
+  }
+  const watched = eps.filter((e) => e.progress && e.progress.done).length;
+  const nextHere = eps.find((e) => e.id === s.next);
+  const playFirst = nextHere || eps.find((e) => !(e.progress && e.progress.done)) || eps[0];
+  const fp = playFirst.progress;
+  clear(main, head,
+    h('section', { class: 'dhero short', 'aria-label': `${s.title} season ${num}` },
+      h('h1', { text: `Season ${num}` }),
+      facts([plural(eps.length, 'episode'), watched ? `${watched} watched` : null]),
+      h('div', { class: 'dbtns' },
+        h('a', { class: 'btn play big', href: `#/watch/episode/${playFirst.id}`, text: `▶ ${fp && !fp.done && fp.pos > 30 ? 'Resume' : 'Play'} E${playFirst.number}` }),
+        adminMenu([
+          { label: 'Search this season', post: `/library/show/${s.id}/season/${num}/search`, sub: 'Sonarr looks for the missing episodes, or a season pack.' },
+          { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
+          s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
+        ]))),
+    s.seasons.length > 1 ? h('nav', { class: 'seg seasonpick', 'aria-label': 'Seasons' }, s.seasons.map((x) => h('a', { href: `#/show/${s.id}/season/${x}`, 'aria-current': x === num ? 'page' : null, text: `Season ${x}` }))) : null,
+    h('section', { class: 'elist', 'aria-label': 'Episodes' }, eps.map((e) => episodeRow(e, e.id === s.next))));
 }
 
 /* ================= Video player ================= */

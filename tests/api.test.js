@@ -362,6 +362,35 @@ test('search puts the closest title first', async () => {
   assert.equal(rank('severance', [{ type: 'movie', title: 'Severance Pay' }, { type: 'show', title: 'Severance' }])[0].title, 'Severance');
 });
 
+test('admins can ask Radarr and Sonarr to search or re-read a title; members can\'t', async () => {
+  const m = await admin.call('/api/library/movie/2');
+  assert.equal(m.data.admin.open, `${mocks.urls.radarr}/movie/516729`, 'link to the movie in Radarr');
+  const s = await admin.call('/api/library/show/10');
+  assert.equal(s.data.admin.open, `${mocks.urls.sonarr}/series/the-bear`);
+  const mm = await mom.call('/api/library/movie/2');
+  assert.equal(mm.status, 200);
+  assert.equal(mm.data.admin, undefined, 'members never see where the services live');
+
+  mocks.state.commands.length = 0;
+  let r = await admin.call('/api/library/movie/2/search', { method: 'POST', body: {} });
+  assert.equal(r.status, 200);
+  assert.match(r.data.message, /Radarr is searching/);
+  r = await admin.call('/api/library/show/10/refresh', { method: 'POST', body: {} });
+  assert.equal(r.status, 200);
+  r = await admin.call('/api/library/show/10/season/4/search', { method: 'POST', body: {} });
+  assert.equal(r.status, 200);
+  assert.deepEqual(mocks.state.commands, [
+    { kind: 'movie', name: 'MoviesSearch', movieIds: [2] },
+    { kind: 'show', name: 'RefreshSeries', seriesId: 10 },
+    { kind: 'show', name: 'SeasonSearch', seriesId: 10, seasonNumber: 4 },
+  ]);
+
+  assert.equal((await admin.call('/api/library/movie/9999/search', { method: 'POST', body: {} })).status, 404);
+  assert.equal((await mom.call('/api/library/movie/2/search', { method: 'POST', body: {} })).status, 403);
+  assert.equal((await mom.call('/api/library/show/10/season/4/search', { method: 'POST', body: {} })).status, 403);
+  assert.equal(mocks.state.commands.length, 3, 'nothing reached Sonarr or Radarr for the refused calls');
+});
+
 test('a movie that just finished downloading plays right away, without waiting for the cache', async () => {
   const before = await admin.call('/api/library/movie/1');
   assert.equal(before.data.file, null);

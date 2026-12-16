@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0 · 2026-12-16
+The web movie and show pages now look like the TV app, so the two feel like one product.
+- **Movie page:** the backdrop fills the top of the page, with the title, one line of facts (year · length · rating · genres), small file chips, the summary and the buttons over it. **Play**, or **Resume** with the time, is the first and brightest button, then Start over and Mark watched, and a progress bar. A **Cast** row from Radarr sits underneath.
+- **Show page:** the same layout, a Play or Resume button for the next episode (or Watch again once you've seen it all), and a **Seasons** row with each season's poster and how much you've watched.
+- **Season page (new):** every episode with its picture, number, title, length, air date, a two-line summary, and watched or progress marks. Click anywhere on an episode to play it. The episode you're up to is marked Up next. Switch seasons along the top.
+- **Converting is a quiet chip now.** The big yellow box is gone. A small "Converts while playing" chip shows instead; tap it, or hover, to see why.
+- **Admins get a ⋯ menu** on movie, show and season pages: **Search automatically** (Radarr or Sonarr looks for a copy again; on a season page, just that season, which can find season packs), **Refresh from Radarr/Sonarr**, and **Open in Radarr/Sonarr**. Members don't see it, and the server refuses it for them.
+- **Phones:** the artwork sits on top, the buttons stack full width, and the rows scroll sideways.
+- **No dead ends:** if a page can't load, it says why with **Try again** and a way back. Titles with no artwork skip the empty space at the top.
+- **Tests:** the sample videos the tests make are no longer broken when the test files run side by side on a fresh machine.
+
 ## 0.5.0 · 2026-12-16
 The Roku app, reworked after a first look on a real TV, with Plex's layouts as the model.
 - **Posters load quickly.** TMDB pictures are fetched at a sensible size instead of the 2000×3000 originals, and the TV decodes them at tile size. Most posters had stayed blank before.

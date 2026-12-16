@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.5.0 (stage 4: Roku)**
+**v0.6.0 (Plex-style movie, show and season pages)**
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
 - **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf. Each one is tested before it's saved, and keys never go back to the browser.
@@ -27,7 +27,7 @@ A self-hosted control center for your homelab, in the neon card theme. One Docke
   - Not approved (with your reason)
   - Ready, with a pop-up when something finishes
 
-- **Library + video player:** movies and shows from Radarr/Sonarr, played straight from your media folders, with per-person resume and Continue watching.
+- **Library + video player:** movies and shows from Radarr/Sonarr, played straight from your media folders, with per-person resume and Continue watching. Movie, show and season pages are laid out like Plex: big artwork, one bright Play button, a cast row, a seasons row, and episode lists with pictures. Admins get a ⋯ menu to make Radarr/Sonarr search again, re-read a title, or open it there.
 - **Books + audiobook player:** your Audiobookshelf library, chapters, speed, a mini player that keeps going while you browse, and per-person progress.
 
 - **Converting:** files a browser can't play are converted while they play (just the audio when that's enough), with Intel/AMD/NVIDIA hardware help where available.
