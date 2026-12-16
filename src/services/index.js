@@ -1,7 +1,7 @@
 // Connecting services: test before saving, save, remove, and a health check for the dashboard.
 
 import * as store from '../store.js';
-import { CATALOG, byId, cleanUrl, svc } from './catalog.js';
+import { CATALOG, byId, cleanUrl, links, svc } from './catalog.js';
 import * as arr from './arr.js';
 import * as downloads from './downloads.js';
 import * as media from './media.js';
@@ -36,6 +36,9 @@ function fromForm(id, body) {
   const url = cleanUrl(body.url);
   const sameHost = saved.url === url;
   const conn = { url };
+  // Optional: the address that works away from home (through a reverse proxy), for "Open" links only.
+  // SignalBox itself never calls it.
+  conn.publicUrl = String(body.publicUrl || '').trim() ? cleanUrl(body.publicUrl) : '';
   if (def.auth === 'login') {
     conn.username = String(body.username || '').slice(0, 100);
     conn.password = body.password ? String(body.password).slice(0, 200) : (sameHost ? saved.password || '' : '');
@@ -68,7 +71,7 @@ export async function save(id, body) {
   store.get().services[id] = { ...conn, enabled: true, version: out.version || '', savedAt: Date.now() };
   store.saveNow();
   clearAllCaches();
-  return { ok: true, ...out };
+  return { ok: true, ...out, url: conn.url, publicUrl: conn.publicUrl || '' };
 }
 
 export function remove(id) {
@@ -88,9 +91,9 @@ export const health = cached(30000, async () => {
     const t0 = Date.now();
     try {
       await TESTS[c.id](svc(c.id));
-      return { id: c.id, name: c.name, category: c.category, up: true, ms: Date.now() - t0 };
+      return { id: c.id, name: c.name, category: c.category, up: true, ms: Date.now() - t0, links: links(c.id) };
     } catch (err) {
-      return { id: c.id, name: c.name, category: c.category, up: false, ms: Date.now() - t0, error: err.message };
+      return { id: c.id, name: c.name, category: c.category, up: false, ms: Date.now() - t0, error: err.message, links: links(c.id) };
     }
   }));
   return { at: Date.now(), services: results, up: results.filter((r) => r.up).length, total: results.length };

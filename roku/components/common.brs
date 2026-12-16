@@ -12,6 +12,7 @@ end function
 function stateColor(state as string) as string
   t = theme()
   if state = "downloading" or state = "partial" then return t.cyan
+  if state = "unpacking" then return t.violet
   if state = "ready" or state = "importing" then return t.green
   if state = "waiting" or state = "searching" then return t.amber
   if state = "stuck" or state = "denied" or state = "missing" then return t.red

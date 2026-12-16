@@ -194,6 +194,7 @@ export const queue = remember(2000, async (kind) => {
       state: String(r.trackedDownloadState || '').toLowerCase(), // downloading, importpending, importing, imported, failedpending, failed
       health: String(r.trackedDownloadStatus || '').toLowerCase(), // ok, warning, error
       client: r.downloadClient || '',
+      downloadId: String(r.downloadId || ''), // SABnzbd's nzo_id or the torrent hash, to find it in the client
       protocol: r.protocol || '',
       problem: (r.statusMessages || []).flatMap((s) => s.messages || []).slice(0, 1)[0] || r.errorMessage || '',
     };

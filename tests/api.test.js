@@ -215,6 +215,33 @@ test('My list explains every state in plain words', async () => {
   mocks.state.movieQueue[0] = { ...mocks.state.movieQueue[0], sizeleft: 2.88e9, status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', statusMessages: [] };
 });
 
+test('My list (web and TV) says when a finished download is being unpacked, moved or imported', async () => {
+  const conclave = async () => {
+    await new Promise((r) => setTimeout(r, 2100)); // queue cache
+    const { clearCaches } = await import('../src/services/downloads.js');
+    clearCaches();
+    return byTitle((await mom.call('/api/list')).data.items, 'Conclave').progress;
+  };
+  const was = { ...mocks.state.movieQueue[0] };
+  // SABnzbd unpacking: Radarr still says "downloading", SABnzbd's history knows better
+  mocks.state.movieQueue[0] = { ...was, sizeleft: 0, downloadId: 'SABnzbd_nzo_77' };
+  mocks.state.sabExtraHistory = [{ nzo_id: 'SABnzbd_nzo_77', name: 'Conclave.2024.1080p.WEB-DL', status: 'Extracting', action_line: 'Unpacking: 04/10', bytes: 8e9, completed: 0 }];
+  let p = await conclave();
+  assert.deepEqual([p.state, p.label, p.pct, p.stage], ['unpacking', 'Unpacking 40%', 40, 'Unpacking']);
+  assert.match(p.why, /SABnzbd is unpacking it\. Then Radarr moves it into the library/);
+  // qBittorrent moving files (Radarr keeps the hash in capitals)
+  mocks.state.sabExtraHistory = [];
+  mocks.state.movieQueue[0] = { ...was, sizeleft: 0, downloadId: 'C'.repeat(40), downloadClient: 'qBittorrent' };
+  p = await conclave();
+  assert.deepEqual([p.state, p.label], ['unpacking', 'Moving']);
+  assert.match(p.why, /qBittorrent is moving the files/);
+  // Radarr importing it
+  mocks.state.movieQueue[0] = { ...was, sizeleft: 0, status: 'completed', trackedDownloadState: 'importing' };
+  p = await conclave();
+  assert.deepEqual([p.state, p.label], ['importing', 'Importing']);
+  mocks.state.movieQueue[0] = was;
+});
+
 test('admins skip approval; denials carry the admin\'s reason', async () => {
   await admin.call('/api/settings/requests', { method: 'POST', body: { show: { monitor: 'latestSeason' } } });
   const r = await admin.call('/api/list', { method: 'POST', body: { type: 'show', extId: 403245 } });
@@ -583,4 +610,59 @@ test('admins get every episode of a show for Find releases, and can search for o
   assert.equal(job.releases.length, 1);
   assert.deepEqual(job.releases[0].episodes, [5]);
   assert.ok(mocks.state.calls.includes('show:GET /release'));
+});
+
+test('Downloads show unpacking, moving and importing, and a history from both clients', async () => {
+  const d = (await admin.call('/api/downloads')).data;
+  const unpack = d.postProcessing.find((x) => x.client === 'sabnzbd');
+  assert.deepEqual([unpack.name, unpack.stage, unpack.percent], ['Wicked.2024.1080p.WEB-DL', 'Unpacking', 30]);
+  assert.ok(d.postProcessing.some((x) => x.client === 'qbittorrent' && x.stage === 'Moving'));
+  assert.ok(!d.items.some((x) => x.name === 'Moving.Movie.2022.2160p'), 'finished torrents aren\'t in the queue');
+  const imp = d.imports.find((x) => x.name === 'Other.Show.S01.1080p.WEB');
+  assert.deepEqual([imp.by, imp.stage, imp.problem], ['Sonarr', 'Importing', false]);
+
+  const h = (await admin.call('/api/downloads/history')).data;
+  assert.equal(h.configured, true);
+  assert.deepEqual(h.items.map((x) => x.name), ['The.Bear.S04E03.1080p', 'Seeding.Thing.2023', 'Broken.Movie.2023.1080p', 'Severance.S02E04.1080p'], 'newest first, both clients, nothing still unpacking');
+  const failed = (await admin.call('/api/downloads/history?status=failed')).data.items;
+  assert.equal(failed.length, 1);
+  assert.match(failed[0].message, /Repair failed/);
+  assert.equal((await admin.call('/api/downloads/history?limit=2')).data.more, true);
+  assert.equal((await mom.call('/api/downloads/history')).status, 403);
+});
+
+test('a remote address per service is used for Open links away from home; SignalBox never calls it', async () => {
+  const save = await admin.call('/api/settings/services/radarr/save', { method: 'POST', body: { url: mocks.urls.radarr, key: '', publicUrl: 'radarr.example.com/' } });
+  assert.equal(save.status, 200);
+  const list = (await admin.call('/api/settings/services')).data.services;
+  assert.equal(list.find((x) => x.id === 'radarr').publicUrl, 'http://radarr.example.com');
+  const m = (await admin.call('/api/library/movie/2')).data;
+  assert.equal(m.admin.openRemote, 'http://radarr.example.com/movie/516729');
+  assert.equal(m.admin.open, `${mocks.urls.radarr}/movie/516729`);
+  const bad = await admin.call('/api/settings/services/radarr/save', { method: 'POST', body: { url: mocks.urls.radarr, key: '', publicUrl: 'https://x.example.com/?a=1' } });
+  assert.equal(bad.status, 400);
+  await admin.call('/api/settings/services/radarr/save', { method: 'POST', body: { url: mocks.urls.radarr, key: '', publicUrl: '' } });
+  assert.equal((await admin.call('/api/library/movie/2')).data.admin.openRemote, null);
+});
+
+test('the Library sorts by size, and admins can delete files to free space; members can\'t', async () => {
+  const big = (await admin.call('/api/library/movies?sort=size')).data;
+  const sizes = big.items.map((x) => x.size);
+  assert.deepEqual(sizes, [...sizes].sort((a, b) => b - a));
+  assert.equal(big.sizeTotal, sizes.reduce((a, b) => a + b, 0));
+
+  assert.equal((await mom.call('/api/library/movie/5/delete', { method: 'POST', body: { what: 'file', confirm: true } })).status, 403);
+  assert.equal((await admin.call('/api/library/movie/5/delete', { method: 'POST', body: { what: 'file' } })).status, 400, 'needs confirming');
+  assert.equal(mocks.state.deletes.length, 0);
+  const r = await admin.call('/api/library/movie/5/delete', { method: 'POST', body: { what: 'file', unmonitor: true, confirm: true } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.freed, 7e8);
+  assert.deepEqual(mocks.state.deletes.at(-1), { kind: 'movie', what: 'moviefile', id: 205 });
+  assert.equal(mocks.state.movies.find((x) => x.id === 5).monitored, false);
+
+  const s = await admin.call('/api/library/show/11/delete', { method: 'POST', body: { what: 'season', season: 2, unmonitor: true, confirm: true } });
+  assert.equal(s.status, 200);
+  assert.deepEqual(mocks.state.deletes.at(-1), { kind: 'show', what: 'episodefiles', ids: [4001, 4002, 4003, 4004] });
+  assert.equal(mocks.state.series.find((x) => x.id === 11).seasons.find((x) => x.seasonNumber === 2).monitored, false);
+  assert.equal((await admin.call('/api/library/show/11/delete', { method: 'POST', body: { what: 'season', season: 2, confirm: true } })).status, 400, 'nothing left to delete');
 });

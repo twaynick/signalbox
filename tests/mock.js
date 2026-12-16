@@ -76,6 +76,7 @@ export function makeState({ hostile = false } = {}) {
       { movieId: 1, title: 'Conclave.2024.1080p.WEB-DL', size: 8e9, sizeleft: 2.88e9, timeleft: '00:06:10', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet' },
     ],
     seriesQueue: [
+      { seriesId: 999, title: 'Other.Show.S01.1080p.WEB', size: 9e9, sizeleft: 0, timeleft: '00:00:00', status: 'completed', trackedDownloadState: 'importing', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet', episode: { seasonNumber: 1, episodeNumber: 1 } },
       { seriesId: 10, title: 'The.Bear.S04E04.1080p', size: 2e9, sizeleft: 1.1e9, timeleft: '00:04:30', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'qBittorrent', protocol: 'torrent', episode: { seasonNumber: 4, episodeNumber: 4 } },
     ],
     episodes: [
@@ -93,6 +94,7 @@ export function makeState({ hostile = false } = {}) {
     sabLineSpeed: '100M',
     releaseCache: new Map(),
     grabs: [],
+    deletes: [],
     qbFails: 0,
   };
 }
@@ -212,6 +214,25 @@ function arrHandler(state, kind) {
         return json(res, 201, added);
       }
       const one = /^\/movie\/(\d+)$/.exec(p);
+      if (one && req.method === 'DELETE') {
+        state.deletes.push({ kind, what: 'movie', id: Number(one[1]), query: Object.fromEntries(q) });
+        state.movies = state.movies.filter((x) => x.id !== Number(one[1]));
+        return json(res, 200, {});
+      }
+      if (one && req.method === 'PUT') {
+        const b = JSON.parse(await body(req));
+        const m = state.movies.find((x) => x.id === Number(one[1]));
+        Object.assign(m, { monitored: b.monitored });
+        return json(res, 202, m);
+      }
+      const mf = /^\/moviefile\/(\d+)$/.exec(p);
+      if (mf && req.method === 'DELETE') {
+        const m = state.movies.find((x) => x.movieFile && x.movieFile.id === Number(mf[1]));
+        if (!m) return json(res, 404, { message: 'NotFound' });
+        state.deletes.push({ kind, what: 'moviefile', id: Number(mf[1]) });
+        m.hasFile = false; delete m.movieFile;
+        return json(res, 200, {});
+      }
       if (one) {
         const m = state.movies.find((x) => x.id === Number(one[1]));
         return m ? json(res, 200, m) : json(res, 404, { message: 'NotFound' });
@@ -233,6 +254,24 @@ function arrHandler(state, kind) {
         return json(res, 201, added);
       }
       const one = /^\/series\/(\d+)$/.exec(p);
+      if (one && req.method === 'DELETE') {
+        state.deletes.push({ kind, what: 'series', id: Number(one[1]), query: Object.fromEntries(q) });
+        state.series = state.series.filter((x) => x.id !== Number(one[1]));
+        return json(res, 200, {});
+      }
+      if (one && req.method === 'PUT') {
+        const b = JSON.parse(await body(req));
+        const x = state.series.find((y) => y.id === Number(one[1]));
+        x.seasons = b.seasons;
+        return json(res, 202, x);
+      }
+      if (p === '/episodefile/bulk' && req.method === 'DELETE') {
+        const b = JSON.parse(await body(req));
+        state.deletes.push({ kind, what: 'episodefiles', ids: b.episodeFileIds });
+        state.episodeFiles = state.episodeFiles.filter((f) => !b.episodeFileIds.includes(f.id));
+        for (const e of state.episodes) if (b.episodeFileIds.includes(e.episodeFileId)) { e.hasFile = false; e.episodeFileId = 0; }
+        return json(res, 200, {});
+      }
       if (one) {
         const s = state.series.find((x) => x.id === Number(one[1]));
         return s ? json(res, 200, s) : json(res, 404, { message: 'NotFound' });
@@ -257,6 +296,18 @@ function sabHandler(state) {
     const mode = q.get('mode');
     if (mode === 'pause') { state.sabPaused = true; return json(res, 200, { status: true }); }
     if (mode === 'resume') { state.sabPaused = false; return json(res, 200, { status: true }); }
+    if (mode === 'history') {
+      const now = Math.floor(Date.now() / 1000);
+      const slots = [
+        ...(state.sabExtraHistory || []),
+        { name: 'Wicked.2024.1080p.WEB-DL', status: 'Extracting', action_line: 'Unpacking: 03/10', bytes: 6.1e9, completed: 0, download_time: 0, category: 'movies' },
+        { name: 'The.Bear.S04E03.1080p', status: 'Completed', bytes: 1.9e9, completed: now - 3600, download_time: 140, category: 'tv', fail_message: '' },
+        { name: 'Broken.Movie.2023.1080p', status: 'Failed', bytes: 4.2e9, completed: now - 7200, download_time: 300, category: 'movies', fail_message: 'Repair failed, not enough repair blocks (14 short)' },
+        { name: 'Severance.S02E04.1080p', status: 'Completed', bytes: 2.4e9, completed: now - 86400, download_time: 200, category: 'tv', fail_message: '' },
+      ];
+      const list = q.get('failed_only') === '1' ? slots.filter((x) => x.status === 'Failed') : slots;
+      return json(res, 200, { history: { noofslots: list.length, slots: list.slice(Number(q.get('start') || 0), Number(q.get('start') || 0) + Number(q.get('limit') || 10)) } });
+    }
     if (mode === 'server_stats') return json(res, 200, { day: 48.2e9, week: 210e9, month: 812e9, total: 9.1e12, servers: {} });
     if (mode === 'get_config') return json(res, 200, { config: { misc: { bandwidth_max: state.sabLineSpeed } } });
     if (mode === 'config' && q.get('name') === 'speedlimit') { state.sabLimit = Number(q.get('value')); return json(res, 200, { status: true }); }
@@ -294,7 +345,8 @@ function qbHandler(state) {
     if (p === '/torrents/info') {
       return json(res, 200, [
         { hash: 'a'.repeat(40), name: 'The.Bear.S04E04.1080p', progress: 0.45, size: 2e9, amount_left: 1.1e9, eta: 270, state: state.qbStopped ? 'stoppedDL' : 'downloading', dlspeed: 9.5e6 },
-        { hash: 'b'.repeat(40), name: 'Seeding.Thing.2023', progress: 1, size: 1e9, amount_left: 0, eta: 8640000, state: 'stalledUP', dlspeed: 0 },
+        { hash: 'b'.repeat(40), name: 'Seeding.Thing.2023', progress: 1, size: 1e9, amount_left: 0, eta: 8640000, state: 'stalledUP', dlspeed: 0, added_on: Math.floor(Date.now() / 1000) - 9000, completion_on: Math.floor(Date.now() / 1000) - 5400 },
+        { hash: 'c'.repeat(40), name: 'Moving.Movie.2022.2160p', progress: 1, size: 3e10, amount_left: 0, eta: 8640000, state: 'moving', dlspeed: 0, added_on: Math.floor(Date.now() / 1000) - 4000, completion_on: Math.floor(Date.now() / 1000) - 60 },
       ]);
     }
     if (p === '/torrents/stop') { state.qbStopped = true; res.writeHead(200); return res.end(); }

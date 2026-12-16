@@ -143,6 +143,7 @@ const routes = [
   // Downloads (admin)
   ['GET', /^\/api\/downloads$/, ADMIN, () => downloads.all()],
   ['POST', /^\/api\/downloads\/(pause|resume)$/, ADMIN, (m) => downloads.pauseAll(m[1] === 'pause')],
+  ['GET', /^\/api\/downloads\/history$/, ADMIN, (_m, _b, q) => downloads.history(q)],
   ['POST', /^\/api\/downloads\/limit$/, ADMIN, (_m, b) => downloads.setLimit(b.pct)],
 
   // Settings → Services
@@ -181,6 +182,7 @@ const routes = [
   ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, (m, _b, _q, u) => library.show(u, m[1])],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
+  ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/delete$/, ADMIN, (m, b) => library.removeFiles(m[1], m[2], b)],
   ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
   // Manual release search (admin): start a search, check on it, grab one
   ['POST', /^\/api\/releases\/search$/, ADMIN, (_m, b) => releases.start(b)],

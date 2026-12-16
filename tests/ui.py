@@ -4,6 +4,7 @@ Run:  python3 tests/ui.py [out-dir]
 Fails on any console error, page error, or a page wider than a phone screen.
 """
 import json
+import re
 import subprocess
 import sys
 import time
@@ -115,6 +116,15 @@ try:
         expect(dl.get_by_role("button", name="50%")).to_have_attribute("aria-pressed", "true")
         dl.get_by_role("button", name="Full").click()
         expect(page.locator(".toast").filter(has_text="full speed")).to_be_visible()
+        # Finished downloads still being unpacked, moved or imported
+        pp = dl.locator(".pp-box")
+        expect(pp).to_contain_text("Unpacking & moving")
+        expect(pp.locator(".pp-row").filter(has_text="Wicked.2024")).to_contain_text("Unpacking · 30%")
+        expect(pp.locator(".pp-row").filter(has_text="Other.Show.S01")).to_contain_text("Sonarr · Importing")
+        # Service tiles open the service itself; the gear goes to its settings
+        svc = page.locator(".svc-tile").filter(has_text="Radarr")
+        check(svc.locator(".svc-open").get_attribute("href").startswith("http://127.0.0.1:"), "Radarr tile opens Radarr")
+        check(svc.locator(".svc-gear").get_attribute("href") == "#/settings/services?open=radarr", "gear opens Radarr settings")
         # Library card: find what you have, or add something new
         lib = page.locator(".libcard")
         lib.get_by_label("Search the library").fill("padd")
@@ -129,6 +139,13 @@ try:
         page.get_by_role("button", name="Missing").click()
         expect(page.locator(".pcard").filter(has_text="Nosferatu")).to_contain_text("Not on disk")
         page.screenshot(path=str(OUT / "04b-library-missing.png"), full_page=True)
+        # Biggest first, with how much it all takes up
+        page.get_by_role("button", name="On disk").click()
+        page.get_by_label("Sort").select_option("size")
+        expect(page.locator("#lib-showing")).to_contain_text("on disk")
+        check("sort=size" in page.url, "the size sort is kept in the address")
+        page.reload()
+        expect(page.get_by_label("Sort")).to_have_value("size")
 
         page.goto(base + "/#/requests")
         expect(page.get_by_role("heading", name="Waiting for your OK")).to_be_visible()
@@ -147,7 +164,42 @@ try:
 
         page.goto(base + "/#/downloads")
         expect(page.get_by_role("img", name="qBittorrent").first).to_be_visible()
+        expect(page.locator(".pp-card .pp-row")).to_have_count(3)
+        expect(page.locator(".pp-card .pp-row").filter(has_text="Moving.Movie")).to_contain_text("Moving")
+        hist = page.locator("section.hist")
+        expect(hist.locator(".hist-row")).to_have_count(4)
+        expect(hist.locator(".hist-row").first).to_contain_text("The.Bear.S04E03")
+        expect(hist.locator(".hist-totals")).to_contain_text("This month")
         page.screenshot(path=str(OUT / "06-downloads.png"), full_page=True)
+        hist.get_by_role("button", name="Failed").click()
+        expect(hist.locator(".hist-row")).to_have_count(1)
+        expect(hist.locator(".hist-row")).to_contain_text("Repair failed")
+
+        # A remote address: used for Open links away from home
+        page.goto(base + "/#/settings/services?open=radarr")
+        rd = page.locator("details.svc").first
+        rd.get_by_label("Radarr remote address").fill("radarr.example.com")
+        rd.get_by_role("button", name="Save changes").click()
+        expect(rd.locator(".msg.ok")).to_contain_text("Connected")
+        expect(rd.get_by_label("Radarr remote address")).to_have_value("http://radarr.example.com")
+        expect(rd.get_by_role("link", name="away ↗")).to_have_attribute("href", "http://radarr.example.com")
+        page.goto(base + "/#/movie/2")
+        page.get_by_role("button", name="More actions").click()
+        check(page.get_by_role("menuitem", name="Open in Radarr ↗").get_attribute("href").startswith("http://127.0.0.1:"), "at home, Open in Radarr uses the LAN address")
+        page.keyboard.press("Escape")
+
+        # Delete files: pick, see the size, confirm twice
+        page.get_by_role("button", name="More actions").click()
+        page.get_by_role("menuitem", name="Delete files…").click()
+        dlg = page.locator("dialog.del")
+        expect(dlg.get_by_text("Delete the file, keep the movie")).to_be_visible()
+        go = dlg.locator("button[type=submit]")
+        expect(go).to_contain_text("Delete ·")
+        go.click()
+        expect(go).to_contain_text("Yes, delete")
+        page.screenshot(path=str(OUT / "06b-delete-files.png"))
+        go.click()
+        expect(page.locator(".toast").filter(has_text="Deleted the file for Paddington")).to_be_visible()
 
         page.goto(base + "/#/settings/services")
         expect(page.get_by_role("heading", name="Settings")).to_be_visible()
@@ -161,6 +213,22 @@ try:
         page.screenshot(path=str(OUT / "09-settings-requests.png"), full_page=True)
         check(not errs, f"admin pages: no errors {errs}")
         ctx.close()
+
+        # ---------- Away from home: the same server under a public name ----------
+        away = pw.chromium.launch(args=["--host-resolver-rules=MAP signalbox.example.test 127.0.0.1", "--no-proxy-server"])
+        actx = away.new_context(viewport={"width": 1280, "height": 900})
+        ap = actx.new_page()
+        ap.goto(base.replace("127.0.0.1", "signalbox.example.test"))
+        ap.fill("#user", "tanner")
+        ap.fill("#pw", "correct-horse-battery")
+        ap.get_by_role("button", name="Sign in").click()
+        expect(ap.get_by_role("heading", name="Now playing")).to_be_visible()
+        expect(ap.locator(".svc-tile").filter(has_text="Radarr").locator(".svc-open")).to_have_attribute("href", "http://radarr.example.com")
+        expect(ap.locator(".svc-tile").filter(has_text="Sonarr").locator(".svc-open")).to_have_attribute("href", re.compile(r"^http://127\.0\.0\.1:"))
+        ap.goto(base.replace("127.0.0.1", "signalbox.example.test") + "/#/movie/2")
+        ap.get_by_role("button", name="More actions").click()
+        expect(ap.get_by_role("menuitem", name="Open in Radarr ↗")).to_have_attribute("href", "http://radarr.example.com/movie/516729")
+        away.close()
 
         # ---------- Mom on a phone ----------
         ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)

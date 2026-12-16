@@ -4,7 +4,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { extname, sep } from 'node:path';
 import * as store from './store.js';
-import { client, poster, picture } from './services/arr.js';
+import { client, poster, picture, clearCaches as arrClear } from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { cached, isInt, num, UpstreamError } from './util.js';
 
@@ -118,7 +118,7 @@ const allShows = remember(60000, async () => {
       seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
       // Every season Sonarr knows (not just the ones with files), for the admin's "Find releases"
       allSeasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).map((x) => ({
-        number: x.seasonNumber, have: num(x.statistics && x.statistics.episodeFileCount), want: num(x.statistics && x.statistics.episodeCount), monitored: x.monitored !== false,
+        number: x.seasonNumber, have: num(x.statistics && x.statistics.episodeFileCount), want: num(x.statistics && x.statistics.episodeCount), monitored: x.monitored !== false, size: num(x.statistics && x.statistics.sizeOnDisk),
       })).sort((a, b) => a.number - b.number),
       seasonPosters: Object.fromEntries((s.seasons || []).map((x) => [x.seasonNumber, picture(x.images, 'poster', 'w500')]).filter(([, u]) => u)),
       rating: s.certification || '', slug: String(s.titleSlug || ''),
@@ -142,10 +142,13 @@ const episodesOf = remember(30000, async (seriesId) => {
 function page(items, q) {
   const term = String(q.get('q') || '').trim().toLowerCase().slice(0, 80);
   let out = term ? items.filter((x) => x.title.toLowerCase().includes(term)) : items;
-  out = q.get('sort') === 'title' ? [...out].sort((a, b) => a.sortTitle.localeCompare(b.sortTitle)) : [...out].sort((a, b) => b.added - a.added);
+  const sort = q.get('sort');
+  out = sort === 'title' ? [...out].sort((a, b) => a.sortTitle.localeCompare(b.sortTitle))
+    : sort === 'size' ? [...out].sort((a, b) => (b.size || 0) - (a.size || 0) || a.sortTitle.localeCompare(b.sortTitle))
+      : [...out].sort((a, b) => b.added - a.added);
   const offset = Math.max(0, Math.floor(num(q.get('offset'))));
   const limit = Math.max(1, Math.min(120, Math.floor(num(q.get('limit'), 60)) || 60));
-  return { total: out.length, offset, items: out.slice(offset, offset + limit) };
+  return { total: out.length, offset, sizeTotal: out.reduce((a, x) => a + (x.size || 0), 0), items: out.slice(offset, offset + limit) };
 }
 
 /* On disk (anything with a file, the default), Partial (shows missing some episodes) or Missing (nothing yet) */
@@ -245,7 +248,7 @@ export async function show(user, id) {
       return { number: n, episodes: mine.length, watched: mine.filter((e) => e.progress && e.progress.done).length, poster: (s.seasonPosters && s.seasonPosters[n]) || s.poster };
     }),
     ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : '', {
-      seasons: s.allSeasons,
+      seasons: s.allSeasons, size: s.size,
       // Every episode, on disk or not, so Find releases can search for just one
       episodes: user && user.role === 'admin' ? eps.filter((e) => e.season > 0).map((e) => ({
         id: e.id, season: e.season, number: e.number, title: e.title, hasFile: e.hasFile, runtime: e.runtime,
@@ -302,7 +305,8 @@ function adminExtras(user, service, path, extra = {}) {
   if (!user || user.role !== 'admin') return {};
   const conn = svc(service);
   const base = conn && /^https?:\/\//.test(conn.url) ? conn.url.replace(/\/+$/, '') : '';
-  return { admin: { open: base && path ? base + path : null, ...extra } };
+  const away = conn && /^https?:\/\//.test(conn.publicUrl || '') ? conn.publicUrl.replace(/\/+$/, '') : '';
+  return { admin: { open: base && path ? base + path : null, openRemote: away && path ? away + path : null, ...extra } };
 }
 
 /* ---------- Admin actions: ask Radarr/Sonarr to search again or re-read a title ---------- */
@@ -324,6 +328,63 @@ export async function command(kind, id, action, season = null) {
   if (action === 'refresh') clearCaches();
   const who = kind === 'movie' ? 'Radarr' : 'Sonarr';
   return { ok: true, message: action === 'refresh' ? `${who} is re-reading it` : `${who} is searching for it` };
+}
+
+/* ---------- Admin: free up space. Deletes files through Radarr/Sonarr, which do the actual deleting. ---------- */
+
+/**
+ * movie: { what: 'file' } deletes the file but keeps the movie (grab a smaller copy with Find releases), or
+ *        { what: 'all' } removes the movie from Radarr with its files.
+ * show:  { what: 'season', season } deletes that season's files, or { what: 'all' } removes the show with its files.
+ * { unmonitor: true } (file/season) stops Radarr/Sonarr downloading it again by themselves.
+ */
+export async function removeFiles(kind, id, b) {
+  if (!isInt(id) || !['movie', 'show'].includes(kind)) throw new UpstreamError('Bad request', 400);
+  if (b.confirm !== true) throw new UpstreamError('Confirm first', 400);
+  const { call } = client(kind);
+  const nid = Number(id);
+  let freed = 0;
+  let message;
+  if (kind === 'movie') {
+    const m = await findMovie(nid);
+    if (!m) throw new UpstreamError('That movie isn\'t in Radarr', 404);
+    freed = m.size || 0;
+    if (b.what === 'all') {
+      await call(`/movie/${nid}`, { method: 'DELETE', params: { deleteFiles: 'true', addImportExclusion: 'false' }, timeout: 60000 });
+      message = `Removed ${m.title} from Radarr and deleted its files`;
+    } else if (b.what === 'file') {
+      if (!m.file) throw new UpstreamError('There\'s no file to delete', 400);
+      await call(`/moviefile/${m.file.id}`, { method: 'DELETE', timeout: 60000 });
+      if (b.unmonitor) {
+        const raw = await call(`/movie/${nid}`);
+        await call(`/movie/${nid}`, { method: 'PUT', body: { ...raw, monitored: false } });
+      }
+      message = `Deleted the file for ${m.title}${b.unmonitor ? '. Radarr won\'t download it again by itself' : ''}`;
+    } else throw new UpstreamError('Bad request', 400);
+  } else {
+    const s = (await allShows()).find((x) => x.id === nid);
+    if (!s) throw new UpstreamError('That show isn\'t in Sonarr', 404);
+    if (b.what === 'all') {
+      freed = s.size || 0;
+      await call(`/series/${nid}`, { method: 'DELETE', params: { deleteFiles: 'true', addImportListExclusion: 'false' }, timeout: 60000 });
+      message = `Removed ${s.title} from Sonarr and deleted its files`;
+    } else if (b.what === 'season' && /^\d{1,3}$/.test(String(b.season))) {
+      const n = Number(b.season);
+      episodesOf.clear();
+      const files = [...new Map((await episodesOf(nid)).filter((e) => e.season === n && e.file).map((e) => [e.file.id, e.file])).values()];
+      if (!files.length) throw new UpstreamError(`Season ${n} has no files to delete`, 400);
+      freed = files.reduce((a, f) => a + num(f.size), 0);
+      await call('/episodefile/bulk', { method: 'DELETE', body: { episodeFileIds: files.map((f) => f.id) }, timeout: 60000 });
+      if (b.unmonitor) {
+        const raw = await call(`/series/${nid}`);
+        await call(`/series/${nid}`, { method: 'PUT', body: { ...raw, seasons: (raw.seasons || []).map((x) => (x.seasonNumber === n ? { ...x, monitored: false } : x)) } });
+      }
+      message = `Deleted season ${n} of ${s.title} (${files.length} file${files.length === 1 ? '' : 's'})${b.unmonitor ? '. Sonarr won\'t download it again by itself' : ''}`;
+    } else throw new UpstreamError('Bad request', 400);
+  }
+  clearCaches();
+  arrClear();
+  return { ok: true, freed, message };
 }
 
 /** One episode with its show, and the next episode on disk (for "Next episode"). */

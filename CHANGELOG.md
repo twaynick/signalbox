@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.11.1 · 2026-12-16
+- **My list on the TV (and on the web) shows unpacking and moving.** A finished download used to sit at "Almost ready" until it landed in the library. Now it says what's happening: **Unpacking 40%** or **Repairing** while SABnzbd works on it, **Moving** while qBittorrent moves the files, then **Importing** while Radarr or Sonarr puts it in the library. These show in violet, with the percentage on the bar when the client gives one. SignalBox matches each download to the client by its download id, falling back to its name.
+- Roku app version 0.11.1 (only the new violet color for unpacking changed on the TV side; the words come from the server).
+
+## 0.11.0 · 2026-12-16
+Remote addresses, storage clean-up, and a fuller Downloads page.
+- **Remote address per service** (Settings → Services, optional). Put in the address you use away from home, like `https://radarr.example.com` through a reverse proxy. "Open" links use it when SignalBox itself is opened from outside your network, and the LAN address when you're at home (localhost, 10.x, 192.168.x, 172.16–31.x, .local/.lan names). SignalBox never connects to the remote address itself.
+- **Dashboard Services tiles open the service.** Tap the name to open Radarr, SABnzbd and the rest (at the right address for where you are); the ⚙ goes to its settings. Each service's settings show "Open: at home ↗ · away ↗".
+- **Library: Biggest first.** A new sort shows what takes up the most space, and the line above the grid says how much the list adds up to ("18.9 TB on disk"). The sort is kept in the address.
+- **Delete files…** in the admin ⋯ menu on movie, show and season pages. Pick what to delete and see how much it frees: a movie's file (keeping it in Radarr, so Find releases can get a smaller copy), a season's files, or the whole title. "Stop downloading it again by itself" is on by default. Nothing is deleted until you press the button a second time; the server refuses without that confirmation too.
+- **Unpacking & moving** on the dashboard's Downloads card and the Downloads page: SABnzbd verifying, repairing and unpacking (with a percentage when SABnzbd gives one), qBittorrent moving finished files, and Radarr/Sonarr importing them. A bar when there's a percentage, a moving stripe when there isn't, and amber when an import needs you.
+- **Download history** on the Downloads page: what finished or failed in SABnzbd and qBittorrent, newest first, with size, when, how long it took and why it failed. **All / Finished / Failed** filters, **Show more**, and data downloaded today and this month.
+
 ## 0.10.0 · 2026-12-16
 Fixes and additions from the first look at 0.7–0.9.
 - **Recently added under Now playing fits again.** The posters were squashed into small squares because they borrowed a style meant for the audiobook player. They now sit five across (three on a phone) at full poster size. The Library card's results had the same problem and are fixed too.

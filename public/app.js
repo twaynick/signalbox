@@ -74,6 +74,16 @@ const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1
 const whenDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const whenTime = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const initials = (t) => String(t || '?').replace(/^(the|a|an)\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
+/** Is this page open on the home network? Then the services' LAN addresses work; away from home, use their remote addresses. */
+function atHome() {
+  const host = location.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  if (host === 'localhost' || host === '::1' || /\.(local|lan|home|internal|home\.arpa)$/.test(host) || (!host.includes('.') && !host.includes(':'))) return true;
+  const ip = /^(\d+)\.(\d+)\.\d+\.\d+$/.exec(host);
+  if (ip) { const a = Number(ip[1]); const b = Number(ip[2]); return a === 10 || a === 127 || (a === 192 && b === 168) || (a === 172 && b >= 16 && b <= 31); }
+  return /^(fc|fd|fe80:)/.test(host);
+}
+/** The address to open a service at from here: the LAN one at home, the remote one away (falling back to whichever is set). */
+const pickUrl = (local, remote) => (atHome() ? local || remote : remote || local) || null;
 const SAFE_IMG = /^(\/api\/img\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/)/;
 
 function poster(src, title, cls = '', fallback = null) {
@@ -108,7 +118,7 @@ const wordmark = () => h('span', { class: 'word' }, h('span', { class: 's', text
 
 /* My list state → color */
 const STATE_COLOR = {
-  downloading: 'var(--cyan)', partial: 'var(--cyan)', importing: 'var(--green)', ready: 'var(--green)', queued: '#5fb8c9',
+  downloading: 'var(--cyan)', partial: 'var(--cyan)', unpacking: 'var(--violet)', importing: 'var(--green)', ready: 'var(--green)', queued: '#5fb8c9',
   waiting: 'var(--amber)', searching: 'var(--amber)', unreleased: 'var(--muted)', paused: 'var(--muted)', unknown: 'var(--muted)',
   stuck: 'var(--red)', denied: 'var(--red)', missing: 'var(--red)',
 };
@@ -493,9 +503,16 @@ function renderDashboard() {
       clear(heroTitle, ...(down.length
         ? [`${down.length} signal${down.length === 1 ? '' : 's'} `, h('span', { style: 'color:var(--red);text-shadow:0 0 22px rgba(255,84,112,.5)', text: 'down.' })]
         : ['All signals ', h('span', { class: 'glow', text: 'green.' })]));
-      clear(svcBody, hlt.services.map((x) => h('a', { class: 'card tile', href: `#/settings/services?open=${x.id}`, style: 'padding:14px 16px' },
-        h('div', { class: 'row' }, svcLogo(x.id, x.name, 24), h('b', { style: 'color:var(--white)', text: x.name }), h('span', { class: `dot${x.up ? '' : ' down'}`, style: 'margin-left:auto' })),
-        h('div', { class: 'sub', style: 'margin-top:4px', text: x.up ? `${x.ms} ms` : x.error }))));
+      // The tile opens the service itself (its remote address when away from home); the gear goes to its settings
+      clear(svcBody, hlt.services.map((x) => {
+        const open = x.links ? pickUrl(x.links.local, x.links.remote) : null;
+        return h('div', { class: 'card tile svc-tile', style: 'padding:14px 16px' },
+          h('div', { class: 'row' }, svcLogo(x.id, x.name, 24),
+            open ? h('a', { class: 'svc-open', href: open, target: '_blank', rel: 'noopener noreferrer', title: `Open ${x.name}`, text: x.name }) : h('b', { style: 'color:var(--white)', text: x.name }),
+            h('span', { class: `dot${x.up ? '' : ' down'}`, style: 'margin-left:auto' })),
+          h('div', { class: 'row', style: 'margin-top:4px' }, h('span', { class: 'sub grow', text: x.up ? `${x.ms} ms` : x.error }),
+            h('a', { class: 'svc-gear', href: `#/settings/services?open=${x.id}`, 'aria-label': `${x.name} settings`, title: 'Settings', text: '⚙' })));
+      }));
     });
   }
   if (listBody) {
@@ -608,7 +625,8 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
   if (pauseBtn && !pauseBtn.disabled) { pauseBtn.dataset.paused = paused ? '1' : '0'; pauseBtn.textContent = paused ? 'Resume all' : 'Pause all'; }
   if (t) {
     t.big.replaceChildren(paused ? 'Paused' : n, paused ? '' : h('small', { text: ` ${u}` }));
-    t.sub.textContent = `${d.items.length} in queue · ${d.clients.map((c) => c.name).join(' + ')}`;
+    const busyN = (d.postProcessing || []).length + (d.imports || []).length;
+    t.sub.textContent = `${d.items.length} in queue${busyN ? ` · ${busyN} unpacking` : ''} · ${d.clients.map((c) => c.name).join(' + ')}`;
   }
   const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }));
   const stat = (label, value) => (value == null ? null : h('div', { class: 'dl-stat' }, h('div', { class: 'lbl', text: label }), h('b', { text: value })));
@@ -620,12 +638,72 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
       stat('Free disk', d.freeBytes != null ? fmtBytes(d.freeBytes) : null),
       stat('Today', d.today != null ? fmtBytes(d.today) : null),
       stat('This month', d.month != null ? fmtBytes(d.month) : null)));
-  if (!d.items.length) return clear(body, errs, head, h('div', { class: 'empty', style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
+  const pp = postRows(d, 3);
+  const ppBox = pp.length ? h('div', { class: 'pp-box' }, h('p', { class: 'lbl', text: 'Unpacking & moving' }), h('div', { class: 'divided' }, pp)) : null;
+  if (!d.items.length) return clear(body, errs, head, pp.length ? null : h('div', { class: 'empty', style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'), ppBox);
   clear(body, errs, head, h('div', { class: 'divided' }, d.items.slice(0, 3).map((it) => h('a', { class: 'linky', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
     h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'NZB' : 'TOR' }),
       h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
       h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),
-    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)'))))));
+    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)'))))), ppBox);
+}
+
+/** Finished downloads that aren't done yet: SABnzbd unpacking or repairing, qBittorrent moving files,
+ *  and Radarr/Sonarr importing them into the library. A bar when there's a percentage, else a moving stripe. */
+function postRows(d, max = 20) {
+  const rows = [...(d.postProcessing || []).map((x) => ({ ...x, imp: false })), ...(d.imports || []).map((x) => ({ ...x, imp: true }))].slice(0, max);
+  return rows.map((r) => h('div', { class: 'pp-row' },
+    h('div', { class: 'row' },
+      svcLogo(r.client, SVC_NAME[r.client] || r.client, 20, true),
+      h('span', { class: 'grow ellipsis pp-name', title: r.name, text: r.name }),
+      h('span', { class: `mono pp-stage${r.problem ? ' amber' : ''}`, text: r.imp ? `${r.by} · ${r.stage}` : r.percent != null ? `${r.stage} · ${r.percent}%` : r.stage })),
+    r.problem ? null : r.percent != null ? bar(r.percent, 'var(--violet)') : h('div', { class: 'trk busy', role: 'progressbar', 'aria-label': r.stage }, h('i')),
+    r.problem && r.detail ? h('div', { class: 'meta pp-why', text: r.detail }) : null));
+}
+
+/** The Downloads page's history: what finished (or failed) in SABnzbd and qBittorrent, newest first. */
+function historySection() {
+  let status = 'all';
+  let offset = 0;
+  let seq = 0;
+  const list = h('div', { class: 'divided hist-list' });
+  const totals = h('span', { class: 'lbl hist-totals' });
+  const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:16px auto 0;display:flex', onclick: () => load(false) });
+  const btns = [['all', 'All'], ['done', 'Finished'], ['failed', 'Failed']].map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-k': k, text: label, onclick: () => {
+    status = k;
+    btns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.k === k ? 'true' : 'false'));
+    load(true);
+  } }));
+  const sec = h('section', { class: 'card hist', style: 'margin-top:20px', 'aria-label': 'History' },
+    h('div', { class: 'card-head' }, h('h2', { text: 'History' }), totals, h('div', { class: 'seg small', role: 'group', 'aria-label': 'Show' }, btns)), list, more);
+  load(true);
+  every(60000, () => { if (offset <= 30) load(true, true); });
+  return sec;
+
+  async function load(reset, quiet) {
+    const my = ++seq;
+    if (reset && !quiet) clear(list, h('p', { class: 'muted', style: 'padding:12px 0' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+    let d;
+    try { d = await api(`/downloads/history?${new URLSearchParams({ status, offset: String(reset ? 0 : offset), limit: '30' })}`); } catch (err) { clear(list, h('p', { class: 'err-line', text: err.message })); return; }
+    if (my !== seq) return;
+    if (!d.configured) { sec.hidden = true; return; }
+    totals.textContent = [d.today != null ? `Today ${fmtBytes(d.today)}` : null, d.month != null ? `This month ${fmtBytes(d.month)}` : null].filter(Boolean).join(' · ');
+    if (reset) { offset = 0; clear(list, (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }))); }
+    if (reset && !d.items.length) list.append(h('p', { class: 'muted', style: 'padding:12px 0', text: status === 'failed' ? 'No failed downloads. Nice.' : 'Nothing has finished yet.' }));
+    add(list, d.items.map(histRow));
+    offset += d.items.length;
+    more.hidden = !d.more;
+  }
+  function histRow(it) {
+    return h('div', { class: `hist-row${it.ok ? '' : ' bad'}` },
+      h('div', { class: 'row' },
+        svcLogo(it.client, SVC_NAME[it.client] || it.client, 20, true),
+        h('span', { class: 'grow ellipsis hist-name', title: it.name, text: it.name }),
+        it.ok ? null : h('span', { class: 'tag hist-failed', text: 'Failed' }),
+        h('span', { class: 'mono hist-size', text: it.sizeBytes ? fmtBytes(it.sizeBytes) : '' })),
+      h('div', { class: 'meta' }, [it.finishedAt ? ago(it.finishedAt) : null, it.seconds ? `took ${fmtLeft(it.seconds)}` : null, it.category || null].filter(Boolean).join(' · ')),
+      it.message ? h('div', { class: 'meta hist-why', text: it.message }) : null);
+  }
 }
 
 /** Full / 50% / 25% buttons for SABnzbd's speed limit. Hidden until SABnzbd reports its limit. */
@@ -931,9 +1009,12 @@ function renderDownloads() {
   const pause = h('button', { class: 'btn', type: 'button', text: 'Pause all' });
   const resume = h('button', { class: 'btn', type: 'button', text: 'Resume all' });
   const list = h('div', { class: 'divided' });
+  const ppList = h('div', { class: 'divided' });
+  const ppCard = h('section', { class: 'card pp-card', style: 'margin-top:20px', hidden: true, 'aria-label': 'Unpacking and moving' }, h('div', { class: 'card-head' }, h('h2', { text: 'Unpacking & moving' })), ppList);
   const main = shell('/downloads',
     h('div', { class: 'title-row' }, h('h1', { text: 'Downloads' }), h('div', { class: 'btns' }, pause, resume)),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, clients), list));
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, clients), list), ppCard);
+  add(main, historySection());
   void main;
   for (const [btn, action] of [[pause, 'pause'], [resume, 'resume']]) {
     btn.addEventListener('click', async () => {
@@ -954,7 +1035,10 @@ function renderDownloads() {
       const [n, u] = fmtSpeed(cl.speedBps);
       return h('span', { class: 'pill' }, svcLogo(cl.client, cl.name, 18), h('span', { class: `dot${cl.paused ? ' off' : ''}` }), `${cl.name} · ${cl.paused ? 'paused' : `${n} ${u}`} · ${cl.count}`);
     }), (d.errors || []).map((e) => h('span', { class: 'err-line', text: e })));
-    if (!d.items.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
+    const pp = postRows(d);
+    ppCard.hidden = !pp.length;
+    clear(ppList, pp);
+    if (!d.items.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), pp.length ? 'Nothing downloading. Finished ones are being unpacked below.' : 'Nothing downloading right now.'));
     clear(list, d.items.map((it) => h('div', { style: 'padding:14px 0' },
       h('div', { class: 'row dl-top' },
         svcLogo(it.client, it.client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent', 22, true),
@@ -1022,7 +1106,17 @@ function serviceCard(s, open) {
   paint();
   const out = h('div');
   const url = h('input', { class: 'input', value: s.url || '', placeholder: `http://192.168.1.20:${s.port}`, autocomplete: 'off', spellcheck: false, 'aria-label': `${s.name} address` });
-  const fields = [h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Address' }), url, h('p', { class: 'hint', text: `Usually port ${s.port}. Use the address SignalBox can reach, like the LAN IP.` }))];
+  const remote = h('input', { class: 'input', value: s.publicUrl || '', placeholder: `https://${s.id}.example.com`, autocomplete: 'off', spellcheck: false, 'aria-label': `${s.name} remote address` });
+  const openLinks = h('p', { class: 'hint svc-links' });
+  const paintLinks = () => {
+    const local = /^https?:\/\//.test(s.url || '') ? s.url : '';
+    const away = /^https?:\/\//.test(s.publicUrl || '') ? s.publicUrl : '';
+    clear(openLinks, local || away ? ['Open: ', local ? h('a', { href: local, target: '_blank', rel: 'noopener noreferrer', text: 'at home ↗' }) : null, local && away ? ' · ' : null,
+      away ? h('a', { href: away, target: '_blank', rel: 'noopener noreferrer', text: 'away ↗' }) : null] : null);
+  };
+  paintLinks();
+  const fields = [h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Address' }), url, h('p', { class: 'hint', text: `Usually port ${s.port}. Use the address SignalBox can reach, like the LAN IP.` })),
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Remote address (optional)' }), remote, h('p', { class: 'hint', text: 'Where you open it away from home, like through a reverse proxy. Only used for "Open" links; SignalBox itself always uses the address above.' }))];
   let user, secret;
   if (s.auth === 'login') {
     user = h('input', { class: 'input', value: s.username || '', autocomplete: 'off', 'aria-label': `${s.name} username` });
@@ -1033,7 +1127,7 @@ function serviceCard(s, open) {
     fields.push(h('label', { class: 'f' }, h('span', { class: 'lbl', text: s.keyLabel }), secret));
   }
   fields.push(h('p', { class: 'hint', text: `Where to find it: ${s.where}` }));
-  const form = () => (s.auth === 'login' ? { url: url.value, username: user.value, password: secret.value } : { url: url.value, key: secret.value });
+  const form = () => (s.auth === 'login' ? { url: url.value, username: user.value, password: secret.value, publicUrl: remote.value } : { url: url.value, key: secret.value, publicUrl: remote.value });
   const testBtn = h('button', { class: 'btn', type: 'button', text: 'Test' });
   const saveBtn = h('button', { class: 'btn primary', type: 'submit', text: s.connected ? 'Save changes' : 'Test and save' });
   const removeBtn = h('button', { class: 'btn warn ghost', type: 'button', text: 'Disconnect', hidden: !s.connected });
@@ -1042,13 +1136,15 @@ function serviceCard(s, open) {
     try { const r = await api(`/settings/services/${s.id}/test`, { method: 'POST', body: form() }); msg(out, `It answered in ${r.ms} ms${r.version ? ` · ${s.name} ${r.version}` : ''}${r.as ? ` · signed in as ${r.as}` : ''}.`, 'ok'); } catch (err) { msg(out, err.message); }
     busy(testBtn, false);
   });
-  const f = h('form', { class: 'body', novalidate: true }, fields, out, h('div', { class: 'btns' }, saveBtn, testBtn, removeBtn));
+  const f = h('form', { class: 'body', novalidate: true }, fields, openLinks, out, h('div', { class: 'btns' }, saveBtn, testBtn, removeBtn));
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     busy(saveBtn, true, 'Testing…');
     try {
       const r = await api(`/settings/services/${s.id}/save`, { method: 'POST', body: form() });
-      Object.assign(s, { connected: true, version: r.version || '', hasSecret: true, url: url.value });
+      Object.assign(s, { connected: true, version: r.version || '', hasSecret: true, url: r.url || url.value, publicUrl: r.publicUrl != null ? r.publicUrl : remote.value });
+      remote.value = s.publicUrl || '';
+      paintLinks();
       secret.value = '';
       secret.placeholder = '•••••••• saved (leave blank to keep)';
       paint();
@@ -1294,17 +1390,18 @@ function renderLibrary(q) {
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
   const segLogo = (ids) => h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''}`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, id === 'radarr' ? 'Radarr' : 'Sonarr', 18)));
-  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}`); load(true); } }, segLogo(ids), h('span', { text: label })));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, segLogo(ids), h('span', { text: label })));
   let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
   const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
   const statusBtns = Object.entries(STATUS_LABEL).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-status': k, onclick: () => {
     status = k;
     statusBtns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.status === k ? 'true' : 'false'));
-    history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}`);
+    syncUrl();
     load(true);
   } }, h('span', { text: label }), h('span', { class: 'n' })));
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title' });
-  const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }));
+  const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }), h('option', { value: 'size', text: 'Biggest first' }));
+  if (q.get('sort') === 'size' || q.get('sort') === 'title') sort.value = q.get('sort');
   const grid = h('div', { class: 'pgrid' });
   const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
   const showing = h('p', { class: 'lbl', id: 'lib-showing', style: 'margin:-6px 0 14px' });
@@ -1314,8 +1411,9 @@ function renderLibrary(q) {
   let seq = 0;
   let deb;
   filter.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => load(true), 300); });
-  sort.addEventListener('change', () => load(true));
+  sort.addEventListener('change', () => { syncUrl(); load(true); });
   more.addEventListener('click', () => load(false));
+  function syncUrl() { history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}${sort.value !== 'added' ? `&sort=${sort.value}` : ''}`); }
   async function load(reset) {
     const my = ++seq;
     if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
@@ -1331,7 +1429,7 @@ function renderLibrary(q) {
     add(grid, d.items.map(libCard));
     offset = d.offset + d.items.length;
     more.hidden = offset >= d.total;
-    showing.textContent = d.total ? `Showing ${offset} of ${d.total}` : '';
+    showing.textContent = d.total ? `Showing ${offset} of ${d.total}${d.sizeTotal ? ` · ${fmtBytes(d.sizeTotal)} on disk` : ''}` : '';
   }
   load(true);
   paintContinue(cw);
@@ -1507,7 +1605,11 @@ async function renderMovie(id) {
           { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', runtime: m.runtime }) },
           { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
           { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
-          m.admin && m.admin.open ? { label: 'Open in Radarr ↗', href: m.admin.open } : null,
+          { label: 'Delete files…', run: () => deleteFiles({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', options: [
+            m.file ? { what: 'file', head: 'Delete the file, keep the movie', text: 'Frees the space. It stays in Radarr, so Find releases can grab a smaller copy later.', size: m.file.size, unmonitor: true } : null,
+            { what: 'all', head: 'Remove the movie and its file', text: 'Gone from Radarr and the library. You can add it again any time.', size: m.file ? m.file.size : 0 },
+          ] }) },
+          m.admin && (m.admin.open || m.admin.openRemote) ? { label: 'Open in Radarr ↗', href: pickUrl(m.admin.open, m.admin.openRemote) } : null,
         ])),
       p && !p.done && p.pos > 0 ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null),
     m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
@@ -1559,7 +1661,11 @@ async function renderShow(id) {
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
-          s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
+          { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: s.title, app: 'Sonarr', options: [
+            ...seasons.map((x) => ({ what: 'season', season: x.number, head: `Delete season ${x.number}`, text: `${plural(x.episodes, 'episode')}. The show stays in Sonarr.`, size: seasonSize(s, x.number), unmonitor: true })),
+            { what: 'all', head: 'Remove the whole show and every file', text: 'Gone from Sonarr and the library. You can add it again any time.', size: (s.admin && s.admin.size) || seasons.reduce((a, x) => a + seasonSize(s, x.number), 0) },
+          ] }) },
+          s.admin && (s.admin.open || s.admin.openRemote) ? { label: 'Open in Sonarr ↗', href: pickUrl(s.admin.open, s.admin.openRemote) } : null,
         ])),
       resuming ? h('div', { class: 'dprog' }, bar(sp.pct), h('span', { class: 'hint', text: `${epLabel(start.ep)} · ${start.ep.title} · ${hoursMin(sp.dur - sp.pos)} left` })) : null),
     seasons.length ? h('section', { class: 'drow', 'aria-label': 'Seasons' }, h('h2', { class: 'lbl', text: 'Seasons' }),
@@ -1634,7 +1740,11 @@ async function renderSeason(id, n) {
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: num }) },
           { label: 'Search this season', post: `/library/show/${s.id}/season/${num}/search`, sub: 'Sonarr looks for the missing episodes, or a season pack.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
-          s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
+          { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: `${s.title} · Season ${num}`, app: 'Sonarr', after: `#/show/${s.id}`, options: [
+            { what: 'season', season: num, head: `Delete season ${num}`, text: `${plural(eps.length, 'episode')}. The show stays in Sonarr, so you can get a smaller copy later.`, size: seasonSize(s, num), unmonitor: true },
+            { what: 'all', head: 'Remove the whole show and every file', text: 'Gone from Sonarr and the library. You can add it again any time.', size: (s.admin && s.admin.size) || 0 },
+          ] }) },
+          s.admin && (s.admin.open || s.admin.openRemote) ? { label: 'Open in Sonarr ↗', href: pickUrl(s.admin.open, s.admin.openRemote) } : null,
         ]))),
     s.seasons.length > 1 ? h('nav', { class: 'seg seasonpick', 'aria-label': 'Seasons' }, s.seasons.map((x) => h('a', {
       href: `#/show/${s.id}/season/${x}`, 'aria-current': x === num ? 'page' : null, text: `Season ${x}`,
@@ -1650,6 +1760,62 @@ async function renderSeason(id, n) {
     if (l < pick.scrollLeft || l + cur.offsetWidth > pick.scrollLeft + pick.clientWidth) pick.scrollLeft = l - (pick.clientWidth - cur.offsetWidth) / 2;
   }
   if (keep) window.scrollTo(0, keep.y);
+}
+
+/* ================= Delete files (admin): free up disk space ================= */
+
+/** A season's size on disk: Sonarr's own count, else the files of its episodes added up. */
+function seasonSize(s, n) {
+  const x = s.admin && (s.admin.seasons || []).find((y) => y.number === n);
+  if (x && x.size) return x.size;
+  return s.episodes.filter((e) => e.season === n && e.file).reduce((a, e) => a + (e.file.size || 0), 0);
+}
+
+/** Pick what to delete, see how much it frees, then confirm with a second button. Nothing is deleted without that. */
+function deleteFiles(o) {
+  const options = o.options.filter(Boolean);
+  let pick = options[0];
+  const out = h('div');
+  const keep = h('input', { type: 'checkbox', checked: true });
+  const keepRow = h('label', { class: 'mini-switch del-keep' }, keep, h('span', { text: `Stop ${o.app} downloading it again by itself` }));
+  const go = h('button', { class: 'btn danger', type: 'submit' });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const radios = options.map((x, i) => h('label', { class: 'del-opt' },
+    h('input', { type: 'radio', name: 'del-what', checked: i === 0, onchange: () => { pick = x; paint(); } }),
+    h('span', { class: 'grow' }, h('b', { text: x.head }), h('span', { class: 'hint', text: x.text })),
+    h('span', { class: 'mono del-size', text: x.size ? fmtBytes(x.size) : '' })));
+  const f = h('form', { class: 'stack', novalidate: true }, h('div', { class: 'del-opts', role: 'radiogroup', 'aria-label': 'What to delete' }, radios), keepRow,
+    h('p', { class: 'hint', text: 'Files are deleted from your disks by Radarr or Sonarr. This can\'t be undone.' }), out,
+    h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close })));
+  const dlg = h('dialog', { class: 'sheet del', 'aria-label': `Delete files for ${o.title}` },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Free up space' }), h('h2', { text: o.title })),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })), f);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (go.dataset.sure !== '1') { go.dataset.sure = '1'; paint(); return; }
+    busy(go, true, 'Deleting…');
+    try {
+      const r = await api(`/library/${o.kind}/${o.id}/delete`, { method: 'POST', body: { what: pick.what, season: pick.season, unmonitor: !!pick.unmonitor && keep.checked, confirm: true } });
+      close();
+      S.recentAdded = null;
+      toast(r.message, r.freed ? `${fmtBytes(r.freed)} freed` : '');
+      if (pick.what === 'all') location.hash = o.kind === 'movie' ? '#/library?tab=movies&sort=size' : '#/library?tab=shows&sort=size';
+      else if (o.after) location.hash = o.after;
+      else route();
+    } catch (err) { msg(out, err.message); go.dataset.sure = ''; busy(go, false); paint(); }
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  paint();
+  function paint() {
+    keepRow.hidden = !pick.unmonitor;
+    const size = pick.size ? ` · ${fmtBytes(pick.size)}` : '';
+    go.textContent = go.dataset.sure === '1' ? `Yes, delete${size}` : `Delete${size}`;
+    go.classList.toggle('sure', go.dataset.sure === '1');
+  }
 }
 
 /* ================= Find releases (admin): search indexers by hand, grab one ================= */

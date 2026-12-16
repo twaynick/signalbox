@@ -6,6 +6,7 @@
 import * as store from './store.js';
 import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
+import { postStages } from './services/downloads.js';
 import { userById } from './auth.js';
 import { isInt, UpstreamError } from './util.js';
 
@@ -120,11 +121,11 @@ export function remove(user, id) {
 const out = (state, label, pct, why, extra = {}) => ({ state, label, pct, why, ...extra });
 
 async function movieProgress(r) {
-  const [m, q, rss] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie')]);
+  const [m, q, rss, post] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie'), postStages().catch(() => [])]);
   if (!m) return out('missing', 'Removed', 0, 'This movie was removed from Radarr. Ask the admin if you still want it.');
   if (m.hasFile) return out('ready', 'Ready', 100, r.note === 'Already in the library' ? 'Already in the library' : 'Downloaded and ready to watch', { ready: true });
   const mine = q.filter((x) => x.libraryId === r.libraryId);
-  if (mine.length) return queueState(mine, 'Radarr');
+  if (mine.length) return queueState(mine, 'Radarr', post);
   if (!m.monitored) return out('paused', 'Not wanted', 0, 'Radarr isn\'t looking for this one right now. The admin can turn it back on.');
   if (!m.isAvailable) {
     const now = Date.now();
@@ -150,7 +151,7 @@ async function showProgress(r) {
   const next = s.nextAiring && Date.parse(s.nextAiring) > Date.now() ? s.nextAiring : null;
 
   if (mine.length) {
-    const base = queueState(mine, 'Sonarr');
+    const base = queueState(mine, 'Sonarr', await postStages().catch(() => []));
     if (have > 0 && base.state === 'downloading') {
       const eps = mine.filter((x) => x.episode).map((x) => x.episode).sort((a, b) => a.season - b.season || a.number - b.number);
       const now = eps.length === 1 ? `S${eps[0].season} E${eps[0].number} downloading now` : `${mine.length} more downloading now`;
@@ -176,8 +177,15 @@ async function showProgress(r) {
   return out('searching', 'Searching', 12, `No copies found yet. SignalBox checks again every ${rss} minutes, no need to ask.`, { have, want });
 }
 
-/** One or more queue entries for the same title, as a single state. */
-function queueState(items, app) {
+const CLIENT_NAME = { sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent' };
+const DOING = {
+  Unpacking: 'unpacking it', Moving: 'moving the files', Repairing: 'repairing it', Verifying: 'checking it', Checking: 'checking the files',
+  'Waiting to unpack': 'about to unpack it', 'Fetching repair blocks': 'fetching repair blocks', 'Running script': 'running its finishing script',
+};
+
+/** One or more queue entries for the same title, as a single state.
+ *  post: what the download clients are doing with finished downloads (unpacking, moving), matched by download id or name. */
+function queueState(items, app, post = []) {
   const size = items.reduce((a, x) => a + x.sizeBytes, 0);
   const left = items.reduce((a, x) => a + x.leftBytes, 0);
   const pct = size > 0 ? Math.round(((size - left) / size) * 100) : 0;
@@ -187,7 +195,17 @@ function queueState(items, app) {
   if (stuck && (stuck.state === 'importpending' || stuck.state === 'failedpending' || stuck.state === 'failed')) {
     return out('stuck', 'Needs the admin', pct, `Downloaded, but ${app} couldn't move it into the library${stuck.problem ? ` (${stuck.problem.slice(0, 120)})` : ''}. The admin can see this too.`, { problem: stuck.problem });
   }
-  if (items.some((x) => x.state === 'importing' || x.state === 'importpending' || x.status === 'completed')) {
+  // Radarr/Sonarr still call a download "downloading" while SABnzbd unpacks it, so ask the client what it's doing
+  const pp = items.map((x) => post.find((p) => (p.id && x.downloadId && p.id.toLowerCase() === x.downloadId.toLowerCase()) || (p.name && p.name === x.title))).find(Boolean);
+  if (pp && !items.some((x) => x.state === 'importing')) {
+    const label = pp.percent != null ? `${pp.stage} ${pp.percent}%` : pp.stage;
+    return out('unpacking', label, pp.percent != null ? pp.percent : 100,
+      `Downloaded · ${CLIENT_NAME[pp.client] || 'The download client'} is ${DOING[pp.stage] || 'finishing it'}. Then ${app} moves it into the library.`, { stage: pp.stage });
+  }
+  if (items.some((x) => x.state === 'importing')) {
+    return out('importing', 'Importing', 100, `Downloaded · ${app} is moving it into the library now`, { stage: 'Importing' });
+  }
+  if (items.some((x) => x.state === 'importpending' || x.status === 'completed')) {
     return out('importing', 'Almost ready', 100, 'Finished downloading · moving it into the library now');
   }
   if (items.every((x) => x.status === 'paused')) return out('queued', 'Paused', pct, 'Downloads are paused right now. It picks up where it left off when they resume.');
@@ -217,7 +235,7 @@ const shape = (r, p, withWho) => ({
   ...(withWho ? { who: (() => { const u = userById(r.userId); return u ? { id: u.id, name: u.displayName, color: u.color } : { id: r.userId, name: 'Removed person', color: '#8798ad' }; })() } : {}),
 });
 
-const ORDER = { stuck: 0, downloading: 1, partial: 2, importing: 3, queued: 4, waiting: 5, searching: 6, unreleased: 7, unknown: 8, paused: 9, ready: 10, missing: 11, denied: 12 };
+const ORDER = { stuck: 0, downloading: 1, partial: 2, unpacking: 3, importing: 3, queued: 4, waiting: 5, searching: 6, unreleased: 7, unknown: 8, paused: 9, ready: 10, missing: 11, denied: 12 };
 
 /** Someone's own list, or (admins) everyone's. */
 export async function list(user, everyone = false) {

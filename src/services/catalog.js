@@ -38,6 +38,7 @@ export function listForAdmin() {
       connected: !!(s && s.url),
       enabled: !!(s && s.url && s.enabled !== false),
       url: (s && s.url) || '',
+      publicUrl: (s && s.publicUrl) || '',
       username: (s && s.username) || '',
       hasSecret: !!(s && (s.key || s.password)),
       version: (s && s.version) || '',
@@ -54,4 +55,12 @@ export function cleanUrl(u) {
   if (parsed.username || parsed.password) throw new UpstreamError('Put the username and password in their own boxes, not in the address', 400);
   if (parsed.search || parsed.hash) throw new UpstreamError('Leave anything after ? or # off the address', 400);
   return trimUrl(`${parsed.protocol}//${parsed.host}${parsed.pathname}`);
+}
+
+/** Where a person opens a service's own page: its home address, and the one that works away from home (optional). */
+export function links(id) {
+  const s = svc(id);
+  if (!s) return null;
+  const web = (u) => (u && /^https?:\/\//.test(u) ? u.replace(/\/+$/, '') : '');
+  return { local: web(s.url), remote: web(s.publicUrl) };
 }

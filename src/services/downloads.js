@@ -1,6 +1,7 @@
 // Download clients: SABnzbd (usenet) and qBittorrent (torrents), shown as one list.
 
 import { need, svc } from './catalog.js';
+import { queue as arrQueue } from './arr.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
@@ -49,6 +50,49 @@ const sabQueue = remember(1500, async () => {
     })),
   };
 });
+
+/* After the download: SABnzbd verifies, repairs, unpacks and moves each one (these sit in its history
+   while they happen), then Radarr/Sonarr import it into the library. */
+const PP_STAGE = {
+  queued: 'Waiting to unpack', quickcheck: 'Checking', verifying: 'Verifying', repairing: 'Repairing',
+  fetching: 'Fetching repair blocks', extracting: 'Unpacking', moving: 'Moving', running: 'Running script',
+};
+/** "Unpacking: 03/10", "Repairing: 23%" → a percentage, when the line has one. */
+export function percentOf(line) {
+  const pct = /(\d+(?:\.\d+)?)\s*%/.exec(line || '');
+  if (pct) return Math.min(100, Math.round(Number(pct[1])));
+  const frac = /(\d+)\s*\/\s*(\d+)/.exec(line || '');
+  if (frac && Number(frac[2]) > 0) return Math.min(100, Math.round((Number(frac[1]) / Number(frac[2])) * 100));
+  return null;
+}
+const sabRecent = remember(1500, async () => {
+  const d = await sabCall({ mode: 'history', limit: '10' });
+  return (d && d.history && d.history.slots) || [];
+});
+async function sabPostProcessing() {
+  return (await sabRecent()).filter((x) => PP_STAGE[String(x.status || '').toLowerCase()]).map((x) => ({
+    client: 'sabnzbd', id: String(x.nzo_id || ''), name: String(x.name || ''), stage: PP_STAGE[String(x.status).toLowerCase()],
+    detail: String(x.action_line || '').slice(0, 160), percent: percentOf(x.action_line), sizeBytes: num(x.bytes),
+  }));
+}
+const IMPORT_STATE = { importpending: 'Waiting to import', importing: 'Importing', importblocked: 'Needs a manual import', failedpending: 'Import failed' };
+async function importsNow() {
+  const kinds = [svc('radarr') ? 'movie' : null, svc('sonarr') ? 'show' : null].filter(Boolean);
+  const parts = await Promise.allSettled(kinds.map((k) => arrQueue(k)));
+  const out = [];
+  parts.forEach((p, i) => {
+    if (p.status !== 'fulfilled') return;
+    const seen = new Set();
+    for (const r of p.value) {
+      const stage = IMPORT_STATE[r.state];
+      if (!stage || seen.has(r.title)) continue; // a season pack is one download, listed once per episode
+      seen.add(r.title);
+      const problem = r.health === 'warning' || r.health === 'error' || r.state === 'importblocked' || r.state === 'failedpending';
+      out.push({ client: kinds[i] === 'movie' ? 'radarr' : 'sonarr', name: r.title, by: kinds[i] === 'movie' ? 'Radarr' : 'Sonarr', stage, problem, detail: String(r.problem || '').slice(0, 160) });
+    }
+  });
+  return out.slice(0, 8);
+}
 
 /** Data downloaded today and this month (SABnzbd counts these itself). */
 const sabUsage = remember(60000, async () => {
@@ -151,10 +195,23 @@ const qbQueue = remember(1500, async () => {
     };
   });
   const paused = items.length > 0 && items.every((t) => t.state === 'paused');
-  return { client: 'qbittorrent', name: 'qBittorrent', paused, speedBps: num(info && info.dl_info_speed), items };
+  // Finished torrents being moved to their final folder or checked
+  const post = (Array.isArray(list) ? list : []).filter((t) => /^(moving|checkingup|checkingresumedata)$/i.test(t.state || '') && num(t.progress) >= 1)
+    .map((t) => ({ client: 'qbittorrent', id: String(t.hash || ''), name: t.name, stage: /moving/i.test(t.state) ? 'Moving' : 'Checking', detail: '', percent: null, sizeBytes: num(t.size) }));
+  return { client: 'qbittorrent', name: 'qBittorrent', paused, speedBps: num(info && info.dl_info_speed), items, post };
 });
 
 /* ---------- Together ---------- */
+
+/** Finished downloads the clients are still unpacking, repairing or moving, for My list on the web and the TV.
+ *  Quietly empty when a client doesn't answer: My list then just says "Almost ready". */
+export async function postStages() {
+  const jobs = [];
+  if (svc('sabnzbd')) jobs.push(sabPostProcessing());
+  if (svc('qbittorrent')) jobs.push(qbQueue().then((q) => q.post));
+  const parts = await Promise.allSettled(jobs);
+  return parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value);
+}
 
 export async function all() {
   const jobs = [];
@@ -168,7 +225,11 @@ export async function all() {
   const speedBps = clients.reduce((a, c) => a + c.speedBps, 0);
   const leftBytes = items.reduce((a, x) => a + (x.leftBytes || 0), 0);
   const sab = clients.find((c) => c.client === 'sabnzbd');
-  const usage = sab ? await sabUsage().catch(() => null) : null;
+  const [usage, sabPost, imports] = await Promise.all([
+    sab ? sabUsage().catch(() => null) : null,
+    sab ? sabPostProcessing().catch(() => []) : [],
+    importsNow().catch(() => []),
+  ]);
   return {
     configured: true,
     clients: clients.map((c) => ({ client: c.client, name: c.name, paused: c.paused, speedBps: c.speedBps, count: c.items.length })),
@@ -181,6 +242,9 @@ export async function all() {
     today: usage ? usage.today : null,
     month: usage ? usage.month : null,
     limit: sab ? { client: 'sabnzbd', pct: sab.limitPct } : null,
+    // Downloaded, not in the library yet: unpacking and moving, then Radarr/Sonarr importing
+    postProcessing: [...sabPost, ...clients.flatMap((c) => c.post || [])],
+    imports,
     errors,
   };
 }
@@ -217,4 +281,47 @@ export async function pauseAll(paused) {
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
   if (errors.length === parts.length && errors.length) throw new UpstreamError(errors[0]);
   return { ok: true, errors };
+}
+
+/* ---------- History: what finished (or failed), newest first, from both clients ---------- */
+
+export async function history(q) {
+  const limit = Math.max(1, Math.min(200, Math.floor(num(q.get('limit'), 30)) || 30));
+  const offset = Math.max(0, Math.min(2000, Math.floor(num(q.get('offset')))));
+  const want = q.get('status') === 'failed' ? 'failed' : q.get('status') === 'done' ? 'done' : 'all';
+  const n = offset + limit;
+  const jobs = [];
+  if (svc('sabnzbd')) {
+    jobs.push(sabCall({ mode: 'history', start: '0', limit: String(Math.min(2000, n * (want === 'all' ? 1 : 3) + 20)), ...(want === 'failed' ? { failed_only: '1' } : {}) }, null, 15000).then((d) => {
+      const h = (d && d.history) || {};
+      return {
+        items: (h.slots || []).filter((x) => !PP_STAGE[String(x.status || '').toLowerCase()]).map((x) => ({
+          client: 'sabnzbd', name: String(x.name || ''), ok: String(x.status) === 'Completed', status: String(x.status || ''),
+          message: String(x.fail_message || '').slice(0, 200), sizeBytes: num(x.bytes), finishedAt: num(x.completed) * 1000,
+          seconds: num(x.download_time) || null, category: String(x.category || ''),
+        })),
+      };
+    }));
+  }
+  if (svc('qbittorrent')) {
+    jobs.push(qbJson(`/torrents/info?filter=completed&sort=completion_on&reverse=true&limit=${Math.min(2000, n + 20)}`).then((list) => ({
+      items: (Array.isArray(list) ? list : []).filter((t) => num(t.completion_on) > 0 && !/^(moving|checking)/i.test(t.state || '')).map((t) => ({
+        client: 'qbittorrent', name: String(t.name || ''), ok: !/error|missing/i.test(t.state || ''), status: String(t.state || ''),
+        message: /error|missing/i.test(t.state || '') ? 'qBittorrent reports a problem with the files' : '', sizeBytes: num(t.size),
+        finishedAt: num(t.completion_on) * 1000, seconds: num(t.completion_on) && num(t.added_on) ? num(t.completion_on) - num(t.added_on) : null, category: String(t.category || ''),
+      })),
+    })));
+  }
+  if (!jobs.length) return { configured: false, items: [], total: 0, errors: [] };
+  const parts = await Promise.allSettled(jobs);
+  const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
+  let items = parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value.items);
+  if (want === 'failed') items = items.filter((x) => !x.ok);
+  if (want === 'done') items = items.filter((x) => x.ok);
+  items.sort((a, b) => b.finishedAt - a.finishedAt);
+  const usage = svc('sabnzbd') ? await sabUsage().catch(() => null) : null;
+  return {
+    configured: true, offset, items: items.slice(offset, offset + limit), more: items.length > offset + limit,
+    today: usage ? usage.today : null, month: usage ? usage.month : null, errors,
+  };
 }

@@ -27,7 +27,7 @@ A self-hosted control center for your homelab, in the neon card theme. One Docke
   - Not approved (with your reason)
   - Ready, with a pop-up when something finishes
 
-- **Library + video player:** movies and shows from Radarr/Sonarr, played straight from your media folders, with per-person resume and Continue watching. Movie, show and season pages are laid out like Plex: big artwork, one bright Play button, a cast row, a seasons row, and episode lists with pictures. Admins get a ⋯ menu to make Radarr/Sonarr search again, re-read a title, or open it there, and **Find releases**: search your indexers by hand and grab a specific release, such as a season pack.
+- **Library + video player:** movies and shows from Radarr/Sonarr, played straight from your media folders, with per-person resume and Continue watching. Movie, show and season pages are laid out like Plex: big artwork, one bright Play button, a cast row, a seasons row, and episode lists with pictures. Admins get a ⋯ menu to make Radarr/Sonarr search again, re-read a title, or open it there, **Find releases**: search your indexers by hand and grab a specific release, such as a season pack, and **Delete files…** to free up space (sort the Library by **Biggest first** to see what takes the most).
 - **Books + audiobook player:** your Audiobookshelf library, chapters, speed, a mini player that keeps going while you browse, and per-person progress.
 
 - **Converting:** files a browser can't play are converted while they play (just the audio when that's enough), with Intel/AMD/NVIDIA hardware help where available.
@@ -154,6 +154,7 @@ It holds your service keys, so keep backups somewhere private (Proton Pass is fi
 - Members can't see downloads, settings, other people's lists, or any service address or key.
 - The config file is written with `600` permissions.
 - **Remote access:** if you put SignalBox behind a reverse proxy (Caddy, for example), set `SB_TRUST_PROXY=1`. That way it uses the proxy's client IP for lockouts and marks cookies `Secure` over HTTPS. Don't set it when the port is exposed directly.
+- **Away from home:** give each service an optional **Remote address** under Settings → Services (say `https://sonarr.example.com` behind your reverse proxy). Open links use it when SignalBox is opened from outside your network. SignalBox itself keeps using the LAN address.
 - **Scan to link:** the QR code on a TV's pairing screen opens `/link?code=…` at the address the TV uses to reach SignalBox. If phones should open a different address (say the TV uses a LAN IP but you want your HTTPS name), set `SB_PUBLIC_URL=https://signalbox.example.com`.
 - **Service logos:** SignalBox downloads each connected service's logo once from the [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) project and keeps it in the config volume. Browsers only ever load logos from SignalBox itself. To keep SignalBox from contacting that site, set `SB_LOGOS=off`; services then show their first two letters. The logos remain their owners' trademarks.
 
