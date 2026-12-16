@@ -69,11 +69,30 @@ export function pollPair(body) {
   return { status: 'linked', ...p.result };
 }
 
+/** The code for a TV's own pending link, for its QR picture. Only the TV that asked (pairId + poll secret) gets it. */
+export function codeFor(pairId, poll) {
+  prune();
+  const p = pending.get(String(pairId || ''));
+  if (!p || p.result || !safeEqual(sha(poll || ''), p.pollHash)) return null;
+  return `${p.code.slice(0, 3)}-${p.code.slice(3)}`;
+}
+
 /* ---------- The person linking it ---------- */
+
+const cleanCode = (c) => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/** Which TV is waiting with this code, so the phone can say "Living Room TV (Roku Ultra) wants to link". */
+export function waiting(code) {
+  prune();
+  const want = cleanCode(code);
+  const p = want.length === 6 ? [...pending.values()].find((x) => x.code === want && !x.result) : null;
+  if (!p) throw new UpstreamError('That code doesn\'t match a TV that\'s waiting. Codes last 10 minutes; get a new one from the TV if needed.', 404);
+  return { tv: { name: p.deviceName, model: p.model, code: `${p.code.slice(0, 3)}-${p.code.slice(3)}`, expiresIn: Math.max(0, Math.round((p.created + PAIR_MINUTES * 60000 - Date.now()) / 1000)) } };
+}
 
 export function link(user, body) {
   prune();
-  const code = String(body.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  const code = cleanCode(body.code);
   const entry = [...pending.entries()].find(([, p]) => p.code === code && !p.result);
   if (!entry) throw new UpstreamError('That code doesn\'t match a TV that\'s waiting. Codes last 10 minutes; get a new one from the TV if needed.', 404);
   const shared = !!body.shared;

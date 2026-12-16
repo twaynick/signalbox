@@ -80,6 +80,7 @@ const allMovies = remember(60000, async () => {
     overview: blurb(m.overview), genres: (m.genres || []).slice(0, 3), poster: poster(m), fanart: fanart(m),
     added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0,
     hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
+    size: num(m.sizeOnDisk) || num(m.movieFile && m.movieFile.size), monitored: m.monitored !== false,
     slug: String(m.titleSlug || m.tmdbId || ''),
   }));
 });
@@ -111,8 +112,12 @@ const allShows = remember(60000, async () => {
     return {
       id: s.id, title: s.title, sortTitle: s.sortTitle || s.title.toLowerCase(), year: num(s.year) || null, network: s.network || '',
       overview: blurb(s.overview), genres: (s.genres || []).slice(0, 3), poster: poster(s), fanart: fanart(s),
-      episodesOnDisk: num(st.episodeFileCount), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
+      episodesOnDisk: num(st.episodeFileCount), episodesWanted: num(st.episodeCount), size: num(st.sizeOnDisk), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
       seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
+      // Every season Sonarr knows (not just the ones with files), for the admin's "Find releases"
+      allSeasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).map((x) => ({
+        number: x.seasonNumber, have: num(x.statistics && x.statistics.episodeFileCount), want: num(x.statistics && x.statistics.episodeCount), monitored: x.monitored !== false,
+      })).sort((a, b) => a.number - b.number),
       seasonPosters: Object.fromEntries((s.seasons || []).map((x) => [x.seasonNumber, picture(x.images, 'poster', 'w500')]).filter(([, u]) => u)),
       rating: s.certification || '', slug: String(s.titleSlug || ''),
     };
@@ -141,19 +146,31 @@ function page(items, q) {
   return { total: out.length, offset, items: out.slice(offset, offset + limit) };
 }
 
+/* On disk (anything with a file, the default), Partial (shows missing some episodes) or Missing (nothing yet) */
+const STATUS = ['ondisk', 'partial', 'missing'];
+const statusOf = (q) => (STATUS.includes(q.get('status')) ? q.get('status') : 'ondisk');
+const movieIn = (status) => (m) => (status === 'missing' ? !m.hasFile : status === 'partial' ? false : m.hasFile);
+const showIn = (status) => (s) => (status === 'missing' ? s.episodesOnDisk === 0
+  : status === 'partial' ? s.episodesOnDisk > 0 && s.episodesOnDisk < s.episodesWanted
+    : s.episodesOnDisk > 0);
+const countsOf = (ms, ss) => Object.fromEntries(STATUS.map((st) => [st, ms.filter(movieIn(st)).length + ss.filter(showIn(st)).length]));
+
+const movieCard = (m, prog) => ({ kind: 'movie', id: m.id, title: m.title, year: m.year, poster: m.poster, size: m.size, hasFile: m.hasFile, progress: progressOf(prog, `movie:${m.id}`) });
+const showCard = (s) => ({ kind: 'show', id: s.id, title: s.title, year: s.year, poster: s.poster, episodes: s.episodesOnDisk, wanted: s.episodesWanted, seasons: s.seasons.length, size: s.size });
+
 export async function movies(user, q) {
   if (!svc('radarr')) return { configured: false, total: 0, items: [] };
-  const list = (await allMovies()).filter((m) => m.hasFile);
-  const p = page(list, q);
+  const all = await allMovies();
+  const p = page(all.filter(movieIn(statusOf(q))), q);
   const prog = progressMap(user);
-  return { configured: true, ...p, items: p.items.map((m) => ({ id: m.id, title: m.title, year: m.year, poster: m.poster, progress: progressOf(prog, `movie:${m.id}`) })) };
+  return { configured: true, ...p, status: statusOf(q), counts: countsOf(all, []), items: p.items.map((m) => movieCard(m, prog)) };
 }
 
 export async function shows(user, q) {
   if (!svc('sonarr')) return { configured: false, total: 0, items: [] };
-  const list = (await allShows()).filter((s) => s.episodesOnDisk > 0);
-  const p = page(list, q);
-  return { configured: true, ...p, items: p.items.map((s) => ({ id: s.id, title: s.title, year: s.year, poster: s.poster, episodes: s.episodesOnDisk })) };
+  const all = await allShows();
+  const p = page(all.filter(showIn(statusOf(q))), q);
+  return { configured: true, ...p, status: statusOf(q), counts: countsOf([], all), items: p.items.map(showCard) };
 }
 
 /* ---------- Links from other services' titles into the Library ---------- */
@@ -177,17 +194,15 @@ export async function linkFor(kind, title, year) {
 
 /** Movies and shows together, for the Library's "All" view. */
 export async function everything(user, q) {
-  const [ms, ss] = await Promise.all([
-    svc('radarr') ? allMovies().then((l) => l.filter((m) => m.hasFile)) : [],
-    svc('sonarr') ? allShows().then((l) => l.filter((s) => s.episodesOnDisk > 0)) : [],
-  ]);
+  const [am, as] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
+  const st = statusOf(q);
+  const ms = am.filter(movieIn(st));
+  const ss = as.filter(showIn(st));
   const p = page([...ms.map((m) => ({ ...m, kind: 'movie' })), ...ss.map((s) => ({ ...s, kind: 'show' }))], q);
   const prog = progressMap(user);
   return {
-    configured: !!(svc('radarr') || svc('sonarr')), ...p, movies: ms.length, shows: ss.length,
-    items: p.items.map((x) => (x.kind === 'movie'
-      ? { kind: 'movie', id: x.id, title: x.title, year: x.year, poster: x.poster, progress: progressOf(prog, `movie:${x.id}`) }
-      : { kind: 'show', id: x.id, title: x.title, year: x.year, poster: x.poster, episodes: x.episodesOnDisk })),
+    configured: !!(svc('radarr') || svc('sonarr')), ...p, movies: ms.length, shows: ss.length, status: st, counts: countsOf(am, as),
+    items: p.items.map((x) => (x.kind === 'movie' ? movieCard(x, prog) : showCard(x))),
   };
 }
 
@@ -227,16 +242,16 @@ export async function show(user, id) {
       const mine = episodes.filter((e) => e.season === n);
       return { number: n, episodes: mine.length, watched: mine.filter((e) => e.progress && e.progress.done).length, poster: (s.seasonPosters && s.seasonPosters[n]) || s.poster };
     }),
-    ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : ''),
+    ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : '', { seasons: s.allSeasons }),
   };
 }
 
 /** Admins also get a link to the title in Radarr/Sonarr (members never see where the services live). */
-function adminExtras(user, service, path) {
+function adminExtras(user, service, path, extra = {}) {
   if (!user || user.role !== 'admin') return {};
   const conn = svc(service);
   const base = conn && /^https?:\/\//.test(conn.url) ? conn.url.replace(/\/+$/, '') : '';
-  return { admin: { open: base && path ? base + path : null } };
+  return { admin: { open: base && path ? base + path : null, ...extra } };
 }
 
 /* ---------- Admin actions: ask Radarr/Sonarr to search again or re-read a title ---------- */

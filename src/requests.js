@@ -58,15 +58,17 @@ export async function create(user, body) {
   if (info.libraryId || twin) {
     Object.assign(req, { status: 'approved', libraryId: info.libraryId || twin.libraryId, decidedAt: Date.now(), note: 'Already in the library' });
   } else if (user.role === 'admin' || user.autoApprove || settings().memberAutoApprove) {
-    await sendToLibrary(req, user, 'Approved automatically');
+    // Admins can add without searching, to pick a season pack by hand. Members' requests always search.
+    const search = !(user.role === 'admin' && body.search === false);
+    await sendToLibrary(req, user, search ? 'Approved automatically' : 'Added without searching', { search });
   }
   store.saveNow();
   return { request: req };
 }
 
-async function sendToLibrary(req, by, note) {
+async function sendToLibrary(req, by, note, opts = {}) {
   try {
-    const added = await arr.add(req.type, req.extId, settings()[req.type]);
+    const added = await arr.add(req.type, req.extId, settings()[req.type], opts);
     Object.assign(req, { status: 'approved', libraryId: added.libraryId, decidedAt: Date.now(), decidedBy: by.id, note, error: '' });
   } catch (err) {
     req.error = err.message;
@@ -134,6 +136,7 @@ async function movieProgress(r) {
     if (theaters) return out('unreleased', 'In theaters soon', 0, `In theaters ${dayYear(theaters)}. It downloads automatically when the digital release comes out.`, { date: theaters });
     return out('unreleased', 'Not out yet', 0, 'No digital release date yet. It downloads automatically once it\'s out.');
   }
+  if (r.note === 'Added without searching') return out('searching', 'Not searched yet', 0, 'Added without searching, so the admin can pick a copy by hand.');
   return out('searching', 'Searching', 12, `No copy found yet. SignalBox checks again every ${rss} minutes, no need to ask.`);
 }
 
@@ -169,6 +172,7 @@ async function showProgress(r) {
       `${have} ready to watch. Sonarr is still looking for the other ${want - have} and checks every ${rss} minutes.`, { have, want });
   }
   if (!s.monitored) return out('paused', 'Not wanted', 0, 'Sonarr isn\'t looking for this one right now. The admin can turn it back on.');
+  if (r.note === 'Added without searching') return out('searching', 'Not searched yet', 0, 'Added without searching, so the admin can pick a season pack. New episodes still download as they air.', { have, want });
   return out('searching', 'Searching', 12, `No copies found yet. SignalBox checks again every ${rss} minutes, no need to ask.`, { have, want });
 }
 

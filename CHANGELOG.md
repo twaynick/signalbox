@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.9.0 · 2026-12-16
+Scan to link, server and web side. The TV app shows the QR code in a later release, once the TV has been checked.
+- **/link?code=ABC-123:** the page a phone opens from the TV's QR code. After signing in it shows "Living Room TV (Roku Ultra) wants to link", whose profile it will use, and one **Link** button. No typing. Admins can make it a shared TV from the same page; members link TVs to their own profile only.
+- If the code has run out or doesn't match, the page says so and offers a box to type the code. Typing it under Settings → TVs still works too.
+- **QR code for the TV:** `/api/tv/pair/qr.png?pairId=…&poll=…` makes the QR picture for a TV's own waiting code. A wrong secret, an old code or a linked TV gets nothing. The QR encoder is a plain-JavaScript copy of Nayuki's MIT-licensed QR Code generator, and the PNG is written with Node's own zlib, so still no npm packages.
+- The QR points at the address the TV used to reach SignalBox. Set `SB_PUBLIC_URL` if phones should open a different one.
+- `GET /api/tvs/pending?code=` (signed in) tells the page which TV is waiting.
+
+## 0.8.0 · 2026-12-16
+Dashboard and Library polish.
+- **Library card on the dashboard:** one search box with the Radarr and Sonarr logos. **In my library** jumps straight to a movie or show you have; **Add new** finds something and puts it on your list. All / Movies / Shows narrows either one. If nothing in the library matches, one tap looks for it to add.
+- **Downloads card:** the current speed big, then what's left, time left, free disk space, and data downloaded today and this month (from SABnzbd). **Full / 50% / 25%** buttons set SABnzbd's speed limit; they need "Maximum line speed" set in SABnzbd (Settings → General), and say so if it isn't.
+- **Now playing:** when nobody's watching, a "Recently added · tap to check" row shows the newest titles, so you can open one and check it plays.
+- **Service logos** beside the card titles (Downloads, Now playing, My list, Recently added, Coming up, Continue listening).
+- **Library page:** **On disk / Partial / Missing** buttons with counts. Partial is shows missing some episodes; Missing is everything Radarr and Sonarr track that has no files yet. Show posters carry an episode badge (3/8, green when complete), and each poster says its seasons and size. "Showing 60 of 254" above the grid.
+
+## 0.7.0 · 2026-12-16
+Pick releases by hand, mainly to get season packs. Admins only; members never see it, and the server refuses it for them.
+- **Find releases** in the ⋯ menu on movie, show and season pages. SignalBox asks Radarr or Sonarr to search all your indexers, shows a progress bar while it works (usually 10 to 90 seconds, it gives up after 2 minutes), then lists every release: title, quality, size, age, Usenet or torrent, seeders, indexer, and which episodes it covers.
+- **Season packs first** (on by default for shows), filters for quality and size, and **Hide rejected**. Releases Sonarr or Radarr turned down are greyed with their reason, and grabbing one asks twice. Their own best-first order is kept otherwise.
+- **Grab** asks to confirm, then sends the release to your download client through Radarr/Sonarr. It shows in Downloads and in the request's status like any other download.
+- On a show page, pick any season Sonarr knows, including ones with nothing on disk yet. A season with no episodes still offers **Find releases**.
+- Results are kept for 5 minutes, so closing and reopening doesn't search again. **Search again** asks the indexers fresh.
+- **Add without searching** (admins, in My list search): adds a show to Sonarr without starting a search, so you can wait for a season pack and grab it by hand. Members' requests always search right away. My list says "Not searched yet" for these.
+
 ## 0.6.3 · 2026-12-16
 - **Auto quality on iPhones, iPads and Safari.** When a video needs converting for an Apple device, the phone now gets a choice of 720p, 1080p and 480p and picks what the connection can carry. It starts at 720p so the picture comes up quickly away from home, then steps up or down by itself. The quality picker's first choice is **Auto quality**; picking a fixed quality still works and is remembered.
 - **The server log says what's converting:** a line when a conversion starts (title, person, where in the video, quality, method), and a line for any part that took more than 4 seconds. Useful when a video is slow to start.

@@ -230,3 +230,39 @@ test('the TV pages get seasons, episode pictures, cast and an All view', { skip 
   assert.deepEqual([...new Set(all.items.map((x) => x.kind))].sort(), ['movie', 'show']);
   assert.equal(all.total, all.movies + all.shows);
 });
+
+test('scan to link: the TV gets a QR code for its own code only, and the phone sees which TV is waiting', { skip }, async () => {
+  const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Living Room TV', model: 'Roku Ultra' } });
+  const { pairId, poll, code } = start.data;
+  const q = (p, pl) => call(`/api/tv/pair/qr.png?${new URLSearchParams({ pairId: p, poll: pl })}`, { raw: true });
+  const ok = await q(pairId, poll);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get('content-type'), 'image/png');
+  const png = Buffer.from(await ok.arrayBuffer());
+  assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  assert.ok(png.readUInt32BE(16) >= 200, 'big enough to scan');
+  assert.equal((await q(pairId, 'wrong-secret')).status, 404, 'a wrong poll secret gets nothing');
+  assert.equal((await q('nope', poll)).status, 404);
+
+  // The phone, signed in, asks which TV has the code
+  assert.equal((await call(`/api/tvs/pending?code=${code}`)).status, 401, 'signed in only');
+  const w = await call(`/api/tvs/pending?code=${code.toLowerCase()}`, { cookie: momCookie });
+  assert.equal(w.status, 200);
+  assert.deepEqual([w.data.tv.name, w.data.tv.model, w.data.tv.code], ['Living Room TV', 'Roku Ultra', code]);
+  assert.ok(w.data.tv.expiresIn > 500);
+  assert.equal((await call('/api/tvs/pending?code=ZZZ-ZZZ', { cookie: momCookie })).status, 404);
+
+  // Once linked, the QR and the lookup stop working
+  await call('/api/tvs/link', { method: 'POST', body: { code }, cookie: momCookie });
+  assert.equal((await call(`/api/tvs/pending?code=${code}`, { cookie: momCookie })).status, 404);
+  assert.equal((await q(pairId, poll)).status, 404);
+  const linked = await call('/api/tv/pair/poll', { method: 'POST', body: { pairId, poll } });
+  assert.equal(linked.data.status, 'linked');
+});
+
+test('the QR encoder makes the same code a phone camera reads (checked once against a QR reader)', async () => {
+  const { qrPng } = await import('../src/qr.js');
+  const { createHash } = await import('node:crypto');
+  const png = qrPng('http://example.test/link?code=ABC-123');
+  assert.equal(createHash('sha256').update(png).digest('hex'), '3f221cf5e901942af618ef90e6a776bf0e2348c4ad57d3645cd0180689a2c572');
+});

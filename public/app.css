@@ -166,6 +166,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .res .t { color: var(--white); font-weight: 600; font-size: 14px; }
 .res .d { font-size: 13px; color: var(--muted); }
 .res .btn { width: 100%; }
+.res-btns { display: flex; flex-direction: column; gap: 6px; }
 .searchbar { display: flex; gap: 10px; flex-wrap: wrap; }
 .searchbar .input { flex: 1; min-width: 220px; min-height: 48px; font-size: 16px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -501,3 +502,75 @@ body.has-player .toasts { bottom: 110px; }
 }
 /* No artwork at all: no tall empty space above the title */
 .dback:empty + .back + .dhero { min-height: 0; padding-top: 20px; }
+
+/* ---------- Find releases (admin) ---------- */
+dialog.sheet { width: min(920px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 22px; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); color: var(--text); box-shadow: 0 20px 60px rgba(0,0,0,.6); overflow: auto; }
+dialog.sheet::backdrop { background: rgba(5,7,10,.72); }
+.sheet-head { display: flex; gap: 14px; align-items: flex-start; margin-bottom: 16px; }
+.rel-tools .input { flex: 0 0 auto; width: auto; min-width: 0; }
+.mini-switch { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; min-height: 40px; }
+.mini-switch input { width: 18px; height: 18px; accent-color: var(--cyan); margin: 0; }
+.rel-status { margin: 4px 0 12px; }
+.rel-list > * + * { border-top: 1px solid var(--line2); }
+.rel-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; }
+.rel-row .chips { margin: 6px 0 0; gap: 6px; }
+.rel-row .chip { font-size: 11px; padding: 2px 6px; }
+.rel-title { font-family: var(--mono); font-size: 13px; color: var(--bright); word-break: break-all; }
+.rel-row.bad .rel-title, .rel-row.bad .chips { opacity: .55; }
+.rel-why { color: var(--amber); font-size: 13px; margin-top: 6px; }
+.rel-confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--card2); font-size: 14px; }
+.ok-line { color: var(--green); font-size: 14px; }
+@media (max-width: 640px) {
+  dialog.sheet { width: 100vw; max-width: 100vw; max-height: 100vh; height: 100%; margin: 0; border-radius: 0; padding: 16px; }
+  .rel-row { flex-direction: column; }
+  .rel-row > .btn { align-self: stretch; }
+}
+
+/* ---------- Dashboard polish ---------- */
+h2.with-logos { display: inline-flex; align-items: center; gap: 10px; }
+.head-logos { display: inline-flex; gap: 4px; }
+.head-logos .svc-logo, .head-logos .mono-logo { width: 22px; height: 22px; border-radius: 5px; }
+.seg-logos.big > * { opacity: 1 !important; filter: none !important; }
+.seg-logos.pair.big { width: 30px; height: 30px; }
+.seg-logos.pair.big > * { width: 17px; height: 17px; }
+.seg-logos.pair.big::after { opacity: 1; width: 36px; }
+.seg.small button { min-height: 36px; padding: 0 12px; font-size: 11px; }
+.linkbtn { background: none; border: 0; padding: 0; color: var(--cyan); cursor: pointer; font: inherit; }
+.row-scroll.mini { grid-auto-columns: minmax(104px, 118px); gap: 14px; }
+.row-scroll.mini .pcard .t { font-size: 13px; }
+.row-scroll.adds { grid-auto-columns: minmax(130px, 150px); }
+.row-scroll.adds .res .btn { min-height: 32px; }
+.idle-strip { border-top: 1px solid var(--line2); padding-top: 14px; }
+.idle-strip .lbl { margin-bottom: 10px; }
+.dl-hero { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 26px; padding-bottom: 14px; border-bottom: 1px solid var(--line2); }
+.dl-speed .big { font-size: 40px; font-weight: 800; color: var(--white); line-height: 1; text-shadow: 0 0 22px rgba(0,229,255,.35); }
+.dl-speed .unit { font-family: var(--mono); color: var(--muted); margin-left: 6px; letter-spacing: .08em; }
+.dl-stats { display: flex; flex-wrap: wrap; gap: 10px 22px; }
+.dl-stat .lbl { font-size: 11px; }
+.dl-stat b { color: var(--bright); font-weight: 600; font-size: 16px; }
+.dl-limit { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line2); }
+.dl-limit .seg button { min-height: 36px; padding: 0 14px; }
+.seg.counts button { display: inline-flex; align-items: center; gap: 8px; }
+.seg.counts .n { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+.seg.counts .n:empty { display: none; }
+.seg.counts button[aria-pressed='true'] .n { color: var(--cyan); border-color: rgba(0,229,255,.45); }
+.pcard .ebadge { position: absolute; top: 6px; left: 6px; font-family: var(--mono); font-size: 11px; letter-spacing: .04em; padding: 1px 6px; border-radius: 4px; background: rgba(10,12,16,.85); color: var(--amber); border: 1px solid rgba(255,194,48,.45); }
+.pcard .ebadge.ok { color: var(--green); border-color: rgba(0,255,157,.4); }
+@media (max-width: 640px) {
+  .dl-speed .big { font-size: 34px; }
+  .libcard .card-head .seg { width: 100%; }
+  .libcard .card-head .seg button { flex: 1; }
+  .toolbar .seg.counts { width: 100%; }
+  .toolbar .seg.counts button { flex: 1; justify-content: center; padding: 0 8px; }
+}
+
+/* ---------- Scan to link ---------- */
+.linkcard { max-width: 560px; margin: 24px auto; padding: 30px; }
+.linkcard h1 { font-size: 30px; margin: 6px 0 4px; }
+.linkcard .link-tv .model { color: var(--muted); font-weight: 400; font-size: 22px; }
+.linkcard .link-ask { font-size: 18px; color: var(--bright); margin-bottom: 10px; }
+.linkcard > .btn.big, .linkcard form .btn.big { width: 100%; margin-top: 16px; min-height: 52px; font-size: 14px; }
+.linkcard .linked { text-align: center; }
+.linkcard .linked .ok-big { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: rgba(0,255,157,.12); color: var(--green); font-size: 30px; border: 1px solid rgba(0,255,157,.45); margin-bottom: 8px; }
+.linkcard .linked .btn { margin-top: 18px; }
+@media (max-width: 640px) { .linkcard { margin: 8px 0; padding: 22px; } .linkcard h1 { font-size: 26px; } }

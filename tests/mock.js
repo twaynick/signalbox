@@ -70,6 +70,7 @@ export function makeState({ hostile = false } = {}) {
     seriesCatalog: [
       { tvdbId: 403245, title: 'Shrinking', year: 2023, network: 'Apple TV+', overview: 'A grieving therapist starts telling his clients exactly what he thinks.' },
       { tvdbId: 397424, title: 'Only Murders in the Building', year: 2021, network: 'Hulu', overview: 'Three strangers share an obsession with true crime.' },
+      { tvdbId: 450001, title: 'Pluribus', year: 2025, network: 'Apple TV+', overview: 'The most miserable person on Earth must save the world from happiness.' },
     ],
     movieQueue: [
       { movieId: 1, title: 'Conclave.2024.1080p.WEB-DL', size: 8e9, sizeleft: 2.88e9, timeleft: '00:06:10', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet' },
@@ -87,8 +88,40 @@ export function makeState({ hostile = false } = {}) {
     ],
     sabPaused: false,
     qbStopped: false,
+    releaseDelay: 300,
+    sabLimit: 100,
+    sabLineSpeed: '100M',
+    releaseCache: new Map(),
+    grabs: [],
     qbFails: 0,
   };
+}
+
+// Release lists in Radarr's and Sonarr's shape. Their own order: best first.
+const rel = (guid, title, quality, resolution, size, ageHours, extra = {}) => ({
+  guid, title, indexerId: extra.torrent ? 2 : 1, indexer: extra.torrent ? 'TorrentPlace' : 'NZBGeek', protocol: extra.torrent ? 'torrent' : 'usenet',
+  quality: { quality: { name: quality, resolution } }, size, age: Math.floor(ageHours / 24), ageHours, approved: !extra.rejections,
+  rejections: extra.rejections || [], seeders: extra.torrent ? extra.seeders : null, leechers: extra.torrent ? 3 : null,
+  fullSeason: !!extra.fullSeason, episodeNumbers: extra.episodes || [], languages: [{ id: 1, name: 'English' }], customFormatScore: extra.score || 0,
+});
+function movieReleases(id) {
+  return [
+    rel(`m${id}-1`, `Movie.${id}.2024.1080p.WEB-DL.DDP5.1.H.264-GRP`, 'WEBDL-1080p', 1080, 6.2e9, 30),
+    rel(`m${id}-2`, `Movie.${id}.2024.2160p.UHD.BluRay.x265-HDR`, 'Bluray-2160p', 2160, 41e9, 200, { torrent: true, seeders: 42 }),
+    rel(`m${id}-3`, `Movie.${id}.2024.720p.WEBRip.x264`, 'WEBRip-720p', 720, 1.4e9, 900),
+    rel(`m${id}-4`, `Movie.${id}.2024.CAM.x264`, 'CAM', 480, 0.9e9, 2000, { rejections: ['CAM is not wanted in profile'] }),
+  ];
+}
+function showReleases(seriesId, season, episodeId) {
+  const s = Number(season) || 4;
+  if (episodeId) return [rel(`e${episodeId}-1`, `Show.S04E05.1080p.WEB.h264`, 'WEBDL-1080p', 1080, 1.9e9, 10, { episodes: [5] })];
+  return [
+    rel(`s${seriesId}-${s}-1`, `The.Bear.S0${s}E04.1080p.WEB.h264-GRP`, 'WEBDL-1080p', 1080, 1.8e9, 20, { episodes: [4] }),
+    rel(`s${seriesId}-${s}-2`, `The.Bear.S0${s}.COMPLETE.1080p.WEB.h264-PACK`, 'WEBDL-1080p', 1080, 14.6e9, 50, { fullSeason: true, episodes: [1, 2, 3, 4, 5, 6, 7, 8] }),
+    rel(`s${seriesId}-${s}-3`, `The.Bear.S0${s}.2160p.WEB.H265-PACK`, 'WEBDL-2160p', 2160, 38e9, 70, { fullSeason: true, torrent: true, seeders: 120, episodes: [1, 2, 3, 4, 5, 6, 7, 8] }),
+    rel(`s${seriesId}-${s}-4`, `The.Bear.S0${s}E05.720p.HDTV.x264`, 'HDTV-720p', 720, 0.7e9, 5, { episodes: [5] }),
+    rel(`s${seriesId}-${s}-5`, `The.Bear.S0${s}.480p.WEB.x264`, 'WEBDL-480p', 480, 3.1e9, 400, { fullSeason: true, rejections: ['480p is not wanted in profile', 'Release is older than the newest copy'] }),
+  ];
 }
 
 const lookupMovie = (m) => ({ ...m, images: [], id: m.id || 0, overview: m.overview || '' });
@@ -139,6 +172,20 @@ function arrHandler(state, kind) {
     if (p === '/rootfolder') return json(res, 200, [{ path: kind === 'movie' ? '/data/movies' : '/data/tv', freeSpace: 2.4e12 }]);
     if (p === '/config/indexer') return json(res, 200, { rssSyncInterval: 15 });
     if (p === '/calendar') return json(res, 200, []);
+    // Manual search: what the indexers have for a movie, a season or an episode (after a pretend wait)
+    if (p === '/release' && req.method === 'GET') {
+      await new Promise((r) => setTimeout(r, state.releaseDelay));
+      const list = kind === 'movie' ? movieReleases(Number(q.get('movieId'))) : showReleases(Number(q.get('seriesId') || 10), q.get('seasonNumber'), q.get('episodeId'));
+      for (const r of list) state.releaseCache.set(`${r.guid}|${r.indexerId}`, { kind, ...r });
+      return json(res, 200, list);
+    }
+    if (p === '/release' && req.method === 'POST') {
+      const b = JSON.parse(await body(req));
+      const r = state.releaseCache.get(`${b.guid}|${b.indexerId}`);
+      if (!r || r.kind !== kind) return json(res, 404, { message: 'Couldn\'t find requested release in cache, try searching again' });
+      state.grabs.push({ kind, guid: b.guid, indexerId: b.indexerId, title: r.title });
+      return json(res, 200, r);
+    }
     if (p === '/command' && req.method === 'POST') {
       const b = JSON.parse(await body(req));
       state.commands.push({ kind, ...b });
@@ -210,10 +257,13 @@ function sabHandler(state) {
     const mode = q.get('mode');
     if (mode === 'pause') { state.sabPaused = true; return json(res, 200, { status: true }); }
     if (mode === 'resume') { state.sabPaused = false; return json(res, 200, { status: true }); }
+    if (mode === 'server_stats') return json(res, 200, { day: 48.2e9, week: 210e9, month: 812e9, total: 9.1e12, servers: {} });
+    if (mode === 'get_config') return json(res, 200, { config: { misc: { bandwidth_max: state.sabLineSpeed } } });
+    if (mode === 'config' && q.get('name') === 'speedlimit') { state.sabLimit = Number(q.get('value')); return json(res, 200, { status: true }); }
     if (mode === 'queue') {
       return json(res, 200, {
         queue: {
-          version: '4.4.1', paused: state.sabPaused, status: state.sabPaused ? 'Paused' : 'Downloading', kbpersec: state.sabPaused ? '0' : '52000',
+          version: '4.4.1', paused: state.sabPaused, diskspace1: '812.40', diskspace2: '3120.55', speedlimit: String(state.sabLimit), speedlimit_abs: '', mbleft: '4546', timeleft: '0:08:12', status: state.sabPaused ? 'Paused' : 'Downloading', kbpersec: state.sabPaused ? '0' : '52000',
           slots: [
             { nzo_id: 'SABnzbd_nzo_1', filename: 'Conclave.2024.1080p.WEB-DL', percentage: '64', mb: '7629', mbleft: '2746', timeleft: '0:06:10', status: state.sabPaused ? 'Paused' : 'Downloading' },
             { nzo_id: 'SABnzbd_nzo_2', filename: 'Some.Show.S02E01.1080p', percentage: '0', mb: '1800', mbleft: '1800', timeleft: '0:00:00', status: 'Queued' },

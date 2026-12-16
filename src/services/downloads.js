@@ -39,12 +39,28 @@ const sabQueue = remember(1500, async () => {
   return {
     client: 'sabnzbd', name: 'SABnzbd', paused,
     speedBps: paused ? 0 : num(queue.kbpersec) * 1024,
+    // SABnzbd reports free space in GB, for its download folder (diskspace1) and finished folder (diskspace2)
+    freeBytes: queue.diskspace1 != null ? num(queue.diskspace1) * 1073741824 : null,
+    limitPct: Math.max(1, Math.min(100, num(queue.speedlimit, 100) || 100)),
     items: (queue.slots || []).map((s) => ({
       client: 'sabnzbd', id: s.nzo_id, name: s.filename, percent: num(s.percentage),
       sizeBytes: num(s.mb) * 1048576, leftBytes: num(s.mbleft) * 1048576,
       secondsLeft: hms(s.timeleft), state: String(s.status || '').toLowerCase(),
     })),
   };
+});
+
+/** Data downloaded today and this month (SABnzbd counts these itself). */
+const sabUsage = remember(60000, async () => {
+  const st = await sabCall({ mode: 'server_stats' });
+  return { today: num(st && st.day), month: num(st && st.month) };
+});
+
+/** SABnzbd's "Maximum line speed": percentage limits mean nothing without it. */
+const sabLineSpeed = remember(5 * 60000, async () => {
+  const c = await sabCall({ mode: 'get_config', section: 'misc', keyword: 'bandwidth_max' });
+  const misc = (c && c.config && c.config.misc) || {};
+  return String(misc.bandwidth_max || '').trim();
 });
 
 /* ---------- qBittorrent ---------- */
@@ -148,13 +164,39 @@ export async function all() {
   const parts = await Promise.allSettled(jobs);
   const clients = parts.filter((p) => p.status === 'fulfilled').map((p) => p.value);
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
+  const items = clients.flatMap((c) => c.items);
+  const speedBps = clients.reduce((a, c) => a + c.speedBps, 0);
+  const leftBytes = items.reduce((a, x) => a + (x.leftBytes || 0), 0);
+  const sab = clients.find((c) => c.client === 'sabnzbd');
+  const usage = sab ? await sabUsage().catch(() => null) : null;
   return {
     configured: true,
     clients: clients.map((c) => ({ client: c.client, name: c.name, paused: c.paused, speedBps: c.speedBps, count: c.items.length })),
-    items: clients.flatMap((c) => c.items),
-    speedBps: clients.reduce((a, c) => a + c.speedBps, 0),
+    items,
+    speedBps,
+    // The numbers for the dashboard's Downloads card
+    leftBytes,
+    secondsLeft: speedBps > 0 && leftBytes > 0 ? Math.round(leftBytes / speedBps) : null,
+    freeBytes: sab && sab.freeBytes != null ? sab.freeBytes : null,
+    today: usage ? usage.today : null,
+    month: usage ? usage.month : null,
+    limit: sab ? { client: 'sabnzbd', pct: sab.limitPct } : null,
     errors,
   };
+}
+
+/** Speed limit buttons: Full, 50% or 25% of SABnzbd's maximum line speed. */
+export async function setLimit(pct) {
+  pct = Number(pct);
+  if (![100, 50, 25].includes(pct)) throw new UpstreamError('Pick Full, 50% or 25%', 400);
+  if (!svc('sabnzbd')) throw new UpstreamError('Speed limits work with SABnzbd, which isn\'t connected', 400);
+  if (pct < 100 && !(await sabLineSpeed())) {
+    throw new UpstreamError('Set "Maximum line speed" in SABnzbd (Settings → General) first, so 50% has something to be half of.', 400);
+  }
+  const r = await sabCall({ mode: 'config', name: 'speedlimit', value: String(pct) });
+  if (r && r.error) throw new UpstreamError(`SABnzbd says: ${String(r.error).slice(0, 80)}`, 502);
+  caches.forEach((c) => c.clear());
+  return { ok: true, pct, message: pct === 100 ? 'Downloads at full speed' : `Downloads limited to ${pct}%` };
 }
 
 export async function pauseAll(paused) {

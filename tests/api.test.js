@@ -402,3 +402,155 @@ test('a movie that just finished downloading plays right away, without waiting f
   assert.ok(after.data.file, 'Radarr was asked again');
   m.hasFile = false; delete m.movieFile;
 });
+
+test('admins search indexers by hand and grab a season pack; members can\'t', async () => {
+  // Members never reach it, and nothing is asked of Sonarr for them
+  const before = mocks.state.calls.filter((c) => c.includes('/release')).length;
+  assert.equal((await mom.call('/api/releases/search', { method: 'POST', body: { kind: 'season', id: 10, season: 4 } })).status, 403);
+  assert.equal((await mom.call('/api/releases/grab', { method: 'POST', body: { job: 'x', guid: 'y', indexerId: 1 } })).status, 403);
+  assert.equal(mocks.state.calls.filter((c) => c.includes('/release')).length, before);
+  assert.equal((await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'season', id: 10 } })).status, 400, 'a season search needs a season');
+
+  // A search runs as a job: "searching" first, then the list in Sonarr's own order
+  const start = await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'season', id: 10, season: 4 } });
+  assert.equal(start.status, 200);
+  assert.equal(start.data.status, 'searching');
+  assert.equal(start.data.app, 'Sonarr');
+  const again = await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'season', id: 10, season: 4 } });
+  assert.equal(again.data.job, start.data.job, 'a second start joins the running search');
+  let job;
+  for (let i = 0; i < 40; i++) {
+    job = (await admin.call(`/api/releases/job/${start.data.job}`)).data;
+    if (job.status !== 'searching') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(job.status, 'done');
+  assert.equal(job.releases.length, 5);
+  assert.deepEqual(job.releases.map((r) => r.n), [0, 1, 2, 3, 4]);
+  const pack = job.releases.find((r) => r.fullSeason && r.protocol === 'usenet');
+  assert.equal(pack.quality, 'WEBDL-1080p');
+  assert.equal(pack.size, 14.6e9);
+  assert.equal(pack.indexer, 'NZBGeek');
+  const torrent = job.releases.find((r) => r.protocol === 'torrent');
+  assert.equal(torrent.seeders, 120);
+  const bad = job.releases.find((r) => r.rejected);
+  assert.deepEqual(bad.rejections, ['480p is not wanted in profile', 'Release is older than the newest copy']);
+  assert.ok(mocks.state.calls.includes('show:GET /release'));
+  assert.equal(JSON.stringify(job).includes('downloadUrl'), false, 'only what the page needs');
+
+  // Cached for 5 minutes: starting again gives the same results without asking the indexers
+  const calls = mocks.state.calls.filter((c) => c === 'show:GET /release').length;
+  const cached = await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'season', id: 10, season: 4 } });
+  assert.equal(cached.data.status, 'done');
+  assert.equal(mocks.state.calls.filter((c) => c === 'show:GET /release').length, calls);
+
+  // Grab: only a release from those results, and it goes to Sonarr
+  assert.equal((await admin.call('/api/releases/grab', { method: 'POST', body: { job: job.job, guid: 'made-up', indexerId: 1 } })).status, 404);
+  const g = await admin.call('/api/releases/grab', { method: 'POST', body: { job: job.job, guid: pack.guid, indexerId: pack.indexerId } });
+  assert.equal(g.status, 200);
+  assert.match(g.data.message, /Sonarr sent it/);
+  assert.deepEqual(mocks.state.grabs.at(-1), { kind: 'show', guid: pack.guid, indexerId: pack.indexerId, title: pack.title });
+  const after = (await admin.call(`/api/releases/job/${job.job}`)).data;
+  assert.equal(after.releases.find((r) => r.guid === pack.guid).grabbed, true);
+
+  // Sonarr's own reason comes through when it can't grab (its cache expired)
+  mocks.state.releaseCache.clear();
+  const gone = await admin.call('/api/releases/grab', { method: 'POST', body: { job: job.job, guid: torrent.guid, indexerId: torrent.indexerId } });
+  assert.equal(gone.status, 404);
+  assert.match(gone.data.error, /Sonarr says: Couldn't find requested release in cache/);
+});
+
+test('movies have the same manual search through Radarr, and slow indexers time out cleanly', async () => {
+  const s = await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'movie', id: 2 } });
+  let job;
+  for (let i = 0; i < 40; i++) {
+    job = (await admin.call(`/api/releases/job/${s.data.job}`)).data;
+    if (job.status !== 'searching') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.equal(job.app, 'Radarr');
+  assert.equal(job.releases.length, 4);
+  const pick = job.releases[0];
+  const g = await admin.call('/api/releases/grab', { method: 'POST', body: { job: job.job, guid: pick.guid, indexerId: pick.indexerId } });
+  assert.match(g.data.message, /Radarr sent it/);
+  assert.equal(mocks.state.grabs.at(-1).kind, 'movie');
+  assert.equal((await admin.call('/api/releases/job/nope')).status, 404);
+  // "Search again" asks the indexers even inside the 5 minutes
+  const n = mocks.state.calls.filter((c) => c === 'movie:GET /release').length;
+  await admin.call('/api/releases/search', { method: 'POST', body: { kind: 'movie', id: 2, fresh: true } });
+  await new Promise((r) => setTimeout(r, 400));
+  assert.equal(mocks.state.calls.filter((c) => c === 'movie:GET /release').length, n + 1);
+});
+
+test('admins can add a show without searching, to wait for a season pack; members always search', async () => {
+  const r = await admin.call('/api/list', { method: 'POST', body: { type: 'show', extId: 450001, search: false } });
+  assert.equal(r.data.request.status, 'approved');
+  const added = mocks.state.series.find((x) => x.tvdbId === 450001);
+  assert.equal(added.addOptions.searchForMissingEpisodes, false);
+  const l = await admin.call('/api/list');
+  assert.equal(byTitle(l.data.items, 'Pluribus').progress.label, 'Not searched yet');
+  // A member asking for no search still gets a search
+  const people = await admin.call('/api/people');
+  const dadId = people.data.people.find((p) => p.username === 'dad').id;
+  await admin.call(`/api/people/${dadId}`, { method: 'POST', body: { autoApprove: true } });
+  const d = await dad.call('/api/list', { method: 'POST', body: { type: 'movie', extId: 1064213, search: false } });
+  assert.equal(d.data.request.status, 'approved');
+  const m = mocks.state.movies.find((x) => x.tmdbId === 1064213);
+  assert.equal(m.addOptions.searchForMovie, true);
+});
+
+test('the show page tells admins about every season, including ones with no files yet', async () => {
+  const s = await admin.call('/api/library/show/10');
+  assert.deepEqual(s.data.admin.seasons.map((x) => x.number), [4]);
+  const mm = await mom.call('/api/library/show/10');
+  assert.equal(mm.data.admin, undefined);
+});
+
+test('the Downloads card gets speed, what\'s left, free space and data used; speed limits go to SABnzbd', async () => {
+  const d = (await admin.call('/api/downloads')).data;
+  assert.ok(d.leftBytes > 0);
+  assert.ok(d.secondsLeft > 0, 'time left from what\'s left and the speed');
+  assert.equal(d.freeBytes, 812.4 * 1073741824);
+  assert.equal(d.today, 48.2e9);
+  assert.equal(d.month, 812e9);
+  assert.deepEqual(d.limit, { client: 'sabnzbd', pct: 100 });
+
+  const half = await admin.call('/api/downloads/limit', { method: 'POST', body: { pct: 50 } });
+  assert.equal(half.status, 200);
+  assert.equal(mocks.state.sabLimit, 50);
+  assert.equal((await admin.call('/api/downloads')).data.limit.pct, 50);
+  assert.equal((await admin.call('/api/downloads/limit', { method: 'POST', body: { pct: 33 } })).status, 400);
+  assert.equal((await mom.call('/api/downloads/limit', { method: 'POST', body: { pct: 25 } })).status, 403);
+
+  // Without a maximum line speed in SABnzbd, a percentage means nothing: say how to fix it
+  mocks.state.sabLineSpeed = '';
+  await new Promise((r) => setTimeout(r, 10));
+  const { clearCaches } = await import('../src/services/downloads.js');
+  clearCaches();
+  const no = await admin.call('/api/downloads/limit', { method: 'POST', body: { pct: 25 } });
+  assert.equal(no.status, 400);
+  assert.match(no.data.error, /Maximum line speed/);
+  assert.equal((await admin.call('/api/downloads/limit', { method: 'POST', body: { pct: 100 } })).status, 200, 'Full always works');
+  assert.equal(mocks.state.sabLimit, 100);
+  mocks.state.sabLineSpeed = '100M';
+});
+
+test('the Library filters On disk, Partial and Missing, with counts', async () => {
+  const all = (await mom.call('/api/library/all?limit=100')).data;
+  assert.equal(all.status, 'ondisk');
+  assert.ok(all.counts.ondisk > 0 && all.counts.missing > 0 && all.counts.partial > 0);
+  assert.equal(all.total, all.counts.ondisk);
+  const missing = (await mom.call('/api/library/all?status=missing&limit=100')).data;
+  assert.equal(missing.total, missing.counts.missing);
+  assert.ok(missing.items.some((x) => x.title === 'Nosferatu'), 'a movie with no file yet');
+  assert.ok(missing.items.every((x) => (x.kind === 'movie' ? !x.hasFile : x.episodes === 0)));
+  const partial = (await mom.call('/api/library/shows?status=partial')).data;
+  const bear = partial.items.find((x) => x.title === 'The Bear');
+  assert.ok(bear, 'The Bear has 3 of 8');
+  assert.equal(bear.episodes, 3);
+  assert.equal(bear.wanted, 8);
+  assert.equal(bear.seasons, 1);
+  const movies = (await mom.call('/api/library/movies')).data;
+  assert.ok(movies.items.every((x) => x.hasFile && x.size > 0));
+  assert.equal((await mom.call('/api/library/movies?status=partial')).data.total, 0, 'movies are never partial');
+});

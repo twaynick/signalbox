@@ -125,7 +125,7 @@ async function boot() {
   }
   S.version = st.version;
   if (st.setup) return renderSetup();
-  if (!st.user) return renderLogin();
+  if (!st.user) return renderLogin(location.pathname === '/link' && !location.hash ? 'Sign in to link your TV.' : undefined);
   await loadMe();
   route();
 }
@@ -144,7 +144,9 @@ window.addEventListener('hashchange', () => { if (S.me) route(); });
 function route() {
   stopTimers();
   S.cleanup.splice(0).forEach((fn) => { try { fn(); } catch { /* keep going */ } });
-  const hash = location.hash.replace(/^#/, '') || (location.pathname === '/link' ? '/tvs' : '/');
+  // A phone that scanned the TV's QR code lands on /link?code=ABC-123
+  if (location.pathname === '/link' && !location.hash.replace(/^#\/?/, '')) return renderLink(new URLSearchParams(location.search));
+  const hash = location.hash.replace(/^#/, '') || '/';
   const [path, query] = hash.split('?');
   const admin = S.me.role === 'admin';
   window.scrollTo(0, 0);
@@ -322,9 +324,14 @@ async function signOut() {
 
 /* ================= Dashboard ================= */
 
+/** A dashboard card. `title` is text, or { title, logos: ['radarr', 'sonarr'] } for service logos beside it. */
 function card(title, right, ...body) {
-  return h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: title }), right), body);
+  const t = typeof title === 'string' ? { title } : title;
+  const ids = (t.logos || []).filter((id) => S.connected[id]);
+  return h('section', { class: 'card' }, h('div', { class: 'card-head' },
+    h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
 }
+const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf' };
 
 function renderDashboard() {
   document.title = 'Dashboard · SignalBox';
@@ -379,17 +386,22 @@ function renderDashboard() {
     paintContinue(sec);
   }
 
+  // Library: find something you have, or add something new (everyone)
+  if (c.radarr || c.sonarr) grid.append(libraryCard());
+
   // Now playing (admin)
   let playingBody, downBody, pauseBtn;
   if (admin && (c.plex || c.jellyfin || c.radarr || c.sonarr)) {
     playingBody = h('div', { class: 'divided' });
-    const sec = card('Now playing', h('span', { class: 'lbl', id: 'playing-sum' }), playingBody);
+    const sec = card({ title: 'Now playing', logos: ['plex', 'jellyfin'] }, h('span', { class: 'lbl', id: 'playing-sum' }), playingBody);
     sec.id = 'playing';
     sec.classList.add('s7');
     grid.append(sec);
   }
+  let limitSeg;
   if (admin && (c.sabnzbd || c.qbittorrent)) {
-    downBody = h('div', { class: 'divided' });
+    downBody = h('div');
+    limitSeg = speedLimits();
     pauseBtn = h('button', { class: 'btn small', type: 'button', text: 'Pause all' });
     pauseBtn.addEventListener('click', async () => {
       const pausing = pauseBtn.dataset.paused !== '1';
@@ -398,7 +410,7 @@ function renderDashboard() {
       busy(pauseBtn, false, pausing ? 'Resume all' : 'Pause all');
       pauseBtn.dataset.paused = pausing ? '1' : '0';
     });
-    const sec = card('Downloads', pauseBtn, downBody, h('a', { class: 'lbl', href: '#/downloads', style: 'display:block;margin-top:12px;color:var(--cyan)', text: 'All downloads →' }));
+    const sec = card({ title: 'Downloads', logos: ['sabnzbd', 'qbittorrent'] }, pauseBtn, downBody, limitSeg.el, h('a', { class: 'lbl', href: '#/downloads', style: 'display:block;margin-top:12px;color:var(--cyan)', text: 'All downloads →' }));
     sec.classList.add(playingBody ? 's5' : 's12');
     grid.append(sec);
   }
@@ -407,7 +419,7 @@ function renderDashboard() {
   let listBody;
   if (c.radarr || c.sonarr) {
     listBody = h('div', { class: 'divided' });
-    const sec = card('My list', h('a', { class: 'lbl', href: '#/list', style: 'color:var(--cyan)', text: 'Open my list →' }), listBody);
+    const sec = card({ title: 'My list', logos: ['radarr', 'sonarr'] }, h('a', { class: 'lbl', href: '#/list', style: 'color:var(--cyan)', text: 'Open my list →' }), listBody);
     sec.classList.add(admin ? 's7' : 's12');
     grid.append(sec);
   }
@@ -425,7 +437,7 @@ function renderDashboard() {
   let recentBody;
   if (c.plex || c.jellyfin) {
     recentBody = h('div', { class: 'shelf' });
-    const sec = card('Recently added', null, recentBody);
+    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin'] }, null, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
@@ -434,7 +446,7 @@ function renderDashboard() {
   let calBody;
   if (c.radarr || c.sonarr) {
     calBody = h('div', { class: 'divided' });
-    const sec = card('Coming up', h('span', { class: 'lbl', text: 'Next 7 days' }), calBody);
+    const sec = card({ title: 'Coming up', logos: ['radarr', 'sonarr'] }, h('span', { class: 'lbl', text: 'Next 7 days' }), calBody);
     sec.classList.add(c.audiobookshelf ? 's5' : 's12');
     grid.append(sec);
   }
@@ -443,7 +455,7 @@ function renderDashboard() {
   let booksBody;
   if (c.audiobookshelf) {
     booksBody = h('div');
-    const sec = card('Continue listening', h('a', { class: 'lbl', href: '#/books', style: 'color:var(--cyan)', text: 'All books →' }), booksBody);
+    const sec = card({ title: 'Continue listening', logos: ['audiobookshelf'] }, h('a', { class: 'lbl', href: '#/books', style: 'color:var(--cyan)', text: 'All books →' }), booksBody);
     sec.id = 'books';
     sec.classList.add(c.radarr || c.sonarr ? 's7' : 's12');
     grid.append(sec);
@@ -469,7 +481,7 @@ function renderDashboard() {
         tReq.sub.className = `sub${l.pending ? ' amber' : ''}`;
       }
       if (playingBody && l.playing) paintPlaying(playingBody, l.playing, tStream);
-      if (downBody && l.downloads) paintDownloadsMini(downBody, l.downloads, tDown, pauseBtn);
+      if (downBody && l.downloads) { paintDownloadsMini(downBody, l.downloads, tDown, pauseBtn); limitSeg.show(l.downloads.limit); }
     });
     every(30000, async () => {
       let hlt;
@@ -568,7 +580,20 @@ function paintPlaying(body, p, t) {
     const n = (srv) => ss.filter((s) => s.server === srv).length;
     t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') : 'nobody watching';
   }
-  if (!ss.length) return clear(body, h('div', { class: 'empty' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex and Jellyfin show up here.'));
+  if (!ss.length) {
+    if (body.dataset.idle === '1') return; // already showing the strip; it doesn't need redrawing every few seconds
+    body.dataset.idle = '1';
+    const strip = h('div', { class: 'row-scroll mini' });
+    clear(body, h('div', { class: 'empty', style: 'padding-bottom:14px' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex and Jellyfin show up here.'),
+      h('div', { class: 'idle-strip', hidden: true }, h('p', { class: 'lbl', text: 'Recently added · tap to check' }), strip));
+    recentlyAdded().then((items) => {
+      if (!items.length || !strip.isConnected) return;
+      strip.parentNode.hidden = false;
+      clear(strip, items.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'show' ? plural(it.episodes, 'episode') : (it.year ? String(it.year) : ''))));
+    });
+    return;
+  }
+  body.dataset.idle = '';
   clear(body, ss.map((s) => maybeLink(s.link, { class: 'li' }, poster(s.poster, s.title),
     h('div', { class: 'grow' },
       h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: s.title }), h('span', { class: 'tag', style: `color:${s.server === 'plex' ? 'var(--amber)' : s.server === 'signalbox' ? 'var(--cyan)' : 'var(--violet)'}`, text: s.server === 'plex' ? 'Plex' : s.server === 'signalbox' ? 'SignalBox' : 'Jellyfin' })),
@@ -586,12 +611,132 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
     t.sub.textContent = `${d.items.length} in queue · ${d.clients.map((c) => c.name).join(' + ')}`;
   }
   const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }));
-  if (!d.items.length) return clear(body, errs, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
-  clear(body, errs, d.items.slice(0, 5).map((it) => h('a', { class: 'linky', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
+  const stat = (label, value) => (value == null ? null : h('div', { class: 'dl-stat' }, h('div', { class: 'lbl', text: label }), h('b', { text: value })));
+  const head = h('div', { class: 'dl-hero' },
+    h('div', { class: 'dl-speed' }, h('span', { class: 'big', text: paused ? 'Paused' : n }), paused ? null : h('span', { class: 'unit', text: u })),
+    h('div', { class: 'dl-stats' },
+      stat('Left', d.leftBytes ? fmtBytes(d.leftBytes) : d.items.length ? '0 B' : null),
+      stat('Time left', d.secondsLeft != null && !paused ? fmtLeft(d.secondsLeft) : null),
+      stat('Free disk', d.freeBytes != null ? fmtBytes(d.freeBytes) : null),
+      stat('Today', d.today != null ? fmtBytes(d.today) : null),
+      stat('This month', d.month != null ? fmtBytes(d.month) : null)));
+  if (!d.items.length) return clear(body, errs, head, h('div', { class: 'empty', style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
+  clear(body, errs, head, h('div', { class: 'divided' }, d.items.slice(0, 3).map((it) => h('a', { class: 'linky', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
     h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'NZB' : 'TOR' }),
       h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
       h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),
-    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')))));
+    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)'))))));
+}
+
+/** Full / 50% / 25% buttons for SABnzbd's speed limit. Hidden until SABnzbd reports its limit. */
+function speedLimits() {
+  const btns = [[100, 'Full'], [50, '50%'], [25, '25%']].map(([pct, label]) => h('button', { type: 'button', 'aria-pressed': 'false', text: label, onclick: async (e) => {
+    const b = e.currentTarget;
+    btns.forEach((x) => { x.disabled = true; });
+    try {
+      const r = await api('/downloads/limit', { method: 'POST', body: { pct } });
+      btns.forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+      toast(r.message);
+    } catch (err) { toast('Couldn\'t change the speed', err.message, 'err'); }
+    btns.forEach((x) => { x.disabled = false; });
+  } }));
+  const el = h('div', { class: 'dl-limit', hidden: true }, h('span', { class: 'lbl', text: 'SABnzbd speed' }), h('div', { class: 'seg', role: 'group', 'aria-label': 'Download speed' }, btns));
+  return {
+    el,
+    show(limit) {
+      el.hidden = !limit;
+      if (!limit || btns.some((x) => x.disabled)) return;
+      const cur = limit.pct >= 100 ? 100 : limit.pct <= 25 ? 25 : limit.pct <= 50 ? 50 : 0;
+      btns.forEach((x, i) => x.setAttribute('aria-pressed', [100, 50, 25][i] === cur ? 'true' : 'false'));
+    },
+  };
+}
+
+/** The newest titles on disk, for the strip under Now playing (asked once per visit to the dashboard). */
+function recentlyAdded() {
+  if (!S.recentAdded || Date.now() - S.recentAdded.at > 60000) {
+    S.recentAdded = { at: Date.now(), p: api('/library/all?sort=added&limit=10').then((d) => d.items || []).catch(() => []) };
+  }
+  return S.recentAdded.p;
+}
+
+/** The dashboard's Library card: search what you have, or switch to Add new and put it on your list. */
+function libraryCard() {
+  const c = S.connected;
+  const ids = ['radarr', 'sonarr'].filter((id) => c[id]);
+  let mode = 'have';
+  let type = 'all';
+  let seq = 0;
+  let deb;
+  const input = h('input', { class: 'input', type: 'search', placeholder: 'Search your library', 'aria-label': 'Search the library', autocomplete: 'off' });
+  const out = h('div', { class: 'lib-out' });
+  const seg = (list, get, set, label) => {
+    const btns = list.map(([k, text]) => h('button', { type: 'button', 'aria-pressed': k === get() ? 'true' : 'false', text, onclick: () => { set(k); btns.forEach((b, i) => b.setAttribute('aria-pressed', list[i][0] === k ? 'true' : 'false')); find(); } }));
+    return h('div', { class: 'seg small', role: 'group', 'aria-label': label }, btns);
+  };
+  const modeSeg = seg([['have', 'In my library'], ['add', 'Add new']], () => mode, (k) => {
+    mode = k;
+    input.placeholder = k === 'have' ? 'Search your library' : 'Find a movie or show to add';
+  }, 'Library or add new');
+  const types = [['all', 'All'], c.radarr ? ['movie', 'Movies'] : null, c.sonarr ? ['show', 'Shows'] : null].filter(Boolean);
+  const typeSeg = types.length > 2 ? seg(types, () => type, (k) => { type = k; }, 'Movies, shows or both') : null;
+  const logos = h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''} big`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id], 22)));
+  const sec = h('section', { class: 'card s12 libcard' },
+    h('div', { class: 'card-head' }, h('h2', { class: 'with-logos' }, logos, 'Library'), modeSeg),
+    h('form', { class: 'toolbar', role: 'search', style: 'margin-bottom:0', onsubmit: (e) => { e.preventDefault(); find(); } }, input, typeSeg),
+    out);
+  input.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(find, 350); });
+  hint();
+  return sec;
+
+  function hint() {
+    clear(out, h('p', { class: 'muted', style: 'margin-top:12px', text: mode === 'have' ? 'Type a title to jump to it.' : 'Type a title to add a movie or show to your list.' }));
+  }
+  async function find() {
+    const term = input.value.trim();
+    if (term.length < 2) return hint();
+    const my = ++seq;
+    clear(out, h('p', { class: 'muted', style: 'margin-top:12px' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), mode === 'have' ? ' Looking…' : ' Searching…'));
+    try {
+      if (mode === 'have') {
+        const path = type === 'movie' ? 'movies' : type === 'show' ? 'shows' : 'all';
+        const d = await api(`/library/${path}?${new URLSearchParams({ q: term, sort: 'title', limit: '12' })}`);
+        if (my !== seq) return;
+        if (!d.items.length) {
+          return clear(out, h('p', { class: 'muted', style: 'margin-top:12px' }, `Nothing in your library matches “${term}”. `,
+            h('button', { class: 'linkbtn', type: 'button', text: 'Look for it to add →', onclick: () => modeSeg.querySelectorAll('button')[1].click() })));
+        }
+        clear(out, h('div', { class: 'row-scroll mini', style: 'margin-top:14px' }, d.items.map((it) => {
+          const kind = it.kind || (path === 'movies' ? 'movie' : 'show');
+          return pcard(`#/${kind}/${it.id}`, it.poster, it.title, kind === 'show' ? plural(it.episodes, 'episode') : (it.year ? String(it.year) : ''), { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done });
+        })), d.total > d.items.length ? h('a', { class: 'lbl', style: 'display:block;margin-top:8px;color:var(--cyan)', href: `#/library?tab=${type === 'movie' ? 'movies' : type === 'show' ? 'shows' : 'all'}`, text: `All ${d.total} matches in the Library →` }) : null);
+        return;
+      }
+      const d = await api(`/search?term=${encodeURIComponent(term)}&type=${type}`);
+      if (my !== seq) return;
+      const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-top:12px', text: e }));
+      if (!d.results.length) return clear(out, errs, h('p', { class: 'muted', style: 'margin-top:12px', text: `Nothing found for “${term}”.` }));
+      clear(out, errs, h('div', { class: 'row-scroll mini adds', style: 'margin-top:14px' }, d.results.map((r) => {
+        const open = r.libraryId ? `#/${r.type}/${r.libraryId}` : null;
+        const btn = open ? h('a', { class: 'btn small', href: open, text: 'Open' }) : h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
+        if (!open) {
+          btn.addEventListener('click', async () => {
+            busy(btn, true, 'Adding…');
+            try {
+              const r2 = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId } });
+              toast(r2.already ? `${r.title} is already on your list` : `Added ${r.title}`, r2.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Watch it on My list.');
+              busy(btn, false, 'On your list');
+              btn.disabled = true;
+            } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(btn, false, 'Add to my list'); }
+          });
+        }
+        return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title }),
+          h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }), btn);
+      })));
+    } catch (err) {
+      if (my === seq) clear(out, h('p', { class: 'err-line', style: 'margin-top:12px', text: err.message }));
+    }
+  }
 }
 
 /** A dashboard row or tile: a link into the Library when there is one, a plain box otherwise. */
@@ -692,10 +837,28 @@ function renderList() {
           busy(btn, false, 'Add to my list');
         }
       });
+      // Admins can add a show without searching, then pick a season pack by hand from its page
+      const quiet = S.me.role === 'admin' && r.type === 'show' && !r.libraryId && !mineIds.has(key)
+        ? h('button', { class: 'btn small ghost', type: 'button', text: 'Add without searching', title: 'Sonarr won\'t search yet, so you can pick a season pack under Find releases' })
+        : null;
+      if (quiet) {
+        quiet.addEventListener('click', async () => {
+          busy(quiet, true, 'Adding…');
+          try {
+            const out = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId, search: false } });
+            const lib = out.request.libraryId;
+            toast(`Added ${r.title} without searching`, 'Open it and use ⋯ → Find releases to pick a season pack.');
+            mineIds.add(key);
+            btn.disabled = true; btn.textContent = 'On your list';
+            clear(quiet.parentNode, btn, lib ? h('a', { class: 'btn small', href: `#/show/${lib}`, text: 'Open' }) : null);
+            loadList();
+          } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(quiet, false, 'Add without searching'); }
+        });
+      }
       return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'),
         h('div', null, h('div', { class: 't', text: r.title }), h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : `Show${r.seasons ? ` · ${r.seasons} season${r.seasons === 1 ? '' : 's'}` : ''}`].filter(Boolean).join(' · ') }),
           r.libraryId ? h('div', { class: 'd', style: 'color:var(--green)', text: r.type === 'movie' && r.hasFile ? 'In the library' : 'Already being tracked' }) : null),
-        btn);
+        quiet ? h('div', { class: 'res-btns' }, btn, quiet) : btn);
     })));
   }
 
@@ -1113,6 +1276,7 @@ function pcard(href, src, title, sub, opts = {}) {
   const wrap = h('div', { class: 'pwrap' }, poster(src, title, `lg${opts.book ? ' book' : ''}`, opts.fallback));
   if (opts.pct > 0 && opts.pct < 100) wrap.append(h('div', { class: 'pbar' }, h('i', { style: `width:${opts.pct}%` })));
   if (opts.done) wrap.append(h('span', { class: 'seen', 'aria-label': 'Finished', text: '✓' }));
+  if (opts.badge) wrap.append(h('span', { class: `ebadge${opts.badgeOk ? ' ok' : ''}`, title: opts.badgeLabel || null, text: opts.badge }));
   return h('a', { class: 'pcard', href }, wrap, h('div', { class: 't', text: title }), sub ? h('div', { class: 'd', text: sub }) : null);
 }
 
@@ -1130,12 +1294,22 @@ function renderLibrary(q) {
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
   const segLogo = (ids) => h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''}`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, id === 'radarr' ? 'Radarr' : 'Sonarr', 18)));
-  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); history.replaceState(null, '', `#/library?tab=${tab}`); load(true); } }, segLogo(ids), h('span', { text: label })));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}`); load(true); } }, segLogo(ids), h('span', { text: label })));
+  let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
+  const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
+  const statusBtns = Object.entries(STATUS_LABEL).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-status': k, onclick: () => {
+    status = k;
+    statusBtns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.status === k ? 'true' : 'false'));
+    history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}`);
+    load(true);
+  } }, h('span', { text: label }), h('span', { class: 'n' })));
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title' });
   const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }));
   const grid = h('div', { class: 'pgrid' });
   const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
-  add(main, cw, h('div', { class: 'toolbar' }, tabs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies, shows or both' }, segBtns) : null, filter, sort), grid, more);
+  const showing = h('p', { class: 'lbl', id: 'lib-showing', style: 'margin:-6px 0 14px' });
+  add(main, cw, h('div', { class: 'toolbar' }, tabs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies, shows or both' }, segBtns) : null,
+    h('div', { class: 'seg counts', role: 'group', 'aria-label': 'On disk, partial or missing' }, statusBtns), filter, sort), showing, grid, more);
   let offset = 0;
   let seq = 0;
   let deb;
@@ -1146,20 +1320,32 @@ function renderLibrary(q) {
     const my = ++seq;
     if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
     let d;
-    try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
+    try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60', status })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
     if (reset) clear(grid);
     const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
-    document.getElementById('lib-count').textContent = tab === 'all' ? `${n(d.movies, 'movie')} · ${n(d.shows, 'show')}` : n(d.total, tab === 'movies' ? 'movie' : 'show');
-    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : `No ${tab === 'all' ? 'movies or shows' : tab} with files yet.` }));
-    add(grid, d.items.map((it) => ((it.kind || (tab === 'movies' ? 'movie' : 'show')) === 'movie'
-      ? pcard(`#/movie/${it.id}`, it.poster, it.title, it.year ? String(it.year) : '', { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })
-      : pcard(`#/show/${it.id}`, it.poster, it.title, `${it.episodes} episode${it.episodes === 1 ? '' : 's'}`))));
+    if (status === 'ondisk') document.getElementById('lib-count').textContent = tab === 'all' ? `${n(d.movies, 'movie')} · ${n(d.shows, 'show')}` : n(d.total, tab === 'movies' ? 'movie' : 'show');
+    if (d.counts) statusBtns.forEach((b) => { b.querySelector('.n').textContent = d.counts[b.dataset.status]; b.hidden = b.dataset.status === 'partial' && tab === 'movies'; });
+    const empty = { ondisk: `No ${tab === 'all' ? 'movies or shows' : tab} with files yet.`, partial: 'No shows are missing episodes. Everything that has started is complete.', missing: 'Nothing is missing. Everything Radarr and Sonarr track has files.' };
+    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : empty[status] }));
+    add(grid, d.items.map(libCard));
     offset = d.offset + d.items.length;
     more.hidden = offset >= d.total;
+    showing.textContent = d.total ? `Showing ${offset} of ${d.total}` : '';
   }
   load(true);
   paintContinue(cw);
+  /** A poster in the grid: shows get an episode badge (70/110), and seasons and size underneath. */
+  function libCard(it) {
+    const kind = it.kind || (tab === 'movies' ? 'movie' : 'show');
+    if (kind === 'movie') {
+      return pcard(`#/movie/${it.id}`, it.poster, it.title, [it.year, it.hasFile === false ? 'Not on disk' : it.size ? fmtBytes(it.size) : null].filter(Boolean).join(' · '),
+        { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done });
+    }
+    const whole = it.wanted > 0 && it.episodes >= it.wanted;
+    return pcard(`#/show/${it.id}`, it.poster, it.title, [it.seasons ? plural(it.seasons, 'season') : it.episodes ? null : 'Not on disk', it.size ? fmtBytes(it.size) : null].filter(Boolean).join(' · '),
+      { badge: it.wanted ? `${it.episodes}/${it.wanted}` : it.episodes ? String(it.episodes) : null, badgeOk: whole, badgeLabel: `${it.episodes} of ${it.wanted || it.episodes} episodes on disk` });
+  }
 }
 
 async function paintContinue(section, onlyBooks = false) {
@@ -1248,6 +1434,7 @@ function adminMenu(items) {
   const esc = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
   const menu = h('div', { class: 'menu', role: 'menu', id: menuId, hidden: true }, items.map((it) => (it.href
     ? h('a', { role: 'menuitem', href: it.href, target: '_blank', rel: 'noopener noreferrer', text: it.label, onclick: close })
+    : it.run ? h('button', { role: 'menuitem', type: 'button', text: it.label, onclick: () => { close(); it.run(); } })
     : h('button', { role: 'menuitem', type: 'button', text: it.label, onclick: async (e) => {
       const b = e.currentTarget;
       busy(b, true);
@@ -1317,6 +1504,7 @@ async function renderMovie(id) {
         resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
         h('button', { class: 'btn big', type: 'button', text: p && p.done ? 'Mark unwatched' : 'Mark watched', onclick: toggleWatched }),
         adminMenu([
+          { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr' }) },
           { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
           { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           m.admin && m.admin.open ? { label: 'Open in Radarr ↗', href: m.admin.open } : null,
@@ -1354,6 +1542,7 @@ async function renderShow(id) {
         start ? h('a', { class: 'btn play big', href: `#/watch/episode/${start.ep.id}`, text: `▶ ${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}` }) : null,
         start && !start.again ? h('a', { class: 'btn big', href: `#/show/${s.id}/season/${start.ep.season}`, text: `Season ${start.ep.season}` }) : null,
         adminMenu([
+          { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
@@ -1411,7 +1600,9 @@ async function renderSeason(id, n) {
   if (!eps.length) {
     clear(main, head, h('section', { class: 'card empty' }, h('b', { text: `Season ${num} has nothing to watch yet` }),
       h('span', { class: 'muted', text: 'Episodes show up here as soon as they download.' }),
-      h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' }, h('a', { class: 'btn primary', href: `#/show/${s.id}`, text: `Back to ${s.title}` }))));
+      h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' },
+        h('a', { class: 'btn primary', href: `#/show/${s.id}`, text: `Back to ${s.title}` }),
+        S.me.role === 'admin' ? h('button', { class: 'btn', type: 'button', text: 'Find releases', onclick: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), season: num }) }) : null)));
     return;
   }
   const watched = eps.filter((e) => e.progress && e.progress.done).length;
@@ -1425,6 +1616,7 @@ async function renderSeason(id, n) {
       h('div', { class: 'dbtns' },
         h('a', { class: 'btn play big', href: `#/watch/episode/${playFirst.id}`, text: `▶ ${fp && !fp.done && fp.pos > 30 ? 'Resume' : 'Play'} E${playFirst.number}` }),
         adminMenu([
+          { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), season: num }) },
           { label: 'Search this season', post: `/library/show/${s.id}/season/${num}/search`, sub: 'Sonarr looks for the missing episodes, or a season pack.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
@@ -1443,6 +1635,135 @@ async function renderSeason(id, n) {
     if (l < pick.scrollLeft || l + cur.offsetWidth > pick.scrollLeft + pick.clientWidth) pick.scrollLeft = l - (pick.clientWidth - cur.offsetWidth) / 2;
   }
   if (keep) window.scrollTo(0, keep.y);
+}
+
+/* ================= Find releases (admin): search indexers by hand, grab one ================= */
+
+/** Every season Sonarr knows, with how many episodes are on disk (admins get this from the server). */
+const showSeasons = (s) => ((s.admin && s.admin.seasons && s.admin.seasons.length) ? s.admin.seasons : s.seasons.map((n) => ({ number: n, have: 0, want: 0 })));
+const ageText = (hours) => { if (hours < 1) return 'just now'; if (hours < 48) return `${Math.round(hours)} h old`; const d = Math.round(hours / 24); return d < 60 ? `${d} days old` : d < 730 ? `${Math.round(d / 30)} months old` : `${Math.round(d / 365)} years old`; };
+const QUALITY_BANDS = [['all', 'Any quality'], ['2160', '4K'], ['1080', '1080p'], ['720', '720p'], ['sd', 'SD']];
+const SIZE_BANDS = [['0', 'Any size'], ['2', 'Under 2 GB'], ['5', 'Under 5 GB'], ['10', 'Under 10 GB'], ['20', 'Under 20 GB'], ['50', 'Under 50 GB']];
+
+function releasePanel(o) {
+  const season = o.kind === 'season';
+  let cur = season ? (o.season || (o.seasons.find((x) => x.want > x.have) || o.seasons[0] || {}).number) : null;
+  let job = null;
+  let poll = null;
+  const head = h('h2', { text: o.title });
+  const sub = h('p', { class: 'muted', style: 'margin-top:4px' });
+  const status = h('div', { class: 'rel-status', role: 'status' });
+  const list = h('div', { class: 'rel-list' });
+  const packs = h('input', { type: 'checkbox', checked: season });
+  const hideBad = h('input', { type: 'checkbox' });
+  const quality = h('select', { class: 'input', 'aria-label': 'Quality' }, QUALITY_BANDS.map(([v, t]) => h('option', { value: v, text: t })));
+  const size = h('select', { class: 'input', 'aria-label': 'Size' }, SIZE_BANDS.map(([v, t]) => h('option', { value: v, text: t })));
+  const again = h('button', { class: 'btn small', type: 'button', text: 'Search again', hidden: true, onclick: () => search(true) });
+  const picker = season && o.seasons.length ? h('select', { class: 'input', 'aria-label': 'Season', onchange: (e) => { cur = Number(e.target.value); search(false); } },
+    o.seasons.map((x) => h('option', { value: x.number, selected: x.number === cur, text: `Season ${x.number}${x.want ? ` · ${x.have} of ${x.want} on disk` : ''}` }))) : null;
+  const close = () => { clearInterval(poll); dlg.close(); };
+  const dlg = h('dialog', { class: 'sheet rel', 'aria-label': `Find releases for ${o.title}` },
+    h('div', { class: 'sheet-head' },
+      h('div', { class: 'grow' }, h('p', { class: 'lbl', text: `// Find releases · ${o.app}` }), head, sub),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })),
+    h('div', { class: 'toolbar rel-tools' }, picker, quality, size,
+      season ? h('label', { class: 'mini-switch' }, packs, h('span', { text: 'Season packs first' })) : null,
+      h('label', { class: 'mini-switch' }, hideBad, h('span', { text: 'Hide rejected' })), again),
+    status, list);
+  dlg.addEventListener('close', () => { clearInterval(poll); dlg.remove(); });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  for (const el of [packs, hideBad, quality, size]) el.addEventListener('change', paint);
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  search(false);
+
+  async function search(fresh) {
+    clearInterval(poll);
+    sub.textContent = season ? `Season ${cur}` : 'Movie';
+    again.hidden = true;
+    clear(list);
+    let d;
+    try { d = await api('/releases/search', { method: 'POST', body: { kind: o.kind, id: o.id, season: cur, fresh } }); } catch (err) { return failed(err.message); }
+    show(d);
+    if (d.status === 'searching') {
+      poll = setInterval(async () => {
+        try { show(await api(`/releases/job/${d.job}`)); } catch (err) { clearInterval(poll); failed(err.message); }
+      }, 1500);
+    }
+  }
+  function failed(text) {
+    clear(status, h('p', { class: 'err-line', text }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => search(true) }));
+  }
+  function show(d) {
+    job = d;
+    if (d.status === 'searching') {
+      const pct = Math.min(95, Math.round((d.elapsed / d.timeout) * 100));
+      clear(status, h('p', null, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` Asking your indexers through ${d.app}… ${d.elapsed} s`),
+        h('p', { class: 'hint', text: 'This usually takes 10 to 90 seconds. You can leave it open.' }), h('div', { style: 'margin-top:8px' }, bar(pct)));
+      return;
+    }
+    clearInterval(poll);
+    if (d.status === 'failed') return failed(d.error);
+    again.hidden = false;
+    paint();
+  }
+  function paint() {
+    if (!job || job.status !== 'done') return;
+    const all = job.releases;
+    const q = quality.value;
+    const maxGb = Number(size.value);
+    let rows = all.filter((r) => (q === 'all' ? true : q === 'sd' ? r.resolution > 0 && r.resolution < 720 : r.resolution === Number(q)))
+      .filter((r) => !maxGb || r.size <= maxGb * 1e9)
+      .filter((r) => !(hideBad.checked && r.rejected));
+    if (season && packs.checked) rows = [...rows.filter((r) => r.fullSeason), ...rows.filter((r) => !r.fullSeason)];
+    const nPacks = all.filter((r) => r.fullSeason).length;
+    const when = job.finished && Date.now() - job.finished > 30000 ? ` · from ${ago(job.finished)}` : '';
+    clear(status, h('p', { class: 'muted', text: `${plural(all.length, 'release')}${season ? ` · ${plural(nPacks, 'season pack')}` : ''} · showing ${rows.length}${when}` }));
+    if (!all.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Nothing found' }), `Your indexers have nothing for this ${season ? 'season' : 'movie'} right now. Try again later, or check your indexers in ${job.app}.`));
+    if (!rows.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Nothing matches those filters' }), 'Pick Any quality and Any size to see everything.'));
+    clear(list, rows.map(releaseRow));
+  }
+  function releaseRow(r) {
+    const go = h('button', { class: `btn small ${r.rejected ? 'warn' : 'primary'}`, type: 'button', text: r.grabbed ? 'Grabbed' : 'Grab', disabled: !!r.grabbed });
+    const confirmBox = h('div', { class: 'rel-confirm', hidden: true });
+    go.addEventListener('click', () => {
+      clear(confirmBox,
+        h('span', { text: r.rejected ? `${job.app} turned this one down. Grab it anyway?` : `Send this to your download client?` }),
+        h('button', { class: `btn small ${r.rejected ? 'warn' : 'primary'}`, type: 'button', text: r.rejected ? 'Grab anyway' : 'Yes, grab it', onclick: async (e) => {
+          const b = e.currentTarget;
+          busy(b, true, 'Grabbing…');
+          try {
+            const out = await api('/releases/grab', { method: 'POST', body: { job: job.job, guid: r.guid, indexerId: r.indexerId } });
+            r.grabbed = true;
+            toast(out.message, 'It shows in Downloads in a moment.');
+            clear(confirmBox, h('span', { class: 'ok-line', text: 'Grabbed. ' }), h('a', { href: '#/downloads', text: 'Open Downloads →', onclick: close }));
+            go.textContent = 'Grabbed';
+            go.disabled = true;
+            go.hidden = false;
+          } catch (err) { clear(confirmBox, h('span', { class: 'err-line', text: err.message })); }
+        } }),
+        h('button', { class: 'btn small ghost', type: 'button', text: 'Cancel', onclick: () => { confirmBox.hidden = true; go.hidden = false; } }));
+      confirmBox.hidden = false;
+      go.hidden = true;
+    });
+    const seeds = r.protocol === 'torrent' && r.seeders != null ? `${r.seeders} seeders` : null;
+    return h('div', { class: `rel-row${r.rejected ? ' bad' : ''}` },
+      h('div', { class: 'grow' },
+        h('div', { class: 'rel-title', text: r.title }),
+        h('div', { class: 'chips' },
+          r.fullSeason ? h('span', { class: 'chip up', text: 'Season pack' }) : null,
+          r.quality ? h('span', { class: 'chip', text: r.quality }) : null,
+          h('span', { class: 'chip', text: fmtBytes(r.size) }),
+          h('span', { class: 'chip', text: ageText(r.ageHours) }),
+          h('span', { class: 'chip', style: `color:${r.protocol === 'torrent' ? 'var(--green)' : 'var(--amber)'}`, text: r.protocol === 'torrent' ? 'Torrent' : 'Usenet' }),
+          seeds ? h('span', { class: `chip${r.seeders < 5 ? ' no' : ''}`, text: seeds }) : null,
+          r.indexer ? h('span', { class: 'chip', text: r.indexer }) : null,
+          !r.fullSeason && r.episodes.length ? h('span', { class: 'chip', text: r.episodes.length === 1 ? `E${r.episodes[0]}` : `E${r.episodes[0]}–E${r.episodes.at(-1)}` }) : null),
+        r.rejected ? h('p', { class: 'rel-why', text: r.rejections.join(' · ') }) : null,
+        confirmBox),
+      go);
+  }
 }
 
 /* ================= Video player ================= */
@@ -2006,6 +2327,62 @@ async function settingsConvert(box) {
 
 /* ================= Settings → TVs ================= */
 
+/* ================= Scan to link: the page a phone opens from the TV's QR code ================= */
+
+function renderLink(q) {
+  document.title = 'Link a TV · SignalBox';
+  const admin = S.me.role === 'admin';
+  const code = (q.get('code') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+  const main = shell('/tvs');
+  const box = h('section', { class: 'card linkcard' });
+  add(main, box);
+  if (code.length === 6) find(code); else manual();
+
+  /** The box for typing the code, for people who didn't scan (or whose code ran out). */
+  function manual(problem) {
+    const input = h('input', { class: 'input code-input', id: 'link-code', placeholder: 'ABC-123', maxlength: 8, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, 'aria-label': 'Code shown on the TV' });
+    const out = h('div');
+    if (problem) msg(out, problem);
+    clear(box, h('p', { class: 'lbl', text: '// Link a TV' }), h('h1', { text: 'Type the code on the TV' }),
+      h('p', { class: 'muted', text: 'Open SignalBox on the TV. It shows a QR code and a 6-letter code. Scan the QR code with your phone\'s camera, or type the code here.' }),
+      h('form', { class: 'stack', style: 'margin-top:16px', onsubmit: (e) => {
+        e.preventDefault();
+        const c = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (c.length !== 6) return msg(out, 'The code has 6 letters and numbers, like ABC-123.');
+        history.replaceState(null, '', `/link?code=${c.slice(0, 3)}-${c.slice(3)}`);
+        find(c);
+      } }, input, out, h('button', { class: 'btn primary big', type: 'submit', text: 'Find my TV' })));
+    if (matchMedia('(min-width: 641px)').matches) input.focus();
+  }
+
+  async function find(c) {
+    clear(box, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Finding your TV…'));
+    let d;
+    try { d = await api(`/tvs/pending?code=${encodeURIComponent(c)}`); } catch (err) { return manual(`${err.message}`); }
+    const t = d.tv;
+    const shared = h('input', { type: 'checkbox' });
+    const out = h('div');
+    const go = h('button', { class: 'btn play big', type: 'button', text: 'Link' });
+    go.addEventListener('click', async () => {
+      busy(go, true, 'Linking…');
+      try {
+        const r = await api('/tvs/link', { method: 'POST', body: { code: c, shared: admin && shared.checked } });
+        clear(box, h('div', { class: 'linked' }, h('span', { class: 'ok-big', 'aria-hidden': 'true', text: '✓' }),
+          h('h1', { text: 'Linked' }), h('p', { class: 'muted', text: `${r.tv.name} is ready in a few seconds. You can put your phone down.` }),
+          h('a', { class: 'btn', href: '/#/', text: 'Open SignalBox' })));
+      } catch (err) { msg(out, err.message); busy(go, false, 'Link'); }
+    });
+    clear(box, h('p', { class: 'lbl', text: `// Code ${t.code}` }),
+      h('h1', { class: 'link-tv' }, t.name, t.model ? h('span', { class: 'model', text: ` (${t.model})` }) : null),
+      h('p', { class: 'link-ask', text: 'wants to link to SignalBox' }),
+      h('p', { class: 'muted', text: admin ? `It will use your profile, ${S.me.displayName}, unless you make it a shared TV.` : `It will use your profile, ${S.me.displayName}: your list, and where you left off.` }),
+      admin ? h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Shared TV' }),
+        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Everyone picks their own profile on it, like a family TV.' })), shared) : null,
+      out, go,
+      h('p', { class: 'hint', style: 'margin-top:14px', text: 'Not your TV, or not the name you expected? Don\'t link it; close this page.' }));
+  }
+}
+
 async function settingsTvs(body, q = new URLSearchParams()) {
   const admin = S.me.role === 'admin';
   const out = h('div');
@@ -2034,7 +2411,7 @@ async function settingsTvs(body, q = new URLSearchParams()) {
   });
   clear(body,
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Link a TV' })),
-      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Open SignalBox on the TV. It shows a 6-letter code; type it here. Codes last 10 minutes.' }), form),
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Open SignalBox on the TV. It shows a 6-letter code; type it here, or scan the TV\'s QR code with your phone. Codes last 10 minutes.' }), form),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: admin ? 'All TVs' : 'Your TVs' })), listBox));
   async function load() {
     let d;

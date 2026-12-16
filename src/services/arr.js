@@ -132,8 +132,8 @@ export async function existing(kind, extId) {
   return hit ? { libraryId: hit.id, title: hit.title } : null;
 }
 
-/** Adds a requested title and starts searching for it. Returns its library id. */
-export async function add(kind, extId, settings) {
+/** Adds a requested title and starts searching for it (unless `search` is false: an admin waiting for season packs). Returns its library id. */
+export async function add(kind, extId, settings, { search = true } = {}) {
   if (!isInt(extId)) throw new UpstreamError('Bad id', 400);
   const { call } = client(kind);
   const { profile, folder } = await pick(kind, settings);
@@ -147,7 +147,7 @@ export async function add(kind, extId, settings) {
       method: 'POST',
       body: {
         ...s, qualityProfileId: profile.id, rootFolderPath: folder.path, monitored: true, seasonFolder: true,
-        addOptions: { monitor, searchForMissingEpisodes: true, searchForCutoffUnmetEpisodes: false },
+        addOptions: { monitor, searchForMissingEpisodes: !!search, searchForCutoffUnmetEpisodes: false },
       },
     });
     return { libraryId: added.id, title: added.title };
@@ -160,7 +160,7 @@ export async function add(kind, extId, settings) {
     method: 'POST',
     body: {
       ...m, qualityProfileId: profile.id, rootFolderPath: folder.path, monitored: true, minimumAvailability: 'released',
-      addOptions: { searchForMovie: true, monitor: 'movieOnly' },
+      addOptions: { searchForMovie: !!search, monitor: 'movieOnly' },
     },
   });
   return { libraryId: added.id, title: added.title };

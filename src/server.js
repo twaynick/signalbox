@@ -20,6 +20,8 @@ import { createReadStream } from 'node:fs';
 import * as transcode from './transcode.js';
 import * as tv from './tv.js';
 import * as logos from './logos.js';
+import * as releases from './releases.js';
+import { qrPng } from './qr.js';
 import { isInt, redact, UpstreamError } from './util.js';
 
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -72,6 +74,14 @@ const clientIp = (req) => {
   if (TRUST_PROXY && req.headers['x-forwarded-for']) return String(req.headers['x-forwarded-for']).split(',').pop().trim();
   return req.socket.remoteAddress || '';
 };
+/** The address phones should open: SB_PUBLIC_URL if set, else the address the TV itself used to reach SignalBox. */
+function publicBase(req) {
+  const env = String(process.env.SB_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (/^https?:\/\/[^/?#\s]+$/i.test(env)) return env;
+  const host = String(req.headers.host || '').trim();
+  const ok = /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[[0-9a-f:.]+\](:\d{1,5})?$/i.test(host);
+  return `${isHttps(req) ? 'https' : 'http'}://${ok ? host : 'localhost'}`;
+}
 const isHttps = (req) => !!req.socket.encrypted || (TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
 
 /** Runs one card's loader; a broken service shows as an error on its card only. */
@@ -133,6 +143,7 @@ const routes = [
   // Downloads (admin)
   ['GET', /^\/api\/downloads$/, ADMIN, () => downloads.all()],
   ['POST', /^\/api\/downloads\/(pause|resume)$/, ADMIN, (m) => downloads.pauseAll(m[1] === 'pause')],
+  ['POST', /^\/api\/downloads\/limit$/, ADMIN, (_m, b) => downloads.setLimit(b.pct)],
 
   // Settings → Services
   ['GET', /^\/api\/settings\/services$/, ADMIN, () => ({ services: catalog.listForAdmin() })],
@@ -171,6 +182,10 @@ const routes = [
   ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, (m, _b, _q, u) => library.show(u, m[1])],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
   ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
+  // Manual release search (admin): start a search, check on it, grab one
+  ['POST', /^\/api\/releases\/search$/, ADMIN, (_m, b) => releases.start(b)],
+  ['GET', /^\/api\/releases\/job\/([\w-]{1,20})$/, ADMIN, (m) => releases.get(m[1])],
+  ['POST', /^\/api\/releases\/grab$/, ADMIN, (_m, b) => releases.grab(b)],
   ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
   ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
     const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);
@@ -225,6 +240,7 @@ const routes = [
 
   // TVs linked to SignalBox
   ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => tv.devices(u)],
+  ['GET', /^\/api\/tvs\/pending$/, ANY, (_m, _b, q) => tv.waiting(q.get('code'))],
   ['POST', /^\/api\/tvs\/link$/, ANY, (_m, b, _q, u) => tv.link(u, b)],
   ['POST', /^\/api\/tvs\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => tv.remove(u, id(m))],
 ];
@@ -323,6 +339,16 @@ async function api(req, res, url) {
   // A TV asking for a code, then checking whether someone has typed it in yet
   if (p === '/api/tv/pair/start' && req.method === 'POST') return send(res, 200, tv.startPair(tv.tvBody(await readJson(req))));
   if (p === '/api/tv/pair/poll' && req.method === 'POST') return send(res, 200, tv.pollPair(tv.tvBody(await readJson(req))));
+  // The TV's pairing screen shows this QR code: scanning it opens /link?code=… on a phone.
+  // Only the TV that asked for the code can get it (its pairId and poll secret).
+  if (p === '/api/tv/pair/qr.png' && req.method === 'GET') {
+    const code = tv.codeFor(url.searchParams.get('pairId'), url.searchParams.get('poll'));
+    if (!code) return send(res, 404, { error: 'That code has expired' });
+    const size = Math.max(2, Math.min(16, Number(url.searchParams.get('scale')) || 8));
+    const img = qrPng(`${publicBase(req)}/link?code=${code}`, { scale: size });
+    res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': String(img.length), 'Cache-Control': 'no-store' }));
+    return res.end(img);
+  }
 
   // A linked TV
   if (p.startsWith('/api/tv/') && req.headers.authorization) {
