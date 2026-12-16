@@ -10,6 +10,18 @@ sub init()
   di = CreateObject("roDeviceInfo")
   m.global.deviceName = di.GetFriendlyName()
   m.global.caps = deviceCaps(di)
+  ' Dark pop-ups and keyboards everywhere, in the app's colors
+  pal = CreateObject("roSGNode", "RSGPalette")
+  if pal <> invalid then
+    pal.colors = {
+      DialogBackgroundColor: "0x111318FF", DialogItemColor: "0xC8D6E5FF", DialogTextColor: "0xE6EDF5FF",
+      DialogFocusColor: "0x00E5FFFF", DialogFocusItemColor: "0x0A0C10FF", DialogSecondaryTextColor: "0x8798ADFF",
+      DialogSecondaryItemColor: "0x1F2733FF", DialogInputFieldColor: "0x161A21FF", DialogKeyboardColor: "0x161A21FF", DialogFootprintColor: "0x1F2733FF",
+      KeyboardColor: "0x161A21FF", InputFieldColor: "0x161A21FF", FocusColor: "0x00E5FFFF", FocusItemColor: "0x0A0C10FF",
+      PrimaryTextColor: "0xE6EDF5FF", SecondaryTextColor: "0x8798ADFF"
+    }
+    m.top.palette = pal
+  end if
   m.stack = []
   m.screens = m.top.FindNode("screens")
   m.toast = m.top.FindNode("toast")

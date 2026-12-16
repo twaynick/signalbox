@@ -13,45 +13,69 @@ sub init()
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
 
-  ' The rail: Home, Search, My list, Library, (Who's watching), Settings
-  m.railDefs = [{ id: "home", icon: "nav_home" }, { id: "search", icon: "nav_search" }, { id: "list", icon: "nav_list" }, { id: "library", icon: "nav_movies" }]
-  if m.global.shared then m.railDefs.Push({ id: "profiles", icon: "nav_profile" })
-  m.railDefs.Push({ id: "settings", icon: "nav_gear" })
+  ' The menu: Home, Search, My list, Library, (Who's watching), Settings
+  m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "My list" }, { id: "library", icon: "nav_movies", name: "Library" }]
+  if m.global.shared then m.railDefs.Push({ id: "profiles", icon: "nav_profile", name: "Who's watching" })
+  m.railDefs.Push({ id: "settings", icon: "nav_gear", name: "Settings" })
+  m.rail = m.top.FindNode("rail")
   items = m.top.FindNode("railItems")
   m.railNodes = []
   for i = 0 to m.railDefs.Count() - 1
     g = items.CreateChild("Group")
-    g.translation = [0, i * 104]
+    g.translation = [0, i * 100]
     hi = g.CreateChild("Poster")
-    hi.uri = "pkg:/images/box.9.png"
-    hi.width = 80
+    hi.uri = "pkg:/images/btn_focus.9.png"
+    hi.width = 88
     hi.height = 80
-    hi.blendColor = "0x00E5FF22"
     hi.visible = false
     ic = g.CreateChild("Poster")
     ic.uri = "pkg:/images/" + m.railDefs[i].icon + ".png"
-    ic.width = 48
-    ic.height = 48
-    ic.translation = [16, 16]
-    ic.blendColor = t.muted
-    m.railNodes.Push({ hi: hi, icon: ic })
+    ic.width = 44
+    ic.height = 44
+    ic.translation = [22, 18]
+    lb = g.CreateChild("Label")
+    lb.font = fnt("mono", 28)
+    lb.text = UCase(m.railDefs[i].name)
+    lb.translation = [96, 0]
+    lb.height = 80
+    lb.vertAlign = "center"
+    lb.visible = false
+    m.railNodes.Push({ hi: hi, icon: ic, label: lb })
   end for
   m.railIndex = 0
-  m.inRail = false
   paintRail()
   who = m.global.profileName
   if who = invalid then who = ""
   m.top.FindNode("who").text = UCase(Left(who, 8))
 end sub
 
-sub onTakeFocus()
-  if m.inRail then
-    m.top.SetFocus(true)
-  else if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
+' Whether the menu has the focus. Always asked of the real focus, never remembered separately,
+' so the menu and the rows can't both think they're in charge.
+function inRail() as boolean
+  return m.rail.HasFocus()
+end function
+
+sub openMenu()
+  m.rail.SetFocus(true)
+  paintRail()
+end sub
+
+' The rows, or, while they're still loading, the screen itself (the menu only opens when asked)
+sub closeMenu()
+  if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
     m.rows.SetFocus(true)
   else
-    ' Nothing to show yet: hold the focus here until the rows arrive
     m.top.SetFocus(true)
+  end if
+  paintRail()
+end sub
+
+sub onTakeFocus()
+  if m.menuWanted = true then
+    openMenu()
+  else
+    ' Back from another screen: the rows (or the menu while they're still loading)
+    closeMenu()
   end if
   if m.loaded <> true then
     m.loaded = true
@@ -87,6 +111,10 @@ sub handleApi(id as string, r as object)
     return
   end if
   d = r.data
+  ' Nothing changed since the last look: leave the rows (and the focus) exactly as they are
+  sig = FormatJson(d)
+  if sig = m.lastSig then return
+  m.lastSig = sig
   root = CreateObject("roSGNode", "ContentNode")
   m.rowKinds = []
   if d.continue.Count() > 0 then
@@ -95,28 +123,38 @@ sub handleApi(id as string, r as object)
     for each x in d.continue
       sub_ = x.detail
       if x.up = true then sub_ = "Up next · " + x.detail
-      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "play", playKind: x.kind, sid: x.id.ToStr(), pct: x.pct, fanart: orEmpty(x.fanart), text: "" })
+      kick = "CONTINUE WATCHING"
+      if x.up = true then kick = "UP NEXT"
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "play", playKind: x.kind, sid: x.id.ToStr(), pct: x.pct, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
     end for
   end if
   if d.myList.Count() > 0 then
     row = root.CreateChild("ContentNode")
     row.title = "MY LIST"
     for each x in d.myList
-      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: x.why })
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: x.why, kicker: "ON YOUR LIST" })
     end for
   end if
   addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
   addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
   ' Keep the focus where it was when only the numbers changed
+  wasMenu = inRail()
   focus = m.rows.rowItemFocused
   m.rows.content = root
   if focus <> invalid and focus.Count() = 2 and focus[0] < root.GetChildCount() then m.rows.jumpToRowItem = focus
   empty = m.top.FindNode("empty")
   if root.GetChildCount() = 0 then
     empty.text = "Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back."
+    if m.top.visible and not wasMenu then m.top.SetFocus(true)
   else
     empty.text = ""
-    if not m.inRail and m.top.visible and not m.rows.IsInFocusChain() then m.rows.SetFocus(true)
+    if m.top.visible then
+      if wasMenu then
+        openMenu()
+      else if not m.rows.IsInFocusChain() then
+        m.rows.SetFocus(true)
+      end if
+    end if
   end if
 end sub
 
@@ -127,7 +165,9 @@ sub addRow(root as object, title as string, list as object, kind as string)
   for each x in list
     y = ""
     if x.year <> invalid then y = x.year.ToStr()
-    item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: y, kind: kind, sid: x.id.ToStr(), pct: 0, fanart: orEmpty(x.fanart), text: orEmpty(x.overview) })
+    kick = "MOVIE"
+    if kind = "show" then kick = "SHOW"
+    item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: y, kind: kind, sid: x.id.ToStr(), pct: 0, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
   end for
 end sub
 
@@ -142,8 +182,7 @@ end function
 sub onItemFocused()
   x = focusedItem()
   if x = invalid then return
-  row = m.rows.content.GetChild(m.rows.rowItemFocused[0])
-  m.top.FindNode("heroKicker").text = row.title
+  m.top.FindNode("heroKicker").text = orEmpty(x.kicker)
   m.top.FindNode("heroTitle").text = x.title
   m.top.FindNode("heroMeta").text = x.ShortDescriptionLine1
   m.top.FindNode("heroText").text = x.text
@@ -169,52 +208,65 @@ end sub
 
 sub paintRail()
   t = theme()
+  open = inRail()
+  if open then
+    m.top.FindNode("railBg").width = 420
+    m.top.FindNode("railEdge").translation = [420, 0]
+  else
+    m.top.FindNode("railBg").width = 128
+    m.top.FindNode("railEdge").translation = [128, 0]
+  end if
   for i = 0 to m.railNodes.Count() - 1
-    on = m.inRail and i = m.railIndex
-    m.railNodes[i].hi.visible = on
+    n = m.railNodes[i]
+    on = open and i = m.railIndex
+    n.hi.visible = on
+    if open then n.hi.width = 380 else n.hi.width = 88
+    n.label.visible = open
     if on then
-      m.railNodes[i].icon.blendColor = t.cyan
+      n.icon.blendColor = t.bg
+      n.label.color = t.bg
     else if i = 0 then
-      m.railNodes[i].icon.blendColor = t.bright
+      n.icon.blendColor = t.bright
+      n.label.color = t.bright
     else
-      m.railNodes[i].icon.blendColor = t.muted
+      n.icon.blendColor = t.muted
+      n.label.color = t.muted
     end if
   end for
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
-  if not m.inRail and not m.rows.IsInFocusChain() then
-    ' Rows haven't arrived yet: the rail is the only thing to use
-    if key = "left" or key = "up" or key = "down" then
-      m.inRail = true
-      paintRail()
+  if inRail() then
+    ' In the menu, every key belongs to the menu
+    if key = "up" then
+      if m.railIndex > 0 then m.railIndex = m.railIndex - 1
+    else if key = "down" then
+      if m.railIndex < m.railNodes.Count() - 1 then m.railIndex = m.railIndex + 1
+    else if key = "right" or key = "options" then
+      closeMenu()
       return true
-    end if
-    return false
-  end if
-  if m.inRail then
-    if key = "up" and m.railIndex > 0 then
-      m.railIndex = m.railIndex - 1
-    else if key = "down" and m.railIndex < m.railNodes.Count() - 1 then
-      m.railIndex = m.railIndex + 1
-    else if key = "right" and m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
-      m.inRail = false
-      m.rows.SetFocus(true)
     else if key = "OK" then
       openRail(m.railDefs[m.railIndex].id)
+      return true
+    else if key = "back" then
+      if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
+        closeMenu()
+        return true
+      end if
+      return false ' let Back leave the app from an empty Home
     else
-      return key <> "back"
+      return true
     end if
     paintRail()
     return true
   end if
-  ' Left from the first poster (or the * button) opens the rail
-  if key = "left" or key = "options" then
-    m.inRail = true
+  ' Left from the first poster in a row, or the * button, opens the menu
+  ' (and while the rows are still loading, any arrow does)
+  rowsUp = m.rows.IsInFocusChain()
+  if key = "left" or key = "options" or (not rowsUp and (key = "up" or key = "down" or key = "right")) then
     m.railIndex = 0
-    m.top.SetFocus(true)
-    paintRail()
+    openMenu()
     return true
   end if
   return false
@@ -222,9 +274,12 @@ end function
 
 sub openRail(id as string)
   if id = "home" then
-    m.inRail = false
-    if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then m.rows.SetFocus(true)
-  else if id = "search" then
+    closeMenu()
+    return
+  end if
+  ' Come back to the rows, not the menu, after the other screen
+  m.menuWanted = false
+  if id = "search" then
     go("SearchScreen", {})
   else if id = "list" then
     go("MyListScreen", {})

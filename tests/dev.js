@@ -13,7 +13,7 @@ process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-dev-'));
 const port = Number(process.env.PORT) || 0;
 
 const media = hasFfmpeg() ? makeMediaRoot() : null;
-const mocks = await startMocks({ media });
+const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 const store = await import('../src/store.js');
 const auth = await import('../src/auth.js');

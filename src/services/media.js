@@ -63,7 +63,7 @@ async function plexSessions() {
       const tc = m.TranscodeSession;
       const transcoding = !!(tc && (tc.videoDecision === 'transcode' || tc.audioDecision === 'transcode'));
       return {
-        id: `plex-${m.sessionKey || m.ratingKey}`, server: 'plex',
+        id: `plex-${m.sessionKey || m.ratingKey}`, server: 'plex', kind: m.type === 'episode' ? 'show' : 'movie', year: m.type === 'movie' ? num(m.year) || null : null,
         title: m.type === 'episode' ? m.grandparentTitle : m.title,
         detail: m.type === 'episode' ? `${ep(m.parentIndex, m.index)}${m.title ? ` · ${m.title}` : ''}` : String(m.year || ''),
         user: (m.User && m.User.title) || '', device: (m.Player && (m.Player.title || m.Player.product)) || '',
@@ -83,7 +83,7 @@ async function jfSessions() {
     const ps = s.PlayState || {};
     const video = (it.MediaStreams || []).find((x) => x.Type === 'Video');
     return {
-      id: `jf-${s.Id}`, server: 'jellyfin',
+      id: `jf-${s.Id}`, server: 'jellyfin', kind: it.Type === 'Episode' ? 'show' : 'movie', year: it.Type === 'Movie' ? num(it.ProductionYear) || null : null,
       title: it.Type === 'Episode' ? it.SeriesName : it.Name,
       detail: it.Type === 'Episode' ? `${ep(it.ParentIndexNumber, it.IndexNumber)} · ${it.Name}` : String(it.ProductionYear || ''),
       user: s.UserName || '', device: s.DeviceName || s.Client || '',
@@ -156,7 +156,7 @@ export const recentlyAdded = remember(60000, async () => {
     items: [...groups.values()].slice(0, 14).map((g) => {
       const seasons = [...g.seasons].sort((x, y) => x - y);
       return {
-        kind: g.kind, title: g.title, addedAt: g.addedAt, poster: g.poster,
+        kind: g.kind, title: g.title, year: g.year || null, addedAt: g.addedAt, poster: g.poster,
         detail: g.kind === 'movie' ? String(g.year || '') : seasons.length === 1 ? `Season ${seasons[0]}` : seasons.length ? `${seasons.length} seasons` : 'New episodes',
       };
     }),

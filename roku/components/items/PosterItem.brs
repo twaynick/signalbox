@@ -42,7 +42,13 @@ sub show()
 end sub
 
 sub onFocus()
+  ' Show the ring only on the focused tile of the list that has the focus
   on = m.top.focusPercent
-  if m.top.gridHasFocus = false and m.top.rowListHasFocus = false then on = 0
+  if m.top.gridHasFocus <> true and m.top.rowListHasFocus <> true and m.top.listHasFocus <> true then on = 0
   m.ring.opacity = on
+  if on > 0.5 then
+    m.title.color = "0xFFFFFFFF"
+  else
+    m.title.color = "0xE6EDF5FF"
+  end if
 end sub

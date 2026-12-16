@@ -1,0 +1,139 @@
+sub init()
+  m.top.FindNode("show").font = fnt("mono", 26)
+  m.top.FindNode("title").font = fnt("bold", 64)
+  m.top.FindNode("count").font = fnt("regular", 28)
+  m.top.FindNode("status").font = fnt("regular", 30)
+  m.list = m.top.FindNode("seasonList")
+  m.list.font = fnt("mono", 26)
+  m.list.focusedFont = fnt("mono", 26)
+  m.list.ObserveField("itemFocused", "onSeasonFocused")
+  m.list.ObserveField("itemSelected", "onSeasonSelected")
+  m.episodes = m.top.FindNode("episodes")
+  m.episodes.ObserveField("itemSelected", "onEpisode")
+  m.zone = "episodes"
+end sub
+
+sub onTakeFocus()
+  if m.data = invalid then
+    m.top.FindNode("status").text = "Loading…"
+    load()
+  end if
+  focusZone(m.zone)
+end sub
+sub onResumed()
+  load() ' what's watched changed
+end sub
+sub onLeaving()
+end sub
+
+sub load()
+  apiCall("show", "GET", "/api/tv/show/" + m.top.args.showId)
+end sub
+
+sub focusZone(z as string)
+  if z = "episodes" and m.episodes.content <> invalid and m.episodes.content.GetChildCount() > 0 then
+    m.zone = "episodes"
+    m.episodes.SetFocus(true)
+  else if m.list.content <> invalid and m.list.content.GetChildCount() > 0 then
+    m.zone = "seasons"
+    m.list.SetFocus(true)
+  else
+    m.top.SetFocus(true)
+  end if
+end sub
+
+sub handleApi(id as string, r as object)
+  if id <> "show" then return
+  status = m.top.FindNode("status")
+  if not r.ok then
+    status.text = errorText(r)
+    return
+  end if
+  status.text = ""
+  d = r.data
+  m.data = d
+  m.top.FindNode("show").text = UCase(d.title)
+  if d.fanart <> invalid then m.top.FindNode("backdrop").uri = mediaUrl(d.fanart)
+  root = CreateObject("roSGNode", "ContentNode")
+  pick = 0
+  for i = 0 to d.seasonInfo.Count() - 1
+    s = d.seasonInfo[i]
+    n = root.CreateChild("ContentNode")
+    n.title = "Season " + s.number.ToStr()
+    if s.number = m.top.args.season then pick = i
+  end for
+  m.list.content = root
+  m.list.jumpToItem = pick
+  showSeason(pick)
+  if m.top.visible then focusZone(m.zone)
+end sub
+
+' Fill the right side with one season's episodes, starting at the one that's up next
+sub showSeason(i as integer)
+  if m.data = invalid or i >= m.data.seasonInfo.Count() then return
+  s = m.data.seasonInfo[i]
+  m.season = s.number
+  m.top.FindNode("title").text = "Season " + s.number.ToStr()
+  count = s.episodes.ToStr() + " episode"
+  if s.episodes <> 1 then count = count + "s"
+  if s.watched > 0 then count = count + "  ·  " + s.watched.ToStr() + " watched"
+  m.top.FindNode("count").text = count
+  root = CreateObject("roSGNode", "ContentNode")
+  start = -1
+  k = 0
+  for each e in m.data.episodes
+    if e.season = s.number then
+      meta = []
+      if e.runtime <> invalid and e.runtime > 0 then meta.Push(e.runtime.ToStr() + " min")
+      if e.airDate <> invalid then meta.Push(dateText(e.airDate))
+      pct = 0
+      done = false
+      if e.progress <> invalid then
+        pct = e.progress.pct
+        done = e.progress.done = true
+      end if
+      if e.id = m.data.next then start = k
+      item(root, { title: e.title, ShortDescriptionLine1: meta.Join("  ·  "), HDPosterUrl: mediaUrl(e.still), number: e.number.ToStr(), eid: e.id.ToStr(), pct: pct, done: done, text: orEmpty(e.overview) })
+      k = k + 1
+    end if
+  end for
+  m.episodes.content = root
+  if start >= 0 then m.episodes.jumpToItem = start
+end sub
+
+' "2018-03-04T02:00:00Z" → "Mar 4, 2018"
+function dateText(iso as string) as string
+  d = CreateObject("roDateTime")
+  d.FromISO8601String(iso)
+  d.ToLocalTime()
+  months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  return months[d.GetMonth() - 1] + " " + d.GetDayOfMonth().ToStr() + ", " + d.GetYear().ToStr()
+end function
+
+sub onSeasonFocused()
+  if m.data = invalid then return
+  i = m.list.itemFocused
+  if m.data.seasonInfo[i] <> invalid and m.data.seasonInfo[i].number <> m.season then showSeason(i)
+end sub
+
+sub onSeasonSelected()
+  focusZone("episodes")
+end sub
+
+sub onEpisode()
+  e = m.episodes.content.GetChild(m.episodes.itemSelected)
+  go("PlayerScreen", { kind: "episode", id: e.eid, from: -1 })
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+  if not press then return false
+  if key = "left" and m.zone = "episodes" then
+    focusZone("seasons")
+    return true
+  end if
+  if key = "right" and m.zone = "seasons" then
+    focusZone("episodes")
+    return true
+  end if
+  return false
+end function

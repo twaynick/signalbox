@@ -4,7 +4,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { extname, sep } from 'node:path';
 import * as store from './store.js';
-import { client, poster } from './services/arr.js';
+import { client, poster, picture } from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { cached, isInt, num, UpstreamError } from './util.js';
 
@@ -12,11 +12,7 @@ const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
 export const clearCaches = () => caches.forEach((c) => c.clear());
 
-const fanart = (item) => {
-  const img = (item.images || []).find((i) => i.coverType === 'fanart');
-  const url = img && (img.remoteUrl || img.url);
-  return url && url.startsWith('https://image.tmdb.org/') ? url : (url && url.startsWith('https://artworks.thetvdb.com/') ? url : null);
-};
+const fanart = (item) => picture(item.images, 'fanart', 'w1280');
 const blurb = (s, n = 600) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /* ---------- Can a browser play this file as it is? ---------- */
@@ -87,6 +83,24 @@ const allMovies = remember(60000, async () => {
   }));
 });
 
+/** A movie from the cached list. If it's missing or has no file yet, ask Radarr again (at most every
+ *  few seconds): a download that just finished shows up as ready in My list before the cached list knows. */
+const lastFresh = new Map();
+async function findMovie(id) {
+  let m = (await allMovies()).find((x) => x.id === Number(id));
+  if ((!m || !m.file) && Date.now() - (lastFresh.get('movies') || 0) > 3000) {
+    lastFresh.set('movies', Date.now());
+    allMovies.clear();
+    m = (await allMovies()).find((x) => x.id === Number(id));
+  }
+  return m;
+}
+
+/** Who's in it, from Radarr's credits (TMDB): name, part and photo, top billing first. */
+const castOf = remember(10 * 60000, async (movieId) => ((await client('movie').call('/credit', { params: { movieId } })) || [])
+  .filter((c) => c.type === 'cast').sort((a, b) => num(a.order) - num(b.order)).slice(0, 15)
+  .map((c) => ({ name: c.personName || '', role: c.character || '', photo: picture(c.images, 'headshot', 'w185') })));
+
 /* ---------- Shows ---------- */
 
 const allShows = remember(60000, async () => {
@@ -98,6 +112,7 @@ const allShows = remember(60000, async () => {
       overview: blurb(s.overview), genres: (s.genres || []).slice(0, 3), poster: poster(s), fanart: fanart(s),
       episodesOnDisk: num(st.episodeFileCount), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
       seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
+      seasonPosters: Object.fromEntries((s.seasons || []).map((x) => [x.seasonNumber, picture(x.images, 'poster', 'w500')]).filter(([, u]) => u)),
       rating: s.certification || '',
     };
   });
@@ -105,11 +120,11 @@ const allShows = remember(60000, async () => {
 
 const episodesOf = remember(30000, async (seriesId) => {
   const { call } = client('show');
-  const [eps, files] = await Promise.all([call('/episode', { params: { seriesId } }), call('/episodefile', { params: { seriesId } })]);
+  const [eps, files] = await Promise.all([call('/episode', { params: { seriesId, includeImages: 'true' } }), call('/episodefile', { params: { seriesId } })]);
   const byId = new Map((files || []).map((f) => [f.id, f]));
   return (eps || []).map((e) => ({
     id: e.id, seriesId: e.seriesId, season: e.seasonNumber, number: e.episodeNumber, title: e.title || `Episode ${e.episodeNumber}`,
-    overview: blurb(e.overview, 400), airDate: e.airDateUtc || null, runtime: num(e.runtime),
+    overview: blurb(e.overview, 400), airDate: e.airDateUtc || null, runtime: num(e.runtime), still: picture(e.images, 'screenshot', 'w500'),
     hasFile: !!e.hasFile, file: e.hasFile ? byId.get(e.episodeFileId) || null : null,
   })).sort((a, b) => a.season - b.season || a.number - b.number);
 });
@@ -140,6 +155,25 @@ export async function shows(user, q) {
   return { configured: true, ...p, items: p.items.map((s) => ({ id: s.id, title: s.title, year: s.year, poster: s.poster, episodes: s.episodesOnDisk })) };
 }
 
+/* ---------- Links from other services' titles into the Library ---------- */
+
+const normTitle = (t) => String(t || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/^(the|a|an)\s+/, '').replace(/[^a-z0-9]+/g, '');
+
+/** "#/movie/12" or "#/show/3" for a title Plex or Jellyfin knows, if Radarr/Sonarr has it too; otherwise null. */
+export async function linkFor(kind, title, year) {
+  try {
+    const want = normTitle(title);
+    if (!want) return null;
+    const isMovie = kind === 'movie';
+    if (!svc(isMovie ? 'radarr' : 'sonarr')) return null;
+    const hits = (await (isMovie ? allMovies() : allShows())).filter((x) => normTitle(x.title) === want);
+    const pick = (year && hits.find((x) => x.year === year)) || (hits.length === 1 ? hits[0] : null);
+    return pick ? `#/${isMovie ? 'movie' : 'show'}/${pick.id}` : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Movies and shows together, for the Library's "All" view. */
 export async function everything(user, q) {
   const [ms, ss] = await Promise.all([
@@ -158,12 +192,12 @@ export async function everything(user, q) {
 
 export async function movie(user, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
-  const m = (await allMovies()).find((x) => x.id === Number(id));
+  const m = await findMovie(id);
   if (!m) throw new UpstreamError('That movie isn\'t in Radarr', 404);
   const prog = progressMap(user);
   return {
     id: m.id, title: m.title, year: m.year, runtime: m.runtime, overview: m.overview, genres: m.genres, poster: m.poster, fanart: m.fanart, rating: m.rating,
-    file: fileShape(m.file), progress: progressOf(prog, `movie:${m.id}`),
+    file: fileShape(m.file), progress: progressOf(prog, `movie:${m.id}`), cast: await castOf(m.id).catch(() => []),
   };
 }
 
@@ -174,7 +208,7 @@ export async function show(user, id) {
   const eps = await episodesOf(s.id);
   const prog = progressMap(user);
   const episodes = eps.filter((e) => e.season > 0 && e.hasFile).map((e) => ({
-    id: e.id, season: e.season, number: e.number, title: e.title, overview: e.overview, airDate: e.airDate, runtime: e.runtime,
+    id: e.id, season: e.season, number: e.number, title: e.title, overview: e.overview, airDate: e.airDate, runtime: e.runtime, still: e.still,
     file: fileShape(e.file), progress: progressOf(prog, `episode:${e.id}`),
   }));
   // Where to pick up: the episode in progress, else the first one not finished after the last one watched
@@ -186,6 +220,11 @@ export async function show(user, id) {
   return {
     id: s.id, title: s.title, year: s.year, network: s.network, overview: s.overview, genres: s.genres, poster: s.poster, fanart: s.fanart, rating: s.rating,
     seasons: [...new Set(episodes.map((e) => e.season))], episodes, next: next ? next.id : null,
+    // One entry per season with files: for the TV's row of seasons
+    seasonInfo: [...new Set(episodes.map((e) => e.season))].map((n) => {
+      const mine = episodes.filter((e) => e.season === n);
+      return { number: n, episodes: mine.length, watched: mine.filter((e) => e.progress && e.progress.done).length, poster: (s.seasonPosters && s.seasonPosters[n]) || s.poster };
+    }),
   };
 }
 
@@ -226,13 +265,17 @@ export async function fileFor(kind, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   let file;
   if (kind === 'movie') {
-    const m = (await allMovies()).find((x) => x.id === Number(id));
+    const m = await findMovie(id);
     file = m && m.file;
   } else {
     const e = await client('show').call(`/episode/${id}`).catch(() => null);
     file = e && e.hasFile ? (await episodesOf(e.seriesId)).find((x) => x.id === e.id)?.file : null;
+    if (e && e.hasFile && !file) {
+      episodesOf.clear(); // Sonarr just got it; the cached episode list doesn't know yet
+      file = (await episodesOf(e.seriesId)).find((x) => x.id === e.id)?.file;
+    }
   }
-  if (!file || !file.path) throw new UpstreamError('There\'s no file for that yet', 404);
+  if (!file || !file.path) throw new UpstreamError(`There's no file for that yet. If it just finished downloading, ${kind === 'movie' ? 'Radarr' : 'Sonarr'} may still be moving it into your library: try again in a minute.`, 404);
   if (!VIDEO_EXTS.has(extname(file.path).toLowerCase())) throw new UpstreamError('That isn\'t a video file', 400);
   const mapped = mapPath(file.path);
   const roots = await rootFolders(kind === 'movie' ? 'movie' : 'show').catch(() => []);

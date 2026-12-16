@@ -217,3 +217,16 @@ test('asking for a new code gives up the old one', { skip }, async () => {
   assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: b.pairId, poll: b.poll } })).data.status, 'waiting', 'only with its secret');
   assert.ok(c.code);
 });
+
+test('the TV pages get seasons, episode pictures, cast and an All view', { skip }, async () => {
+  const t = personal.token;
+  const show = (await tvGet('/api/tv/show/10', t)).data;
+  assert.deepEqual(show.seasonInfo.map((x) => [x.number, x.episodes]), [[4, 3]]);
+  assert.ok('still' in show.episodes[0]);
+  const movie = (await tvGet('/api/tv/movie/2', t)).data;
+  assert.ok(movie.cast.length > 3);
+  assert.equal(movie.cast[0].role, 'Captain Reyes');
+  const all = (await tvGet('/api/tv/library/all?limit=50', t)).data;
+  assert.deepEqual([...new Set(all.items.map((x) => x.kind))].sort(), ['movie', 'show']);
+  assert.equal(all.total, all.movies + all.shows);
+});

@@ -105,10 +105,17 @@ const routes = [
       const errors = [...((playing && playing.errors) || []), ...(playing && playing.error ? [playing.error] : [])];
       play = { configured: true, sessions: [...ours, ...theirs], errors };
     }
+    if (play && play.sessions) {
+      play = { ...play, sessions: await Promise.all(play.sessions.map(async (x) => (x.link !== undefined ? x : { ...x, link: await library.linkFor(x.kind, x.title, x.year) }))) };
+    }
     return { at: Date.now(), downloads: dl, playing: play, pending };
   }],
   ['GET', /^\/api\/health$/, ADMIN, () => services.health()],
-  ['GET', /^\/api\/recent$/, ANY, () => section(media.recentlyAdded)],
+  ['GET', /^\/api\/recent$/, ANY, async () => {
+    const d = await section(media.recentlyAdded);
+    if (!d.items) return d;
+    return { ...d, items: await Promise.all(d.items.map(async (x) => ({ ...x, link: await library.linkFor(x.kind, x.title, x.year) }))) };
+  }],
   ['GET', /^\/api\/calendar$/, ANY, () => section(() => arr.calendar(services.connected()))],
   ['GET', /^\/api\/books$/, ADMIN, () => section(media.books)],
 
@@ -242,7 +249,7 @@ const tvRoutes = [
       shows: shows.filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
     };
   }],
-  ['GET', /^\/api\/tv\/library\/(movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
+  ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],

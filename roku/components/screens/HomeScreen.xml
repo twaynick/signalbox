@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home: Continue watching, My list, and what's new -->
+<!-- Home: Continue watching, My list, and what's new, with the menu down the left side -->
 <component name="HomeScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />
@@ -12,23 +12,25 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
   <children>
-    <Poster id="backdrop" width="1920" height="1080" loadDisplayMode="scaleToZoom" opacity="0.6" />
-    <Poster uri="pkg:/images/fade.png" width="1920" height="1080" />
-    <Group id="rail" translation="[0,0]">
-      <Rectangle width="128" height="1080" color="0x0A0C10F0" />
-      <Rectangle width="2" height="1080" translation="[128,0]" color="0x1F2733FF" />
+    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
+    <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
+    <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
+    <Group id="hero" translation="[180,96]">
+      <Label id="heroKicker" color="0x00E5FFFF" />
+      <Label id="heroTitle" translation="[0,40]" width="1150" color="0xFFFFFFFF" />
+      <Label id="heroMeta" translation="[0,136]" width="1150" color="0xC8D6E5FF" />
+      <Label id="heroText" translation="[0,186]" width="980" wrap="true" maxLines="3" lineSpacing="6" color="0xC8D6E5FF" />
+    </Group>
+    <RowList id="rows" translation="[172,470]" itemComponentName="PosterItem" numRows="2" itemSize="[1748,486]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" itemSpacing="[0,24]" showRowLabel="[true]" rowLabelOffset="[[8,6]]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
+    <Label id="empty" translation="[180,560]" width="1400" wrap="true" color="0x8798ADFF" />
+    <!-- The menu: icons only; it opens out with names while you're in it -->
+    <Group id="rail">
+      <Rectangle id="railBg" width="128" height="1080" color="0x0A0C10F2" />
+      <Rectangle id="railEdge" width="2" height="1080" translation="[128,0]" color="0x1F2733FF" />
       <Poster uri="pkg:/images/mark_96.png" width="72" height="72" translation="[28,48]" />
-      <Group id="railItems" translation="[24,220]" />
+      <Group id="railItems" translation="[20,220]" />
       <Label id="who" width="128" horizAlign="center" translation="[0,1000]" color="0x8798ADFF" />
     </Group>
-    <Group id="hero" translation="[190,110]">
-      <Label id="heroKicker" color="0x00E5FFFF" />
-      <Label id="heroTitle" translation="[0,44]" width="1100" color="0xFFFFFFFF" />
-      <Label id="heroMeta" translation="[0,140]" width="1100" color="0x8798ADFF" />
-      <Label id="heroText" translation="[0,190]" width="980" wrap="true" maxLines="3" lineSpacing="6" color="0xC8D6E5FF" />
-    </Group>
-    <RowList id="rows" translation="[190,500]" itemComponentName="PosterItem" numRows="2" itemSize="[1730,470]" rowItemSize="[[220,420]]" rowItemSpacing="[[28,0]]" itemSpacing="[0,10]" showRowLabel="[true]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
-    <Label id="empty" translation="[190,560]" width="1400" wrap="true" color="0x8798ADFF" />
     <Timer id="refresh" duration="30" repeat="true" />
   </children>
 </component>

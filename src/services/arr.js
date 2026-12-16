@@ -31,11 +31,15 @@ export async function test(kind, conn) {
   return { version: s.version };
 }
 
-export const poster = (item) => {
-  const img = (item.images || []).find((i) => i.coverType === 'poster');
+/** TMDB serves every picture in several sizes; "original" posters can be 2000×3000, far more than a screen needs. */
+export const sized = (url, size) => (url && url.startsWith('https://image.tmdb.org/t/p/') ? url.replace(/\/t\/p\/[^/]+\//, `/t/p/${size}/`) : url);
+/** A picture from Radarr/Sonarr's list, if it comes from TMDB or TheTVDB (the hosts the pages may load). */
+export const picture = (images, type, size) => {
+  const img = (images || []).find((i) => i.coverType === type);
   const url = img && (img.remoteUrl || img.url);
-  return url && POSTER_HOSTS.some((h) => url.startsWith(h)) ? url : null;
+  return url && POSTER_HOSTS.some((h) => url.startsWith(h)) ? sized(url, size) : null;
 };
+export const poster = (item) => picture(item.images, 'poster', 'w500');
 const blurb = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 320);
 
 /* ---------- Search ---------- */
@@ -66,9 +70,34 @@ export async function search(term, type, connected) {
   if (type !== 'movie' && connected.sonarr) jobs.push(searchShows(term));
   if (type !== 'show' && connected.radarr) jobs.push(searchMovies(term));
   const parts = await Promise.allSettled(jobs);
-  const results = parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : []));
+  const results = rank(term, parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])));
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
   return { results, errors };
+}
+
+/** Best match first: the exact title, then titles that start with it, contain it, or have all its words.
+ *  Within a group, movies and shows keep Radarr's and Sonarr's own order, taking turns. */
+const words = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+export function rank(term, list) {
+  const t = words(term);
+  const tw = t.split(' ').filter(Boolean);
+  const score = (x) => {
+    const title = words(x.title);
+    const bare = title.replace(/^(the|a|an) /, '');
+    if (title === t || bare === t) return 5;
+    if (title.startsWith(t) || bare.startsWith(t)) return 4;
+    if (` ${title} `.includes(` ${t} `)) return 3;
+    const have = new Set(title.split(' '));
+    if (tw.every((w) => have.has(w))) return 2;
+    // Some of the words: more of them ranks higher (little words like "the" don't count)
+    const real = tw.filter((w) => !['a', 'an', 'the', 'of', 'and'].includes(w));
+    const hits = real.filter((w) => have.has(w)).length;
+    return real.length ? hits / real.length : 0;
+  };
+  const seen = { movie: 0, show: 0 };
+  return list.map((x) => ({ x, s: score(x), i: seen[x.type] = (seen[x.type] || 0) + 1 }))
+    .sort((a, b) => b.s - a.s || a.i - b.i || (b.x.libraryId ? 1 : 0) - (a.x.libraryId ? 1 : 0))
+    .map((r) => r.x);
 }
 
 /* ---------- Quality profiles and folders ---------- */
@@ -209,7 +238,7 @@ export const calendar = remember(10 * 60000, async (connected) => {
   if (connected.sonarr) {
     jobs.push(client('show').call('/calendar', { params: { ...params, includeSeries: 'true' } }).then((list) => {
       for (const e of list || []) {
-        items.push({ type: 'episode', at: e.airDateUtc, title: e.series ? e.series.title : e.title, detail: `S${e.seasonNumber} · E${e.episodeNumber}`, hasFile: !!e.hasFile });
+        items.push({ type: 'episode', at: e.airDateUtc, title: e.series ? e.series.title : e.title, detail: `S${e.seasonNumber} · E${e.episodeNumber}`, hasFile: !!e.hasFile, link: e.seriesId ? `#/show/${e.seriesId}` : null });
       }
     }));
   }
@@ -218,7 +247,7 @@ export const calendar = remember(10 * 60000, async (connected) => {
       for (const m of list || []) {
         const dates = [['Digital release', m.digitalRelease], ['Disc release', m.physicalRelease], ['In theaters', m.inCinemas]];
         const hit = dates.find(([, d]) => d && Date.parse(d) >= start.getTime() && Date.parse(d) < end.getTime());
-        if (hit) items.push({ type: 'movie', at: hit[1], title: m.title, detail: hit[0], hasFile: !!m.hasFile });
+        if (hit) items.push({ type: 'movie', at: hit[1], title: m.title, detail: hit[0], hasFile: !!m.hasFile, link: m.id ? `#/movie/${m.id}` : null });
       }
     }));
   }

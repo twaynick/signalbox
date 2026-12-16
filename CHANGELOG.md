@@ -1,5 +1,30 @@
 # Changelog
 
+## 0.5.0 · 2026-12-16
+The Roku app, reworked after a first look on a real TV, with Plex's layouts as the model.
+- **Posters load quickly.** TMDB pictures are fetched at a sensible size instead of the 2000×3000 originals, and the TV decodes them at tile size. Most posters had stayed blank before.
+- **The focus border isn't cut off** on Home, Library, Search and the new rows. Tiles now have room around the poster.
+- **Side menu:** it takes the focus properly, so up/down only moves in the menu and OK opens the menu item, never the poster behind it. It opens out with names while you're in it. Right or Back returns to the rows.
+- **Movie page:** big backdrop, title, details and file chips, Play/Resume and Start over buttons with a real play icon (the TV font had shown an empty box), progress, and a **Cast** row from Radarr.
+- **Show page:** the same layout, a Play/Resume button for the next episode, an **Episodes** button, and a **Seasons** row.
+- **Season page (new):** seasons down the left, that season's episodes on the right, each with a picture, length, air date, summary, and watched/progress marks. OK plays from where you left off.
+- **Library:** All / Movies / Shows tabs. Left and right switch tabs, down goes into the posters, and up from the top row comes back. Before, down jumped to the next tab.
+- **Search:** keyboard on the left, results on the right, in dark colors. The hint no longer sits on top of the keyboard.
+- **Home:** the line above the title says what it is (Continue watching, Up next, Movie, Show) instead of repeating the row name, and the backdrop shows behind it. Home no longer redraws, or moves the focus, every 30 seconds when nothing has changed.
+- **Dark pop-ups and keyboards** throughout.
+- **The player:** OK on an error retries.
+
+Also in this release:
+- **Search finds the right title first.** Results were shows first, then movies, in whatever order each app gave. Now the exact title comes first, then titles starting with it, then those with all its words, on the web and the TV.
+- **"Ready" means playable right away.** When a download had just finished, My list said Ready but the player could say there was no file for up to a minute, because SignalBox's copy of the library was older. Now it asks Radarr/Sonarr again before saying that. The message also says the file may still be moving into place, and the web player has a **Try again** button.
+
+## 0.4.5 · 2026-12-16
+Dashboard items open what they show.
+- **Recently added:** each poster opens that movie or show in the Library. Plex and Jellyfin titles are matched to Radarr and Sonarr by name and year.
+- **Now playing:** each stream, from SignalBox, Plex or Jellyfin, opens what's being watched.
+- **My list:** items open their page once Radarr or Sonarr has them, on the dashboard and on the My list page. Items that aren't in the library yet open My list.
+- **Coming up:** each entry opens the movie or show. Download rows open Downloads.
+
 ## 0.4.4 · 2026-12-16
 - **Linking a Roku works on real TVs.** A real Roku lowercases the key names in the data the app sends (`pairId` arrives as `pairid`), so the server never recognized the TV checking in. The TV threw its code away every few seconds and asked for a new one, until the server said too many TVs were trying to link. The server now accepts any capitalization from TVs, so copies of the app already on TVs work once the server is updated. The app also sends the right names now, which fixes adding to My list from the TV as well. A TV asking for a new code now gives up its old one.
 - **Library:** an **All** view (movies and shows together, the default when both are connected), with the Radarr and Sonarr logos on the Movies, Shows and All buttons

@@ -103,6 +103,29 @@ async function body(req) {
   return Buffer.concat(chunks).toString('utf8');
 }
 
+// For looking at the TV app: TMDB-style picture addresses (the simulator test answers them with
+// generated pictures), more titles, season posters, episode stills and cast photos
+const TMDB = (name) => `https://image.tmdb.org/t/p/original/mock-${name}.jpg`;
+const pics = (name, extra = []) => [{ coverType: 'poster', remoteUrl: TMDB(`${name}-poster`) }, { coverType: 'fanart', remoteUrl: TMDB(`${name}-fanart`) }, ...extra];
+function addArt(state) {
+  const more = ['Moonlit Harbor', 'The Long Signal', 'Paper Lanterns', 'Copper Valley', 'Night Shift', 'Glass Garden', 'North Star', 'The Quiet Hour', 'Saltwater', 'Red Canyon', 'Last Light', 'Orbit'];
+  more.forEach((title, i) => state.movies.push({
+    id: 50 + i, tmdbId: 800000 + i, title, year: 2010 + i, hasFile: true, isAvailable: true, monitored: true, runtime: 95 + i * 3, certification: 'PG-13',
+    overview: `${title} is a pretend movie so the TV pages have something to show.`, genres: ['Drama', 'Adventure'],
+    movieFile: file(500 + i, `/data/movies/${title}.mkv`, { videoCodec: 'x265', audioCodec: 'DTS' }, 'Bluray-1080p'),
+  }));
+  for (const m of state.movies) m.images = pics(`movie-${m.id}`);
+  for (const s of state.series) {
+    s.images = pics(`show-${s.id}`);
+    s.seasons = (s.seasons || []).map((x) => ({ ...x, images: [{ coverType: 'poster', remoteUrl: TMDB(`show-${s.id}-season-${x.seasonNumber}`) }] }));
+  }
+  for (const e of state.episodes) {
+    e.images = [{ coverType: 'screenshot', remoteUrl: TMDB(`episode-${e.id}-still`) }];
+    e.overview = e.overview || `Episode ${e.episodeNumber} of season ${e.seasonNumber}: things get complicated, then a little better.`;
+  }
+  state.art = true;
+}
+
 function arrHandler(state, kind) {
   const key = kind === 'movie' ? KEYS.radarr : KEYS.sonarr;
   return async (req, res, url) => {
@@ -117,6 +140,10 @@ function arrHandler(state, kind) {
     if (p === '/calendar') return json(res, 200, []);
 
     if (kind === 'movie') {
+      if (p === '/credit') {
+        const names = [['Ada Brooks', 'Captain Reyes'], ['Milo Grant', 'Jonah'], ['Priya Shah', 'Dr. Lane'], ['Owen Hale', 'The Mayor'], ['Lena Ortiz', 'Sam'], ['Theo King', 'Officer Park'], ['Rosa Vance', 'Grandma June']];
+        return json(res, 200, names.map(([personName, character], i) => ({ personName, character, type: 'cast', order: i, images: state.art ? [{ coverType: 'headshot', remoteUrl: TMDB(`person-${i}`) }] : [] })));
+      }
       if (p === '/movie/lookup') {
         const term = q.get('term') || '';
         const all = [...state.movies, ...state.movieCatalog];
@@ -297,8 +324,9 @@ function absHandler(state, media) {
 }
 
 /** Starts every pretend service. Returns their URLs, the shared state, and a stop() function. */
-export async function startMocks({ media = null, hostile = false } = {}) {
+export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
+  if (art) addArt(state);
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
     jellyfin: jfHandler(state), plex: plexHandler(state), audiobookshelf: absHandler(state, media),

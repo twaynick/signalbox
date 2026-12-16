@@ -43,17 +43,18 @@ export async function watchingNow() {
     let title = '';
     let detail = '';
     let poster = null;
+    let link = null;
     try {
       if (kind === 'movie') {
         const m = (await library.allMovies()).find((v) => v.id === Number(id));
-        if (m) { title = m.title; detail = m.year ? String(m.year) : ''; poster = m.poster; }
+        if (m) { title = m.title; detail = m.year ? String(m.year) : ''; poster = m.poster; link = `#/movie/${m.id}`; }
       } else {
         const e = await library.episode({ id: uid }, id);
-        title = e.show; detail = `S${e.season} · E${e.number} · ${e.title}`; poster = e.poster;
+        title = e.show; detail = `S${e.season} · E${e.number} · ${e.title}`; poster = e.poster; link = `#/show/${e.seriesId}`;
       }
     } catch { /* gone */ }
     out.push({ id: `sb-${uid}`, server: 'signalbox', title: title || 'Something', detail, user: x.name, device: 'SignalBox player', state: x.paused ? 'paused' : 'playing',
-      quality: '', method: x.mode === 'full' ? 'Converting video' : x.mode === 'audio' ? 'Converting audio' : 'Direct Play', positionMs: x.pos * 1000, durationMs: x.dur * 1000, poster });
+      quality: '', method: x.mode === 'full' ? 'Converting video' : x.mode === 'audio' ? 'Converting audio' : 'Direct Play', positionMs: x.pos * 1000, durationMs: x.dur * 1000, poster, link });
   }
   return out;
 }

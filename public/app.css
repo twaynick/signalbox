@@ -136,6 +136,16 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 .li { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
 .li b { color: var(--white); font-weight: 600; }
 .li .meta { font-size: 13px; color: var(--muted); }
+/* Rows and tiles that open a movie, show or page */
+a.linky, a.linky:hover { color: inherit; }
+a.linky { display: block; cursor: pointer; }
+a.li.linky { display: flex; border-radius: 8px; margin: 0 -10px; padding-left: 10px; padding-right: 10px; transition: background .15s; }
+a.li.linky:hover { background: rgba(0,229,255,.04); }
+a.li.linky:hover b, .shelf a.linky:hover .t, .mi h3 a.linky:hover { color: var(--cyan); }
+a.linky .poster { transition: border-color .15s, box-shadow .15s, transform .15s; }
+a.linky:hover .poster { border-color: var(--cyan); box-shadow: 0 0 16px rgba(0,229,255,.25); }
+.shelf a.linky:hover .poster { transform: translateY(-2px); }
+a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; border-radius: 8px; }
 
 /* My list (the same design as the TV's) */
 .mylist { display: flex; flex-direction: column; gap: 12px; }

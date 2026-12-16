@@ -337,3 +337,39 @@ test('service logos are downloaded once, kept in the config volume, and only for
   assert.equal((await admin.call('/api/logo/sonarr.png')).status, 404);
   delete process.env.SB_LOGOS;
 });
+
+test('dashboard items link into the Library when Radarr or Sonarr has the title', async () => {
+  const recent = await admin.call('/api/recent');
+  assert.equal(recent.status, 200);
+  const pad = recent.data.items.find((x) => x.title === 'Paddington in Peru');
+  assert.ok(pad, 'Plex or Jellyfin lists it');
+  assert.equal(pad.link, '#/movie/2');
+  const cal = await admin.call('/api/calendar');
+  for (const it of cal.data.items || []) assert.match(it.link || '', /^#\/(movie|show)\/\d+$/);
+  const live = await admin.call('/api/live');
+  for (const s of (live.data.playing && live.data.playing.sessions) || []) assert.ok(s.link === null || /^#\/(movie|show)\/\d+$/.test(s.link));
+});
+
+test('search puts the closest title first', async () => {
+  const { rank } = await import('../src/services/arr.js');
+  const list = [
+    { type: 'show', title: 'Dog Days' }, { type: 'show', title: 'Purpose Driven' }, { type: 'movie', title: 'A Dog’s Journey' },
+    { type: 'movie', title: 'Dogs of War' }, { type: 'movie', title: 'A Dog\'s Purpose' }, { type: 'show', title: 'The Purpose of a Dog' },
+  ];
+  const out = rank('a dogs purpose', list).map((x) => x.title);
+  assert.equal(out[0], 'A Dog\'s Purpose');
+  assert.equal(out.at(-1), 'Dog Days', 'unrelated titles go last');
+  assert.equal(rank('severance', [{ type: 'movie', title: 'Severance Pay' }, { type: 'show', title: 'Severance' }])[0].title, 'Severance');
+});
+
+test('a movie that just finished downloading plays right away, without waiting for the cache', async () => {
+  const before = await admin.call('/api/library/movie/1');
+  assert.equal(before.data.file, null);
+  const m = mocks.state.movies.find((x) => x.id === 1);
+  m.hasFile = true;
+  m.movieFile = { id: 901, path: '/data/movies/Conclave (2024)/Conclave.mkv', relativePath: 'Conclave.mkv', size: 5e9, dateAdded: new Date().toISOString(), quality: { quality: { name: 'WEBDL-1080p' } }, mediaInfo: { videoCodec: 'x264', audioCodec: 'AAC' } };
+  await new Promise((r) => setTimeout(r, 3100));
+  const after = await admin.call('/api/library/movie/1');
+  assert.ok(after.data.file, 'Radarr was asked again');
+  m.hasFile = false; delete m.movieFile;
+});

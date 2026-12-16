@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One season of a show: the seasons down the left, that season's episodes on the right -->
+<component name="SeasonScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/SeasonScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
+    <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.35" />
+    <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
+    <Label id="show" translation="[140,70]" width="1500" color="0x00E5FFFF" />
+    <Label id="title" translation="[140,108]" width="1500" color="0xFFFFFFFF" />
+    <Label id="count" translation="[140,196]" width="1500" color="0x8798ADFF" />
+    <LabelList id="seasonList" translation="[140,280]" itemSize="[300,72]" itemSpacing="[0,8]" numRows="9" vertFocusAnimationStyle="floatingFocus" color="0x8798ADFF" focusedColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" />
+    <MarkupList id="episodes" translation="[520,272]" itemComponentName="EpisodeItem" itemSize="[1240,196]" itemSpacing="[0,18]" numRows="4" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <Label id="status" translation="[520,290]" width="1200" wrap="true" color="0x8798ADFF" />
+  </children>
+</component>

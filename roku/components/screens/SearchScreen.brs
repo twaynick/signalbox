@@ -2,8 +2,22 @@ sub init()
   m.top.FindNode("title").font = fnt("bold", 64)
   m.top.FindNode("hint").font = fnt("regular", 28)
   m.top.FindNode("status").font = fnt("regular", 30)
+  m.top.FindNode("tip").font = fnt("regular", 22)
   m.keyboard = m.top.FindNode("keyboard")
   m.keyboard.ObserveField("text", "onText")
+  ' Dark keys to match the rest of the app (the stock keyboard is bright blue)
+  t = theme()
+  m.keyboard.keyColor = t.text
+  m.keyboard.focusedKeyColor = t.bg
+  m.keyboard.keyboardBitmapUri = "pkg:/images/card.9.png"
+  m.keyboard.focusBitmapUri = "pkg:/images/btn_focus.9.png"
+  box_ = m.keyboard.textEditBox
+  if box_ <> invalid then
+    box_.textColor = t.white
+    box_.hintTextColor = t.muted
+    box_.hintText = "Movie or show"
+    box_.backgroundUri = "pkg:/images/btn.9.png"
+  end if
   m.grid = m.top.FindNode("grid")
   m.grid.ObserveField("itemSelected", "onSelect")
   m.wait = m.top.FindNode("wait")
@@ -33,8 +47,10 @@ sub search()
   if Len(term) < 2 then
     m.grid.content = invalid
     m.top.FindNode("status").text = ""
+    m.top.FindNode("hint").visible = true
     return
   end if
+  m.top.FindNode("hint").visible = false
   m.top.FindNode("status").text = "Searching…"
   m.term = term
   apiCall("search", "GET", "/api/tv/search?term=" + term.EncodeUriComponent())

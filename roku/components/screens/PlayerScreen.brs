@@ -111,7 +111,7 @@ end sub
 sub showMessage(title as string, text as string)
   m.top.FindNode("message").visible = true
   m.top.FindNode("msgTitle").text = title
-  m.top.FindNode("msgText").text = text + Chr(10) + Chr(10) + "Press Back to return."
+  m.top.FindNode("msgText").text = text + Chr(10) + Chr(10) + "Press OK to try again, or Back to return."
   m.top.SetFocus(true)
 end sub
 
@@ -140,6 +140,15 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   if m.top.FindNode("upNext").visible and key = "OK" then
     playNext()
+    return true
+  end if
+  ' Try again from the error box (say, a download that's still being moved into the library)
+  msg = m.top.FindNode("message")
+  if msg.visible and key = "OK" then
+    msg.visible = false
+    m.plan = invalid
+    requestPlan()
+    m.video.SetFocus(true)
     return true
   end if
   return false

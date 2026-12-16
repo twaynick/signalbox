@@ -492,7 +492,7 @@ function renderDashboard() {
       }
       clear(listBody, d.items.slice(0, admin ? 4 : 6).map((it) => {
         const color = STATE_COLOR[it.progress.state] || 'var(--cyan)';
-        return h('div', { class: 'li' }, poster(it.poster, it.title),
+        return maybeLink(listHref(it), { class: 'li' }, poster(it.poster, it.title),
           h('div', { class: 'grow' },
             h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: it.title }), h('span', { class: 'mono', style: `color:${color};font-size:12px;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap`, text: it.progress.label })),
             h('div', { style: 'margin:8px 0 6px' }, bar(it.progress.pct, color)),
@@ -513,14 +513,14 @@ function renderDashboard() {
     api('/recent').then((d) => {
       if (d.error) return clear(recentBody, h('p', { class: 'err-line', text: d.error }));
       if (!d.items || !d.items.length) return clear(recentBody, h('p', { class: 'muted', text: 'Nothing new yet.' }));
-      clear(recentBody, d.items.slice(0, 7).map((it) => h('div', null, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
+      clear(recentBody, d.items.slice(0, 7).map((it) => maybeLink(it.link, { title: it.link ? `Open ${it.title}` : null }, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
     }).catch(() => {});
   }
   if (calBody) {
     api('/calendar').then((d) => {
       if (d.error) return clear(calBody, h('p', { class: 'err-line', text: d.error }));
       if (!d.items || !d.items.length) return clear(calBody, h('p', { class: 'muted', text: 'Nothing airing or releasing in the next week.' }));
-      clear(calBody, d.items.slice(0, 6).map((it) => h('div', { class: 'li', style: 'padding:10px 0' },
+      clear(calBody, d.items.slice(0, 6).map((it) => maybeLink(it.link, { class: 'li', style: 'padding:10px 0' },
         h('div', { class: 'mono', style: 'width:92px;flex:none;color:var(--cyan);font-size:13px', text: whenDay(it.at) }),
         h('div', { class: 'grow' }, h('b', { class: 'ellipsis', style: 'display:block', text: it.title }), h('div', { class: 'meta', text: `${it.detail}${it.type === 'episode' ? ` · ${whenTime(it.at)}` : ''}` })),
         it.hasFile ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Ready' }) : null)));
@@ -564,7 +564,7 @@ function paintPlaying(body, p, t) {
     t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') : 'nobody watching';
   }
   if (!ss.length) return clear(body, h('div', { class: 'empty' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex and Jellyfin show up here.'));
-  clear(body, ss.map((s) => h('div', { class: 'li' }, poster(s.poster, s.title),
+  clear(body, ss.map((s) => maybeLink(s.link, { class: 'li' }, poster(s.poster, s.title),
     h('div', { class: 'grow' },
       h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: s.title }), h('span', { class: 'tag', style: `color:${s.server === 'plex' ? 'var(--amber)' : s.server === 'signalbox' ? 'var(--cyan)' : 'var(--violet)'}`, text: s.server === 'plex' ? 'Plex' : s.server === 'signalbox' ? 'SignalBox' : 'Jellyfin' })),
       h('div', { class: 'meta', text: [s.detail, s.user, s.device, [s.quality, s.method].filter(Boolean).join(' ')].filter(Boolean).join(' · ') }),
@@ -582,12 +582,16 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
   }
   const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }));
   if (!d.items.length) return clear(body, errs, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
-  clear(body, errs, d.items.slice(0, 5).map((it) => h('div', { style: 'padding:11px 0' },
+  clear(body, errs, d.items.slice(0, 5).map((it) => h('a', { class: 'linky', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
     h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'NZB' : 'TOR' }),
       h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
       h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),
     h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')))));
 }
+
+/** A dashboard row or tile: a link into the Library when there is one, a plain box otherwise. */
+const maybeLink = (href, attrs, ...kids) => (href ? h('a', { ...attrs, class: `${attrs.class || ''} linky`.trim(), href }, ...kids) : h('div', attrs, ...kids));
+const listHref = (it) => (it.libraryId ? `#/${it.type === 'movie' ? 'movie' : 'show'}/${it.libraryId}` : '#/list');
 
 /* Tell people when something on their list becomes ready */
 function watchReady(items) {
@@ -613,10 +617,11 @@ function listItem(it, { onRemove, showWho } = {}) {
     });
     acts.append(rm);
   }
-  return h('article', { class: `mi ${p.state}` }, poster(it.poster, it.title),
+  const href = it.libraryId ? listHref(it) : null;
+  return h('article', { class: `mi ${p.state}` }, href ? h('a', { class: 'linky', href, 'aria-hidden': 'true', tabindex: '-1' }, poster(it.poster, it.title)) : poster(it.poster, it.title),
     h('div', { class: 'grow' },
       h('div', { class: 'top-line' },
-        h('h3', { class: 'ellipsis' }, it.title, it.year ? h('span', { class: 'muted', style: 'font-weight:400', text: ` · ${it.year}` }) : null),
+        h('h3', { class: 'ellipsis' }, href ? h('a', { class: 'linky', href, text: it.title }) : it.title, it.year ? h('span', { class: 'muted', style: 'font-weight:400', text: ` · ${it.year}` }) : null),
         h('span', { class: 'state', style: `color:${color}`, text: p.label })),
       bar(p.pct, color, true),
       h('p', { class: 'why', text: p.why }),
@@ -1296,17 +1301,18 @@ async function renderWatch(kind, id, q) {
     overlay);
   clear(app, root);
 
-  const showMsg = (heading, text, reasons = []) => clear(overlay, h('div', { class: 'vmsg' }, h('div', { class: 'card' },
+  const retry = h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => renderWatch(kind, id, q) });
+  const showMsg = (heading, text, reasons = [], canRetry = false) => clear(overlay, h('div', { class: 'vmsg' }, h('div', { class: 'card' },
     h('h2', { text: heading }), h('p', { class: 'muted', style: 'margin:10px 0', text }), reasons.length ? h('ul', { class: 'muted', style: 'margin:0 0 14px;padding-left:18px' }, reasons.map((r) => h('li', { text: r }))) : null,
-    h('a', { class: 'btn primary', href: backHref, text: 'Go back' }))));
+    h('div', { class: 'btns' }, canRetry ? retry : null, h('a', { class: `btn${canRetry ? '' : ' primary'}`, href: backHref, text: 'Go back' })))));
 
   // Ask the server how to play it: as it is, or converted
   let plan;
   const askPlan = async (extra = {}) => api(`/play/${kind}/${info.id}?${new URLSearchParams({ ...caps, ...extra })}`);
-  try { plan = await askPlan(); } catch (err) { return showMsg('This can\'t play yet', err.message); }
+  try { plan = await askPlan(); } catch (err) { return showMsg('This can\'t play yet', err.message, [], true); }
   if (plan.mode === 'none') return showMsg('This file can\'t play', plan.why.join('. '));
   if (plan.mode !== 'direct' && !plan.canConvert) return showMsg('This browser can\'t play this file as it is', 'Converting is turned off on this server, so play it in Jellyfin or Plex instead.', plan.why);
-  if (plan.mode !== 'direct' && plan.busy) return showMsg('The server is busy', 'It\'s already converting as many videos as it\'s allowed to. Try again in a few minutes.', plan.why);
+  if (plan.mode !== 'direct' && plan.busy) return showMsg('The server is busy', 'It\'s already converting as many videos as it\'s allowed to. Try again in a few minutes.', plan.why, true);
 
   let mode = plan.mode;
   let audioN = plan.audio;

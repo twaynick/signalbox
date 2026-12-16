@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A button the screen moves between itself: label, optional play icon, cyan when focused -->
+<component name="SbButton" extends="Group">
+  <interface>
+    <field id="text" type="string" onChange="layout" />
+    <field id="icon" type="string" onChange="layout" />
+    <field id="primary" type="boolean" onChange="paint" />
+    <field id="focused" type="boolean" onChange="paint" />
+    <field id="width" type="integer" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/widgets/SbButton.brs" />
+  <children>
+    <Poster id="bg" uri="pkg:/images/btn.9.png" height="80" />
+    <Poster id="ic" width="34" height="34" translation="[30,23]" visible="false" />
+    <Label id="label" height="80" vertAlign="center" />
+  </children>
+</component>

@@ -2,37 +2,64 @@ sub init()
   m.top.FindNode("title").font = fnt("bold", 64)
   m.top.FindNode("count").font = fnt("mono", 26)
   m.top.FindNode("status").font = fnt("regular", 30)
-  m.tabs = m.top.FindNode("tabs")
-  m.tabs.textFont = fnt("mono", 26)
-  m.tabs.focusedTextFont = fnt("mono", 26)
-  m.tabs.buttons = ["MOVIES", "SHOWS"]
-  m.tabs.ObserveField("buttonSelected", "onTab")
-  m.tabs.ObserveField("buttonFocused", "onTab")
   m.grid = m.top.FindNode("grid")
   m.grid.ObserveField("itemSelected", "onSelect")
   m.grid.ObserveField("itemFocused", "onScroll")
-  m.tab = "movies"
+  ' All (when both are connected), Movies, Shows
+  m.tabDefs = [{ id: "all", name: "All" }, { id: "movies", name: "Movies" }, { id: "shows", name: "Shows" }]
+  m.tabNodes = []
+  box_ = m.top.FindNode("tabs")
+  x = 0
+  for each t in m.tabDefs
+    n = box_.CreateChild("SbButton")
+    n.text = t.name
+    n.translation = [x, 0]
+    x = x + n.width + 16
+    m.tabNodes.Push(n)
+  end for
+  m.tabIndex = 0
+  m.tab = "all"
+  m.zone = "tabs"
+  m.loading = ""
 end sub
 
 sub onTakeFocus()
   if m.grid.content = invalid then load(true)
-  if m.inGrid = true then
-    m.grid.SetFocus(true)
-  else
-    m.tabs.SetFocus(true)
-  end if
+  focusZone(m.zone)
 end sub
 sub onResumed()
 end sub
 sub onLeaving()
 end sub
 
-sub onTab()
-  t = "movies"
-  if m.tabs.buttonFocused = 1 then t = "shows"
-  if t = m.tab and m.grid.content <> invalid then return
-  m.tab = t
-  load(true)
+sub focusZone(z as string)
+  if z = "grid" and m.grid.content <> invalid and m.grid.content.GetChildCount() > 0 then
+    m.zone = "grid"
+    m.grid.SetFocus(true)
+  else
+    m.zone = "tabs"
+    m.top.SetFocus(true)
+  end if
+  paintTabs()
+end sub
+
+' The chosen tab stays lit; the one with the focus is filled in
+sub paintTabs()
+  for i = 0 to m.tabNodes.Count() - 1
+    n = m.tabNodes[i]
+    n.focused = (m.zone = "tabs" and i = m.tabIndex)
+    n.primary = (i = m.tabIndex)
+  end for
+end sub
+
+sub pickTab(i as integer)
+  if i < 0 or i >= m.tabDefs.Count() then return
+  m.tabIndex = i
+  paintTabs()
+  if m.tabDefs[i].id <> m.tab then
+    m.tab = m.tabDefs[i].id
+    load(true)
+  end if
 end sub
 
 sub load(reset as boolean)
@@ -41,14 +68,15 @@ sub load(reset as boolean)
     m.total = -1
     m.grid.content = CreateObject("roSGNode", "ContentNode")
     m.top.FindNode("status").text = "Loading…"
+    m.top.FindNode("count").text = ""
   end if
-  if m.loading = true then return
-  m.loading = true
+  if m.loading = m.tab then return
+  m.loading = m.tab
   apiCall("page-" + m.tab, "GET", "/api/tv/library/" + m.tab + "?sort=added&limit=70&offset=" + m.offset.ToStr())
 end sub
 
 sub handleApi(id as string, r as object)
-  m.loading = false
+  if id = "page-" + m.loading then m.loading = ""
   if id <> "page-" + m.tab then return
   status = m.top.FindNode("status")
   if not r.ok then
@@ -62,13 +90,20 @@ sub handleApi(id as string, r as object)
     if x.episodes <> invalid then sub_ = x.episodes.ToStr() + " episodes"
     pct = 0
     if x.progress <> invalid and x.progress.done <> true then pct = x.progress.pct
-    item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, sid: x.id.ToStr(), pct: pct })
+    kind = "movie"
+    if m.tab = "shows" or x.kind = "show" then kind = "show"
+    item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, sid: x.id.ToStr(), pct: pct, mkind: kind })
   end for
   m.offset = m.offset + r.data.items.Count()
   m.total = r.data.total
-  word = " movies"
-  if m.tab = "shows" then word = " shows"
-  m.top.FindNode("count").text = m.total.ToStr() + UCase(word)
+  count = m.top.FindNode("count")
+  if m.tab = "all" then
+    count.text = r.data.movies.ToStr() + " MOVIES  ·  " + r.data.shows.ToStr() + " SHOWS"
+  else if m.tab = "shows" then
+    count.text = m.total.ToStr() + " SHOWS"
+  else
+    count.text = m.total.ToStr() + " MOVIES"
+  end if
   if root.GetChildCount() = 0 then
     status.text = "Nothing here yet."
   else
@@ -83,21 +118,27 @@ end sub
 
 sub onSelect()
   x = m.grid.content.GetChild(m.grid.itemSelected)
-  kind = "movie"
-  if m.tab = "shows" then kind = "show"
-  go("DetailsScreen", { kind: kind, id: x.sid })
+  go("DetailsScreen", { kind: x.mkind, id: x.sid })
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
-  if key = "down" and m.tabs.IsInFocusChain() and m.grid.content <> invalid and m.grid.content.GetChildCount() > 0 then
-    m.inGrid = true
-    m.grid.SetFocus(true)
-    return true
+  if m.zone = "tabs" then
+    if key = "left" then
+      pickTab(m.tabIndex - 1)
+      return true
+    else if key = "right" then
+      pickTab(m.tabIndex + 1)
+      return true
+    else if key = "down" or key = "OK" then
+      focusZone("grid")
+      return true
+    end if
+    return key = "up"
   end if
-  if key = "up" and m.grid.HasFocus() then
-    m.inGrid = false
-    m.tabs.SetFocus(true)
+  ' Up from the top row of posters goes back to the tabs
+  if key = "up" then
+    focusZone("tabs")
     return true
   end if
   return false
