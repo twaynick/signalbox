@@ -23,6 +23,11 @@ The workflow is `.github/workflows/release.yml`. The image starts out **private*
 - Never reuse or move a tag. If a release is wrong, ship the next number.
 - To delete a bad tag: GitHub.com → **Tags** → the tag → **Delete**. Then delete it in GitHub Desktop too, or it gets pushed again.
 
+## If the image step fails
+
+- **"authentication required - incorrect username or password" or "429 Too Many Requests"** while pulling an image: that's Docker Hub's pull limit, not a password. The workflow already avoids Docker Hub by pulling from `mirror.gcr.io`. If you add a new image (another `FROM`, a new action), take it from `mirror.gcr.io/…` or `ghcr.io/…` too, not plain Docker Hub names.
+- To try again without a new tag: **Actions → Release image → Run workflow** (or **Re-run failed jobs** on the failed run).
+
 ## After a release
 
 - **The image:** `ghcr.io/twaynick/signalbox:latest` (plus `:0.4.0` and `:0.4`). The package is public, so servers pull it without signing in. Update with `docker compose pull && docker compose up -d`, or `signalbox-update` in an LXC made by the Proxmox script.

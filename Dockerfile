@@ -1,4 +1,6 @@
-FROM node:22-alpine
+# The release build passes a mirror of the same image here so it doesn't hit Docker Hub's pull limit.
+ARG NODE_IMAGE=node:22-alpine
+FROM ${NODE_IMAGE}
 WORKDIR /app
 ENV NODE_ENV=production \
     PORT=1111 \

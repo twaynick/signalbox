@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.1 · 2026-12-16
+Fixes the release build. No changes to the app.
+- **The Docker image builds again.** Since 0.11.1 the "image" step failed at once with "authentication required - incorrect username or password". The real reason was Docker Hub's pull limit for GitHub's shared machines ("429 Too Many Requests" in the full log), not a password. The release now gets the three images it needs (QEMU's binfmt, BuildKit and the `node:22-alpine` base) from Google's copy of Docker Hub, `mirror.gcr.io`, and never talks to Docker Hub. Still published to `ghcr.io` for amd64 and arm64. No secrets or settings needed.
+- The 0.11.1 and 0.12.0 images were never published; 0.12.1 includes everything from them.
+- Roku app version 0.12.1 (version number only).
+
 ## 0.12.0 · 2026-12-16
 New logo.
 - **A new SignalBox logo:** a rounded cyan box with an orange signal wave inside, replacing the radio box. It's on the web app's header and sign-in page, the browser tab icon, the project site, and the Roku app (channel tiles, splash screen, side menu, setup, pairing, profile and error screens). The Roku splash now shows the SIGNALBOX wordmark under the logo.
