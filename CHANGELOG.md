@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.12.0 · 2026-12-16
+New logo.
+- **A new SignalBox logo:** a rounded cyan box with an orange signal wave inside, replacing the radio box. It's on the web app's header and sign-in page, the browser tab icon, the project site, and the Roku app (channel tiles, splash screen, side menu, setup, pairing, profile and error screens). The Roku splash now shows the SIGNALBOX wordmark under the logo.
+- **Home Screen icon on iPhone and iPad.** "Add to Home Screen" in Safari now uses the new logo (`apple-touch-icon.png`) and names the icon "SignalBox", instead of a screenshot of the page. The project site has the same icon.
+- The "SIGNAL" half of the wordmark in the web app is a touch brighter, to match the new logo.
+- Roku app version 0.12.0 (new pictures only).
+
 ## 0.11.1 · 2026-12-16
 - **My list on the TV (and on the web) shows unpacking and moving.** A finished download used to sit at "Almost ready" until it landed in the library. Now it says what's happening: **Unpacking 40%** or **Repairing** while SABnzbd works on it, **Moving** while qBittorrent moves the files, then **Importing** while Radarr or Sonarr puts it in the library. These show in violet, with the percentage on the bar when the client gives one. SignalBox matches each download to the client by its download id, falling back to its name.
 - Roku app version 0.11.1 (only the new violet color for unpacking changed on the TV side; the words come from the server).

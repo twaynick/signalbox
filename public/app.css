@@ -95,7 +95,7 @@ label.f > span { display: block; margin-bottom: 6px; }
 .brand { display: flex; align-items: center; gap: 12px; color: var(--text); }
 .brand:hover { color: var(--text); }
 .word { font-family: var(--mono); font-size: 18px; letter-spacing: .14em; }
-.word .s { color: var(--muted); }
+.word .s { color: var(--text); }
 .word .b { color: var(--cyan); text-shadow: 0 0 12px rgba(0,229,255,.55); }
 .nav { display: flex; align-items: center; gap: 4px 18px; flex-wrap: wrap; }
 .nl { white-space: nowrap; color: var(--muted); font-family: var(--mono); font-size: 13px; letter-spacing: .12em; text-transform: uppercase; padding: 10px 4px; position: relative; }
