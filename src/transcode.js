@@ -231,6 +231,43 @@ export async function stream(req, res, user, file, p, { mode, start, audio, heig
   res.end();
 }
 
+/* ---------- Preview pictures for the seek bar ---------- */
+
+const thumbs = new Map(); // "path|seconds" → JPEG, oldest first
+let thumbsRunning = 0;
+
+/** One small picture from the file at `t` seconds (the page asks in 10-second steps). Kept in memory once made. */
+export async function thumbnail(file, t) {
+  const key = `${file.path}|${t}`;
+  if (thumbs.has(key)) { const b = thumbs.get(key); thumbs.delete(key); thumbs.set(key, b); return b; }
+  const tl = await tools();
+  if (!tl.ffmpeg) throw new UpstreamError('ffmpeg isn\'t installed in this container', 501);
+  if (thumbsRunning >= 2) throw new UpstreamError('Busy making other previews', 503);
+  thumbsRunning++;
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const proc = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(t), '-i', file.path,
+        '-map', '0:v:0', '-frames:v', '1', '-an', '-sn', '-vf', 'scale=-2:144:flags=fast_bilinear,format=yuvj420p', '-q:v', '7', '-f', 'image2', '-c:v', 'mjpeg', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const chunks = [];
+      let err = '';
+      const timer = setTimeout(() => proc.kill('SIGKILL'), 8000);
+      proc.stdout.on('data', (c) => chunks.push(c));
+      proc.stderr.on('data', (d) => { if (err.length < 2000) err += d; });
+      proc.on('error', (e) => { clearTimeout(timer); reject(e); });
+      proc.on('close', (code) => {
+        clearTimeout(timer);
+        const b = Buffer.concat(chunks);
+        if (code === 0 && b.length) resolve(b); else reject(new UpstreamError('No picture at that point', 404, err.trim().slice(-200)));
+      });
+    });
+    thumbs.set(key, img);
+    if (thumbs.size > 800) thumbs.delete(thumbs.keys().next().value);
+    return img;
+  } finally {
+    thumbsRunning--;
+  }
+}
+
 /** A 2-second test encode with the chosen method, so the admin knows it really works. */
 export async function testMethod(method) {
   if (!METHODS.includes(method)) throw new UpstreamError('Unknown method', 400);
@@ -268,6 +305,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export const SEG = 6;
+const clockOf = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const x = Math.floor(sec % 60); return `${h ? `${h}:` : ''}${h ? String(m).padStart(2, '0') : m}:${String(x).padStart(2, '0')}`; };
 const hlsSessions = new Map(); // key → { dir, proc, start, last, userId, title, ended }
 const HLS_ROOT = process.env.SB_HLS_DIR || tmpdir();
 
@@ -279,6 +317,26 @@ export function hlsPlaylist(duration, query) {
     lines.push(`#EXTINF:${d.toFixed(3)},`, `${i}.ts?${query}`);
   }
   lines.push('#EXT-X-ENDLIST', '');
+  return lines.join('\n');
+}
+
+/** "Auto" quality for Apple devices: a list of qualities they pick from as the connection allows.
+ *  The one they start with comes first: 720p starts quickly away from home and steps up when it can. */
+export function hlsMaster(p, query) {
+  const src = (p.video && p.video.height) || 1080;
+  const cap = Math.min(settings().maxHeight, 1080, src + 8);
+  let heights = [1080, 720, 480].filter((x) => x <= cap);
+  if (!heights.length) heights = [src];
+  const order = [...heights.filter((x) => x === 720), ...heights.filter((x) => x !== 720)];
+  const lines = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-INDEPENDENT-SEGMENTS'];
+  for (const h of order) {
+    const mbps = MBPS[[...HEIGHTS].reverse().find((x) => x >= h) || 2160] || 8;
+    const w = Math.round(((p.video && p.video.width && p.video.height) ? (p.video.width * h) / p.video.height : (h * 16) / 9) / 2) * 2;
+    const q = new URLSearchParams(query);
+    q.set('height', String(h));
+    lines.push(`#EXT-X-STREAM-INF:BANDWIDTH=${Math.round((mbps * 1.5 + 0.2) * 1e6)},AVERAGE-BANDWIDTH=${Math.round((mbps + 0.2) * 1e6)},RESOLUTION=${w}x${h},CODECS="avc1.640028,mp4a.40.2"`, `index.m3u8?${q}`);
+  }
+  lines.push('');
   return lines.join('\n');
 }
 
@@ -357,7 +415,12 @@ export async function hlsSegment(req, res, { key, user, file, p, n, audio, heigh
   const have = s ? produced(s) : [];
   const furthest = have.length ? Math.max(...have) : (s ? s.start - 1 : -1);
   // Restart when the part is behind where ffmpeg started, or well ahead of where it has got to
-  if (!s || n < s.start || n > furthest + 4 || (s.ended && !have.includes(n))) s = await startHls(key, { user, file, p, n, audio, height, title });
+  const t0 = Date.now();
+  if (!s || n < s.start || n > furthest + 4 || (s.ended && !have.includes(n))) {
+    const why = !s ? 'new' : n < s.start ? `asked for part ${n}, behind part ${s.start}` : s.ended ? 'restarting' : `asked for part ${n}, ahead of part ${furthest}`;
+    s = await startHls(key, { user, file, p, n, audio, height, title });
+    console.log(`[signalbox] HLS: converting "${title || 'a video'}" for ${user.displayName || user.username || user.id} from ${clockOf(n * SEG)} at ${height}p with ${settings().method} (${why})`);
+  }
   s.last = Date.now();
   const path = join(s.dir, `${n}.ts`);
   const deadline = Date.now() + 45000;
@@ -369,6 +432,8 @@ export async function hlsSegment(req, res, { key, user, file, p, n, audio, heigh
     if (req.destroyed) return;
     await new Promise((r) => setTimeout(r, 150));
   }
+  const waited = Date.now() - t0;
+  if (waited > 4000) console.log(`[signalbox] HLS: part ${n} of "${title || 'a video'}" took ${(waited / 1000).toFixed(1)} s to convert`);
   // Older parts aren't needed again unless the viewer seeks back (then ffmpeg restarts), so keep the folder small
   for (const k of produced(s)) if (k < n - 3) { try { rmSync(join(s.dir, `${k}.ts`)); } catch { /* fine */ } }
   const size = statSync(path).size;

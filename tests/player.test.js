@@ -223,12 +223,36 @@ test('each file gets the lightest way to play: as it is, audio converted, or eve
   const list = await kid.call('/api/play/movie/6/hls/index.m3u8?audio=0&height=1080', { raw: true });
   assert.equal(list.status, 200, 'the playlist works with the web sign-in, not only a TV key');
   assert.match(await list.text(), /^#EXTM3U/);
+  // Auto quality: the iPhone picks from the qualities the file allows and steps up as the connection allows
+  const safariAuto = await kid.call('/api/play/movie/6?hevc=1&ac3=1&eac3=1&mkv=0&hls=1');
+  assert.equal(safariAuto.data.auto, true);
+  const master = await kid.call('/api/play/movie/6/hls/master.m3u8?audio=1', { raw: true });
+  assert.equal(master.status, 200);
+  const mt = await master.text();
+  assert.match(mt, /#EXT-X-STREAM-INF:BANDWIDTH=\d+,AVERAGE-BANDWIDTH=\d+,RESOLUTION=480x270/, 'a small file offers only its own size');
+  assert.match(mt, /index\.m3u8\?audio=1&height=270/);
+  const { hlsMaster } = await import('../src/transcode.js');
+  const big = hlsMaster({ video: { width: 1920, height: 1080 } }, 'audio=0');
+  assert.deepEqual([...big.matchAll(/height=(\d+)/g)].map((m) => m[1]), ['720', '1080', '480'], '720p first, so it starts quickly');
   assert.equal((await kid.call('/api/play/movie/6?hevc=0&ac3=1&eac3=1&audio=1')).data.mode, 'audio', 'picking the Spanish track means converting');
 
   const old = await kid.call(`/api/play/movie/5?${CHROME}`);
   assert.equal(old.data.mode, 'full');
   assert.match(old.data.why.join(' '), /MPEG-4/);
   assert.equal((await kid.call(`/api/play/movie/2?${CHROME}&height=480`)).data.mode, 'direct', 'already small: nothing to lower');
+});
+
+test('the seek bar gets small preview pictures, made once and kept', { skip }, async () => {
+  const a = await kid.call('/api/play/movie/2/thumb?t=7', { raw: true });
+  assert.equal(a.status, 200);
+  assert.equal(a.headers.get('content-type'), 'image/jpeg');
+  const img = Buffer.from(await a.arrayBuffer());
+  assert.equal(img.subarray(0, 2).toString('hex'), 'ffd8', 'a real JPEG');
+  const t0 = Date.now();
+  const b = await kid.call('/api/play/movie/2/thumb?t=12', { raw: true }); // the same 10-second step
+  assert.deepEqual(Buffer.from(await b.arrayBuffer()), img);
+  assert.ok(Date.now() - t0 < 200, 'the second one comes from memory');
+  assert.equal((await kid.call('/api/play/movie/7/thumb?t=0')).status >= 400, true, 'never from a file outside the media folder');
 });
 
 test('converted audio keeps the picture and plays as MP4 with stereo AAC', { skip }, async () => {

@@ -1458,6 +1458,8 @@ function browserCaps() {
   }
   return caps;
 }
+// What each converted quality needs from the connection (matches the server's MBPS table)
+const QUALITY_MBPS = { 2160: 20, 1080: 8, 720: 4, 480: 2 };
 function appleWebKit() {
   const ua = navigator.userAgent;
   return /CriOS|FxiOS|EdgiOS/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome\/|Chromium|Edg\/|Android/.test(ua));
@@ -1482,8 +1484,8 @@ async function renderWatch(kind, id, q) {
   const muteBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Mute' }, icon('vol'));
   const vol = h('input', { class: 'range vvol', type: 'range', min: 0, max: 100, value: 100, 'aria-label': 'Volume' });
   const speed = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Speed' }, [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, text: `${v}×`, selected: v === 1 })));
-  const audioSel = h('select', { class: 'input vspeed', style: 'width:auto;max-width:220px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Audio track', hidden: true });
-  const qualSel = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
+  const audioSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:220px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Audio track', hidden: true });
+  const qualSel = h('select', { class: 'input vspeed vq', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
   const fullBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Full screen' }, icon('full'));
   const nextBtn = info.next ? h('a', { class: 'vbtn', href: `#/watch/episode/${info.next.id}`, text: 'Next episode ›' }) : null;
   const modeChip = h('span', { class: 'chip', style: 'margin-left:auto' });
@@ -1511,9 +1513,14 @@ async function renderWatch(kind, id, q) {
   if (plan.mode !== 'direct' && !plan.canConvert) return showMsg('This browser can\'t play this file as it is', 'Converting is turned off on this server, so play it in Jellyfin or Plex instead.', plan.why);
   if (plan.mode !== 'direct' && plan.busy) return showMsg('The server is busy', 'It\'s already converting as many videos as it\'s allowed to. Try again in a few minutes.', plan.why, true);
 
+  // A lower quality picked earlier on this device (say, for watching away from home) sticks
+  const savedQ = Number(localStorage.getItem('sb.quality')) || null;
+  if (savedQ && plan.canConvert && plan.video && savedQ < plan.video.height - 8) {
+    try { plan = await askPlan({ height: savedQ }); } catch { /* keep the first plan */ }
+  }
   let mode = plan.mode;
   let audioN = plan.audio;
-  let height = null;
+  let height = savedQ && plan.mode !== 'direct' && plan.video && savedQ < plan.video.height - 8 ? savedQ : null;
   let offset = 0; // converted streams start at `offset` seconds into the file
   let pendingSeek = 0;
   let started = false;
@@ -1522,14 +1529,14 @@ async function renderWatch(kind, id, q) {
   const native = () => mode === 'direct' || mode === 'hls';
   const now = () => (native() ? 0 : offset) + (video.currentTime || 0);
   const bufferedEnd = () => (video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0);
-  const hlsHeight = () => height || plan.height || plan.maxHeight || 1080;
+  const hlsHeight = () => height || Math.min(720, plan.height || 720); // Auto starts at 720p
   const src = (start) => (mode === 'direct'
     ? `/api/stream/${kind}/${info.id}`
     : mode === 'hls'
-      ? `/api/play/${kind}/${info.id}/hls/index.m3u8?${new URLSearchParams({ audio: String(audioN), height: String(hlsHeight()) })}`
+      ? (height ? `/api/play/${kind}/${info.id}/hls/index.m3u8?${new URLSearchParams({ audio: String(audioN), height: String(height) })}` : `/api/play/${kind}/${info.id}/hls/master.m3u8?${new URLSearchParams({ audio: String(audioN) })}`)
       : `/api/play/${kind}/${info.id}/stream?${new URLSearchParams({ ...caps, start: String(Math.floor(start)), audio: String(audioN), mode, ...(height ? { height: String(height) } : {}) })}`);
   function paintMode() {
-    const label = mode === 'direct' ? 'Direct play' : mode === 'audio' ? 'Converting audio' : mode === 'hls' ? `Converting · ${hlsHeight()}p` : `Converting · ${plan.height || height || plan.maxHeight}p`;
+    const label = mode === 'direct' ? 'Direct play' : mode === 'audio' ? 'Converting audio' : mode === 'hls' ? `Converting · ${height ? `${height}p` : 'Auto'}` : `Converting · ${plan.height || height || plan.maxHeight}p`;
     modeChip.textContent = label;
     modeChip.className = `chip ${mode === 'direct' ? 'ok' : 'maybe'}`;
     modeChip.title = plan.why.join('. ');
@@ -1559,13 +1566,15 @@ async function renderWatch(kind, id, q) {
       load(at, !video.paused);
     });
   }
-  const heights = [2160, 1080, 720, 480].filter((x) => x <= plan.maxHeight && (!plan.video || x < plan.video.height - 8));
+  // Converted for an Apple device, the file's own height is a choice too (the first option is Auto)
+  const heights = [2160, 1080, 720, 480].filter((x) => x <= plan.maxHeight && (!plan.video || (plan.mode === 'hls' ? x <= plan.video.height + 8 : x < plan.video.height - 8)));
   if (plan.canConvert && heights.length) {
     qualSel.hidden = false;
-    add(qualSel, h('option', { value: '', text: 'Original' }), heights.map((x) => h('option', { value: x, text: `${x}p` })));
+    add(qualSel, h('option', { value: '', text: plan.mode === 'hls' ? 'Auto quality' : 'Original quality' }), heights.map((x) => h('option', { value: x, text: `${x}p · ${QUALITY_MBPS[x]} Mbps`, selected: x === height })));
     qualSel.addEventListener('change', async () => {
       const at = now();
       height = Number(qualSel.value) || null;
+      if (height) localStorage.setItem('sb.quality', String(height)); else localStorage.removeItem('sb.quality');
       try { plan = await askPlan({ audio: String(audioN), ...(height ? { height } : {}) }); } catch (err) { toast('Couldn\'t change quality', err.message, 'err'); return; }
       mode = plan.mode === 'hls' ? 'hls' : height ? 'full' : plan.mode;
       load(at, !video.paused);
@@ -1605,8 +1614,65 @@ async function renderWatch(kind, id, q) {
   video.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
   video.addEventListener('dblclick', () => toggleFull());
   let dragging = false;
-  seek.addEventListener('input', () => { dragging = true; const t = (seek.value / 1000) * total(); time.textContent = `${clock(t)} / ${clock(total())}`; setRange(seek, seek.value / 10); });
-  seek.addEventListener('change', () => { seekTo((seek.value / 1000) * total()); dragging = false; });
+  // Preview pictures above the seek bar while dragging (or hovering with a mouse)
+  const prevImg = h('img', { alt: '', hidden: true });
+  const prevTime = h('span', { class: 'mono' });
+  const prev = h('div', { class: 'vprev', hidden: true, 'aria-hidden': 'true' }, prevImg, prevTime);
+  seek.after(prev);
+  let prevStep = -1;
+  let prevTimer = null;
+  prevImg.addEventListener('load', () => { prevImg.hidden = false; });
+  prevImg.addEventListener('error', () => { prevImg.hidden = true; });
+  function preview(frac) {
+    const d = total();
+    if (!d) return;
+    frac = Math.max(0, Math.min(1, frac));
+    const t = frac * d;
+    prev.hidden = false;
+    prevTime.textContent = clock(t);
+    const bar = seek.parentElement.getBoundingClientRect();
+    const r = seek.getBoundingClientRect();
+    const half = (prev.offsetWidth || 160) / 2;
+    prev.style.left = `${Math.max(half, Math.min(bar.width - half, r.left - bar.left + frac * r.width))}px`;
+    const step = Math.round(t / 10) * 10;
+    if (plan.thumbs && step !== prevStep) {
+      prevStep = step;
+      clearTimeout(prevTimer);
+      prevTimer = setTimeout(() => { prevImg.src = `/api/play/${kind}/${info.id}/thumb?t=${step}`; }, 80);
+    }
+  }
+  const hidePreview = () => { prev.hidden = true; clearTimeout(prevTimer); };
+  seek.addEventListener('input', () => { dragging = true; const t = (seek.value / 1000) * total(); time.textContent = `${clock(t)} / ${clock(total())}`; setRange(seek, seek.value / 10); preview(seek.value / 1000); });
+  seek.addEventListener('change', () => { seekTo((seek.value / 1000) * total()); dragging = false; hidePreview(); });
+  seek.addEventListener('mousemove', (e) => { const r = seek.getBoundingClientRect(); preview((e.clientX - r.left) / r.width); });
+  seek.addEventListener('mouseleave', () => { if (!dragging) hidePreview(); });
+  seek.addEventListener('touchend', () => setTimeout(hidePreview, 300));
+
+  // Never a black screen forever: a spinner while it loads, and after 40 seconds with nothing playing, say what the server said
+  const spinner = h('div', { class: 'vwait', hidden: true }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: mode === 'direct' ? 'Loading…' : 'Converting… this takes a few seconds' }));
+  root.append(spinner);
+  video.addEventListener('waiting', () => { spinner.hidden = false; });
+  video.addEventListener('playing', () => { spinner.hidden = true; });
+  let lastT = -1;
+  let stuckSince = Date.now();
+  every(5000, async () => {
+    if (video.paused || overlay.firstChild) { stuckSince = Date.now(); lastT = video.currentTime; return; }
+    if (video.currentTime !== lastT) { lastT = video.currentTime; stuckSince = Date.now(); return; }
+    if (Date.now() - stuckSince < 40000) return;
+    stuckSince = Infinity; // say it once
+    let said = '';
+    if (mode !== 'direct') {
+      const n = Math.max(0, Math.floor(now() / 6));
+      const url = mode === 'hls' ? `/api/play/${kind}/${info.id}/hls/${n}.ts?${new URLSearchParams({ audio: String(audioN), height: String(hlsHeight()) })}` : src(now());
+      try {
+        const r = await fetch(url, { credentials: 'same-origin' });
+        if (r.ok) { said = `The server is sending the video (${r.headers.get('content-type') || 'unknown type'}), but this browser isn't playing it.`; r.body && r.body.cancel && r.body.cancel(); }
+        else said = (await r.json().catch(() => ({}))).error || `The server answered ${r.status}.`;
+      } catch (err) { said = `Couldn't reach the server: ${err.message}`; }
+    }
+    spinner.hidden = true;
+    showMsg('This video is stuck', said || 'Nothing has played for 40 seconds. The connection may be too slow: try a lower quality.', [`Playing as: ${modeChip.textContent}`], true);
+  });
   video.addEventListener('timeupdate', () => {
     const d = total();
     if (!d) return;

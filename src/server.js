@@ -198,10 +198,10 @@ const routes = [
     const conv = transcode.settings();
     // Safari and iPhones: anything that needs converting plays as HLS, which they handle natively
     if (q.get('hls') === '1' && d.mode !== 'direct' && d.mode !== 'none') {
-      d = { ...d, mode: 'hls', height: Math.min(Number(q.get('height')) || conv.maxHeight, conv.maxHeight, (p.video && p.video.height) || 1080) };
+      d = { ...d, mode: 'hls', auto: !Number(q.get('height')), height: Math.min(Number(q.get('height')) || conv.maxHeight, conv.maxHeight, (p.video && p.video.height) || 1080) };
     }
     return {
-      duration: p.duration, mode: d.mode, why: d.why, audio: d.audio, height: d.height || null,
+      duration: p.duration, mode: d.mode, why: d.why, audio: d.audio, height: d.height || null, auto: !!d.auto, thumbs: true,
       canConvert: conv.enabled, maxHeight: conv.maxHeight, busy: transcode.activeSessions().length >= conv.maxSessions,
       video: p.video ? { codec: transcode.nice(p.video.codec), height: p.video.height, hdr: p.video.hdr } : null,
       audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })),
@@ -366,13 +366,20 @@ async function api(req, res, url) {
   // Media: video files straight from disk, book audio through Audiobookshelf
   const vid = /^\/api\/stream\/(movie|episode)\/(\d{1,10})$/.exec(p);
   if (vid && (req.method === 'GET' || req.method === 'HEAD')) return streamFile(req, res, await library.fileFor(vid[1], vid[2]));
-  const hls = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/hls\/(index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
+  const hls = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/hls\/(master\.m3u8|index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
   if (hls && req.method === 'GET') {
     const q = url.searchParams;
     const file = await library.fileFor(hls[1], hls[2]);
     const probe = await transcode.probe(file);
     const audio = Math.max(0, Math.min(probe.audio.length - 1, Number(q.get('audio')) || 0));
     const height = Math.min(Number(q.get('height')) || 1080, transcode.settings().maxHeight);
+    if (hls[3] === 'master.m3u8') {
+      const keep = new URLSearchParams();
+      for (const k of ['k', 'p']) if (q.get(k)) keep.set(k, q.get(k));
+      keep.set('audio', String(audio));
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Cache-Control': 'no-store' });
+      return res.end(transcode.hlsMaster(probe, keep.toString()));
+    }
     if (hls[3] === 'index.m3u8') {
       const keep = new URLSearchParams();
       for (const k of ['k', 'p']) if (q.get(k)) keep.set(k, q.get(k));
@@ -384,6 +391,14 @@ async function api(req, res, url) {
     let title = '';
     try { title = hls[1] === 'movie' ? ((await library.allMovies()).find((x) => x.id === Number(hls[2])) || {}).title : (await library.episode(user, hls[2])).show; } catch { /* only for the admin's list */ }
     return transcode.hlsSegment(req, res, { key: `${user.id}|${hls[1]}:${hls[2]}|${audio}|${height}`, user, file, p: probe, n: Number(hls[4]), audio, height, title });
+  }
+  // A preview picture for the seek bar, in 10-second steps
+  const th = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/thumb$/.exec(p);
+  if (th && req.method === 'GET') {
+    const t = Math.max(0, Math.min(172800, Math.round((Number(url.searchParams.get('t')) || 0) / 10) * 10));
+    const img = await transcode.thumbnail(await library.fileFor(th[1], th[2]), t);
+    res.writeHead(200, headers({ 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'Cache-Control': 'private, max-age=86400' }));
+    return res.end(img);
   }
   const conv = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/stream$/.exec(p);
   if (conv && req.method === 'GET') {

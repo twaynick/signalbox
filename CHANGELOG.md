@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.3 · 2026-12-16
+- **Auto quality on iPhones, iPads and Safari.** When a video needs converting for an Apple device, the phone now gets a choice of 720p, 1080p and 480p and picks what the connection can carry. It starts at 720p so the picture comes up quickly away from home, then steps up or down by itself. The quality picker's first choice is **Auto quality**; picking a fixed quality still works and is remembered.
+- **The server log says what's converting:** a line when a conversion starts (title, person, where in the video, quality, method), and a line for any part that took more than 4 seconds. Useful when a video is slow to start.
+
+## 0.6.2 · 2026-12-16
+- **Preview pictures on the seek bar.** Drag the bar (or hover it with a mouse) to see a small picture from that point and its time. The server makes each picture from the file the first time it's asked for, every 10 seconds of the movie, and keeps it in memory.
+- **Quality picker on phones.** It was there on computers but hidden on phones. Pick a lower quality (1080p · 8 Mbps, 720p · 4 Mbps, 480p · 2 Mbps) when you're away from home and the video keeps stopping to load. The choice is remembered on that device until you pick Original quality again.
+- **No more endless black screen.** The player shows a spinner while it loads. If nothing plays for 40 seconds, it says what the server answered and offers Try again.
+
 ## 0.6.1 · 2026-12-16
 Fixes from the first look on a phone.
 - **Movies play on iPhone and in Safari.** Safari can't open MKV files, but SignalBox treated them as Direct play, so the player just sat there. Safari and every browser on an iPhone or iPad now get MKV files (and anything else that needs converting) as HLS, the streaming format Apple devices play natively. The movie page shows "Converts while playing" for these.
