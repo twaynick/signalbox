@@ -193,3 +193,27 @@ test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { s
   assert.ok(!(await call('/api/tvs', { cookie: momCookie })).data.tvs.some((x) => x.name === 'Bedroom TV'));
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true })).status, 401);
 });
+
+test('a real Roku sends its keys in lowercase ("pairid", "extid"), and that works too', { skip }, async () => {
+  const start = await call('/api/tv/pair/start', { method: 'POST', body: { devicename: 'Den TV', model: 'Roku Ultra' } });
+  const poll = { pairid: start.data.pairId, poll: start.data.poll };
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: poll })).data.status, 'waiting', 'not "expired"');
+  const linked = await call('/api/tvs/link', { method: 'POST', body: { code: start.data.code }, cookie: momCookie });
+  assert.equal(linked.data.tv.name, 'Den TV');
+  const got = (await call('/api/tv/pair/poll', { method: 'POST', body: poll })).data;
+  assert.equal(got.status, 'linked');
+  const auth = { Authorization: `Bearer ${got.token}` };
+  const added = await call('/api/tv/list', { method: 'POST', body: { type: 'movie', extid: 974576 }, headers: auth });
+  assert.equal(added.status, 200, JSON.stringify(added.data));
+  assert.equal((await call('/api/tv/progress', { method: 'POST', body: { key: 'movie:2', pos: 600, dur: 6360 }, headers: auth })).status, 200);
+});
+
+test('asking for a new code gives up the old one', { skip }, async () => {
+  const a = (await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Hall TV' } })).data;
+  const b = (await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Hall TV', pairid: a.pairId, poll: a.poll } })).data;
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: a.pairId, poll: a.poll } })).data.status, 'expired');
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: b.pairId, poll: b.poll } })).data.status, 'waiting');
+  const c = (await call('/api/tv/pair/start', { method: 'POST', body: { pairId: b.pairId, poll: 'wrong' } })).data;
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: b.pairId, poll: b.poll } })).data.status, 'waiting', 'only with its secret');
+  assert.ok(c.code);
+});

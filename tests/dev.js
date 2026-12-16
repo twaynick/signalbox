@@ -14,7 +14,7 @@ const port = Number(process.env.PORT) || 0;
 
 const media = hasFfmpeg() ? makeMediaRoot() : null;
 const mocks = await startMocks({ media });
-process.env.SB_LOGO_SOURCE = mocks.urls.logos;
+process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 const store = await import('../src/store.js');
 const auth = await import('../src/auth.js');
 const { createServer } = await import('../src/server.js');

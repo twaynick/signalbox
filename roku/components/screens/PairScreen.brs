@@ -33,12 +33,12 @@ sub startPair()
   m.top.FindNode("code").text = "······"
   m.top.FindNode("status").text = ""
   di = CreateObject("roDeviceInfo")
-  apiCall("start", "POST", "/api/tv/pair/start", { deviceName: m.global.deviceName, model: di.GetModelDisplayName() })
+  apiCall("start", "POST", "/api/tv/pair/start", keepCase(["deviceName", m.global.deviceName, "model", di.GetModelDisplayName(), "pairId", orEmpty(m.pairId), "poll", orEmpty(m.pollSecret)]))
 end sub
 
 sub doPoll()
   if m.pairId = invalid then return
-  apiCall("poll", "POST", "/api/tv/pair/poll", { pairId: m.pairId, poll: m.pollSecret })
+  apiCall("poll", "POST", "/api/tv/pair/poll", keepCase(["pairId", m.pairId, "poll", m.pollSecret]))
 end sub
 
 sub onTick()

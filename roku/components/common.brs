@@ -110,3 +110,13 @@ function orEmpty(v as dynamic) as string
   if v = invalid then return ""
   return v.ToStr()
 end function
+
+' A request body whose keys keep their capitals. On a real Roku, object literals like { pairId: x }
+' store their keys in lowercase, and SignalBox would get "pairid". AddReplace keeps the case.
+function keepCase(pairs as object) as object
+  aa = {}
+  for i = 0 to pairs.Count() - 2 step 2
+    aa.AddReplace(pairs[i], pairs[i + 1])
+  end for
+  return aa
+end function

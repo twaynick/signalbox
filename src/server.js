@@ -157,6 +157,7 @@ const routes = [
   }],
 
   // Library and the video player (everyone)
+  ['GET', /^\/api\/library\/all$/, ANY, (_m, _b, q, u) => library.everything(u, q)],
   ['GET', /^\/api\/library\/movies$/, ANY, (_m, _b, q, u) => library.movies(u, q)],
   ['GET', /^\/api\/library\/shows$/, ANY, (_m, _b, q, u) => library.shows(u, q)],
   ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, (m, _b, _q, u) => library.movie(u, m[1])],
@@ -307,8 +308,8 @@ async function api(req, res, url) {
     }
   }
   // A TV asking for a code, then checking whether someone has typed it in yet
-  if (p === '/api/tv/pair/start' && req.method === 'POST') return send(res, 200, tv.startPair(await readJson(req)));
-  if (p === '/api/tv/pair/poll' && req.method === 'POST') return send(res, 200, tv.pollPair(await readJson(req)));
+  if (p === '/api/tv/pair/start' && req.method === 'POST') return send(res, 200, tv.startPair(tv.tvBody(await readJson(req))));
+  if (p === '/api/tv/pair/poll' && req.method === 'POST') return send(res, 200, tv.pollPair(tv.tvBody(await readJson(req))));
 
   // A linked TV
   if (p.startsWith('/api/tv/') && req.headers.authorization) {
@@ -318,7 +319,7 @@ async function api(req, res, url) {
       const m = p.match(re);
       if (!m || req.method !== method) continue;
       if (needsUser && !t.user) return send(res, 409, { error: 'Pick a profile first' });
-      const body = method === 'POST' ? await readJson(req) : {};
+      const body = method === 'POST' ? tv.tvBody(await readJson(req)) : {};
       return send(res, 200, await fn(m, body, url.searchParams, t.user, t.tv));
     }
     return send(res, 404, { error: 'Not found' });

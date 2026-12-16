@@ -1111,7 +1111,7 @@ function pcard(href, src, title, sub, opts = {}) {
 function renderLibrary(q) {
   document.title = 'Library · SignalBox';
   const c = S.connected;
-  const tabs = [c.radarr ? ['movies', 'Movies'] : null, c.sonarr ? ['shows', 'Shows'] : null].filter(Boolean);
+  const tabs = [c.radarr && c.sonarr ? ['all', 'All', ['radarr', 'sonarr']] : null, c.radarr ? ['movies', 'Movies', ['radarr']] : null, c.sonarr ? ['shows', 'Shows', ['sonarr']] : null].filter(Boolean);
   let tab = tabs.some(([k]) => k === q.get('tab')) ? q.get('tab') : (tabs[0] || [])[0];
   const main = shell('/library', h('div', { class: 'title-row' }, h('h1', { text: 'Library' }), h('span', { class: 'lbl', id: 'lib-count' })));
   if (!tabs.length) {
@@ -1119,12 +1119,13 @@ function renderLibrary(q) {
     return;
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
-  const segBtns = tabs.map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === tab ? 'true' : 'false', text: label, onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); history.replaceState(null, '', `#/library?tab=${tab}`); load(true); } }));
+  const segLogo = (ids) => h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''}`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, id === 'radarr' ? 'Radarr' : 'Sonarr', 18)));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); history.replaceState(null, '', `#/library?tab=${tab}`); load(true); } }, segLogo(ids), h('span', { text: label })));
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title' });
   const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }));
   const grid = h('div', { class: 'pgrid' });
   const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
-  add(main, cw, h('div', { class: 'toolbar' }, tabs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies or shows' }, segBtns) : null, filter, sort), grid, more);
+  add(main, cw, h('div', { class: 'toolbar' }, tabs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies, shows or both' }, segBtns) : null, filter, sort), grid, more);
   let offset = 0;
   let seq = 0;
   let deb;
@@ -1138,9 +1139,10 @@ function renderLibrary(q) {
     try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
     if (reset) clear(grid);
-    document.getElementById('lib-count').textContent = `${d.total} ${tab === 'movies' ? 'movie' : 'show'}${d.total === 1 ? '' : 's'}`;
-    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : `No ${tab} with files yet.` }));
-    add(grid, d.items.map((it) => (tab === 'movies'
+    const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
+    document.getElementById('lib-count').textContent = tab === 'all' ? `${n(d.movies, 'movie')} · ${n(d.shows, 'show')}` : n(d.total, tab === 'movies' ? 'movie' : 'show');
+    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : `No ${tab === 'all' ? 'movies or shows' : tab} with files yet.` }));
+    add(grid, d.items.map((it) => ((it.kind || (tab === 'movies' ? 'movie' : 'show')) === 'movie'
       ? pcard(`#/movie/${it.id}`, it.poster, it.title, it.year ? String(it.year) : '', { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })
       : pcard(`#/show/${it.id}`, it.poster, it.title, `${it.episodes} episode${it.episodes === 1 ? '' : 's'}`))));
     offset = d.offset + d.items.length;

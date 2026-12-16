@@ -162,6 +162,17 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 .seg button { min-height: 46px; padding: 0 14px; background: #0c0f14; border: 0; border-right: 1px solid var(--line); cursor: pointer; font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .seg button:last-child { border-right: 0; }
 .seg button[aria-pressed='true'] { color: var(--cyan); background: rgba(0,229,255,.08); }
+.seg-logo-btn { display: inline-flex; align-items: center; gap: 8px; }
+.seg-logos { display: inline-flex; align-items: center; }
+.seg-logos .svc-logo, .seg-logos .mono-logo { width: 20px; height: 20px; border-radius: 4px; opacity: .6; filter: saturate(.4); transition: opacity .15s, filter .15s; }
+.seg-logos.pair { position: relative; width: 26px; height: 26px; }
+.seg-logos.pair > * { position: absolute; width: 14px; height: 14px; border-radius: 3px; font-size: 7px; }
+.seg-logos.pair > :first-child { top: 0; left: 0; }
+.seg-logos.pair > :last-child { right: 0; bottom: 0; }
+/* the line between them, cyan at the bottom left to amber at the top right */
+.seg-logos.pair::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 1.5px; border-radius: 1px; transform: translate(-50%, -50%) rotate(-45deg); background: linear-gradient(90deg, var(--cyan), var(--amber)); opacity: .55; transition: opacity .15s; }
+.seg button[aria-pressed='true'] .seg-logos.pair::after { opacity: 1; box-shadow: 0 0 6px rgba(0,229,255,.35); }
+.seg button[aria-pressed='true'] .seg-logos > * { opacity: 1; filter: none; }
 
 /* Settings */
 .settings { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 24px; align-items: start; }

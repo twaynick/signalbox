@@ -46,8 +46,11 @@ const server = http.createServer(async (req, res) => {
     const up = await fetch(target + req.url, { method: req.method, headers, body, redirect: 'manual' });
     const out = { ...ISO };
     up.headers.forEach((v, k) => { if (!['content-encoding', 'transfer-encoding', 'connection'].includes(k)) out[k] = v; });
+    const answer = Buffer.from(await up.arrayBuffer());
+    // SB_HARNESS_LOG=1 prints what the app sends and gets back, one JSON line each, on stderr
+    if (process.env.SB_HARNESS_LOG) console.error(JSON.stringify({ method: req.method, path: url.pathname, sent: body ? body.toString() : null, status: up.status, got: answer.toString().slice(0, 400) }));
     res.writeHead(up.status, out);
-    res.end(Buffer.from(await up.arrayBuffer()));
+    res.end(answer);
   } catch (err) {
     res.writeHead(500); res.end(String(err));
   }

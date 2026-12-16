@@ -67,6 +67,9 @@ try:
         page.screenshot(path=str(OUT / "20-dashboard-continue.png"), full_page=True)
 
         page.get_by_role("link", name="Library", exact=True).click()
+        expect(page.locator(".pgrid .pcard")).to_have_count(5)  # All: movies and shows together
+        expect(page.locator("#lib-count")).to_have_text("3 movies · 2 shows")
+        page.get_by_role("button", name="Movies").click()
         expect(page.locator(".pgrid .pcard")).to_have_count(3)
         page.wait_for_timeout(400)
         page.screenshot(path=str(OUT / "21-library.png"), full_page=True)

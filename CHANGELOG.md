@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.4 · 2026-12-16
+- **Linking a Roku works on real TVs.** A real Roku lowercases the key names in the data the app sends (`pairId` arrives as `pairid`), so the server never recognized the TV checking in. The TV threw its code away every few seconds and asked for a new one, until the server said too many TVs were trying to link. The server now accepts any capitalization from TVs, so copies of the app already on TVs work once the server is updated. The app also sends the right names now, which fixes adding to My list from the TV as well. A TV asking for a new code now gives up its old one.
+- **Library:** an **All** view (movies and shows together, the default when both are connected), with the Radarr and Sonarr logos on the Movies, Shows and All buttons
+- **Proxmox setup script:** asks whether the container's Console should log in as root automatically (the default, as the Proxmox community scripts do). If you answer no, the summary shows how to set root's password.
+
 ## 0.4.3 · 2026-12-15
 Phones and logos.
 - **Phone layout:** the menu is now a bar along the bottom (Home, Library, My list, Requests, and More for the rest). Before, it was a row that ran off the screen. Settings sections show as a grid of buttons. Service rows put their status under the name, so long versions like Plex's no longer push the page wider than the screen. Dashboard numbers sit two to a row, and download names get their own line. The audiobook player sits above the bottom bar.

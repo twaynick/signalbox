@@ -86,11 +86,13 @@ if yes_no "$GPU"; then
 fi
 ask MEDIA_DIR "Media folder on this host for the video player (blank to skip)" ""
 if [ -n "$MEDIA_DIR" ] && [ ! -d "$MEDIA_DIR" ]; then die "$MEDIA_DIR isn't a folder on this host."; fi
+ask CONSOLE "Log in to this container's Console in Proxmox automatically, as root?" "yes"
 
 echo
 say "${B}About to create:${N} CT $CTID '$HOSTNAME_', $CORES cores, ${MEMORY} MB, ${DISK} GB on $STORAGE, $BRIDGE ($IP)"
 yes_no "$GPU" && say "  graphics: $GPU_DEV" || say "  graphics: none (software converting)"
 [ -n "$MEDIA_DIR" ] && say "  media: $MEDIA_DIR → /mnt/media (read-only)" || say "  media: none (add later)"
+yes_no "$CONSOLE" && say "  console: logs in as root automatically" || say "  console: asks for root's password (set one after)"
 say "  image: $SB_IMAGE"
 if [ -z "${YES:-}" ]; then
   read -r -p "  Go ahead? [y/N]: " GO </dev/tty || true
@@ -137,6 +139,19 @@ for _ in $(seq 1 60); do
 done
 pct exec "$CTID" -- getent hosts deb.debian.org >/dev/null 2>&1 || die "The container has no internet. Check the bridge/IP settings."
 ok "Online"
+
+# ---------- Console ----------
+# Like the Proxmox community scripts: the Console tab opens a root shell without asking for a password.
+# Only people who can already open this container's Console in Proxmox get it.
+if yes_no "$CONSOLE"; then
+  pct exec "$CTID" -- bash -c 'mkdir -p /etc/systemd/system/container-getty@1.service.d && cat > /etc/systemd/system/container-getty@1.service.d/override.conf <<"EOF"
+[Service]
+ExecStart=
+ExecStart=-/sbin/agetty --autologin root --noclear --keep-baud tty%I 115200,38400,9600 $TERM
+EOF
+systemctl daemon-reload && systemctl restart container-getty@1.service'
+  ok "Console logs in as root"
+fi
 
 # ---------- Graphics chip ----------
 RENDER_GID=""
@@ -231,7 +246,8 @@ if [ -n "$CODE" ]; then
 else
   echo "  Setup code:  run  pct exec ${CTID} -- docker logs signalbox"
 fi
-echo "  Update:      pct exec ${CTID} -- signalbox-update"
+echo "  Update:      pct exec ${CTID} -- signalbox-update   (or signalbox-update in the container's Console)"
+yes_no "$CONSOLE" || echo "  Console:     set root's password first:  pct exec ${CTID} -- passwd"
 [ -n "$MEDIA_DIR" ] && echo "  Media:       in SignalBox, Settings → Video playback: map Radarr/Sonarr folders to /media/…
                (the files must be readable by everyone, e.g. chmod -R o+rX, since the container is unprivileged)"
 [ -n "$RENDER_GID" ] && echo "  Graphics:    in SignalBox, Settings → Video playback → Converting: pick VA-API and press Test"

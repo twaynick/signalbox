@@ -31,8 +31,21 @@ function prune() {
 
 /* ---------- The TV side ---------- */
 
+// A Roku lowercases the keys of the objects the app builds (BrightScript object literals aren't
+// case-preserving), so "pairId" arrives as "pairid". TV request bodies are matched to SignalBox's
+// field names whatever their case, which keeps already-installed copies of the app working.
+const TV_FIELDS = new Map(['deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done'].map((f) => [f.toLowerCase(), f]));
+export function tvBody(body) {
+  const out = {};
+  for (const [k, v] of Object.entries(body || {})) out[TV_FIELDS.get(k.toLowerCase()) || k] = v;
+  return out;
+}
+
 export function startPair(body) {
   prune();
+  // A TV asking for a new code gives up its old one, so codes don't pile up
+  const old = pending.get(String(body.pairId || ''));
+  if (old && !old.result && safeEqual(sha(body.poll || ''), old.pollHash)) pending.delete(String(body.pairId));
   if (pending.size >= MAX_PENDING) throw new UpstreamError('Too many TVs are trying to link right now. Try again in a few minutes.', 429);
   let code;
   do code = Array.from({ length: 6 }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('');

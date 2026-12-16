@@ -140,6 +140,22 @@ export async function shows(user, q) {
   return { configured: true, ...p, items: p.items.map((s) => ({ id: s.id, title: s.title, year: s.year, poster: s.poster, episodes: s.episodesOnDisk })) };
 }
 
+/** Movies and shows together, for the Library's "All" view. */
+export async function everything(user, q) {
+  const [ms, ss] = await Promise.all([
+    svc('radarr') ? allMovies().then((l) => l.filter((m) => m.hasFile)) : [],
+    svc('sonarr') ? allShows().then((l) => l.filter((s) => s.episodesOnDisk > 0)) : [],
+  ]);
+  const p = page([...ms.map((m) => ({ ...m, kind: 'movie' })), ...ss.map((s) => ({ ...s, kind: 'show' }))], q);
+  const prog = progressMap(user);
+  return {
+    configured: !!(svc('radarr') || svc('sonarr')), ...p, movies: ms.length, shows: ss.length,
+    items: p.items.map((x) => (x.kind === 'movie'
+      ? { kind: 'movie', id: x.id, title: x.title, year: x.year, poster: x.poster, progress: progressOf(prog, `movie:${x.id}`) }
+      : { kind: 'show', id: x.id, title: x.title, year: x.year, poster: x.poster, episodes: x.episodesOnDisk })),
+  };
+}
+
 export async function movie(user, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   const m = (await allMovies()).find((x) => x.id === Number(id));

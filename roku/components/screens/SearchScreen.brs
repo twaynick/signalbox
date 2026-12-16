@@ -106,7 +106,7 @@ end sub
 sub onDialog()
   choice = m.dialog.buttonSelected
   m.dialog.close = true
-  if choice = 0 then apiCall("add", "POST", "/api/tv/list", { type: m.pick.mkind, extId: m.pick.ext.ToInt() })
+  if choice = 0 then apiCall("add", "POST", "/api/tv/list", keepCase(["type", m.pick.mkind, "extId", m.pick.ext.ToInt()]))
 end sub
 
 sub onDialogClosed()

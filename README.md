@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.4.3 (stage 4: Roku)**
+**v0.4.4 (stage 4: Roku)**
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
 - **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf. Each one is tested before it's saved, and keys never go back to the browser.
@@ -50,7 +50,7 @@ Not in this version yet: subtitles, audiobooks on the TV, Home controls and the 
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"
 ```
 
-Press Enter to accept each default. Update later with `pct exec <CTID> -- signalbox-update`.
+Press Enter to accept each default. By default, the container's **Console** in Proxmox logs you in as root automatically, the way the Proxmox community scripts do; answer no to keep a password prompt, then set one with `pct exec <CTID> -- passwd`. Update later with `signalbox-update` in that Console, or `pct exec <CTID> -- signalbox-update` from the host.
 
 ## Install (any Docker host)
 
