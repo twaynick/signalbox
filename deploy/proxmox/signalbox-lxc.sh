@@ -12,6 +12,8 @@
 # as environment variables, e.g.:  CTID=120 MEDIA_DIR=/mnt/media GPU=yes YES=1 bash signalbox-lxc.sh
 
 set -Eeuo pipefail
+# Commands run inside the container inherit this shell's locale; a fresh Debian template only has C.UTF-8
+export LANG=C.UTF-8 LC_ALL=C.UTF-8
 
 SB_IMAGE="${SB_IMAGE:-ghcr.io/twaynick/signalbox:latest}"
 SB_PORT="${SB_PORT:-1111}"
@@ -22,7 +24,13 @@ say()  { printf '%s\n' "${C}▸${N} $*"; }
 ok()   { printf '%s\n' "${G}✓${N} $*"; }
 warn() { printf '%s\n' "${Y}!${N} $*"; }
 die()  { printf '%s\n' "${R}✗ $*${N}" >&2; exit 1; }
-trap 'die "Stopped at line $LINENO. Nothing after this step was done."' ERR
+CREATED=
+stopped() {
+  printf '%s\n' "${R}✗ Stopped at line $1. Nothing after this step was done.${N}" >&2
+  if [ -n "$CREATED" ]; then printf '%s\n' "  To remove the half-made container and start over:  pct stop $CREATED; pct destroy $CREATED" >&2; fi
+  exit 1
+}
+trap 'stopped $LINENO' ERR
 
 ask() { # ask VAR "Question" default
   local var=$1 q=$2 def=$3 ans
@@ -98,8 +106,10 @@ pveam update >/dev/null
 # Proxmox 9 runs Debian 13 containers; older Proxmox versions top out at Debian 12
 PVE_MAJOR=$(pveversion 2>/dev/null | sed -nE 's#.*pve-manager/([0-9]+).*#\1#p')
 if [ "${PVE_MAJOR:-0}" -ge 9 ]; then DEB_PATTERN='^debian-[0-9]+-standard_'; else DEB_PATTERN='^debian-12-standard_'; fi
-TEMPLATE="${TEMPLATE:-$(pveam available --section system | awk '{print $2}' | grep -E "$DEB_PATTERN" | sort -V | tail -1)}"
-[ -n "$TEMPLATE" ] || die "Couldn't find a Debian template in 'pveam available'."
+# The list has templates for other processors too (arm64 sorts after amd64), so match this host's
+ARCH=$(dpkg --print-architecture 2>/dev/null || echo amd64)
+TEMPLATE="${TEMPLATE:-$(pveam available --section system | awk '{print $2}' | grep -E "$DEB_PATTERN" | grep -E "_${ARCH}\.tar\." | sort -V | tail -1)}"
+[ -n "$TEMPLATE" ] || die "Couldn't find a Debian template for ${ARCH} in 'pveam available'."
 if ! pveam list "$TPL_STORAGE" | grep -q "$TEMPLATE"; then
   say "Downloading $TEMPLATE…"
   pveam download "$TPL_STORAGE" "$TEMPLATE" >/dev/null
@@ -115,6 +125,7 @@ pct create "$CTID" "${TPL_STORAGE}:vztmpl/${TEMPLATE}" \
   --rootfs "${STORAGE}:${DISK}" --net0 "$NET" \
   --unprivileged 1 --features nesting=1,keyctl=1 --onboot 1 --ostype debian \
   --timezone "$TZ_" --description "SignalBox · http://<ip>:${SB_PORT}" >/dev/null
+CREATED=$CTID
 if [ -n "$MEDIA_DIR" ]; then pct set "$CTID" -mp0 "${MEDIA_DIR},mp=/mnt/media,ro=1"; fi
 ok "Created"
 
