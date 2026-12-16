@@ -193,9 +193,13 @@ const routes = [
     const tl = await transcode.tools();
     if (!tl.ffmpeg) return { duration: 0, mode: 'direct', why: [], audioTracks: [], canConvert: false, note: 'ffmpeg isn\'t installed, so files play as they are' };
     const p = await transcode.probe(file);
-    const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1' };
-    const d = transcode.decide(p, caps, { audio: q.get('audio'), height: q.get('height') });
+    const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1', mkv: q.get('mkv') !== '0' };
+    let d = transcode.decide(p, caps, { audio: q.get('audio'), height: q.get('height') });
     const conv = transcode.settings();
+    // Safari and iPhones: anything that needs converting plays as HLS, which they handle natively
+    if (q.get('hls') === '1' && d.mode !== 'direct' && d.mode !== 'none') {
+      d = { ...d, mode: 'hls', height: Math.min(Number(q.get('height')) || conv.maxHeight, conv.maxHeight, (p.video && p.video.height) || 1080) };
+    }
     return {
       duration: p.duration, mode: d.mode, why: d.why, audio: d.audio, height: d.height || null,
       canConvert: conv.enabled, maxHeight: conv.maxHeight, busy: transcode.activeSessions().length >= conv.maxSessions,
@@ -386,7 +390,7 @@ async function api(req, res, url) {
     const q = url.searchParams;
     const file = await library.fileFor(conv[1], conv[2]);
     const probe = await transcode.probe(file);
-    const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1' };
+    const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1', mkv: q.get('mkv') !== '0' };
     const d = transcode.decide(probe, caps, { audio: q.get('audio'), height: q.get('height') });
     // The browser can ask for more conversion than needed (say, a lower quality), never less
     const mode = d.mode === 'full' || q.get('mode') === 'full' ? 'full' : 'audio';

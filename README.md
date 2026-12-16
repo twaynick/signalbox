@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.6.0 (Plex-style movie, show and season pages)**
+**v0.6.1 (Plex-style movie, show and season pages)**
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
 - **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf. Each one is tested before it's saved, and keys never go back to the browser.

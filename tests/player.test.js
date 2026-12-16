@@ -213,7 +213,16 @@ test('each file gets the lightest way to play: as it is, audio converted, or eve
   assert.equal(wicked.data.mode, 'audio');
   assert.match(wicked.data.why.join(' '), /Dolby Digital Plus/);
   assert.deepEqual(wicked.data.audioTracks.map((a) => a.label), ['English 5.1 · Dolby Digital Plus · 5.1', 'Español · AAC · Mono']);
-  assert.equal((await kid.call('/api/play/movie/6?hevc=0&ac3=1&eac3=1')).data.mode, 'direct', 'Safari/Edge play it as it is');
+  assert.equal((await kid.call('/api/play/movie/6?hevc=0&ac3=1&eac3=1')).data.mode, 'direct', 'Edge plays it as it is');
+  // Safari and iPhones can play Dolby Digital Plus but can't open MKV files: they get HLS, which they play natively
+  const safari = await kid.call('/api/play/movie/6?hevc=1&ac3=1&eac3=1&mkv=0&hls=1');
+  assert.equal(safari.data.mode, 'hls');
+  assert.match(safari.data.why.join(' '), /can't open MKV/);
+  assert.equal((await kid.call('/api/play/movie/2?hevc=1&ac3=1&eac3=1&mkv=0&hls=1')).data.mode, 'direct', 'an MP4 still plays as it is');
+  assert.equal((await kid.call('/api/play/movie/5?hevc=1&ac3=1&eac3=1&mkv=0&hls=1')).data.mode, 'hls', 'and anything else that converts');
+  const list = await kid.call('/api/play/movie/6/hls/index.m3u8?audio=0&height=1080', { raw: true });
+  assert.equal(list.status, 200, 'the playlist works with the web sign-in, not only a TV key');
+  assert.match(await list.text(), /^#EXTM3U/);
   assert.equal((await kid.call('/api/play/movie/6?hevc=0&ac3=1&eac3=1&audio=1')).data.mode, 'audio', 'picking the Spanish track means converting');
 
   const old = await kid.call(`/api/play/movie/5?${CHROME}`);

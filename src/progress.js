@@ -28,7 +28,7 @@ export function save(user, body) {
     keys.sort((a, b) => mine[a].at - mine[b].at).slice(0, keys.length - MAX_PER_PERSON).forEach((k) => delete mine[k]);
   }
   store.save();
-  if (!isBook) live.set(user.id, { userId: user.id, name: user.displayName, key, pos, dur, at: Date.now(), mode: ['direct', 'audio', 'full'].includes(body.mode) ? body.mode : 'direct', paused: !!body.paused });
+  if (!isBook) live.set(user.id, { userId: user.id, name: user.displayName, key, pos, dur, at: Date.now(), mode: ['direct', 'audio', 'full', 'hls'].includes(body.mode) ? body.mode : 'direct', paused: !!body.paused });
   return { ok: true, done };
 }
 
@@ -54,7 +54,7 @@ export async function watchingNow() {
       }
     } catch { /* gone */ }
     out.push({ id: `sb-${uid}`, server: 'signalbox', title: title || 'Something', detail, user: x.name, device: 'SignalBox player', state: x.paused ? 'paused' : 'playing',
-      quality: '', method: x.mode === 'full' ? 'Converting video' : x.mode === 'audio' ? 'Converting audio' : 'Direct Play', positionMs: x.pos * 1000, durationMs: x.dur * 1000, poster, link });
+      quality: '', method: x.mode === 'full' || x.mode === 'hls' ? 'Converting video' : x.mode === 'audio' ? 'Converting audio' : 'Direct Play', positionMs: x.pos * 1000, durationMs: x.dur * 1000, poster, link });
   }
   return out;
 }

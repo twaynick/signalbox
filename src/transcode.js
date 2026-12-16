@@ -127,14 +127,15 @@ export function decide(p, caps = {}, wantIn = {}) {
   const videoOk = (v.codec === 'h264' && v.bitDepth === 8)
     || (tv ? (v.codec === 'vp9' && !!caps.vp9) || (v.codec === 'av1' && !!caps.av1) : v.codec === 'vp9' || v.codec === 'av1')
     || (v.codec === 'hevc' && !!caps.hevc && (v.bitDepth === 8 || !!caps.hevc10));
-  const containerOk = (tv ? ['.mp4', '.m4v', '.mkv', '.mov'] : ['.mp4', '.m4v', '.mkv', '.webm', '.mov']).includes(p.container);
+  const noMkv = !tv && caps.mkv === false && p.container === '.mkv'; // Safari can't open MKV
+  const containerOk = !noMkv && (tv ? ['.mp4', '.m4v', '.mkv', '.mov'] : ['.mp4', '.m4v', '.mkv', '.webm', '.mov']).includes(p.container);
   const audioOk = (a) => !a || (tv ? ['aac', 'mp3', 'flac'] : ['aac', 'mp3', 'opus', 'flac', 'vorbis']).includes(a.codec)
     || (a.codec === 'ac3' && !!caps.ac3) || (a.codec === 'eac3' && !!caps.eac3) || (tv && a.codec === 'dts' && !!caps.dts);
   if (tv && Number(caps.maxHeight) && v.height > Number(caps.maxHeight) + 8 && !want.height) want = { ...want, height: Number(caps.maxHeight) };
   const height = Math.min(Number(want.height) || Infinity, settings().maxHeight);
 
   if (!videoOk) why.push(v.codec === 'h264' ? '10-bit H.264 doesn\'t play in browsers' : v.codec === 'hevc' ? 'This browser can\'t play HEVC video' : `Browsers can't play ${nice(v.codec)} video`);
-  if (!containerOk) why.push(`Browsers can't open ${p.container || 'this kind of'} files`);
+  if (!containerOk) why.push(noMkv ? 'This browser can\'t open MKV files' : `Browsers can't open ${p.container || 'this kind of'} files`);
   if (!audioOk(track)) why.push(`This browser can't play ${nice(track.codec)} audio`);
   const pickedOther = track.n !== def.n;
   if (pickedOther) why.push('A different audio track was picked');

@@ -76,11 +76,15 @@ const whenTime = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'n
 const initials = (t) => String(t || '?').replace(/^(the|a|an)\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
 const SAFE_IMG = /^(\/api\/img\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/)/;
 
-function poster(src, title, cls = '') {
+function poster(src, title, cls = '', fallback = null) {
   const box = h('div', { class: `poster ${cls}`, 'aria-hidden': 'true' });
   if (src && SAFE_IMG.test(src)) {
     const img = h('img', { src, alt: '', loading: 'lazy' });
-    img.addEventListener('error', () => clear(box, initials(title)));
+    // A broken picture (TheTVDB has some) falls back to the show's own poster, then to initials
+    img.addEventListener('error', () => {
+      if (fallback && fallback !== src && SAFE_IMG.test(fallback) && img.dataset.fell !== '1') { img.dataset.fell = '1'; img.src = fallback; return; }
+      clear(box, initials(title));
+    });
     box.append(img);
   } else box.append(initials(title));
   return box;
@@ -1106,7 +1110,7 @@ S.cleanup = [];
 function onLeave(fn) { S.cleanup.push(fn); }
 
 function pcard(href, src, title, sub, opts = {}) {
-  const wrap = h('div', { class: 'pwrap' }, poster(src, title, `lg${opts.book ? ' book' : ''}`));
+  const wrap = h('div', { class: 'pwrap' }, poster(src, title, `lg${opts.book ? ' book' : ''}`, opts.fallback));
   if (opts.pct > 0 && opts.pct < 100) wrap.append(h('div', { class: 'pbar' }, h('i', { style: `width:${opts.pct}%` })));
   if (opts.done) wrap.append(h('span', { class: 'seen', 'aria-label': 'Finished', text: '✓' }));
   return h('a', { class: 'pcard', href }, wrap, h('div', { class: 't', text: title }), sub ? h('div', { class: 'd', text: sub }) : null);
@@ -1174,6 +1178,7 @@ async function paintContinue(section, onlyBooks = false) {
 
 /** What the page says about converting: nothing when the file plays as it is, else a quiet chip that explains itself. */
 function playHint(play) {
+  if (play && play.container === 'mkv' && browserCaps().mkv === '0') play = { ...play, direct: 'no', reasons: ['This browser can\'t open MKV files', ...play.reasons.filter((r) => !/MKV/i.test(r))] };
   if (!play || play.direct === 'yes') return null;
   const browserSays = play.direct === 'maybe' && play.codecs.length ? document.createElement('video').canPlayType(`video/mp4; codecs="${play.codecs.join(',')}"`) : '';
   if (play.direct === 'maybe' && browserSays) return null; // this browser says it can
@@ -1205,11 +1210,17 @@ function fileChips(f) {
       h('div', { class: 'chips' },
         f.quality ? h('span', { class: 'chip', text: f.quality }) : null,
         f.play.label ? h('span', { class: 'chip', text: f.play.label }) : null,
-        f.subtitles ? h('span', { class: 'chip', text: `Subs: ${f.subtitles.split('/').slice(0, 3).join(', ')}` }) : null,
+        f.subtitles ? h('span', { class: 'chip', text: subsLabel(f.subtitles) }) : null,
         f.size ? h('span', { class: 'chip', text: fmtBytes(f.size) }) : null,
         chip),
       tip),
   };
+}
+
+/** "English / English / English / Danish" → "Subs: ENG, DAN" (each language once, at most three, then "+2"). */
+function subsLabel(raw) {
+  const langs = [...new Map(String(raw).split('/').map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()];
+  return `Subs: ${langs.slice(0, 3).join(', ')}${langs.length > 3 ? ` +${langs.length - 3}` : ''}`;
 }
 
 /** The big picture behind the top of the page, faded into the background on the left and bottom. */
@@ -1351,7 +1362,7 @@ async function renderShow(id) {
     seasons.length ? h('section', { class: 'drow', 'aria-label': 'Seasons' }, h('h2', { class: 'lbl', text: 'Seasons' }),
       h('div', { class: 'row-scroll seasons' }, seasons.map((x) => pcard(`#/show/${s.id}/season/${x.number}`, x.poster, `Season ${x.number}`,
         x.watched && x.watched < x.episodes ? `${x.watched} of ${x.episodes} watched` : plural(x.episodes, 'episode'),
-        { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes })))) : null);
+        { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes, fallback: s.poster })))) : null);
 }
 
 function episodeRow(e, isNext) {
@@ -1381,9 +1392,15 @@ function episodeRow(e, isNext) {
 }
 
 async function renderSeason(id, n) {
-  const main = loadingPage('/library');
+  // Switching seasons reuses the show it just loaded, so the page doesn't flash or jump to the top
+  const keep = S.seasonHop && S.seasonHop.id === id && Date.now() - S.seasonHop.at < 60000 ? S.seasonHop : null;
+  S.seasonHop = null;
+  const main = keep ? shell('/library') : loadingPage('/library');
   let s;
-  try { s = await api(`/library/show/${id}`); } catch (err) { failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
+  if (keep) s = keep.show;
+  else {
+    try { s = await api(`/library/show/${id}`); } catch (err) { failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
+  }
   const num = Number(n);
   const eps = s.episodes.filter((e) => e.season === num);
   document.title = `${s.title} · Season ${num} · SignalBox`;
@@ -1412,8 +1429,20 @@ async function renderSeason(id, n) {
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           s.admin && s.admin.open ? { label: 'Open in Sonarr ↗', href: s.admin.open } : null,
         ]))),
-    s.seasons.length > 1 ? h('nav', { class: 'seg seasonpick', 'aria-label': 'Seasons' }, s.seasons.map((x) => h('a', { href: `#/show/${s.id}/season/${x}`, 'aria-current': x === num ? 'page' : null, text: `Season ${x}` }))) : null,
+    s.seasons.length > 1 ? h('nav', { class: 'seg seasonpick', 'aria-label': 'Seasons' }, s.seasons.map((x) => h('a', {
+      href: `#/show/${s.id}/season/${x}`, 'aria-current': x === num ? 'page' : null, text: `Season ${x}`,
+      onclick: () => { S.seasonHop = { id: String(s.id), show: s, at: Date.now(), y: window.scrollY, left: main.querySelector('.seasonpick').scrollLeft }; },
+    }))) : null,
     h('section', { class: 'elist', 'aria-label': 'Episodes' }, eps.map((e) => episodeRow(e, e.id === s.next))));
+  // Keep the chosen season in view in the picker (it scrolls sideways on phones), and the page where it was
+  const pick = main.querySelector('.seasonpick');
+  const cur = pick && pick.querySelector('[aria-current=page]');
+  if (pick && cur) {
+    if (keep) pick.scrollLeft = keep.left;
+    const l = cur.offsetLeft - pick.offsetLeft;
+    if (l < pick.scrollLeft || l + cur.offsetWidth > pick.scrollLeft + pick.clientWidth) pick.scrollLeft = l - (pick.clientWidth - cur.offsetWidth) / 2;
+  }
+  if (keep) window.scrollTo(0, keep.y);
 }
 
 /* ================= Video player ================= */
@@ -1421,7 +1450,17 @@ async function renderSeason(id, n) {
 function browserCaps() {
   const v = document.createElement('video');
   const ok = (t) => (v.canPlayType(t) ? '1' : '0');
-  return { hevc: ok('video/mp4; codecs="hvc1.1.6.L120.90"'), ac3: ok('audio/mp4; codecs="ac-3"'), eac3: ok('audio/mp4; codecs="ec-3"') };
+  const caps = { hevc: ok('video/mp4; codecs="hvc1.1.6.L120.90"'), ac3: ok('audio/mp4; codecs="ac-3"'), eac3: ok('audio/mp4; codecs="ec-3"') };
+  // Safari (and every browser on an iPhone or iPad) can't open MKV files, and plays converted video best as HLS
+  if (appleWebKit()) {
+    if (!v.canPlayType('video/x-matroska')) caps.mkv = '0';
+    if (v.canPlayType('application/vnd.apple.mpegurl')) caps.hls = '1';
+  }
+  return caps;
+}
+function appleWebKit() {
+  const ua = navigator.userAgent;
+  return /CriOS|FxiOS|EdgiOS/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome\/|Chromium|Edg\/|Android/.test(ua));
 }
 
 async function renderWatch(kind, id, q) {
@@ -1479,27 +1518,32 @@ async function renderWatch(kind, id, q) {
   let pendingSeek = 0;
   let started = false;
   const total = () => plan.duration || (Number.isFinite(video.duration) ? video.duration : 0);
-  const now = () => (mode === 'direct' ? 0 : offset) + (video.currentTime || 0);
+  // Direct play and HLS run on the file's own clock; a converted MP4 stream starts at `offset`
+  const native = () => mode === 'direct' || mode === 'hls';
+  const now = () => (native() ? 0 : offset) + (video.currentTime || 0);
   const bufferedEnd = () => (video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0);
+  const hlsHeight = () => height || plan.height || plan.maxHeight || 1080;
   const src = (start) => (mode === 'direct'
     ? `/api/stream/${kind}/${info.id}`
-    : `/api/play/${kind}/${info.id}/stream?${new URLSearchParams({ ...caps, start: String(Math.floor(start)), audio: String(audioN), mode, ...(height ? { height: String(height) } : {}) })}`);
+    : mode === 'hls'
+      ? `/api/play/${kind}/${info.id}/hls/index.m3u8?${new URLSearchParams({ audio: String(audioN), height: String(hlsHeight()) })}`
+      : `/api/play/${kind}/${info.id}/stream?${new URLSearchParams({ ...caps, start: String(Math.floor(start)), audio: String(audioN), mode, ...(height ? { height: String(height) } : {}) })}`);
   function paintMode() {
-    const label = mode === 'direct' ? 'Direct play' : mode === 'audio' ? 'Converting audio' : `Converting · ${plan.height || height || plan.maxHeight}p`;
+    const label = mode === 'direct' ? 'Direct play' : mode === 'audio' ? 'Converting audio' : mode === 'hls' ? `Converting · ${hlsHeight()}p` : `Converting · ${plan.height || height || plan.maxHeight}p`;
     modeChip.textContent = label;
     modeChip.className = `chip ${mode === 'direct' ? 'ok' : 'maybe'}`;
     modeChip.title = plan.why.join('. ');
   }
   function load(start, autoplay = true) {
     clear(overlay);
-    if (mode === 'direct') { pendingSeek = start; if (!video.src.endsWith(src(0))) video.src = src(0); else video.currentTime = start; }
+    if (native()) { pendingSeek = start; if (!video.src.endsWith(src(0))) video.src = src(0); else video.currentTime = start; }
     else { offset = Math.max(0, start); pendingSeek = 0; video.src = src(offset); }
     paintMode();
     if (autoplay) video.play().catch(() => {});
   }
   function seekTo(t) {
     t = Math.max(0, Math.min(t, (total() || 1) - 1));
-    if (mode === 'direct') { video.currentTime = t; return; }
+    if (native()) { video.currentTime = t; return; }
     if (t >= offset && t - offset <= bufferedEnd() - 0.5) video.currentTime = t - offset; // already have it
     else load(t, !video.paused || !started);
   }
@@ -1523,7 +1567,7 @@ async function renderWatch(kind, id, q) {
       const at = now();
       height = Number(qualSel.value) || null;
       try { plan = await askPlan({ audio: String(audioN), ...(height ? { height } : {}) }); } catch (err) { toast('Couldn\'t change quality', err.message, 'err'); return; }
-      mode = height ? 'full' : plan.mode;
+      mode = plan.mode === 'hls' ? 'hls' : height ? 'full' : plan.mode;
       load(at, !video.paused);
     });
   }
@@ -1531,7 +1575,7 @@ async function renderWatch(kind, id, q) {
   const p = info.progress;
   const from = q.get('from') != null ? Number(q.get('from')) : (p && !p.done && p.pos > 30 ? p.pos : 0);
   video.addEventListener('loadedmetadata', () => {
-    if (mode === 'direct' && pendingSeek > 0 && pendingSeek < video.duration - 5) { video.currentTime = pendingSeek; pendingSeek = 0; }
+    if (native() && pendingSeek > 0 && pendingSeek < video.duration - 5) { video.currentTime = pendingSeek; pendingSeek = 0; }
     video.play().catch(() => {}); // autoplay may need a tap
   }, { once: false });
   load(from, true);
@@ -1545,7 +1589,7 @@ async function renderWatch(kind, id, q) {
     if (!video.getAttribute('src')) return;
     if (mode === 'direct' && plan.canConvert) {
       // The browser said it could, then couldn't: convert instead
-      mode = 'audio';
+      mode = caps.hls === '1' ? 'hls' : 'audio';
       plan.why = ['Your browser stopped on this file, so SignalBox is converting it'];
       toast('Switching to converted playback', 'Your browser couldn\'t play the file as it is.');
       load(now(), true);
@@ -1567,7 +1611,7 @@ async function renderWatch(kind, id, q) {
     const d = total();
     if (!d) return;
     if (!dragging) { seek.value = String(Math.round((now() / d) * 1000)); time.textContent = `${clock(now())} / ${clock(d)}`; }
-    const buf = (mode === 'direct' ? 0 : offset) + bufferedEnd();
+    const buf = (native() ? 0 : offset) + bufferedEnd();
     setRange(seek, dragging ? seek.value / 10 : (now() / d) * 100, (buf / d) * 100);
     if (info.next && d - now() < 25 && !root.querySelector('.upnext')) upNext(false);
   });

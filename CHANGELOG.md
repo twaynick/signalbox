@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1 · 2026-12-16
+Fixes from the first look on a phone.
+- **Movies play on iPhone and in Safari.** Safari can't open MKV files, but SignalBox treated them as Direct play, so the player just sat there. Safari and every browser on an iPhone or iPad now get MKV files (and anything else that needs converting) as HLS, the streaming format Apple devices play natively. The movie page shows "Converts while playing" for these.
+- **Season posters that won't load** (TheTVDB has some broken ones) now show the show's poster instead of a blank tile.
+- **Switching seasons** no longer reloads the page or jumps back to the start of the season picker. The season you picked stays in view.
+- **Subtitles chip** lists each language once ("Subs: ENG" instead of "ENG, ENG, ENG"), with "+2" when there are more than three.
+
 ## 0.6.0 · 2026-12-16
 The web movie and show pages now look like the TV app, so the two feel like one product.
 - **Movie page:** the backdrop fills the top of the page, with the title, one line of facts (year · length · rating · genres), small file chips, the summary and the buttons over it. **Play**, or **Resume** with the time, is the first and brightest button, then Start over and Mark watched, and a progress bar. A **Cast** row from Radarr sits underneath.
