@@ -123,7 +123,7 @@ try:
         expect(page.get_by_text("All caught up")).to_be_visible()
 
         page.goto(base + "/#/downloads")
-        expect(page.locator(".tag").filter(has_text="qBittorrent")).to_be_visible()
+        expect(page.get_by_role("img", name="qBittorrent").first).to_be_visible()
         page.screenshot(path=str(OUT / "06-downloads.png"), full_page=True)
 
         page.goto(base + "/#/settings/services")

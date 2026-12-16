@@ -243,7 +243,7 @@ function jfHandler() {
 function plexHandler() {
   return (req, res, url) => {
     if (req.headers['x-plex-token'] !== KEYS.plex) return json(res, 401, {});
-    if (url.pathname === '/') return json(res, 200, { MediaContainer: { version: '1.41.3.9314', machineIdentifier: 'mock' } });
+    if (url.pathname === '/') return json(res, 200, { MediaContainer: { version: '1.43.6.11212-fa660d0cd', machineIdentifier: 'mock' } });
     if (url.pathname === '/status/sessions') {
       return json(res, 200, { MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }] } });
     }
@@ -302,6 +302,8 @@ export async function startMocks({ media = null, hostile = false } = {}) {
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
     jellyfin: jfHandler(state), plex: plexHandler(state), audiobookshelf: absHandler(state, media),
+    // Stands in for the dashboard-icons site: a square PNG for every name, except "missing"
+    logos: (req, res, url) => (/^\/(?!missing)[a-z]+\.png$/.test(url.pathname) ? png(res, url.pathname, true) : json(res, 404, {})),
   };
   const servers = {};
   const urls = {};

@@ -16,6 +16,7 @@ let mocks, server, base, store, auth;
 
 before(async () => {
   mocks = await startMocks();
+  process.env.SB_LOGO_SOURCE = mocks.urls.logos;
   store = await import('../src/store.js');
   auth = await import('../src/auth.js');
   const { createServer } = await import('../src/server.js');
@@ -311,4 +312,28 @@ test('the web app is served with strict headers and no path tricks', async () =>
   const saved = readFileSync(join(dir, 'signalbox.json'), 'utf8');
   assert.ok(!saved.includes(ADMIN_PW), 'passwords are hashed');
   assert.ok(!saved.includes(admin.cookie.split('=')[1]), 'session tokens are hashed');
+});
+
+test('service logos are downloaded once, kept in the config volume, and only for known services', async () => {
+  const anon = client();
+  assert.equal((await anon.call('/api/logo/radarr.png')).status, 401);
+  const res = await admin.call('/api/logo/radarr.png', { raw: true });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('content-type'), 'image/png');
+  const buf = Buffer.from(await res.arrayBuffer());
+  assert.equal(buf.subarray(1, 4).toString(), 'PNG');
+  assert.ok(statSync(join(dir, 'logos', 'radarr.png')).size === buf.length, 'kept on disk');
+  assert.equal((await admin.call('/api/logo/notaservice.png')).status, 404);
+  assert.equal((await admin.call('/api/logo/../signalbox.json')).status, 404);
+  assert.equal((await admin.call('/api/me')).data.logos, true);
+  // A source that doesn't answer: letters stay, and it isn't asked again right away
+  process.env.SB_LOGO_SOURCE = 'http://127.0.0.1:9/nothing';
+  assert.equal((await admin.call('/api/logo/plex.png')).status, 404);
+  process.env.SB_LOGO_SOURCE = mocks.urls.logos;
+  assert.equal((await admin.call('/api/logo/plex.png')).status, 404, 'waits before retrying');
+  assert.equal((await admin.call('/api/logo/radarr.png')).status, 200, 'already downloaded ones still work');
+  process.env.SB_LOGOS = 'off';
+  assert.equal((await admin.call('/api/me')).data.logos, false);
+  assert.equal((await admin.call('/api/logo/sonarr.png')).status, 404);
+  delete process.env.SB_LOGOS;
 });

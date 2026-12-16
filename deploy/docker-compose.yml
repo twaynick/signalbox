@@ -14,6 +14,7 @@ services:
     environment:
       - TZ=America/Chicago          # your time zone, for release dates and air times
       # - SB_TRUST_PROXY=1          # only when SignalBox sits behind a reverse proxy (Caddy, Nginx…)
+      # - SB_LOGOS=off              # show letters instead of downloading service logos
     volumes:
       - signalbox-config:/config    # people, settings, requests and service keys
       # For the built-in video player: your movies and shows, read-only.

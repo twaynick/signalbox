@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.4.2 (stage 4: Roku)**
+**v0.4.3 (stage 4: Roku)**
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
 - **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf. Each one is tested before it's saved, and keys never go back to the browser.
@@ -154,6 +154,7 @@ It holds your service keys, so keep backups somewhere private (Proton Pass is fi
 - Members can't see downloads, settings, other people's lists, or any service address or key.
 - The config file is written with `600` permissions.
 - **Remote access:** if you put SignalBox behind a reverse proxy (Caddy, for example), set `SB_TRUST_PROXY=1`. That way it uses the proxy's client IP for lockouts and marks cookies `Secure` over HTTPS. Don't set it when the port is exposed directly.
+- **Service logos:** SignalBox downloads each connected service's logo once from the [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) project and keeps it in the config volume. Browsers only ever load logos from SignalBox itself. To keep SignalBox from contacting that site, set `SB_LOGOS=off`; services then show their first two letters. The logos remain their owners' trademarks.
 
 ## Develop and test
 

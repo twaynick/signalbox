@@ -53,6 +53,9 @@ function every(ms, fn) {
   const t = setInterval(() => { if (!document.hidden) fn(); }, ms);
   S.timers.push(t);
 }
+// One listener for the phone menu's More sheet: a tap anywhere else, or Escape, closes it
+document.addEventListener('click', (e) => { if (S.more && !S.more.sheet.hidden && !S.more.sheet.contains(e.target)) S.more.close(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.more && !S.more.sheet.hidden) S.more.close(); });
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
 function toast(text, sub, kind = 'ok') {
@@ -129,6 +132,7 @@ async function loadMe() {
   S.connected = d.connected;
   S.version = d.version;
   S.canConvert = !!d.canConvert;
+  S.logos = !!d.logos;
 }
 
 window.addEventListener('hashchange', () => { if (S.me) route(); });
@@ -245,14 +249,15 @@ function shell(active, ...content) {
     admin ? healthPill : null,
     h('span', { class: 'me' }, avatar(S.me.displayName, S.me.color),
       h('button', { class: 'btn small ghost', type: 'button', text: 'Sign out', onclick: signOut })));
+  const tabCount = h('span', { class: 'count', hidden: true });
   clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), nav),
-    h('main', { class: 'page', id: 'main' }, content));
+    h('main', { class: 'page', id: 'main' }, content),
+    tabBar(links, active, tabCount));
   if (admin) {
     every(15000, async () => {
       try {
         const l = await api('/live');
-        pendingBadge.hidden = !l.pending;
-        pendingBadge.textContent = l.pending;
+        for (const b of [pendingBadge, tabCount]) { b.hidden = !l.pending; b.textContent = l.pending; }
         pendingBadge.setAttribute('aria-label', `${l.pending} waiting`);
       } catch { /* the page shows its own errors */ }
     });
@@ -267,6 +272,39 @@ function shell(active, ...content) {
     });
   }
   return document.getElementById('main');
+}
+
+/* On phones the menu moves to a bar along the bottom; anything past four goes under More. */
+const TAB = {
+  '/': ['Home', 'home'], '/library': ['Library', 'grid'], '/books': ['Books', 'book'], '/list': ['My list', 'list'],
+  '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
+};
+function tabBar(links, active, count) {
+  const hrefs = links.map(([href]) => href);
+  const order = ['/', '/library', '/list', '/requests', '/books', '/account', '/downloads', '/settings/services'].filter((x) => hrefs.includes(x));
+  const main = order.length <= 5 ? order : order.slice(0, 4);
+  const extra = order.filter((x) => !main.includes(x));
+  const tab = (href) => h('a', { class: `tab${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null },
+    icon(TAB[href][1]), h('span', { text: TAB[href][0] }), href === '/requests' ? count : null);
+  const bar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, main.map(tab));
+  if (extra.length) {
+    const sheet = h('div', { class: 'more-sheet', id: 'more-sheet', hidden: true },
+      extra.map((href) => h('a', { class: active === href ? 'on' : '', href: `#${href}` }, icon(TAB[href][1]), TAB[href][0])),
+      h('button', { type: 'button', class: 'more-out' }, icon('person'), 'Sign out'));
+    sheet.querySelector('.more-out').addEventListener('click', signOut);
+    const btn = h('button', { type: 'button', class: `tab${extra.includes(active) ? ' on' : ''}`, 'aria-expanded': 'false', 'aria-controls': 'more-sheet' }, icon('more'), h('span', { text: 'More' }));
+    const close = () => { sheet.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      sheet.hidden = !sheet.hidden;
+      btn.setAttribute('aria-expanded', String(!sheet.hidden));
+    });
+    sheet.addEventListener('click', (e) => { if (e.target.closest('a')) close(); });
+    S.more = { sheet, close };
+    bar.append(btn);
+    return h('div', null, sheet, bar);
+  }
+  return bar;
 }
 
 async function signOut() {
@@ -409,7 +447,7 @@ function renderDashboard() {
   // Services (admin)
   let svcBody;
   if (admin) {
-    svcBody = h('div', { class: 'tiles', style: 'margin:0;grid-template-columns:repeat(auto-fill,minmax(200px,1fr))' });
+    svcBody = h('div', { class: 'tiles svc-tiles' });
     const sec = card('Services', h('a', { class: 'lbl', href: '#/settings/services', style: 'color:var(--cyan)', text: 'Manage →' }), svcBody);
     sec.classList.add('s12');
     grid.append(sec);
@@ -439,7 +477,7 @@ function renderDashboard() {
         ? [`${down.length} signal${down.length === 1 ? '' : 's'} `, h('span', { style: 'color:var(--red);text-shadow:0 0 22px rgba(255,84,112,.5)', text: 'down.' })]
         : ['All signals ', h('span', { class: 'glow', text: 'green.' })]));
       clear(svcBody, hlt.services.map((x) => h('a', { class: 'card tile', href: `#/settings/services?open=${x.id}`, style: 'padding:14px 16px' },
-        h('div', { class: 'row' }, h('span', { class: `dot${x.up ? '' : ' down'}` }), h('b', { style: 'color:var(--white)', text: x.name })),
+        h('div', { class: 'row' }, svcLogo(x.id, x.name, 24), h('b', { style: 'color:var(--white)', text: x.name }), h('span', { class: `dot${x.up ? '' : ' down'}`, style: 'margin-left:auto' })),
         h('div', { class: 'sub', style: 'margin-top:4px', text: x.up ? `${x.ms} ms` : x.error }))));
     });
   }
@@ -741,14 +779,14 @@ function renderDownloads() {
     }
     clear(clients, d.clients.map((cl) => {
       const [n, u] = fmtSpeed(cl.speedBps);
-      return h('span', { class: 'pill' }, h('span', { class: `dot${cl.paused ? ' off' : ''}` }), `${cl.name} · ${cl.paused ? 'paused' : `${n} ${u}`} · ${cl.count}`);
+      return h('span', { class: 'pill' }, svcLogo(cl.client, cl.name, 18), h('span', { class: `dot${cl.paused ? ' off' : ''}` }), `${cl.name} · ${cl.paused ? 'paused' : `${n} ${u}`} · ${cl.count}`);
     }), (d.errors || []).map((e) => h('span', { class: 'err-line', text: e })));
     if (!d.items.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'));
     clear(list, d.items.map((it) => h('div', { style: 'padding:14px 0' },
-      h('div', { class: 'row' },
-        h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent' }),
-        h('span', { class: 'grow ellipsis', style: 'color:var(--bright)', text: it.name }),
-        h('span', { class: 'mono', style: 'color:var(--muted);font-size:13px;white-space:nowrap', text: `${Math.round(it.percent)}% · ${fmtBytes(it.leftBytes)} left${it.secondsLeft != null && it.state === 'downloading' ? ` · ${fmtLeft(it.secondsLeft)}` : ''}` })),
+      h('div', { class: 'row dl-top' },
+        svcLogo(it.client, it.client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent', 22, true),
+        h('span', { class: 'grow ellipsis dl-name', style: 'color:var(--bright)', title: it.name, text: it.name }),
+        h('span', { class: 'mono dl-meta', style: 'color:var(--muted);font-size:13px;white-space:nowrap', text: `${Math.round(it.percent)}% · ${fmtBytes(it.leftBytes)} left${it.secondsLeft != null && it.state === 'downloading' ? ` · ${fmtLeft(it.secondsLeft)}` : ''}` })),
       h('div', { class: 'row', style: 'margin-top:8px' }, h('div', { class: 'grow' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')),
         h('span', { class: 'mono', style: 'font-size:12px;width:110px;text-align:right;color:var(--muted);text-transform:uppercase;letter-spacing:.1em', text: it.state })))));
   });
@@ -757,6 +795,17 @@ function renderDownloads() {
 /* ================= Settings ================= */
 
 const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)' };
+const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books' };
+
+/** A service's logo (downloaded by the server), or its first two letters if there isn't one. */
+function svcLogo(id, name, size = 40, labelled = false) {
+  const tile = h('span', { class: 'mono-logo', style: `background:${MONO_COLOR[CATEGORY[id]] || 'var(--cyan)'};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px`, text: name.slice(0, 2),
+    ...(labelled ? { role: 'img', 'aria-label': name, title: name } : { 'aria-hidden': 'true' }) });
+  if (!S.logos || !CATEGORY[id]) return tile;
+  const img = h('img', { class: 'svc-logo', src: `/api/logo/${id}.png`, alt: labelled ? name : '', title: labelled ? name : null, width: size, height: size, decoding: 'async' });
+  img.addEventListener('error', () => img.replaceWith(tile), { once: true });
+  return img;
+}
 
 function renderSettings(tab, q = new URLSearchParams()) {
   const admin = S.me.role === 'admin';
@@ -850,7 +899,7 @@ function serviceCard(s, open) {
   });
   const det = h('details', { class: 'svc', open: !!open },
     h('summary', null,
-      h('span', { class: 'mono-logo', style: `background:${MONO_COLOR[s.category] || 'var(--cyan)'}`, 'aria-hidden': 'true', text: s.name.slice(0, 2) }),
+      svcLogo(s.id, s.name),
       h('span', { class: 'grow' }, h('b', { style: 'color:var(--white);display:block', text: s.name }), h('span', { class: 'muted', style: 'font-size:13px', text: s.does })),
       status),
     f);
@@ -1013,7 +1062,16 @@ const ICON = {
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   vol: 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z',
   mute: 'M4 9h4l5-4v14l-5-4H4zM16 9.4l1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1 2.1 2.1-1.4 1.4-2.1-2.1-2.1 2.1L16 14l2.1-2.1z',
-  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
+  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z',
+  home: 'M12 3 2 11.5h3V20h5.5v-5.5h3V20H19v-8.5h3z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  book: 'M6 2h13v16H7.5a1.5 1.5 0 0 0 0 3H19v1H7.5A3.5 3.5 0 0 1 4 18.5V4a2 2 0 0 1 2-2z',
+  list: 'M4 5h2.5v2.5H4zM9 5h11v2.5H9zM4 10.75h2.5v2.5H4zM9 10.75h11v2.5H9zM4 16.5h2.5V19H4zM9 16.5h11V19H9z',
+  inbox: 'M12 2.5a6.5 6.5 0 0 0-6.5 6.5v4.2L3.5 16.5V18h17v-1.5l-2-3.3V9A6.5 6.5 0 0 0 12 2.5zM9.5 19.5a2.5 2.5 0 0 0 5 0z',
+  down: 'M10.75 3h2.5v9.5l3.6-3.6 1.8 1.8L12 17.3l-6.65-6.6 1.8-1.8 3.6 3.6zM4 19h16v2.5H4z',
+  gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
+  person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
+  tv: 'M3 5h18v12H3zM5 7v8h14V7zM8 19h8v2H8z',
+  more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
 };
 function icon(name) {
   const s = document.createElementNS(SVG, 'svg');

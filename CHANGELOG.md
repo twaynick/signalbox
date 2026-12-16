@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3 · 2026-12-15
+Phones and logos.
+- **Phone layout:** the menu is now a bar along the bottom (Home, Library, My list, Requests, and More for the rest). Before, it was a row that ran off the screen. Settings sections show as a grid of buttons. Service rows put their status under the name, so long versions like Plex's no longer push the page wider than the screen. Dashboard numbers sit two to a row, and download names get their own line. The audiobook player sits above the bottom bar.
+- **Service logos:** Radarr, Plex and the rest show their real logos in Settings, on the dashboard and in Downloads. SignalBox downloads each one once from the dashboard-icons project, keeps it in the config volume, and serves it itself. Without internet, or with `SB_LOGOS=off`, they stay as two-letter tiles.
+- **Proxmox setup script:** picks the Debian template for the host's processor (it had chosen the ARM one, so the container wouldn't start), runs commands in the container with a locale it has, and prints how to remove a half-made container if a step fails
+
 ## 0.4.2 · 2026-12-15
 Roku: passes the dashboard's static analysis checks.
 - **Deep links:** Roku launch arguments and roInput events (`contentId` + `mediaType`) play a movie or episode from where you left off, or open a show. Links that arrive before Home are kept until it opens.

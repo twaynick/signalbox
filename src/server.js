@@ -19,6 +19,7 @@ import * as progress from './progress.js';
 import { createReadStream } from 'node:fs';
 import * as transcode from './transcode.js';
 import * as tv from './tv.js';
+import * as logos from './logos.js';
 import { isInt, redact, UpstreamError } from './util.js';
 
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -89,7 +90,7 @@ const id = (m) => Number(m[1]);
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, connected: services.connected(), version: VERSION, canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, connected: services.connected(), version: VERSION, logos: logos.enabled(), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
   ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
 
   // Dashboard
@@ -387,6 +388,13 @@ async function api(req, res, url) {
   const aud = /^\/api\/stream\/book\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9_-]{1,64})$/.exec(p);
   if (aud && (req.method === 'GET' || req.method === 'HEAD')) return books.stream(req, res, aud[1], aud[2]);
 
+  const lg = /^\/api\/logo\/([a-z]+)\.png$/.exec(p);
+  if (lg && req.method === 'GET') {
+    const buf = await logos.get(lg[1]);
+    if (!buf) { res.writeHead(404, headers({ 'Cache-Control': 'no-store' })); return res.end(); }
+    res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=604800' }));
+    return res.end(buf);
+  }
   const img = /^\/api\/img\/(plex|jellyfin|audiobookshelf)$/.exec(p);
   if (img && req.method === 'GET') return pipeImage(res, await media.image(img[1], url.searchParams));
 
