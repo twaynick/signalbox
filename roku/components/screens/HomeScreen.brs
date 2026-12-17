@@ -132,7 +132,9 @@ sub handleApi(id as string, r as object)
     row = root.CreateChild("ContentNode")
     row.title = "MY LIST"
     for each x in d.myList
-      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: x.why, kicker: "ON YOUR LIST" })
+      kick = "ON YOUR LIST"
+      if orEmpty(x.from) <> "" then kick = "ON YOUR " + UCase(x.from)
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: orEmpty(x.why), kicker: kick })
     end for
   end if
   addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")

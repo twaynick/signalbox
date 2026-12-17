@@ -2,10 +2,12 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.18.0 (Home Assistant, Docker, Portainer, Paperless-ngx and Speedtest Tracker)**
+**v0.27.0 (arrange and hide your dashboard cards, a getting-started guide, and the Roku QR link screen; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
+
+New here? Start with the docs: [install](https://signalbox.site/docs/install/), [first setup](https://signalbox.site/docs/first-setup/) and [every service](https://signalbox.site/docs/services/).
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
-- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx and Speedtest Tracker. Each one is tested before it's saved, and keys never go back to the browser.
+- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx, Speedtest Tracker, Glances, Beszel, Syncthing, Tdarr, Nextcloud, Gluetun, Scrutiny, Gatus, Traefik, Nginx Proxy Manager, Vaultwarden, Kavita, Komga, Grimmory (BookLore), BookOrbit, Calibre-Web, Frigate, Unraid, TrueNAS, UniFi Network, Tailscale, Synology, Dockge, Komodo, rTorrent, ntfy, Mealie, FreshRSS and authentik. Each one is tested before it's saved, and keys never go back to the browser.
 - **Dashboard.**
   - What's streaming on SignalBox, Plex, Jellyfin, Emby and Navidrome: server logo, episode, quality, Direct Play or Transcoding, paused, times under the bar, and total bandwidth
   - Downloads from every client (SABnzbd, NZBGet, qBittorrent, Transmission, Deluge), with pause/resume all
@@ -32,6 +34,7 @@ A self-hosted control center for your homelab, in the neon card theme. One Docke
 - **Plex this week (Tautulli).** Plays, hours and people for the last 7 days, a bar per day, who watched how much, the most watched show and movie, and the latest plays.
 - **Home (Home Assistant).** Lights (tap to toggle, slide to dim, All lights off), locks and garage doors (unlocking and opening ask first), the thermostat (− and +) and camera snapshots.
 - **Containers (Docker socket proxy and Portainer).** Every container on each host, unhealthy and stopped ones first, with Start, Stop and Restart (each asks first).
+- **Hosts (Glances, Beszel)**, **Syncthing**, **Transcoding (Tdarr)** and **Nextcloud.** Every machine's CPU, memory, disks and temperature with down ones first; folders in sync and devices online with **Rescan all**; Tdarr's queue, space saved and live jobs; Nextcloud's users, files, free space and waiting app updates.
 - **Internet speed (Speedtest Tracker)** and **Documents (Paperless-ngx).** The latest speed test with recent ones and **Run a test**; document count, the inbox and the latest documents.
 - **Servers (Proxmox VE).** Each node's CPU, memory and disk, and every VM and container with **Start**, **Shut down** and **Reboot** (each asks once more before it acts). **Shell** and **Terminal** open a node's shell or a container's console right in SignalBox (WebSockets must pass through any reverse proxy in front of it). Some Proxmox versions don't let API tokens open terminals; for those, add an optional console sign-in in the Proxmox settings. Proxmox's self-signed certificate is trusted the first time you save it, and only that certificate after that.
 - **Uptime (Uptime Kuma).** Every monitor, down ones first, with response time, 24-hour uptime and certificates that expire within two weeks.
@@ -123,10 +126,12 @@ NVIDIA needs the NVIDIA Container Toolkit and an ffmpeg built with NVENC; the se
 
 ## Website (signalbox.site)
 
-`site/` is a static site: home, privacy policy (`/privacy/`) and terms of use (`/terms/`), the pages Roku's developer dashboard asks for. To host it on Cloudflare Pages:
+`site/` is a static site: home, the docs (`/docs/`), privacy policy (`/privacy/`) and terms of use (`/terms/`), the pages Roku's developer dashboard asks for. To host it on Cloudflare Pages:
 1. **Create a Pages project** connected to this repo.
 2. **Set the build:** no build command, and output directory `site`.
 3. **Add the custom domain** `signalbox.site`.
+
+The docs are written in Markdown in `docs/` (guides in `docs/*.md`, one page per service in `docs/services/<id>.md`). After editing them, run `node docs/build.js` and commit `site/docs/` with them; `npm test` fails if `site/docs/` is out of date, or if a service has no page or a docs link goes nowhere. The box at the top of each service page (what SignalBox shows, what you need, the port) comes from `src/services/catalog.js`, the same text as the ⓘ hints in Settings.
 
 ## Publishing the image
 

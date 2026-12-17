@@ -1,5 +1,80 @@
 # Changelog
 
+## 0.27.0 · 2026-12-17
+The dashboard is now yours to arrange.
+- **Edit layout.** Move cards around (drag them, or use the arrows on a phone) and hide the ones you don't need. Each person's layout is saved to their account, so it follows them to other devices and doesn't change anyone else's. Hidden cards don't load anything in the background. Reset to default puts it all back.
+- Cards that end up alone on a row now stretch to full width instead of leaving a gap.
+- **Getting started guide.** A checklist at the top of the dashboard that ticks itself off: Radarr and Sonarr, a download client, Plex/Jellyfin/Emby (optional), people, a TV, reaching it from away (optional), ntfy alerts (optional) and your layout. Each step has a button to the right setting and a link to its docs page. Members get a shorter one (add something to your list, link your TV). Hide it when you're done; Edit layout can bring it back.
+- A brand-new install with nothing connected now shows the same guide instead of a single "connect your first service" box.
+- Roku app version 0.27.0 (version number only).
+
+## 0.26.0 · 2026-12-17
+The Roku app catches up with the web.
+- **Scan to link.** The TV's link screen now shows a QR code under the six-letter code. Scan it with your phone's camera and it opens the link page with the code already filled in. The QR only works for the TV that asked for it, and it changes whenever the code does.
+- **My list on the TV matches the web.** Your Plex and Jellyfin watchlists now show on the TV's My list and in the Home screen's My list row, merged with your SignalBox requests the same way the web does it. Each one says where it came from ("Plex watchlist", "Plex + Jellyfin watchlists"), and pressing OK on one that's already in your library opens it.
+- The home screen's My list row no longer needs Radarr or Sonarr to show up, since watchlists can fill it on their own.
+- Roku app version 0.26.0.
+
+## 0.25.0 · 2026-12-17
+The last eight services on the compatibility list (admins only, shown once connected).
+- **Dockge and Komodo** (Settings → Services → Servers). One **Stacks** card: every compose stack, running, stopped or unhealthy, which server it's on (Komodo), and Start / Stop / Restart with a confirm. Dockge signs in like its own web page does (it has no API keys); Komodo uses an API key and secret.
+- **Synology** (Settings → Services → Servers). Joins the **Storage servers** card: volumes and their space, drives and their SMART status and temperature, containers running. Signs in with a DSM admin (no two-step sign-in) and keeps the session; the password only goes in request bodies, never in an address. Its self-signed certificate is pinned on first save.
+- **rTorrent** (Settings → Services → Downloads). Joins the Downloads card and page, with pause and resume and finished torrents in the history, over its XML-RPC endpoint (usually /RPC2).
+- **ntfy** (Settings → Services → Everyday). A **Notifications** card with the latest messages on the topics you pick. And SignalBox can now **send its own alerts** to an ntfy topic: a service going down (after two failed checks in a row) and coming back, and new requests waiting for approval.
+- **Mealie** (Settings → Services → Everyday). A **Meals** card: this week's meal plan by day and the newest recipes with photos.
+- **FreshRSS** (Settings → Services → Everyday). A **News** card: unread count and the newest unread articles, through its API password.
+- **authentik** (Settings → Services → Security). A **Sign-ins** card: users, apps, failed sign-ins in the last day and from where, the latest sign-ins, and updates.
+- Fixed: the services added in 0.24.0 showed two letters instead of their logos.
+- A docs page for each new service, and ⓘ hints in Settings.
+- Roku app version 0.25.0 (version number only).
+
+## 0.24.0 · 2026-12-17
+Six more services (admins only, shown once connected).
+- **Frigate** (Settings → Services → Home). A **Cameras** card: the latest frame from every camera (refreshed every 15 seconds, offline ones in red), recent detections with the recognized name if there is one, recording storage, detector speed and whether a newer Frigate is out. Signs in on the authenticated port 8971 with a Frigate user, or uses the internal port 5000 with no sign-in. Click a camera to open it in Frigate.
+- **Unraid and TrueNAS** (Settings → Services → Servers). One **Storage servers** card: array or pool state and free space, parity checks, scrubs and resilvers, disks that are disabled, erroring or running warm, warnings and alerts, and how many containers, apps and VMs are running. Unraid uses its built-in API (7.2+, or the Unraid Connect plugin). TrueNAS uses its current JSON-RPC API on 25.04+ and the older REST API before that, over https only (TrueNAS turns off a key sent over plain http).
+- **UniFi Network** (Settings → Services → Network). A **Network** card: gateways, switches and access points online or not, firmware updates waiting, and clients (Wi-Fi, wired, VPN). Uses the official Integration API (Network 9.0+).
+- **Tailscale** (Settings → Services → Network). A **Tailnet** card: every machine, online or last seen, its Tailscale IP, and the ones waiting for approval, with a key expiring within two weeks, or with an update. Takes an OAuth client secret (doesn't expire) or an API access token. Its Services tile opens the Tailscale admin console.
+- **Calibre-Web** (Settings → Services → Books). Recently added books and library totals join the Reading card, through its OPDS feed.
+- Self-signed certificates on Frigate, UniFi, Unraid and TrueNAS are trusted on first save and pinned, the same way as Proxmox.
+- Camera, photo, document and book cover pictures now go to admins only, since the cards that show them are admin-only.
+- A docs page for each new service, and ⓘ hints in Settings.
+- Roku app version 0.24.0 (version number only).
+
+## 0.23.0 · 2026-12-17
+Book and comic readers (admins only, shown once connected).
+- **Kavita, Komga, Grimmory (BookLore) and BookOrbit** (Settings → Services → Books). One **Reading** card for all of them: what the connected account is reading or listening to (with progress), what was just added, and each library's size. Tapping a cover opens it in that app's own reader, at home or through its remote address. Covers come through SignalBox, so keys stay on the server.
+- Kavita and Komga use an API key, BookOrbit a read-only API key, and Grimmory a username and password (it has no API keys). SignalBox signs in to Kavita and Grimmory once and reuses the session.
+- A docs page for each, and ⓘ hints in Settings.
+- Roku app version 0.23.0 (version number only).
+
+## 0.22.0 · 2026-12-17
+Six more services (admins only, shown once connected).
+- **Traefik and Nginx Proxy Manager** (Settings → Services → Network). A **Reverse proxy** card with every site: its domains, where it forwards to, and whether it's working. Broken ones go to the top with the reason (a disabled Traefik router and its error, backend servers that are down, an Nginx Proxy Manager host that nginx marks offline), and certificates expiring within 14 days are flagged. Traefik needs its API turned on; Nginx Proxy Manager signs in with your email and password and reuses the session.
+- **Scrutiny** (Settings → Services → Monitoring, no key). A **Drives** card: every drive with its SMART result (Failing, Watch or OK), model, size, temperature and power-on time, failing ones first.
+- **Gluetun** (Settings → Services → Network). A **VPN** card: connected or stopped, the public IP, city and country, network and forwarded port. Uses an API key from a role on Gluetun's control server.
+- **Gatus** (Settings → Services → Monitoring). Its endpoints join the **Uptime** card next to Uptime Kuma's monitors, with response time, 24-hour uptime and the error when one is down. Basic auth works if you turned it on.
+- **Vaultwarden** (Settings → Services → Security). Up or down and its version on the Services card. SignalBox only calls its alive and version checks, nothing in the vault.
+- Logos for Pi-hole, AdGuard Home, Uptime Kuma, Home Assistant and Speedtest Tracker now load (the icon site names them differently, so they showed letters before).
+- A docs page for each new service, and ⓘ hints in Settings.
+- Roku app version 0.22.0 (version number only).
+
+## 0.21.0 · 2026-12-17
+Docs for new users.
+- **signalbox.site/docs.** Guides for installing SignalBox, first setup, people and requests, video playback (including graphics cards), the Roku app, remote access (reverse proxies, WebSockets), updates and backups, every setting, and troubleshooting. Plus a page for each of the 33 services: what SignalBox shows from it, what key or sign-in it needs and where to find it, the usual port, and step-by-step setup. Works on phones too.
+- **ⓘ next to each service** in Settings → Services. Tap it for a short note on what that service needs and its usual port, with a link to its full setup guide. It doesn't open the card.
+- The docs live in `docs/` as Markdown and are built into `site/docs/` with `node docs/build.js` (no dependencies). Tests check the built pages are current, every service has a page and no docs link is broken.
+- Docker: the settings hint and the error when a button is refused now point at the socket proxy's ALLOW_START, ALLOW_STOP and ALLOW_RESTARTS switches. Those are enough on linuxserver's proxy, so POST=1 is no longer suggested.
+- Roku app version 0.21.0 (version number only).
+
+## 0.20.0 · 2026-12-17
+Five more services (admins only, shown once connected).
+- **Glances and Beszel** (Settings → Services → Monitoring). A **Hosts** card with every machine: CPU, memory, disks, load, uptime and temperature, machines that are down first (and in red), plus Beszel's pending package updates and failed services. Glances 4 and 5 both work and usually need no password; Beszel uses your sign-in email and password (a separate read-only Beszel user works too). A machine in both shows once.
+- **Syncthing** (Settings → Services → Files, API key from its settings). A **Syncthing** card: each folder as up to date, syncing (with % and how much is left), paused or with errors; which devices are connected; and **Rescan all**.
+- **Tdarr** (Settings → Services → Library). A **Transcoding** card: how many files are queued, done and failed, the space saved, and what each node is working on now (file, %, time left, GPU or CPU, fps). The API key is only needed when Tdarr's authentication is on.
+- **Nextcloud** (Settings → Services → Files, an admin user with an app password). A **Nextcloud** card: version, users, files, shares, free space, people active today, and which app updates are waiting. Uses Nextcloud's built-in Server info app.
+- Settings show "Email" instead of "Username" where a service signs in with an email (Beszel).
+- Roku app version 0.20.0 (version number only).
+
 ## 0.19.0 · 2026-12-17
 A terminal inside SignalBox, for admins.
 - **Shell and Terminal on the Servers card.** Each node gets **Shell** (the node's own shell) and each running container gets **Terminal**. Both open a full terminal on the page: colours, cursor keys, tab completion, top / htop, nano, vim and less all work, and copy and paste do too. On a phone there's a key bar (Esc, Tab, Ctrl, arrows) and the terminal stays above the on-screen keyboard. VMs keep **Console**, which opens Proxmox's own screen in a new tab. The small ↗ next to Shell and Terminal opens Proxmox's console as before.

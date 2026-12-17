@@ -226,6 +226,32 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--cyan); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Dashboard layout: Edit layout bar, cards in edit mode, and the getting-started guide */
+.layout-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -6px 0 14px; }
+.layout-bar.card { justify-content: flex-start; margin: 0 0 20px; padding: 14px 18px; border-color: rgba(0,229,255,.4); flex-wrap: wrap; }
+.layout-bar.card p { margin: 0; min-width: 220px; }
+.g.editing > .card { position: relative; outline: 1px dashed rgba(0,229,255,.35); outline-offset: -1px; cursor: grab; max-height: 260px; overflow: hidden; }
+.g.editing > .card > :not(.card-edit) { pointer-events: none; opacity: .55; }
+.g.editing > .card.card-off { opacity: .45; outline-color: var(--line); }
+.g.editing > .card.dragging { opacity: .3; }
+.card-edit { display: flex; align-items: center; gap: 8px; margin: -8px -8px 14px; padding: 8px; border-radius: 8px; background: var(--card2); border: 1px solid var(--line); }
+.card-edit .grip { color: var(--muted); font-size: 18px; cursor: grab; }
+.card-edit b { color: var(--white); }
+.btn.icon { width: 32px; padding: 0; justify-content: center; font-size: 15px; }
+.card-eye[aria-pressed="true"] { border-color: var(--cyan); color: var(--cyan); }
+.guide { margin-bottom: 20px; border-color: rgba(0,229,255,.35); }
+.guide-intro { margin: 0 0 8px; }
+.guide-left { margin-left: 12px; color: var(--cyan); }
+.guide-steps > * + * { border-top: 1px solid var(--line2); }
+.guide-step { display: flex; align-items: flex-start; gap: 14px; padding: 14px 0; }
+.guide-step p { margin: 4px 0 6px; font-size: 14px; }
+.guide-step b { color: var(--white); }
+.guide-step .btn { flex: none; }
+.guide-tick { flex: none; width: 24px; height: 24px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; font-size: 13px; color: var(--bg); }
+.guide-step.done .guide-tick { background: var(--green); border-color: var(--green); }
+.guide-step.done b { color: var(--muted); }
+.guide-opt { margin-left: 10px; font-size: 10px; }
+
 @media (max-width: 900px) {
   .s8, .s7, .s6, .s5, .s4 { grid-column: span 12; }
   .settings { grid-template-columns: 1fr; }
@@ -233,6 +259,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
   .form-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 640px) {
+  .guide-step { flex-wrap: wrap; }
+  .guide-step .btn { margin-left: 38px; }
   .top { padding: 12px 16px; }
   /* The menu moves to a bar along the bottom (see .tabbar) */
   .top .nav { display: none; }
@@ -774,3 +802,108 @@ dialog.sheet.term-sheet:not([open]) { display: none; }
 .ct .grow, .guest .grow { min-width: 0; }
 .svc-tile .svc-open { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .svc-tile .row { min-width: 0; }
+
+/* Hosts (Glances + Beszel), Syncthing, Tdarr, Nextcloud */
+.host-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+.host { border: 1px solid var(--line2); border-radius: 10px; padding: 12px 14px; min-width: 0; }
+.host .row { gap: 8px; min-width: 0; }
+.host.is-down { border-color: rgba(255,84,112,.45); }
+.host.is-down b { color: var(--red); }
+.host-foot { margin-top: 8px; font-size: 12px; }
+.lbl.bad { color: var(--red); }
+.warn-text { color: var(--amber); }
+.bad-text { color: var(--red); }
+.sync-folder { padding: 8px 0; gap: 10px; }
+.sync-folder .grow { min-width: 0; }
+.sync-state { font-size: 12px; white-space: nowrap; }
+.sync-state.error { color: var(--red); }
+.sync-state.syncing { color: var(--amber); }
+.sync-devices { margin: 6px 0 0; }
+.sync-devices .chip { display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.sync-devices .chip.on { color: var(--text); border-color: rgba(0,255,157,.35); }
+.tdarr-job { padding: 8px 0; }
+.tdarr-job .row { gap: 10px; min-width: 0; margin-bottom: 6px; }
+.tdarr-job .grow { min-width: 0; }
+.tdarr-job .meta { margin-top: 4px; font-size: 12px; }
+@media (max-width: 640px) {
+  .sync-folder { flex-wrap: wrap; }
+  .sync-folder .sync-state { flex: 1 0 100%; padding-left: 18px; }
+}
+.host-grid { align-items: start; }
+
+/* ⓘ hints on Settings → Services */
+.svc-name { display: flex; align-items: center; gap: 8px; }
+.svc-name b { color: var(--white); }
+.svc-does { display: block; font-size: 13px; }
+.svc-info { flex: none; width: 18px; height: 18px; border-radius: 50%; border: 1.5px solid var(--muted); background: none; color: var(--muted); font: italic 700 11px/1 Georgia, serif; padding: 0; cursor: pointer; display: inline-grid; place-items: center; }
+.svc-info:hover, .svc-info[aria-expanded="true"] { border-color: var(--cyan); color: var(--cyan); }
+.svc-info:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.svc-tip { display: block; margin-top: 8px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--card2, rgba(255,255,255,.03)); font-size: 13px; line-height: 1.5; color: var(--text); cursor: default; }
+.svc-tip[hidden] { display: none; }
+.svc-tip a { color: var(--cyan); white-space: nowrap; }
+.svc-tip-need { display: block; margin-bottom: 4px; color: var(--muted); }
+
+/* 0.22.0: Reverse proxy, Drives, VPN cards */
+.proxy-site .grow, .drive .grow { min-width: 0; }
+.proxy-note { display: block; color: var(--red); white-space: normal; }
+.proxy-state, .drive-state { flex: none; }
+.proxy-state.error, .drive-state.failed { color: var(--red); }
+.proxy-state.warn, .drive-state.warn { color: var(--amber); }
+.proxy-state.ok, .drive-state.passed { color: var(--green); }
+.drive-info { flex: none; }
+.vpn-state { display: flex; align-items: center; gap: 10px; font-size: 18px; margin-bottom: 12px; }
+.vpn-state.up b { color: var(--green); }
+.vpn-state.down b { color: var(--red); }
+.vpn-facts { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 0; }
+.vpn-facts dt { color: var(--muted); font-size: 13px; }
+.vpn-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .drive-info { display: none; }
+  .proxy-target { display: none; }
+}
+.proxy-site .svc-logo, .proxy-site .mono-logo { width: 18px; height: 18px; flex: none; border-radius: 4px; }
+
+/* 0.23.0: Reading card */
+.rd-row { display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.rd-book { display: flex; flex-direction: column; min-width: 0; color: inherit; text-decoration: none; }
+.rd-book .rd-cover { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: var(--card2); border: 1px solid var(--line); }
+.rd-book .rd-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rd-book .rd-cover .svc-logo, .rd-book .rd-cover .mono-logo { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; border-radius: 4px; }
+.rd-book .rd-cover .trk { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; border-radius: 0; margin: 0; }
+.rd-nocover { display: grid; place-items: center; width: 100%; height: 100%; font-size: 34px; color: var(--muted); font-weight: 700; }
+.rd-book .t { font-size: 13px; color: var(--bright); margin-top: 6px; font-weight: 600; }
+.rd-book .d { font-size: 12px; color: var(--muted); }
+a.rd-book:hover .rd-cover { border-color: var(--cyan); }
+
+/* 0.24: cameras, network, storage servers, tailnet */
+.cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.cam { position: relative; display: block; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: #0b0e13; border: 1px solid var(--line2); color: inherit; text-decoration: none; }
+a.cam:hover { border-color: var(--cyan); }
+.cam img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam .cam-off { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; }
+.cam .cam-name { position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: center; gap: 6px; padding: 18px 10px 7px; font-size: 13px; font-weight: 600; color: #fff; background: linear-gradient(transparent, rgba(0,0,0,.75)); }
+.cam .cam-tag { margin-left: auto; font-size: 10px; font-weight: 500; color: var(--amber); }
+.cam-ev { gap: 10px; padding: 6px 0; }
+.cam-thumb { flex: none; width: 54px; height: 36px; border-radius: 5px; overflow: hidden; background: #0b0e13; }
+.cam-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.net-dev { gap: 10px; padding: 7px 0; }
+.net-dev .mono { flex: none; }
+.nas .svc-logo, .nas .mono-logo { width: 18px; height: 18px; border-radius: 4px; flex: none; }
+.nas .row { gap: 8px; }
+.ts-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.mon.ts.off { opacity: .7; }
+.net-dev .bad-text { color: var(--red); }
+.net-dev .warn-text { color: var(--amber); }
+.stack { gap: 10px; padding: 7px 0; }
+.stack .btns { display: flex; gap: 6px; flex: none; }
+.li.ntfy { gap: 10px; padding: 7px 0; align-items: flex-start; }
+.li.ntfy .dot { margin-top: 6px; }
+.meal-day { gap: 12px; padding: 7px 0; align-items: baseline; }
+.meal-when { flex: none; width: 92px; }
+.meal-name { color: var(--bright); text-decoration: none; }
+a.meal-name:hover { color: var(--cyan); }
+.meal-row { grid-auto-columns: 130px; }
+.meal-row .rd-cover { aspect-ratio: 4 / 3; }
+.li.news { gap: 10px; padding: 7px 0; }
+.li.news a { color: var(--bright); text-decoration: none; font-weight: 600; }
+.li.news a:hover { color: var(--cyan); }

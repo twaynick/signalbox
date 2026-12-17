@@ -603,3 +603,413 @@ test('Terminals: signing out closes them', async () => {
   assert.match(t.notes.at(-1).text, /signed out/);
   await until(() => mocks.state.termOpen === 0, 'Proxmox side closed');
 });
+
+test('Glances and Beszel: one Hosts list, down machines first, the same machine only once', async () => {
+  const g = await admin('/api/settings/services/glances/save', { url: mocks.urls.glances, username: '', password: '' });
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  assert.equal(g.data.version, 'API 4');
+  assert.equal(g.data.as, 'pve');
+  assert.match((await admin('/api/settings/services/glances/test', { url: mocks.urls.speedtest, username: '', password: '' })).data.error, /doesn't look like Glances|refused/);
+  assert.match((await admin('/api/settings/services/beszel/test', { url: mocks.urls.beszel, ...LOGINS.beszel, password: 'nope' })).data.error, /refused that email and password/);
+  const b = await admin('/api/settings/services/beszel/save', { url: mocks.urls.beszel, ...LOGINS.beszel });
+  assert.equal(b.status, 200, JSON.stringify(b.data));
+  assert.match(b.data.note, /Sees 3 systems/);
+  const d = (await admin('/api/hosts')).data;
+  assert.deepEqual(d.hosts.map((x) => [x.name, x.source, x.up]), [['pi-garage', 'beszel', false], ['nas', 'beszel', true], ['pve', 'beszel', true]], 'pve from Glances is the same machine as pve in Beszel');
+  assert.equal(d.down, 1);
+  const nas = d.hosts.find((x) => x.name === 'nas');
+  assert.deepEqual([nas.cpu, nas.mem, nas.disk, nas.temp, nas.updates, nas.failedServices], [8.2, 44.1, 81.5, 41, 12, 1]);
+  // Without Beszel, Glances' own entry shows with its disks
+  const store = await import('../src/store.js');
+  const saved = store.get().services.beszel;
+  delete store.get().services.beszel;
+  (await import('../src/services/hosts.js')).clearCaches();
+  const only = (await admin('/api/hosts')).data.hosts;
+  assert.equal(only.length, 1);
+  assert.deepEqual([only[0].name, only[0].cpu, only[0].mem, only[0].uptime, only[0].temp, only[0].cores], ['pve', 23.4, 61.2, 14 * 86400 + 3 * 3600 + 12 * 60 + 45, 54, 12]);
+  assert.deepEqual(only[0].disks.map((x) => x.name), ['/', '/tank'], 'small and system mounts are left out');
+  store.get().services.beszel = saved;
+  (await import('../src/services/hosts.js')).clearCaches();
+  assert.equal((await mom('/api/hosts')).status, 403);
+});
+
+test('Syncthing: folders with progress and errors, devices, rescan', async () => {
+  assert.match((await admin('/api/settings/services/syncthing/test', { url: mocks.urls.syncthing, key: 'nope' })).data.error, /refused the API key/);
+  assert.equal((await admin('/api/settings/services/syncthing/save', { url: mocks.urls.syncthing, key: KEYS.syncthing })).data.version, '1.29.2');
+  const d = (await admin('/api/sync')).data;
+  assert.deepEqual(d.folders.map((f) => [f.label, f.state, f.pct]), [['Documents', 'error', 100], ['Old backups', 'paused', 100], ['Phone photos', 'syncing', 75]]);
+  assert.deepEqual(d.devices.map((x) => [x.name, x.connected]), [['Pixel', true], ['Laptop', false]]);
+  assert.deepEqual([d.problems, d.online], [1, 1]);
+  assert.equal((await admin('/api/sync/rescan', {})).data.message, 'Syncthing is rescanning every folder');
+  assert.equal(mocks.state.syncScans, 1);
+  assert.equal((await mom('/api/sync/rescan', {})).status, 403);
+});
+
+test('Tdarr: queues, done, failed, saved space and workers', async () => {
+  assert.match((await admin('/api/settings/services/tdarr/test', { url: mocks.urls.tdarr, key: '' })).data.error, /refused the API key/);
+  const ok = await admin('/api/settings/services/tdarr/save', { url: mocks.urls.tdarr, key: KEYS.tdarr });
+  assert.equal(ok.data.version, '2.45.01');
+  const d = (await admin('/api/tdarr')).data;
+  assert.deepEqual([d.queue, d.done, d.failed, d.savedBytes], [52, 6820, 9, 812.4e9]);
+  assert.deepEqual(d.working.map((w) => [w.file, w.pct]), [['The.Bear.S04E01.mkv', 63.2], ['Dune.2021.mkv', 12.5]]);
+  assert.equal((await mom('/api/tdarr')).status, 403);
+});
+
+test('Nextcloud: an admin app password, server info', async () => {
+  assert.match((await admin('/api/settings/services/nextcloud/test', { url: mocks.urls.nextcloud, username: 'admin', password: 'wrong' })).data.error, /refused that username and app password/);
+  assert.equal((await admin('/api/settings/services/nextcloud/save', { url: mocks.urls.nextcloud, ...LOGINS.nextcloud })).data.version, '31.0.4.1');
+  const d = (await admin('/api/nextcloud')).data;
+  assert.deepEqual([d.users, d.files, d.shares, d.freeBytes, d.appUpdates, d.active.day], [4, 183422, 37, 1.9e12, 2, 3]);
+  assert.deepEqual(d.appUpdateNames, ['calendar', 'deck']);
+  assert.ok(!JSON.stringify((await admin('/api/settings/services')).data).includes(LOGINS.nextcloud.password));
+});
+
+test('Gluetun: VPN status, public IP and forwarded port with an API key; routes the role leaves out are skipped', async () => {
+  assert.match((await admin('/api/settings/services/gluetun/test', { url: mocks.urls.gluetun })).data.error, /wants a sign-in/);
+  assert.match((await admin('/api/settings/services/gluetun/test', { url: mocks.urls.gluetun, key: 'wrong' })).data.error, /refused the API key/);
+  const ok = await admin('/api/settings/services/gluetun/save', { url: mocks.urls.gluetun, key: KEYS.gluetun });
+  assert.equal(ok.status, 200);
+  const d = (await admin('/api/vpn')).data;
+  assert.deepEqual([d.up, d.status, d.ip, d.country, d.city, d.port, d.dns], [true, 'running', '185.65.134.77', 'Switzerland', 'Zurich', 51413, '']);
+  assert.equal((await mom('/api/vpn')).status, 403);
+  assert.ok(!JSON.stringify((await admin('/api/settings/services')).data).includes(KEYS.gluetun));
+});
+
+test('Scrutiny: every drive, failed first, archived ones left out', async () => {
+  const ok = await admin('/api/settings/services/scrutiny/save', { url: mocks.urls.scrutiny });
+  assert.equal(ok.status, 200);
+  const d = (await admin('/api/drives')).data;
+  assert.deepEqual(d.drives.map((x) => [x.name, x.status]), [['Old parity', 'failed'], ['sdb', 'warn'], ['nvme0', 'passed'], ['sda', 'passed']]);
+  assert.deepEqual([d.failed, d.warn, d.hottest], [1, 1, 46]);
+  const sda = d.drives.find((x) => x.name === 'sda');
+  assert.deepEqual([sda.device, sda.model, sda.bytes, sda.temp, sda.hours, sda.host], ['/dev/sda', 'ST8000VN004', 8e12, 34, 21880, 'pve']);
+  assert.equal((await admin('/api/settings/services/scrutiny/test', { url: mocks.urls.vaultwarden })).data.error, 'That doesn\'t look like Scrutiny (use the address of its web app, usually port 8080)');
+});
+
+test('Gatus: endpoints join the Uptime card next to Uptime Kuma, with basic auth', async () => {
+  assert.match((await admin('/api/settings/services/gatus/test', { url: mocks.urls.gatus })).data.error, /asks for a sign-in/);
+  assert.match((await admin('/api/settings/services/gatus/test', { url: mocks.urls.gatus, username: 'gatus', password: 'nope' })).data.error, /refused that username and password/);
+  assert.equal((await admin('/api/settings/services/gatus/save', { url: mocks.urls.gatus, ...LOGINS.gatus })).status, 200);
+  const u = (await admin('/api/uptime')).data;
+  const g = u.monitors.filter((m) => m.source === 'gatus');
+  assert.deepEqual(g.map((m) => [m.name, m.status, m.uptime24h]), [['public / Website', 'down', 97.12], ['home / Home Assistant', 'up', 100], ['Router', 'up', 100]]);
+  assert.equal(g[0].error, 'context deadline exceeded');
+  assert.equal(g[1].ms, 38);
+  assert.equal(u.monitors.filter((m) => m.source === 'uptimekuma').length, 4, 'Uptime Kuma is still there');
+  assert.deepEqual([u.down, u.total], [2, 7]);
+  assert.equal(u.monitors[0].status, 'down');
+});
+
+test('Traefik and Nginx Proxy Manager: one Reverse proxy list, broken first, certificates expiring', async () => {
+  const t = await admin('/api/settings/services/traefik/save', { url: mocks.urls.traefik });
+  assert.equal(t.data.version, '3.5.2');
+  assert.match((await admin('/api/settings/services/npm/test', { url: mocks.urls.npm, username: 'admin@example.com', password: 'wrong' })).data.error, /refused that email and password/);
+  const n = await admin('/api/settings/services/npm/save', { url: mocks.urls.npm, ...LOGINS.npm });
+  assert.equal(n.data.version, '2.13.4');
+  const logins = mocks.state.npmLogins;
+  const d = (await admin('/api/proxies')).data;
+  assert.deepEqual(d.sites.map((x) => [x.source, x.name, x.status]), [
+    ['traefik', 'grafana', 'error'], ['npm', 'photos.example.com', 'error'], ['traefik', 'wiki', 'error'],
+    ['npm', 'sonarr.example.com', 'warn'],
+    ['traefik', 'jellyfin', 'ok'], ['npm', 'old.example.com', 'off'],
+  ]);
+  const g = d.sites.find((x) => x.name === 'grafana');
+  assert.deepEqual(g.domains, ['grafana.example.com', 'stats.example.com']);
+  assert.match(g.note, /does not exist/);
+  assert.equal(d.sites.find((x) => x.name === 'wiki').note, '1 of 1 servers down');
+  assert.equal(d.sites.find((x) => x.name === 'photos.example.com').note, 'nginx: [emerg] host not found in upstream "immich"');
+  assert.equal(d.sites.find((x) => x.name === 'jellyfin').target, 'http://172.18.0.5:8096');
+  assert.equal(d.sites.find((x) => x.name === 'sonarr.example.com').target, 'http://192.168.1.20:8989');
+  assert.ok(!d.sites.some((x) => x.name === 'api'), 'Traefik\'s own routers are left out');
+  assert.deepEqual(d.certsSoon.map((x) => x.name), ['sonarr.example.com']);
+  assert.ok([5, 6].includes(d.certsSoon[0].days));
+  assert.deepEqual([d.problems, d.warnings], [3, 1]);
+  // The NPM token is reused, not a new sign-in each time
+  (await import('../src/services/proxies.js')).overview.clear();
+  await admin('/api/proxies');
+  assert.equal(mocks.state.npmLogins, logins + 1);
+  assert.ok(!JSON.stringify((await admin('/api/settings/services')).data).includes(LOGINS.npm.password));
+  assert.equal((await mom('/api/proxies')).status, 403);
+});
+
+test('Vaultwarden: up or down and its version on the Services card, nothing else', async () => {
+  assert.equal((await admin('/api/settings/services/vaultwarden/save', { url: mocks.urls.vaultwarden })).data.version, '1.35.1');
+  const h = (await admin('/api/health')).data;
+  const v = h.services.find((x) => x.id === 'vaultwarden');
+  assert.deepEqual([v.up, v.version, v.category], [true, '1.35.1', 'Security']);
+});
+
+test('Readers: Kavita, Komga, Grimmory and BookOrbit on one Reading card, covers through SignalBox', async () => {
+  assert.match((await admin('/api/settings/services/kavita/test', { url: mocks.urls.kavita, key: 'nope' })).data.error, /Kavita refused the API key/);
+  assert.equal((await admin('/api/settings/services/kavita/save', { url: mocks.urls.kavita, key: KEYS.kavita })).data.version, '0.8.8.3');
+  assert.match((await admin('/api/settings/services/komga/test', { url: mocks.urls.komga, key: 'nope' })).data.error, /Komga refused the API key/);
+  assert.equal((await admin('/api/settings/services/komga/save', { url: mocks.urls.komga, key: KEYS.komga })).data.version, '1.23.4');
+  assert.match((await admin('/api/settings/services/grimmory/test', { url: mocks.urls.grimmory, username: 'tanner', password: 'nope' })).data.error, /refused that username and password/);
+  assert.equal((await admin('/api/settings/services/grimmory/save', { url: mocks.urls.grimmory, ...LOGINS.grimmory })).data.version, 'v2.3.1');
+  assert.match((await admin('/api/settings/services/bookorbit/test', { url: mocks.urls.bookorbit, key: 'bok_nope' })).data.error, /BookOrbit refused the API key/);
+  assert.equal((await admin('/api/settings/services/bookorbit/save', { url: mocks.urls.bookorbit, key: KEYS.bookorbit })).status, 200);
+
+  const logins = mocks.state.kavitaLogins;
+  const d = (await admin('/api/reading')).data;
+  assert.deepEqual(d.errors, []);
+  assert.deepEqual(d.sources.map((x) => x.id), ['kavita', 'komga', 'grimmory', 'bookorbit']);
+  const by = Object.fromEntries(d.sources.map((x) => [x.id, x]));
+  assert.deepEqual(by.kavita.totals, { books: 5420, series: 212, bytes: 182e9 });
+  assert.deepEqual(by.kavita.reading.map((x) => [x.title, x.pct, x.path]), [['Frieren', 45, '/library/1/series/7'], ['Dune', 50, '/library/2/series/9']]);
+  assert.deepEqual(by.kavita.recent.map((x) => x.title), ['Dandadan', 'Frieren']);
+  assert.equal(by.kavita.links.local, mocks.urls.kavita);
+  assert.deepEqual(by.komga.totals, { books: 1311, series: 88, bytes: null });
+  assert.deepEqual(by.komga.reading.map((x) => [x.title, x.sub, x.pct, x.path]), [['Chapter Fifty-Eight', 'Saga', 25, '/book/0B7K']]);
+  assert.deepEqual(by.komga.recent.map((x) => [x.title, x.sub, x.path]), [['Monstress', '9 books', '/series/0S1A']]);
+  assert.deepEqual(by.grimmory.totals.books, 2140);
+  assert.deepEqual(by.grimmory.reading.map((x) => [x.title, x.sub, x.pct]), [['Project Hail Mary', 'Andy Weir', 63]]);
+  assert.deepEqual(by.bookorbit.totals, { books: 934, series: 77, bytes: 41e9 });
+  assert.deepEqual(by.bookorbit.reading.map((x) => [x.title, x.pct]), [['Piranesi', 40], ['Dungeon Crawler Carl', 85]], 'reading and listening together, once each');
+  assert.equal(by.bookorbit.recent[0].cover, null, 'no cover: no picture to ask for');
+  assert.equal(mocks.state.kavitaLogins, logins + 1, 'one Kavita sign-in for the whole card');
+
+  for (const src of d.sources) {
+    const withCover = [...src.reading, ...src.recent].find((x) => x.cover);
+    const res = await fetch(base + withCover.cover, { headers: { Cookie: admin.cookie() } });
+    assert.equal(res.status, 200, `${src.id} cover`);
+    assert.match(res.headers.get('content-type'), /^image\//);
+  }
+  for (const bad of ['svc=kavita&id=../../x', 'svc=nope&id=1', 'svc=komga&id=x1']) {
+    assert.equal((await fetch(`${base}/api/img/reader?${bad}`, { headers: { Cookie: admin.cookie() } })).status, 404, bad);
+  }
+  assert.equal((await mom('/api/reading')).status, 403);
+  const settings = JSON.stringify((await admin('/api/settings/services')).data);
+  for (const secret of [KEYS.kavita, KEYS.komga, KEYS.bookorbit, LOGINS.grimmory.password]) assert.ok(!settings.includes(secret));
+});
+
+test('Calibre-Web joins the Reading card through its OPDS feed, with basic auth', async () => {
+  assert.match((await admin('/api/settings/services/calibreweb/test', { url: mocks.urls.calibreweb, username: 'tanner', password: 'nope' })).data.error, /refused that username and password/);
+  assert.match((await admin('/api/settings/services/calibreweb/test', { url: mocks.urls.calibreweb })).data.error, /wants a sign-in/);
+  const ok = await admin('/api/settings/services/calibreweb/save', { url: mocks.urls.calibreweb, ...LOGINS.calibreweb });
+  assert.equal(ok.data.note, '1,342 books');
+  const d = (await admin('/api/reading')).data;
+  const cw = d.sources.find((x) => x.id === 'calibreweb');
+  assert.deepEqual(cw.totals, { books: 1342, series: 140, bytes: null });
+  assert.deepEqual(cw.recent.map((x) => [x.title, x.sub, x.path]), [['Project Hail Mary', 'Andy Weir', '/book/41'], ['Piranesi & Other Stories', 'Susanna Clarke', '/book/40']]);
+  const res = await fetch(base + cw.recent[0].cover, { headers: { Cookie: admin.cookie() } });
+  assert.equal(res.status, 200);
+  assert.equal((await fetch(`${base}/api/img/reader?svc=calibreweb&id=1/../2`, { headers: { Cookie: admin.cookie() } })).status, 404);
+});
+
+test('Frigate: signs in on 8971, pins its certificate, cameras, detections and storage; pictures only for admins', async () => {
+  assert.match((await admin('/api/settings/services/frigate/test', { url: mocks.urls.frigate })).data.error, /wants a sign-in/);
+  assert.match((await admin('/api/settings/services/frigate/test', { url: mocks.urls.frigate, username: 'tanner', password: 'nope' })).data.error, /refused that username and password/);
+  const ok = await admin('/api/settings/services/frigate/save', { url: mocks.urls.frigate, ...LOGINS.frigate });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.version, '0.16.2');
+  assert.match(ok.data.note, /^Trusted its certificate .*\. 3 cameras$/);
+  const before = mocks.state.frigateLogins;
+  const d = (await admin('/api/cameras')).data;
+  assert.deepEqual(d.cameras.map((c) => [c.name, c.label, c.online]), [['driveway', 'Driveway', true], ['front_door', 'Front door', true], ['garage', 'Garage', false]]);
+  assert.equal(d.online, 2);
+  assert.deepEqual(d.detectors, [{ name: 'coral', ms: 8.7 }]);
+  assert.equal(d.storage.path, '/media/frigate/recordings');
+  assert.equal(d.storage.pct, 63);
+  assert.equal(d.update, '0.16.3');
+  assert.deepEqual(d.events.map((e) => [e.label, e.sub, e.camera, e.score, e.live]), [['Person', 'Tanner', 'Front door', 88, true], ['Car', '', 'Driveway', 81, false]], 'odd ids are dropped');
+  assert.equal(mocks.state.frigateLogins, before + 1, 'one sign-in shared');
+  for (const src of ['/api/img/frigate?cam=front_door&t=1', d.events[0].thumb]) {
+    const res = await fetch(base + src, { headers: { Cookie: admin.cookie() } });
+    assert.equal(res.status, 200, src);
+    assert.match(res.headers.get('content-type'), /^image\//);
+    assert.equal((await fetch(base + src, { headers: { Cookie: mom.cookie() } })).status, 403, 'not for non-admins');
+  }
+  for (const bad of ['cam=../config', 'event=../../x', 'cam=']) assert.equal((await fetch(`${base}/api/img/frigate?${bad}`, { headers: { Cookie: admin.cookie() } })).status, 404, bad);
+  assert.equal((await mom('/api/cameras')).status, 403);
+  assert.ok(!JSON.stringify((await admin('/api/settings/services')).data).includes(LOGINS.frigate.password));
+});
+
+test('UniFi: finds the Integration API under /proxy/network, devices and clients per site', async () => {
+  assert.match((await admin('/api/settings/services/unifi/test', { url: mocks.urls.unifi, key: 'nope' })).data.error, /UniFi refused the API key/);
+  const ok = await admin('/api/settings/services/unifi/save', { url: mocks.urls.unifi, key: KEYS.unifi });
+  assert.equal(ok.data.version, '10.0.160');
+  assert.match(ok.data.note, /1 site$/);
+  const d = (await admin('/api/network')).data;
+  assert.deepEqual([d.devices, d.online, d.offline, d.clients], [4, 3, 1, 5]);
+  assert.deepEqual(d.sites[0].clients, { total: 5, wired: 2, wireless: 2, vpn: 1 });
+  assert.deepEqual(d.sites[0].devices.map((x) => [x.name, x.state, x.update]), [['Garage AP', 'Offline', false], ['Gateway', 'Online', false], ['Living Room AP', 'Online', false], ['Office Switch', 'Online', true]]);
+  assert.equal((await mom('/api/network')).status, 403);
+});
+
+test('Unraid and TrueNAS: one Storage servers card; TrueNAS over JSON-RPC, older TrueNAS over REST, https only', async () => {
+  assert.match((await admin('/api/settings/services/unraid/test', { url: mocks.urls.unraid, key: 'nope' })).data.error, /Unraid refused the API key/);
+  const u = await admin('/api/settings/services/unraid/save', { url: mocks.urls.unraid, key: KEYS.unraid });
+  assert.equal(u.status, 200, JSON.stringify(u.data));
+  assert.equal(u.data.version, '7.1.4', 'falls back to the older version field');
+  assert.match((await admin('/api/settings/services/truenas/test', { url: mocks.urls.truenas.replace('https:', 'http:'), key: KEYS.truenas })).data.error, /Use the https:\/\/ address/);
+  assert.match((await admin('/api/settings/services/truenas/test', { url: mocks.urls.truenas, key: 'nope' })).data.error, /TrueNAS refused the API key/);
+  const old = await admin('/api/settings/services/truenas/test', { url: mocks.urls.truenasold, key: KEYS.truenas });
+  assert.equal(old.data.version, '24.10.2', JSON.stringify(old.data));
+  const t = await admin('/api/settings/services/truenas/save', { url: mocks.urls.truenas, key: KEYS.truenas });
+  assert.equal(t.status, 200, JSON.stringify(t.data));
+  assert.equal(t.data.version, '25.10.1');
+  assert.match(t.data.note, /^Trusted its certificate .*\. 2 pools$/);
+  const d = (await admin('/api/nas')).data;
+  assert.deepEqual(d.errors, []);
+  const [un, tn] = ['unraid', 'truenas'].map((id) => d.servers.find((x) => x.id === id));
+  assert.deepEqual([un.hostname, un.state, un.ok], ['tower', 'Started', true]);
+  assert.ok(un.uptime > 863000 && un.uptime < 865000);
+  assert.deepEqual(un.disks.map((k) => [k.name, k.ok, k.status]), [['parity', true, 'OK'], ['disk1', true, 'OK'], ['disk2', true, 'OK'], ['disk3', false, 'Disabled'], ['cache', true, 'OK']], 'empty slots left out');
+  assert.equal(un.pools[0].sizeBytes, 24000000000 * 1024);
+  assert.deepEqual(un.pools[0].scan, { label: 'Parity check', pct: 42 });
+  assert.deepEqual(un.apps, { running: 2, total: 3, label: 'containers' });
+  assert.deepEqual(un.vms, { running: 1, total: 2 });
+  assert.deepEqual([un.alerts.warning, un.alerts.critical], [1, 0]);
+  assert.deepEqual([tn.hostname, tn.version, tn.state, tn.ok, tn.uptime], ['truenas', '25.10.1', 'Needs attention', false, 432001]);
+  assert.deepEqual(tn.pools.map((p) => [p.name, p.ok, p.status, p.scan]), [['tank', true, 'Online', { label: 'Scrub', pct: 63 }], ['fast', false, 'Degraded', null]]);
+  assert.deepEqual(tn.alerts, { warning: 0, critical: 1, list: ['Pool fast state is DEGRADED: One or more devices has been removed.'] });
+  assert.deepEqual(tn.apps, { running: 1, total: 2, label: 'apps' });
+  assert.ok(mocks.state.truenasCalls.includes('auth.login_with_api_key'));
+  assert.equal((await mom('/api/nas')).status, 403);
+});
+
+test('Tailscale: an OAuth client secret gets a short token; machines, approvals, expiring keys, updates', async () => {
+  const svcs = (await admin('/api/settings/services')).data.services;
+  assert.equal(svcs.find((x) => x.id === 'tailscale').defaultUrl, 'https://api.tailscale.com');
+  assert.match((await admin('/api/settings/services/tailscale/test', { url: mocks.urls.tailscale, key: 'tskey-client-nope-x' })).data.error, /refused that OAuth client secret/);
+  assert.match((await admin('/api/settings/services/tailscale/test', { url: mocks.urls.tailscale, key: 'tskey-api-old' })).data.error, /refused the access token/);
+  const ok = await admin('/api/settings/services/tailscale/save', { url: mocks.urls.tailscale, key: KEYS.tailscale });
+  assert.equal(ok.data.note, '3 machines');
+  const tokens = mocks.state.tailscaleTokens;
+  const d = (await admin('/api/tailnet')).data;
+  assert.deepEqual(d.devices.map((x) => [x.name, x.online, x.ip]), [['new-laptop', true, '100.64.0.3'], ['pve', true, '100.64.0.1'], ['iphone', false, '100.64.0.2']]);
+  assert.deepEqual([d.online, d.updates, d.expiring, d.waiting], [2, 1, 1, 1]);
+  assert.equal(d.devices.find((x) => x.name === 'pve').expires, null, 'key expiry off');
+  assert.equal(mocks.state.tailscaleTokens, tokens + 1);
+  const h = (await admin('/api/health')).data.services.find((x) => x.id === 'tailscale');
+  assert.equal(h.links.local, 'https://login.tailscale.com/admin/machines', 'opens the admin console, not the API');
+  assert.equal((await mom('/api/tailnet')).status, 403);
+});
+
+test('Synology: signs in by POST (nothing in the address), pins its certificate, volumes and drives on Storage servers', async () => {
+  assert.match((await admin('/api/settings/services/synology/test', { url: mocks.urls.synology, username: 'signalbox', password: 'nope' })).data.error, /refused that username and password/);
+  assert.match((await admin('/api/settings/services/synology/test', { url: mocks.urls.synology, username: 'twofa', password: 'x' })).data.error, /two-step sign-in/);
+  const ok = await admin('/api/settings/services/synology/save', { url: mocks.urls.synology, ...LOGINS.synology });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.version, '7.2.2-72806 Update 4');
+  assert.match(ok.data.note, /^Trusted its certificate .*\. DS923\+$/);
+  const d = (await admin('/api/nas')).data;
+  const sy = d.servers.find((x) => x.id === 'synology');
+  assert.deepEqual([sy.state, sy.ok, sy.uptime], ['Needs attention', false, 250 * 3600 + 605]);
+  assert.deepEqual(sy.pools.map((p) => [p.name, p.ok, p.status]), [['Volume 1', true, 'Normal'], ['Volume 2', false, 'Degraded']]);
+  assert.deepEqual(sy.disks.map((k) => [k.name, k.ok, k.status]), [['Drive 1', true, 'OK'], ['Drive 2', true, 'OK'], ['Drive 3', false, 'Crashed']]);
+  assert.deepEqual(sy.apps, { running: 1, total: 2, label: 'containers' });
+  const logins = mocks.state.synoLogins;
+  (await import('../src/services/nas.js')).clearCaches();
+  await admin('/api/nas');
+  await admin('/api/nas');
+  assert.ok(mocks.state.synoLogins - logins <= 1, 'the session is reused');
+  assert.deepEqual(mocks.state.synoQueryStrings, [], 'no password or session id in any address');
+});
+
+test('rTorrent: XML-RPC with basic auth, in the Downloads list, pause and resume', async () => {
+  assert.match((await admin('/api/settings/services/rtorrent/test', { url: `${mocks.urls.rtorrent}/RPC2`, username: 'rt', password: 'nope' })).data.error, /refused that username and password/);
+  assert.match((await admin('/api/settings/services/rtorrent/test', { url: `${mocks.urls.rtorrent}/nothing`, ...LOGINS.rtorrent })).data.error, /RPC2/);
+  assert.equal((await admin('/api/settings/services/rtorrent/save', { url: mocks.urls.rtorrent, ...LOGINS.rtorrent })).data.version, '0.9.8', '/RPC2 is added when left off');
+  const dl = (await admin('/api/downloads')).data;
+  assert.ok(dl.clients.find((c) => c.client === 'rtorrent'), JSON.stringify(dl).slice(0, 300));
+  assert.deepEqual(dl.items.filter((x) => x.client === 'rtorrent').map((x) => [x.name, x.percent, x.state, x.speedBps]), [['Debian 13 DVD', 25, 'downloading', 2500000]]);
+  await admin('/api/downloads/pause', {});
+  assert.deepEqual(mocks.state.rtPauses, ['pause']);
+  await admin('/api/downloads/resume', {});
+  assert.deepEqual(mocks.state.rtPauses, ['pause', 'resume']);
+  const hist = (await admin('/api/downloads/history?status=all')).data;
+  const done = hist.items.find((x) => x.client === 'rtorrent');
+  assert.deepEqual([done.name, done.status, done.category, done.seconds], ['Big Buck Bunny 4K', 'Seeding', 'movies', 3600]);
+});
+
+test('Dockge and Komodo: one Stacks card, Start / Stop / Restart only on listed stacks', async () => {
+  assert.match((await admin('/api/settings/services/dockge/test', { url: mocks.urls.dockge, username: 'admin', password: 'nope' })).data.error, /Dockge refused that username and password/);
+  const dg = await admin('/api/settings/services/dockge/save', { url: mocks.urls.dockge, ...LOGINS.dockge });
+  assert.equal(dg.status, 200, JSON.stringify(dg.data));
+  assert.equal(dg.data.note, '3 stacks');
+  assert.match((await admin('/api/settings/services/komodo/test', { url: mocks.urls.komodo, username: LOGINS.komodo.username, password: 'nope' })).data.error, /Komodo refused that API key and secret/);
+  const km = await admin('/api/settings/services/komodo/save', { url: mocks.urls.komodo, ...LOGINS.komodo });
+  assert.deepEqual([km.data.version, km.data.note], ['1.19.5', '3 stacks']);
+  const d = (await admin('/api/stacks')).data;
+  assert.deepEqual(d.errors, []);
+  assert.deepEqual(d.sources.map((x) => x.id), ['dockge', 'komodo']);
+  assert.deepEqual(d.sources[0].stacks.map((x) => [x.name, x.state]), [['immich', 'running'], ['nextcloud', 'stopped'], ['draft', 'draft']]);
+  assert.deepEqual(d.sources[1].stacks.map((x) => [x.name, x.state, x.server]), [['monitoring', 'unhealthy', 'pve-docker'], ['arr-stack', 'running', 'pve-docker'], ['games', 'stopped', 'old-box']]);
+  assert.deepEqual([d.running, d.total], [2, 6]);
+  assert.equal((await admin('/api/stacks/dockge/nextcloud/start', {})).data.message, 'Starting nextcloud');
+  assert.equal((await admin('/api/stacks/komodo/6650a1b2c3d4e5f6a7b8c9d1/restart', {})).data.message, 'Restarting monitoring');
+  assert.equal((await admin('/api/stacks/dockge/unknown/stop', {})).status, 404);
+  assert.equal((await mom('/api/stacks/dockge/immich/stop', {})).status, 403);
+  assert.deepEqual(mocks.state.stackActions, ['dockge:startStack:nextcloud', 'komodo:RestartStack:6650a1b2c3d4e5f6a7b8c9d1']);
+  assert.ok(mocks.state.dockgePongs >= 1, 'answers Engine.IO pings');
+  assert.ok(!JSON.stringify((await admin('/api/settings/services')).data).includes(LOGINS.komodo.password));
+});
+
+test('ntfy, Mealie, FreshRSS and authentik', async () => {
+  // ntfy: topics are a plain setting, checked; a private topic needs the token
+  assert.match((await admin('/api/settings/services/ntfy/test', { url: mocks.urls.ntfy, topics: 'a/b' })).data.error, /Topic names/);
+  assert.match((await admin('/api/settings/services/ntfy/test', { url: mocks.urls.ntfy, topics: 'private' })).data.error, /wants a sign-in/);
+  const nt = await admin('/api/settings/services/ntfy/save', { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups, alerts, private' });
+  assert.equal(nt.data.note, 'Reading 3 topics');
+  assert.equal((await admin('/api/settings/services')).data.services.find((x) => x.id === 'ntfy').topics, 'backups, alerts, private');
+  const n = (await admin('/api/notifications')).data;
+  assert.deepEqual(n.messages.map((m) => [m.topic, m.title, m.priority]), [['backups', 'Backup failed', 5], ['alerts', '', 4], ['backups', 'Backup done', 3]], 'keepalives left out');
+  assert.equal(n.messages[2].click, 'https://example.com/report');
+  assert.deepEqual([n.healthy, n.total], [true, 48213]);
+
+  assert.match((await admin('/api/settings/services/mealie/test', { url: mocks.urls.mealie, key: 'nope' })).data.error, /Mealie refused/);
+  const me = await admin('/api/settings/services/mealie/save', { url: mocks.urls.mealie, key: KEYS.mealie });
+  assert.deepEqual([me.data.version, me.data.as], ['3.5.0', 'Tanner']);
+  const m = (await admin('/api/meals')).data;
+  assert.equal(m.recipes, 214);
+  assert.deepEqual(m.meals.map((x) => [x.type, x.title, x.recipe && x.recipe.path]), [['breakfast', 'Leftover pancakes', null], ['dinner', 'Chicken Tikka Masala', '/g/home/r/chicken-tikka-masala'], ['dinner', 'Smash Burgers', '/g/home/r/smash-burgers']]);
+  assert.equal(m.recent[0].name, 'Sourdough Focaccia');
+  const img = await fetch(base + m.recent[0].image, { headers: { Cookie: admin.cookie() } });
+  assert.equal(img.status, 200);
+  assert.equal((await fetch(`${base}/api/img/mealie?id=../x`, { headers: { Cookie: admin.cookie() } })).status, 404);
+
+  assert.match((await admin('/api/settings/services/freshrss/test', { url: mocks.urls.freshrss, username: 'tanner', password: 'nope' })).data.error, /API password/);
+  assert.equal((await admin('/api/settings/services/freshrss/save', { url: mocks.urls.freshrss, ...LOGINS.freshrss })).data.note, '142 unread');
+  const before = mocks.state.freshrssLogins;
+  const f = (await admin('/api/news')).data;
+  assert.deepEqual([f.unread, f.feedsWithUnread], [142, 2]);
+  assert.deepEqual(f.items.map((x) => [x.title, x.feed, x.url]), [['Proxmox VE 9.2 released', 'Proxmox news', 'https://example.com/pve92'], ['Self-hosting tips & tricks', 'selfh.st', '']], 'only http(s) links');
+  assert.equal(mocks.state.freshrssLogins, before + 1);
+
+  assert.match((await admin('/api/settings/services/authentik/test', { url: mocks.urls.authentik, key: 'nope' })).data.error, /authentik refused that token/);
+  assert.equal((await admin('/api/settings/services/authentik/save', { url: mocks.urls.authentik, key: KEYS.authentik })).data.version, '2025.10.2');
+  const a = (await admin('/api/identity')).data;
+  assert.deepEqual([a.users, a.apps, a.failed, a.update], [6, 11, 1, '2025.12.1']);
+  assert.deepEqual(a.failedRecent.map((e) => [e.user, e.ip]), [['admin', '203.0.113.9']]);
+  assert.deepEqual(a.logins.map((e) => e.user), ['tanner', 'mom']);
+  for (const p of ['/api/notifications', '/api/meals', '/api/news', '/api/identity']) assert.equal((await mom(p)).status, 403, p);
+});
+
+test('Alerts to ntfy: a test alert on save, a service down twice in a row, back up, a new request waiting', async () => {
+  const store = await import('../src/store.js');
+  const alerts = await import('../src/alerts.js');
+  const services = await import('../src/services/index.js');
+  assert.match((await admin('/api/settings/services/ntfy/test', { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups', alertTopic: 'bad topic!' })).data.error, /alert topic/);
+  const ok = await admin('/api/settings/services/ntfy/save', { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups, alerts, private', alertTopic: 'signalbox' });
+  assert.match(ok.data.note, /Sent a test alert to signalbox/);
+  assert.deepEqual(mocks.state.ntfySent.map((m) => [m.topic, m.title]), [['signalbox', 'SignalBox is connected']]);
+  mocks.state.ntfySent.length = 0;
+  alerts.reset();
+  const tick = async () => { services.clearAllCaches(); return alerts.check(); };
+  assert.deepEqual(await tick(), [], 'the first round only learns what is normal');
+  assert.deepEqual(mocks.state.ntfySent, [], 'health checks never send the test alert');
+  const vw = store.get().services.vaultwarden;
+  const url = vw.url;
+  vw.url = 'http://127.0.0.1:1';
+  assert.deepEqual(await tick(), [], 'one failed check is not enough');
+  assert.deepEqual(await tick(), ['Vaultwarden is down']);
+  assert.deepEqual(await tick(), [], 'said once');
+  vw.url = url;
+  assert.deepEqual(await tick(), ['Vaultwarden is back up']);
+  store.get().requests.push({ id: 'alert-test', status: 'pending' });
+  try { assert.deepEqual(await tick(), ['A request is waiting']); } finally { store.get().requests = store.get().requests.filter((r) => r.id !== 'alert-test'); }
+  const down = mocks.state.ntfySent.find((m) => m.title === 'Vaultwarden is down');
+  assert.deepEqual([down.priority, down.click], [4, 'http://127.0.0.1:1'], 'links to the service');
+  assert.equal((await admin('/api/settings/services')).data.services.find((x) => x.id === 'ntfy').alertTopic, 'signalbox');
+});

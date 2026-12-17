@@ -55,6 +55,15 @@ if (!blank) {
     pihole: { url: mocks.urls.pihole, ...LOGINS.pihole }, adguard: { url: mocks.urls.adguard, ...LOGINS.adguard }, immich: { url: mocks.urls.immich, key: KEYS.immich },
     docker: { url: mocks.urls.docker }, portainer: { url: mocks.urls.portainer, key: KEYS.portainer }, homeassistant: { url: mocks.urls.homeassistant, key: KEYS.homeassistant },
     paperless: { url: mocks.urls.paperless, key: KEYS.paperless }, speedtest: { url: mocks.urls.speedtest, key: KEYS.speedtest },
+    glances: { url: mocks.urls.glances }, beszel: { url: mocks.urls.beszel, ...LOGINS.beszel }, syncthing: { url: mocks.urls.syncthing, key: KEYS.syncthing },
+    tdarr: { url: mocks.urls.tdarr, key: KEYS.tdarr }, nextcloud: { url: mocks.urls.nextcloud, ...LOGINS.nextcloud },
+    gluetun: { url: mocks.urls.gluetun, key: KEYS.gluetun }, scrutiny: { url: mocks.urls.scrutiny }, gatus: { url: mocks.urls.gatus, ...LOGINS.gatus },
+    traefik: { url: mocks.urls.traefik }, npm: { url: mocks.urls.npm, ...LOGINS.npm }, vaultwarden: { url: mocks.urls.vaultwarden },
+    kavita: { url: mocks.urls.kavita, key: KEYS.kavita }, komga: { url: mocks.urls.komga, key: KEYS.komga }, grimmory: { url: mocks.urls.grimmory, ...LOGINS.grimmory }, bookorbit: { url: mocks.urls.bookorbit, key: KEYS.bookorbit },
+    calibreweb: { url: mocks.urls.calibreweb, ...LOGINS.calibreweb }, frigate: { url: mocks.urls.frigate, ...LOGINS.frigate }, unifi: { url: mocks.urls.unifi, key: KEYS.unifi },
+    unraid: { url: mocks.urls.unraid, key: KEYS.unraid }, truenas: { url: mocks.urls.truenas, key: KEYS.truenas }, tailscale: { url: mocks.urls.tailscale, key: KEYS.tailscale },
+    synology: { url: mocks.urls.synology, ...LOGINS.synology }, rtorrent: { url: `${mocks.urls.rtorrent}/RPC2`, ...LOGINS.rtorrent }, dockge: { url: mocks.urls.dockge, ...LOGINS.dockge }, komodo: { url: mocks.urls.komodo, ...LOGINS.komodo },
+    ntfy: { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups, alerts, private' }, mealie: { url: mocks.urls.mealie, key: KEYS.mealie }, freshrss: { url: mocks.urls.freshrss, ...LOGINS.freshrss }, authentik: { url: mocks.urls.authentik, key: KEYS.authentik },
   };
   for (const [id, b] of Object.entries(conns)) await call('admin', `/api/settings/services/${id}/save`, b);
   await call('admin', '/api/people', { displayName: 'Mom', username: 'mom', password: 'mom-password-1' });

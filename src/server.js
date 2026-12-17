@@ -22,11 +22,29 @@ import * as navidrome from './services/navidrome.js';
 import * as immich from './services/immich.js';
 import * as dns from './services/dns.js';
 import * as uptimekuma from './services/uptimekuma.js';
+import * as gluetun from './services/gluetun.js';
+import * as scrutiny from './services/scrutiny.js';
+import * as proxies from './services/proxies.js';
+import * as readers from './services/readers.js';
+import * as frigate from './services/frigate.js';
+import * as unifi from './services/unifi.js';
+import * as nas from './services/nas.js';
+import * as tailscale from './services/tailscale.js';
+import * as stacks from './services/stacks.js';
+import * as ntfy from './services/ntfy.js';
+import * as mealie from './services/mealie.js';
+import * as freshrss from './services/freshrss.js';
+import * as authentik from './services/authentik.js';
+import * as alerts from './alerts.js';
 import * as proxmox from './services/proxmox.js';
 import * as homeassistant from './services/homeassistant.js';
 import * as containers from './services/containers.js';
 import * as paperless from './services/paperless.js';
 import * as speedtest from './services/speedtest.js';
+import * as hosts from './services/hosts.js';
+import * as syncthing from './services/syncthing.js';
+import * as tdarr from './services/tdarr.js';
+import * as nextcloud from './services/nextcloud.js';
 import * as library from './library.js';
 import * as books from './books.js';
 import * as progress from './progress.js';
@@ -116,7 +134,10 @@ const id = (m) => Number(m[1]);
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, connected: services.connected(), version: VERSION, logos: logos.enabled(), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
+  // What the getting-started guide can tick off by itself
+  ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
   ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
 
   // Dashboard
@@ -184,7 +205,21 @@ const routes = [
   ['GET', /^\/api\/photos$/, ADMIN, () => section(immich.overview)],
   ['GET', /^\/api\/adblock$/, ADMIN, () => section(dns.overview)],
   ['POST', /^\/api\/adblock$/, ADMIN, (_m, b) => dns.setBlocking(b.minutes)],
-  ['GET', /^\/api\/uptime$/, ADMIN, () => section(uptimekuma.overview)],
+  ['GET', /^\/api\/uptime$/, ADMIN, () => section(uptimekuma.combined)],
+  ['GET', /^\/api\/vpn$/, ADMIN, () => section(gluetun.overview)],
+  ['GET', /^\/api\/drives$/, ADMIN, () => section(scrutiny.overview)],
+  ['GET', /^\/api\/proxies$/, ADMIN, () => section(proxies.overview)],
+  ['GET', /^\/api\/reading$/, ADMIN, () => section(readers.overview)],
+  ['GET', /^\/api\/cameras$/, ADMIN, () => section(frigate.overview)],
+  ['GET', /^\/api\/network$/, ADMIN, () => section(unifi.overview)],
+  ['GET', /^\/api\/nas$/, ADMIN, () => section(nas.overview)],
+  ['GET', /^\/api\/tailnet$/, ADMIN, () => section(tailscale.overview)],
+  ['GET', /^\/api\/stacks$/, ADMIN, () => section(stacks.overview)],
+  ['POST', /^\/api\/stacks\/(dockge|komodo)\/([A-Za-z0-9._-]{1,100})\/(start|stop|restart)$/, ADMIN, (m) => stacks.act(m[1], m[2], m[3])],
+  ['GET', /^\/api\/notifications$/, ADMIN, () => section(ntfy.overview)],
+  ['GET', /^\/api\/meals$/, ADMIN, () => section(mealie.overview)],
+  ['GET', /^\/api\/news$/, ADMIN, () => section(freshrss.overview)],
+  ['GET', /^\/api\/identity$/, ADMIN, () => section(authentik.overview)],
   ['GET', /^\/api\/servers$/, ADMIN, () => section(proxmox.overview)],
   ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/(start|shutdown|reboot)$/, ADMIN, (m) => proxmox.act(m[1], m[2], m[3], m[4])],
   // A terminal (node shell or LXC console): a one-time ticket for the WebSocket at /api/term/ws
@@ -196,6 +231,11 @@ const routes = [
   ['GET', /^\/api\/documents$/, ADMIN, () => section(paperless.overview)],
   ['GET', /^\/api\/speed$/, ADMIN, () => section(speedtest.overview)],
   ['POST', /^\/api\/speed\/run$/, ADMIN, () => speedtest.run()],
+  ['GET', /^\/api\/hosts$/, ADMIN, () => section(hosts.overview)],
+  ['GET', /^\/api\/sync$/, ADMIN, () => section(syncthing.overview)],
+  ['POST', /^\/api\/sync\/rescan$/, ADMIN, () => syncthing.rescan()],
+  ['GET', /^\/api\/tdarr$/, ADMIN, () => section(tdarr.overview)],
+  ['GET', /^\/api\/nextcloud$/, ADMIN, () => section(nextcloud.overview)],
 
   // Downloads (admin)
   ['GET', /^\/api\/downloads$/, ADMIN, () => downloads.all()],
@@ -310,6 +350,34 @@ const routes = [
 
 const tvShape = (x, kind) => ({ kind, id: x.id, title: x.title, year: x.year || null, poster: x.poster || null, fanart: x.fanart || null, overview: x.overview || '' });
 
+/** Where a My list item came from, for the TV's small grey line ("Plex watchlist", "Plex + Jellyfin watchlists"). */
+function tvFrom(x) {
+  const names = { plex: 'Plex', jellyfin: 'Jellyfin' };
+  const outside = (x.sources || [x.source]).filter((s) => names[s]).map((s) => names[s]);
+  if (!outside.length) return '';
+  return outside.length === 1 ? `${outside[0]} watchlist` : `${outside.join(' + ')} watchlists`;
+}
+
+/** Each step of the getting-started guide that SignalBox can check for itself. */
+function guide(u) {
+  const c = services.connected();
+  const db = store.get();
+  const tvs = tv.devices(u).tvs;
+  if (u.role !== 'admin') return { role: 'member', list: db.requests.some((r) => r.userId === u.id), tv: tvs.length > 0 };
+  const ntfyConn = catalog.svc('ntfy');
+  return {
+    role: 'admin',
+    arr: !!(c.radarr || c.sonarr),
+    downloads: ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent'].some((id) => c[id]),
+    player: !!(c.plex || c.jellyfin || c.emby),
+    people: db.users.length > 1,
+    tv: tvs.length > 0,
+    away: !!process.env.SB_PUBLIC_URL || catalog.CATALOG.some((x) => { const s = catalog.svc(x.id); return !!(s && s.publicUrl); }),
+    alerts: !!(ntfyConn && ntfyConn.alertTopic),
+    layout: (() => { const d = auth.dashboardOf(u.id); return d.order.length > 0 || d.hidden.length > 0; })(),
+  };
+}
+
 const tvRoutes = [
   ['GET', /^\/api\/tv\/me$/, false, (_m, _b, _q, u, t) => ({
     tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, role: u.role } : null,
@@ -321,13 +389,13 @@ const tvRoutes = [
     const c = services.connected();
     const [cont, list, movies, shows] = await Promise.all([
       section(() => progress.continueWatching(u)),
-      c.radarr || c.sonarr ? section(() => requests.list(u)) : { items: [] },
+      section(() => synced.myList(u)),
       c.radarr ? library.allMovies().catch(() => []) : [],
       c.sonarr ? library.allShows().catch(() => []) : [],
     ]);
     return {
       continue: (cont.items || []).map((x) => ({ ...x, poster: x.poster || null })),
-      myList: (list.items || []).slice(0, 20).map((r) => ({ id: r.id, type: r.type, title: r.title, year: r.year, poster: r.poster, state: r.progress.state, label: r.progress.label, pct: r.progress.pct, why: r.progress.why })),
+      myList: (list.items || []).slice(0, 20).map((r) => ({ id: String(r.id), type: r.type, title: r.title, year: r.year, poster: r.poster, state: r.progress.state, label: r.progress.label, pct: r.progress.pct, why: r.progress.why, from: tvFrom(r) })),
       movies: movies.filter((x) => x.hasFile).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'movie')),
       shows: shows.filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
     };
@@ -337,7 +405,11 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
-  ['GET', /^\/api\/tv\/list$/, true, (_m, _b, _q, u) => requests.list(u)],
+  // Same list as the web: their requests plus their Plex / Jellyfin watchlist
+  ['GET', /^\/api\/tv\/list$/, true, async (_m, _b, _q, u) => {
+    const l = await synced.myList(u);
+    return { ...l, items: l.items.map((x) => ({ ...x, id: String(x.id), from: tvFrom(x) })) };
+  }],
   ['POST', /^\/api\/tv\/list$/, true, (_m, b, _q, u) => requests.create(u, b)],
   ['POST', /^\/api\/tv\/list\/(\d+)\/remove$/, true, (m, _b, _q, u) => requests.remove(u, id(m))],
   ['GET', /^\/api\/tv\/search$/, true, (_m, _b, q) => arr.search(q.get('term'), q.get('type'), services.connected())],
@@ -512,9 +584,11 @@ async function api(req, res, url) {
     res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=604800' }));
     return res.end(buf);
   }
-  const img = /^\/api\/img\/(plex|jellyfin|emby|audiobookshelf|navidrome|immich|homeassistant|paperless)$/.exec(p);
+  const img = /^\/api\/img\/(plex|jellyfin|emby|audiobookshelf|navidrome|immich|homeassistant|paperless|reader|frigate|mealie)$/.exec(p);
   if (img && req.method === 'GET') {
-    const other = { immich, homeassistant, paperless }[img[1]];
+    const other = { immich, homeassistant, paperless, reader: readers, frigate, mealie }[img[1]];
+    // Homelab pictures (cameras, photos, documents) are on admin-only cards, so only admins get them
+    if (other && user.role !== 'admin') return send(res, 403, { error: 'Only an admin can see that' });
     return pipeImage(res, await (other ? other.image(url.searchParams) : media.image(img[1], url.searchParams)));
   }
 
@@ -621,6 +695,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   server.requestTimeout = 120000;
   server.listen(PORT, () => {
     console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
+    alerts.start();
     const code = auth.setupCode();
     if (code) {
       console.log('');

@@ -1,4 +1,4 @@
-// More download clients: Transmission and Deluge (torrents) and NZBGet (usenet).
+// More download clients: Transmission, Deluge and rTorrent (torrents) and NZBGet (usenet).
 // Each one gives downloads.js the same shape as SABnzbd and qBittorrent:
 //   queue()    → { client, name, paused, speedBps, freeBytes?, today?, month?, items, post }
 //   pause(bool), history(n) → [{ client, name, ok, status, message, sizeBytes, finishedAt, seconds, category }]
@@ -264,6 +264,141 @@ export async function nzbgetHistory(n) {
   });
 }
 
-export const QUEUES = { transmission: transmissionQueue, deluge: delugeQueue, nzbget: nzbgetQueue };
-export const PAUSE = { transmission: transmissionPause, deluge: delugePause, nzbget: nzbgetPause };
-export const HISTORY = { transmission: transmissionHistory, deluge: delugeHistory, nzbget: nzbgetHistory };
+/* ---------- rTorrent (XML-RPC over HTTP, usually the /RPC2 that ruTorrent or a web server exposes) ---------- */
+
+const xmlEsc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+function xmlValue(v) {
+  if (Array.isArray(v)) return `<value><array><data>${v.map(xmlValue).join('')}</data></array></value>`;
+  if (typeof v === 'number' && Number.isInteger(v)) return `<value><i8>${v}</i8></value>`;
+  return `<value><string>${xmlEsc(v)}</string></value>`;
+}
+const unesc = (t) => t.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&amp;/g, '&');
+
+/** Parse an XML-RPC response into plain values. Throws its fault string, if it sent one. */
+export function parseXmlRpc(xml) {
+  const tokens = String(xml).match(/<[^>]+>|[^<]+/g) || [];
+  let i = 0;
+  const next = () => tokens[i++];
+  const skipWs = () => { while (i < tokens.length && !tokens[i].startsWith('<') && !tokens[i].trim()) i++; };
+  function value() {
+    // at <value>
+    skipWs();
+    const open = next();
+    if (open === '<value/>') return '';
+    if (open !== '<value>') throw new Error('bad value');
+    skipWs();
+    let out;
+    const t = tokens[i];
+    if (!t.startsWith('<')) { out = unesc(next()); } // bare string
+    else if (t === '</value>') out = '';
+    else {
+      const tag = /^<([a-z0-9.]+)\s*(\/?)>$/i.exec(next());
+      if (!tag) throw new Error('bad type');
+      const type = tag[1].toLowerCase();
+      if (tag[2]) out = type === 'string' ? '' : null;
+      else if (type === 'array') {
+        skipWs();
+        const d = next();
+        if (d !== '<data>' && d !== '<data/>') throw new Error('bad array');
+        out = [];
+        if (d === '<data>') for (;;) { skipWs(); if (tokens[i] === '</data>') { next(); break; } out.push(value()); }
+        skipWs(); next(); // </array>
+      } else if (type === 'struct') {
+        out = {};
+        for (;;) {
+          skipWs();
+          if (tokens[i] === '</struct>') { next(); break; }
+          next(); skipWs(); next(); // <member><name>
+          const name = tokens[i].startsWith('<') ? '' : unesc(next());
+          next(); // </name>
+          out[name] = value();
+          skipWs(); next(); // </member>
+        }
+      } else {
+        const text = tokens[i] && !tokens[i].startsWith('<') ? unesc(next()) : '';
+        next(); // closing tag
+        out = /^(i4|i8|int)$/.test(type) ? Number(text) : type === 'boolean' ? text.trim() === '1' : type === 'double' ? Number(text) : text;
+      }
+    }
+    skipWs();
+    if (next() !== '</value>') throw new Error('bad value end');
+    return out;
+  }
+  const at = tokens.findIndex((t) => t === '<fault>' || t === '<params>');
+  if (at < 0) throw new Error('not XML-RPC');
+  const fault = tokens[at] === '<fault>';
+  i = at + 1;
+  if (!fault) { skipWs(); next(); } // <param>
+  const v = value();
+  if (fault) throw Object.assign(new Error(String((v && v.faultString) || 'fault')), { fault: true });
+  return v;
+}
+
+const rtUrl = (s) => (/\/RPC2$|\.php$|\/rpc$/i.test(s.url) ? s.url : `${s.url}/RPC2`);
+async function rtCall(method, params = [], conn = null, timeout = 8000) {
+  const s = conn || need('rtorrent');
+  const body = `<?xml version="1.0"?><methodCall><methodName>${xmlEsc(method)}</methodName><params>${params.map((p) => `<param>${xmlValue(p)}</param>`).join('')}</params></methodCall>`;
+  let res;
+  try {
+    res = await fetch(rtUrl(s), { method: 'POST', headers: { 'Content-Type': 'text/xml', ...basic(s) }, body, signal: AbortSignal.timeout(timeout), redirect: 'manual' });
+  } catch (err) {
+    throw new UpstreamError(`rTorrent ${err.name === 'TimeoutError' ? 'timed out' : 'is unreachable'}`, 504);
+  }
+  if (res.status === 401 || res.status === 403) throw new UpstreamError('rTorrent (or the web server in front of it) refused that username and password', 400);
+  if (res.status === 404) throw new UpstreamError('Nothing answers XML-RPC there. Use the address of rTorrent\'s RPC2 endpoint, like http://192.168.1.20:8000/RPC2', 400);
+  if (!res.ok) throw new UpstreamError(`rTorrent answered ${res.status}`, 502);
+  try {
+    return parseXmlRpc(await res.text());
+  } catch (err) {
+    if (err.fault) throw new UpstreamError(`rTorrent says: ${err.message.slice(0, 100)}`, 502);
+    throw new UpstreamError('That doesn\'t look like rTorrent\'s XML-RPC', 400);
+  }
+}
+
+export async function testRtorrent(conn) {
+  const v = await rtCall('system.client_version', [], conn, 6000);
+  if (typeof v !== 'string' || !v) throw new UpstreamError('That doesn\'t look like rTorrent', 400);
+  return { version: v };
+}
+
+const RT_FIELDS = ['d.hash=', 'd.name=', 'd.size_bytes=', 'd.completed_bytes=', 'd.down.rate=', 'd.state=', 'd.is_active=', 'd.complete=', 'd.message=', 'd.hashing=', 'd.timestamp.finished=', 'd.timestamp.started=', 'd.directory=', 'd.custom1=', 'd.free_diskspace='];
+const rtTorrents = remember(1500, async () => {
+  const rows = await rtCall('d.multicall2', ['', 'main', ...RT_FIELDS]);
+  return (Array.isArray(rows) ? rows : []).map((r) => ({
+    hash: String(r[0] || ''), name: String(r[1] || ''), size: num(r[2]), done: num(r[3]), rate: num(r[4]), started: num(r[5]) === 1, active: num(r[6]) === 1,
+    complete: num(r[7]) === 1, message: String(r[8] || ''), hashing: num(r[9]) !== 0, finished: num(r[10]), startedAt: num(r[11]), dir: String(r[12] || ''), label: decodeURIComponent(String(r[13] || '').replace(/\+/g, ' ')), free: num(r[14]),
+  }));
+});
+
+export const rtorrentQueue = remember(1500, async () => {
+  const list = await rtTorrents();
+  const items = list.filter((t) => !t.complete).map((t) => {
+    const left = Math.max(0, t.size - t.done);
+    return {
+      client: 'rtorrent', id: t.hash, name: t.name, percent: t.size ? Math.floor((t.done / t.size) * 1000) / 10 : 0, sizeBytes: t.size, leftBytes: left, speedBps: t.rate,
+      secondsLeft: t.rate > 0 ? Math.round(left / t.rate) : null,
+      state: t.message && /error|unregistered|tracker/i.test(t.message) && !t.rate ? 'error' : t.hashing ? 'checking' : !t.started || !t.active ? 'paused' : t.rate > 0 ? 'downloading' : 'queued',
+    };
+  });
+  const post = list.filter((t) => t.complete && t.hashing).map((t) => ({ client: 'rtorrent', id: t.hash, name: t.name, stage: 'Checking', detail: '', percent: null, sizeBytes: t.size }));
+  return {
+    client: 'rtorrent', name: 'rTorrent', paused: items.length > 0 && items.every((t) => t.state === 'paused'),
+    speedBps: list.reduce((a, t) => a + t.rate, 0), freeBytes: list.length && list[0].free ? list[0].free : null, items, post,
+  };
+});
+
+export async function rtorrentPause(paused) {
+  await rtCall('d.multicall2', ['', paused ? 'started' : 'main', paused ? 'd.pause=' : 'd.resume=']);
+  caches.forEach((c) => c.clear());
+}
+
+export async function rtorrentHistory(n) {
+  return (await rtTorrents()).filter((t) => t.complete && t.finished).sort((a, b) => b.finished - a.finished).slice(0, n).map((t) => ({
+    client: 'rtorrent', name: t.name, ok: true, status: t.started && t.active ? 'Seeding' : 'Completed', message: '', sizeBytes: t.size, finishedAt: t.finished * 1000,
+    seconds: t.startedAt && t.finished > t.startedAt ? t.finished - t.startedAt : null, category: t.label || t.dir.split('/').filter(Boolean).pop() || '',
+  }));
+}
+
+export const QUEUES = { transmission: transmissionQueue, deluge: delugeQueue, nzbget: nzbgetQueue, rtorrent: rtorrentQueue };
+export const PAUSE = { transmission: transmissionPause, deluge: delugePause, nzbget: nzbgetPause, rtorrent: rtorrentPause };
+export const HISTORY = { transmission: transmissionHistory, deluge: delugeHistory, nzbget: nzbgetHistory, rtorrent: rtorrentHistory };

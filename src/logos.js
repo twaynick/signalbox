@@ -38,7 +38,7 @@ export async function get(id) {
 
 async function download(id, file) {
   try {
-    const res = await fetch(`${source()}/${id}.png`, { signal: AbortSignal.timeout(10000), redirect: 'follow' });
+    const res = await fetch(`${source()}/${byId(id).logo || id}.png`, { signal: AbortSignal.timeout(10000), redirect: 'follow' });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
     if (buf.length > MAX_BYTES || !isPng(buf)) throw new Error('not a PNG');

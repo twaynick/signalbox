@@ -359,6 +359,9 @@ test('service logos are downloaded once, kept in the config volume, and only for
   assert.equal((await admin.call('/api/logo/notaservice.png')).status, 404);
   assert.equal((await admin.call('/api/logo/../signalbox.json')).status, 404);
   assert.equal((await admin.call('/api/me')).data.logos, true);
+  // Some services' icons have another name there (Home Assistant is home-assistant.png)
+  assert.equal((await admin.call('/api/logo/homeassistant.png')).status, 200);
+  assert.ok(statSync(join(dir, 'logos', 'homeassistant.png')).size > 0);
   // A source that doesn't answer: letters stay, and it isn't asked again right away
   process.env.SB_LOGO_SOURCE = 'http://127.0.0.1:9/nothing';
   assert.equal((await admin.call('/api/logo/plex.png')).status, 404);
@@ -671,4 +674,39 @@ test('the Library sorts by size, and admins can delete files to free space; memb
   assert.deepEqual(mocks.state.deletes.at(-1), { kind: 'show', what: 'episodefiles', ids: [4001, 4002, 4003, 4004] });
   assert.equal(mocks.state.series.find((x) => x.id === 11).seasons.find((x) => x.seasonNumber === 2).monitored, false);
   assert.equal((await admin.call('/api/library/show/11/delete', { method: 'POST', body: { what: 'season', season: 2, confirm: true } })).status, 400, 'nothing left to delete');
+});
+
+test('each person keeps their own dashboard layout, and the guide ticks off what is set up', async () => {
+  const before = (await admin.call('/api/me')).data.dashboard;
+  assert.deepEqual(before, { order: [], hidden: [], guide: 'open' });
+  const saved = await admin.call('/api/me/dashboard', { method: 'POST', body: { order: ['servers', 'playing', 'playing'], hidden: ['photos'] } });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.data.order, ['servers', 'playing'], 'duplicates dropped');
+  assert.deepEqual((await admin.call('/api/me')).data.dashboard.hidden, ['photos']);
+  assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { order: ['<script>'] } })).status, 400);
+  assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { hidden: 'photos' } })).status, 400);
+  assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { guide: 'maybe' } })).status, 400);
+  assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { order: [] }, headers: { 'X-SignalBox': undefined } })).status, 403, 'needs the app header');
+
+  // Someone else's layout is theirs
+  const m = client();
+  assert.equal((await admin.call('/api/people', { method: 'POST', body: { displayName: 'Gran', username: 'gran', password: 'gran-password-1' } })).status, 200);
+  assert.equal((await m.call('/api/login', { method: 'POST', body: { username: 'gran', password: 'gran-password-1' } })).status, 200);
+  assert.deepEqual((await m.call('/api/me')).data.dashboard.hidden, []);
+  await m.call('/api/me/dashboard', { method: 'POST', body: { guide: 'hidden' } });
+  assert.equal((await m.call('/api/me')).data.dashboard.guide, 'hidden');
+  assert.equal((await admin.call('/api/me')).data.dashboard.guide, 'open');
+  const mg = (await m.call('/api/guide')).data;
+  assert.equal(mg.role, 'member');
+  assert.ok(!('people' in mg), 'members only see their own steps');
+
+  const g = (await admin.call('/api/guide')).data;
+  assert.equal(g.role, 'admin');
+  assert.equal(g.arr, true);
+  assert.equal(g.people, true);
+  assert.equal(g.layout, true, 'they hid a card');
+  const reset = await admin.call('/api/me/dashboard', { method: 'POST', body: { reset: true } });
+  assert.deepEqual([reset.data.order, reset.data.hidden], [[], []]);
+  assert.equal((await admin.call('/api/guide')).data.layout, false);
+  assert.equal((await client().call('/api/guide')).status, 401);
 });

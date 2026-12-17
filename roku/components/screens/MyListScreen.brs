@@ -62,25 +62,34 @@ sub handleApi(id as string, r as object)
       n.label = p.label
       n.state = p.state
       n.pct = p.pct
-      n.why = p.why
+      n.why = whyLine(items[i])
     end for
   else
     root = CreateObject("roSGNode", "ContentNode")
     for each x in items
       lib = ""
       if x.libraryId <> invalid then lib = x.libraryId.ToStr()
-      item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), rid: x.id.ToStr(), mkind: x.type, lib: lib, label: x.progress.label, state: x.progress.state, pct: x.progress.pct, why: x.progress.why })
+      item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), rid: x.id.ToStr(), mkind: x.type, lib: lib, label: x.progress.label, state: x.progress.state, pct: x.progress.pct, why: whyLine(x) })
     end for
     m.list.content = root
   end if
   empty = m.top.FindNode("empty")
   if items.Count() = 0 then
-    empty.text = "Your list is empty. Use Search on the home screen to add a movie or show, and you'll see it come in here."
+    empty.text = "Your list is empty. Use Search on the home screen to add a movie or show. Things on your Plex or Jellyfin watchlist show up here too."
   else
     empty.text = ""
     if m.top.visible and not m.list.HasFocus() then m.list.SetFocus(true)
   end if
 end sub
+
+' The grey line under the bar: the reason, plus where it came from when it's on their Plex or Jellyfin watchlist
+function whyLine(x as object) as string
+  why = orEmpty(x.progress.why)
+  src = orEmpty(x.from)
+  if src = "" then return why
+  if why = "" then return "From your " + src
+  return why + "  ·  " + src
+end function
 
 sub onSelect()
   x = m.list.content.GetChild(m.list.itemSelected)

@@ -42,7 +42,7 @@ export function pinTls(pin) {
  * A JSON request like util.request(), trusting only the pinned certificate (when there is one).
  * pin: { pem, fingerprint } from peerCertificate().
  */
-export function pinnedRequest(url, { method = 'GET', headers = {}, body, timeout = 10000, service = 'Service', pin = null } = {}) {
+export function pinnedRequest(url, { method = 'GET', headers = {}, body, timeout = 10000, service = 'Service', pin = null, raw = false } = {}) {
   const u = new URL(url);
   const lib = u.protocol === 'https:' ? https : http;
   const payload = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
@@ -57,6 +57,8 @@ export function pinnedRequest(url, { method = 'GET', headers = {}, body, timeout
       let size = 0;
       res.on('data', (c) => { size += c.length; if (size > 8 * 1024 * 1024) req.destroy(new Error('too big')); else chunks.push(c); });
       res.on('end', () => {
+        // raw: a fetch-style Response (for images, plain-text answers, or reading a cookie), whatever the status
+        if (raw) return resolve(new Response(res.statusCode === 204 || res.statusCode === 304 ? null : Buffer.concat(chunks), { status: res.statusCode, headers: Object.entries(res.headers).flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, x]) : [[k, String(v)]])) }));
         const text = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode < 200 || res.statusCode >= 300) {
           const hint = res.statusCode === 401 || res.statusCode === 403 ? ' (check its API token)' : '';
@@ -78,3 +80,22 @@ export function pinnedRequest(url, { method = 'GET', headers = {}, body, timeout
     req.end();
   });
 }
+
+/**
+ * Run a service's test, trusting a self-signed certificate on first use: try it as is, and if it fails
+ * only because the certificate isn't trusted, read the certificate, pin it, and try again with it.
+ * attempt(pin) does the actual calls. Gives back { result, pin } (pin is null when none was needed).
+ */
+export async function trustOnFirstUse(conn, attempt, service = 'It') {
+  if (conn.pin) return { result: await attempt(conn.pin), pin: null }; // saved: only its pinned certificate will do
+  try {
+    return { result: await attempt(null), pin: null };
+  } catch (err) {
+    if (!err.certError || !/^https:/i.test(conn.url)) throw err;
+    const pin = await peerCertificate(conn.url).catch(() => { throw new UpstreamError(`${service} is unreachable`, 400); });
+    return { result: await attempt(pin), pin };
+  }
+}
+
+/** The note a test shows when it just trusted a certificate. */
+export const pinNote = (pin) => (pin ? `Trusted its certificate (SHA-256 ${pin.fingerprint.slice(0, 23)}…)` : '');

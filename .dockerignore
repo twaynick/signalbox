@@ -4,3 +4,5 @@ tests
 *.zip
 config
 .env
+docs
+site

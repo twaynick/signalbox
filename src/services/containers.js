@@ -1,7 +1,7 @@
 // Docker containers: straight from a Docker socket proxy (tecnativa/docker-socket-proxy,
 // linuxserver/socket-proxy) or through Portainer, which reaches every environment it manages.
-// Start, stop and restart need the proxy to allow them (POST=1, and ALLOW_RESTARTS=1 / ALLOW_START=1 /
-// ALLOW_STOP=1 on linuxserver's).
+// Start, stop and restart need the proxy to allow them (ALLOW_RESTARTS=1 / ALLOW_START=1 /
+// ALLOW_STOP=1; tecnativa's may also need POST=1).
 
 import { need, svc } from './catalog.js';
 import { cached, num, request, UpstreamError } from '../util.js';
@@ -88,7 +88,7 @@ export async function act(hostId, id, action) {
     if (hostId === 'docker') await docker(`/containers/${id}/${action}`, { method: 'POST', timeout: 30000 });
     else await portainer(`/endpoints/${hostId.slice(10)}/docker/containers/${id}/${action}`, { method: 'POST', timeout: 30000 });
   } catch (err) {
-    if (/answered 403/.test(err.message) && hostId === 'docker') throw new UpstreamError(`The socket proxy doesn't allow that. Set POST=1 on it (and ALLOW_${action === 'restart' ? 'RESTARTS' : action.toUpperCase()}=1 on linuxserver's).`, 400);
+    if (/answered 403/.test(err.message) && hostId === 'docker') throw new UpstreamError(`The socket proxy doesn't allow that. Set ALLOW_${action === 'restart' ? 'RESTARTS' : action.toUpperCase()}=1 on it (tecnativa's may also need POST=1).`, 400);
     if (/answered 304/.test(err.message)) return { ok: true, message: `${c.name} was already ${action === 'stop' ? 'stopped' : 'running'}` };
     throw err;
   }

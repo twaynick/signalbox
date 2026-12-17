@@ -23,6 +23,25 @@ import * as homeassistant from './homeassistant.js';
 import * as containers from './containers.js';
 import * as paperless from './paperless.js';
 import * as speedtest from './speedtest.js';
+import * as hosts from './hosts.js';
+import * as syncthing from './syncthing.js';
+import * as tdarr from './tdarr.js';
+import * as nextcloud from './nextcloud.js';
+import * as gluetun from './gluetun.js';
+import * as scrutiny from './scrutiny.js';
+import * as gatus from './gatus.js';
+import * as proxies from './proxies.js';
+import * as vaultwarden from './vaultwarden.js';
+import * as readers from './readers.js';
+import * as frigate from './frigate.js';
+import * as unifi from './unifi.js';
+import * as nas from './nas.js';
+import * as tailscale from './tailscale.js';
+import * as stacks from './stacks.js';
+import * as ntfy from './ntfy.js';
+import * as mealie from './mealie.js';
+import * as freshrss from './freshrss.js';
+import * as authentik from './authentik.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
 import * as books from '../books.js';
@@ -56,6 +75,35 @@ const TESTS = {
   homeassistant: homeassistant.test,
   paperless: paperless.test,
   speedtest: speedtest.test,
+  glances: hosts.testGlances,
+  beszel: hosts.testBeszel,
+  syncthing: syncthing.test,
+  tdarr: tdarr.test,
+  nextcloud: nextcloud.test,
+  gluetun: gluetun.test,
+  scrutiny: scrutiny.test,
+  gatus: gatus.test,
+  traefik: proxies.testTraefik,
+  npm: proxies.testNpm,
+  vaultwarden: vaultwarden.test,
+  kavita: readers.testKavita,
+  komga: readers.testKomga,
+  grimmory: readers.testGrimmory,
+  bookorbit: readers.testBookorbit,
+  calibreweb: readers.testCalibreweb,
+  frigate: frigate.test,
+  unifi: unifi.test,
+  tailscale: tailscale.test,
+  unraid: nas.testUnraid,
+  truenas: nas.testTruenas,
+  synology: nas.testSynology,
+  rtorrent: clients.testRtorrent,
+  dockge: stacks.testDockge,
+  komodo: stacks.testKomodo,
+  ntfy: ntfy.test,
+  mealie: mealie.test,
+  freshrss: freshrss.test,
+  authentik: authentik.test,
 };
 
 export function clearAllCaches() {
@@ -78,6 +126,24 @@ export function clearAllCaches() {
   containers.clearCaches();
   paperless.clearCaches();
   speedtest.clearCaches();
+  hosts.clearCaches();
+  syncthing.clearCaches();
+  tdarr.clearCaches();
+  nextcloud.clearCaches();
+  gluetun.clearCaches();
+  scrutiny.clearCaches();
+  gatus.clearCaches();
+  proxies.clearCaches();
+  readers.clearCaches();
+  frigate.clearCaches();
+  unifi.clearCaches();
+  nas.clearCaches();
+  tailscale.clearCaches();
+  stacks.clearCaches();
+  ntfy.clearCaches();
+  mealie.clearCaches();
+  freshrss.clearCaches();
+  authentik.clearCaches();
   health.clear();
 }
 
@@ -86,7 +152,7 @@ function fromForm(id, body) {
   const def = byId(id);
   if (!def) throw new UpstreamError('Unknown service', 404);
   const saved = store.get().services[id] || {};
-  const url = cleanUrl(body.url);
+  const url = cleanUrl(String(body.url || '').trim() || def.defaultUrl || '');
   const sameHost = saved.url === url;
   const conn = { url };
   // Optional: the address that works away from home (through a reverse proxy), for "Open" links only.
@@ -99,7 +165,13 @@ function fromForm(id, body) {
     // Nothing to keep secret (a Docker socket proxy has no key)
   } else {
     conn.key = body.key ? String(body.key).trim().slice(0, 300) : (sameHost ? saved.key || '' : '');
-    if (!conn.key) throw new UpstreamError(`Enter the ${def.keyLabel}`, 400);
+    if (!conn.key && !def.optionalKey) throw new UpstreamError(`Enter the ${def.keyLabel}`, 400);
+  }
+  for (const f of def.fields || []) {
+    // Extra plain settings a service needs, like ntfy's topics (never a secret)
+    const v = String(body[f.id] || '').trim().slice(0, 500);
+    if (v && f.pattern && !new RegExp(f.pattern).test(v)) throw new UpstreamError(f.bad || `Check the ${f.label.toLowerCase()}`, 400);
+    if (v) conn[f.id] = v;
   }
   if (def.consoleLogin) {
     // Optional: a Proxmox user and password, used only to open terminals (see proxmox.js)
@@ -156,8 +228,8 @@ export const health = cached(30000, async () => {
   const results = await Promise.all(list.map(async (c) => {
     const t0 = Date.now();
     try {
-      await TESTS[c.id](svc(c.id));
-      return { id: c.id, name: c.name, category: c.category, up: true, ms: Date.now() - t0, links: links(c.id) };
+      const r = await TESTS[c.id](svc(c.id));
+      return { id: c.id, name: c.name, category: c.category, up: true, ms: Date.now() - t0, version: (r && r.version) || '', links: links(c.id) };
     } catch (err) {
       return { id: c.id, name: c.name, category: c.category, up: false, ms: Date.now() - t0, error: err.message, links: links(c.id) };
     }

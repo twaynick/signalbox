@@ -164,6 +164,36 @@ test('My list shows each person\'s Plex watchlist (through Pulsarr) and Jellyfin
   assert.ok(!t.data.items.some((x) => x.source === 'jellyfin'));
 });
 
+test('the TV gets the same synced My list, with where each title came from', async () => {
+  const raw = async (path, opts = {}) => { const r = await fetch(base + path, opts); return { status: r.status, data: r.headers.get('content-type').includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') }; };
+  const post = (path, body) => raw(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(body) });
+  const start = await post('/api/tv/pair/start', { deviceName: 'Den TV', model: 'Roku' });
+  assert.equal(start.status, 200, JSON.stringify(start.data));
+  // The link screen's QR code: only for the TV holding the pairing secrets
+  const qr = await raw(`/api/tv/pair/qr.png?scale=8&pairId=${start.data.pairId}&poll=${start.data.poll}`);
+  assert.equal(qr.status, 200);
+  assert.equal(qr.type, 'image/png');
+  assert.equal((await raw(`/api/tv/pair/qr.png?pairId=${start.data.pairId}&poll=nope`)).status, 404);
+  assert.equal((await mom('/api/tvs/link', { code: start.data.code })).status, 200);
+  const { token } = (await post('/api/tv/pair/poll', { pairId: start.data.pairId, poll: start.data.poll })).data;
+  const tvGet = (path) => raw(path, { headers: { Authorization: `Bearer ${token}` } });
+
+  const web = (await mom('/api/list')).data.items;
+  const tvList = await tvGet('/api/tv/list');
+  assert.equal(tvList.status, 200);
+  assert.deepEqual(tvList.data.items.map((x) => x.title), web.map((x) => x.title), 'same titles, same order');
+  assert.ok(tvList.data.items.every((x) => typeof x.id === 'string'), 'ids are strings on the TV');
+  assert.equal(by(tvList.data.items, 'Paddington in Peru')[0].from, 'Plex + Jellyfin watchlists');
+  assert.equal(by(tvList.data.items, 'Back to the Future')[0].from, 'Jellyfin watchlist');
+  assert.equal(by(tvList.data.items, 'Paddington in Peru')[0].libraryId, 2, 'opens the library page');
+
+  const home = await tvGet('/api/tv/home');
+  assert.equal(home.status, 200);
+  const pad = by(home.data.myList, 'Paddington in Peru')[0];
+  assert.equal(pad.from, 'Plex + Jellyfin watchlists');
+  assert.equal(pad.state, 'ready');
+});
+
 test('a synced title requested here merges into one row', async () => {
   const r = await admin('/api/list', { type: 'show', extId: 450001 });
   assert.equal(r.status, 200);

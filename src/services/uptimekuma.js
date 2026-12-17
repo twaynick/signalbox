@@ -1,12 +1,13 @@
 // Uptime Kuma: every monitor's status, response time and 24-hour uptime, read from its /metrics
 // page (Prometheus format) with an API key (Settings → API Keys), which is how it shares them.
 
-import { need } from './catalog.js';
+import { need, svc } from './catalog.js';
+import * as gatus from './gatus.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
-export const clearCaches = () => caches.forEach((c) => c.clear());
+export const clearCaches = () => { caches.forEach((c) => c.clear()); combined.clear(); };
 
 async function metrics(conn, timeout = 8000) {
   const s = conn || need('uptimekuma');
@@ -62,6 +63,23 @@ export const overview = remember(15000, async () => {
   monitors.sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
   return {
     monitors, up: monitors.filter((m) => m.status === 'up').length, down: monitors.filter((m) => m.status === 'down').length, total: monitors.length,
+    certsSoon: monitors.filter((m) => m.certDays != null && m.certDays <= 14).map((m) => ({ name: m.name, days: m.certDays })),
+  };
+});
+
+/** The Uptime card: Uptime Kuma's monitors and Gatus's endpoints together, down ones first. */
+export const combined = cached(10000, async () => {
+  const errors = [];
+  const parts = await Promise.all([
+    svc('uptimekuma') ? overview().then((d) => d.monitors.map((m) => ({ ...m, source: 'uptimekuma' }))).catch((e) => { errors.push(`Uptime Kuma: ${e.message}`); return null; }) : [],
+    svc('gatus') ? gatus.overview().then((list) => list.map((m) => ({ ...m, source: 'gatus' }))).catch((e) => { errors.push(`Gatus: ${e.message}`); return null; }) : [],
+  ]);
+  if (parts.every((p) => p === null || !p.length) && errors.length) throw new UpstreamError(errors.join(' · '), 502);
+  const monitors = parts.filter(Boolean).flat();
+  const order = { down: 0, pending: 1, maintenance: 2, up: 3 };
+  monitors.sort((a, b) => order[a.status] - order[b.status] || a.name.localeCompare(b.name));
+  return {
+    monitors, errors, up: monitors.filter((m) => m.status === 'up').length, down: monitors.filter((m) => m.status === 'down').length, total: monitors.length,
     certsSoon: monitors.filter((m) => m.certDays != null && m.certDays <= 14).map((m) => ({ name: m.name, days: m.certDays })),
   };
 });

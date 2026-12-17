@@ -37,8 +37,8 @@ function png(res, seed, square = false) {
   res.end(posterPng(seed, 60, square ? 60 : 90));
 }
 
-export const KEYS = { radarr: 'radarr-key', sonarr: 'sonarr-key', sabnzbd: 'sab-key', jellyfin: 'jf-key', plex: 'plex-token', audiobookshelf: 'abs-token', seerr: 'seerr-key', pulsarr: 'pulsarr-key', prowlarr: 'prowlarr-key', bazarr: 'bazarr-key', emby: 'emby-key', tautulli: 'tautulli-key', lidarr: 'lidarr-key', immich: 'immich-key', uptimekuma: 'uk_kuma-key', proxmox: 'root@pam!signalbox=0f4a3c1e-7d2b-4b8e-9a51-2c6d8e9f0a1b', portainer: 'ptr_portainer-key', homeassistant: 'ha-long-lived-token', paperless: 'paperless-token', speedtest: 'speedtest-token' };
-export const LOGINS = { transmission: { username: 'tr', password: 'tr-pass' }, deluge: { username: '', password: 'deluge-pass' }, nzbget: { username: 'nzbget', password: 'tegbzn6789' }, navidrome: { username: 'tanner', password: 'nd-pass' }, pihole: { username: '', password: 'pihole-app-pass' }, adguard: { username: 'admin', password: 'adguard-pass' } };
+export const KEYS = { radarr: 'radarr-key', sonarr: 'sonarr-key', sabnzbd: 'sab-key', jellyfin: 'jf-key', plex: 'plex-token', audiobookshelf: 'abs-token', seerr: 'seerr-key', pulsarr: 'pulsarr-key', prowlarr: 'prowlarr-key', bazarr: 'bazarr-key', emby: 'emby-key', tautulli: 'tautulli-key', lidarr: 'lidarr-key', immich: 'immich-key', uptimekuma: 'uk_kuma-key', proxmox: 'root@pam!signalbox=0f4a3c1e-7d2b-4b8e-9a51-2c6d8e9f0a1b', portainer: 'ptr_portainer-key', homeassistant: 'ha-long-lived-token', paperless: 'paperless-token', speedtest: 'speedtest-token', syncthing: 'st-api-key', tdarr: 'tapi_tdarr-key', gluetun: 'gluetunApiKey22chars0x', kavita: 'kavita-api-key', komga: 'komga-api-key', bookorbit: 'bok_bookorbit-key', unifi: 'unifi-integration-key', unraid: 'unraid-api-key', truenas: '1-truenasApiKeyAbc', tailscale: 'tskey-client-kXYZ123CNTRL-secretpart', ntfy: 'tk_ntfyaccesstoken123', mealie: 'mealie-api-token', authentik: 'ak-api-token' };
+export const LOGINS = { transmission: { username: 'tr', password: 'tr-pass' }, deluge: { username: '', password: 'deluge-pass' }, nzbget: { username: 'nzbget', password: 'tegbzn6789' }, navidrome: { username: 'tanner', password: 'nd-pass' }, pihole: { username: '', password: 'pihole-app-pass' }, adguard: { username: 'admin', password: 'adguard-pass' }, glances: { username: '', password: '' }, beszel: { username: 'tanner@example.com', password: 'beszel-pass' }, nextcloud: { username: 'admin', password: 'nc-app-pass-12345' }, npm: { username: 'admin@example.com', password: 'npm-password' }, gatus: { username: 'gatus', password: 'gatus-password' }, grimmory: { username: 'tanner', password: 'grimmory-pass' }, frigate: { username: 'tanner', password: 'frigate-pass' }, calibreweb: { username: 'tanner', password: 'cw-pass' }, synology: { username: 'signalbox', password: 'syno-pass' }, rtorrent: { username: 'rt', password: 'rt-pass' }, dockge: { username: 'admin', password: 'dockge-pass' }, komodo: { username: 'K-komodokey', password: 'S-komodosecret' }, freshrss: { username: 'tanner', password: 'fresh-api-pass' } };
 export const QB = { username: 'admin', password: 'qb-pass' };
 
 const DAY = 86400000;
@@ -67,6 +67,23 @@ export function makeState({ hostile = false } = {}) {
     containerActions: [],
     haCalls: [],
     speedRuns: 0,
+    syncScans: 0,
+    npmLogins: 0,
+    kavitaLogins: 0,
+    frigateLogins: 0,
+    synoLogins: 0,
+    synoQueryStrings: [],
+    rtPauses: [],
+    rtPaused: false,
+    dockgeLogins: 0,
+    dockgePongs: 0,
+    stackActions: [],
+    freshrssLogins: 0,
+    ntfySent: [],
+    tailscaleTokens: 0,
+    unraidQueries: [],
+    truenasCalls: [],
+    beszelLogins: 0,
     movies: [
       { id: 1, tmdbId: 974576, title: 'Conclave', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 120 },
       { id: 2, tmdbId: 516729, title: 'Paddington in Peru', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
@@ -1084,7 +1101,660 @@ function absHandler(state, media) {
   };
 }
 
+// Glances 4: one machine's stats (no password)
+function glancesHandler() {
+  return (req, res, url) => {
+    const p = url.pathname;
+    if (!p.startsWith('/api/4/')) return json(res, 404, { detail: 'Not Found' });
+    const k = p.slice(7);
+    if (k === 'system') return json(res, 200, { os_name: 'Linux', hostname: 'pve', platform: '64bit', linux_distro: 'Debian GNU/Linux 12', os_version: '6.8.12-4-pve', hr_name: 'Debian GNU/Linux 12 64bit' });
+    if (k === 'quicklook') return json(res, 200, { cpu: 23.4, mem: 61.2, swap: 3.1, load: 12.5, cpu_name: 'Intel Core i5-12500', cpu_hz_current: 3.1e9 });
+    if (k === 'load') return json(res, 200, { min1: 1.02, min5: 0.87, min15: 0.75, cpucore: 12 });
+    if (k === 'uptime') return json(res, 200, '14 days, 3:12:45');
+    if (k === 'fs') return json(res, 200, [
+      { device_name: '/dev/mapper/pve-root', fs_type: 'ext4', mnt_point: '/', size: 100e9, used: 30e9, free: 70e9, percent: 30 },
+      { device_name: 'tank', fs_type: 'zfs', mnt_point: '/tank', size: 16e12, used: 11.2e12, free: 4.8e12, percent: 70 },
+      { device_name: '/dev/sda1', fs_type: 'vfat', mnt_point: '/boot/efi', size: 5e8, used: 1e7, free: 4.9e8, percent: 2 },
+    ]);
+    if (k === 'sensors') return json(res, 200, [{ label: 'Package id 0', value: 54, unit: 'C', type: 'temperature_core' }, { label: 'Core 0', value: 51, unit: 'C', type: 'temperature_core' }, { label: 'fan1', value: 1200, unit: 'R', type: 'fan_speed' }]);
+    return json(res, 404, { detail: 'Not Found' });
+  };
+}
+
+// Beszel (PocketBase): sign in, then the systems collection
+function beszelHandler(state) {
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/api/collections/users/auth-with-password' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)) || '{}');
+      if (b.identity !== LOGINS.beszel.username || b.password !== LOGINS.beszel.password) return json(res, 400, { code: 400, message: 'Failed to authenticate.', data: {} });
+      state.beszelLogins++;
+      return json(res, 200, { token: 'pb-token-abc', record: { id: 'u1', email: b.identity } });
+    }
+    if (p === '/api/collections/_superusers/auth-with-password') return json(res, 400, { code: 400, message: 'Failed to authenticate.' });
+    if (req.headers.authorization !== 'pb-token-abc') return json(res, 401, { code: 401, message: 'The request requires valid record authorization token.' });
+    if (p === '/api/collections/systems/records') return json(res, 200, { page: 1, perPage: 200, totalItems: 3, items: [
+      { id: 'sys1', name: 'nas', host: '192.168.1.20', status: 'up', info: { cpu: 8.2, mp: 44.1, dp: 81.5, u: 3888000, la: [0.4, 0.5, 0.6], t: 8, v: '0.18.2', dt: 41, pu: [12, 3], sv: [40, 1] } },
+      { id: 'sys2', name: 'pve', host: '192.168.1.10', status: 'up', info: { cpu: 21.9, mp: 60.8, dp: 30.2, u: 1220000, la: [1, 0.9, 0.8], t: 12, v: '0.18.2', dt: 55 } },
+      { id: 'sys3', name: 'pi-garage', host: '192.168.1.40', status: 'down', info: { cpu: 0, mp: 0, dp: 0, u: 0, v: '0.17.0' } },
+    ] });
+    return json(res, 404, { code: 404, message: 'Not found' });
+  };
+}
+
+// Syncthing REST API
+function syncthingHandler(state) {
+  const me = 'MYID000-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG';
+  const phone = 'PHONE01-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG';
+  const laptop = 'LAPTOP1-AAAAAAA-BBBBBBB-CCCCCCC-DDDDDDD-EEEEEEE-FFFFFFF-GGGGGGG';
+  return (req, res, url) => {
+    if (req.headers['x-api-key'] !== KEYS.syncthing) return json(res, 403, {});
+    const p = url.pathname;
+    if (p === '/rest/system/version') return json(res, 200, { version: 'v1.29.2', os: 'linux', arch: 'amd64' });
+    if (p === '/rest/system/status') return json(res, 200, { myID: me, uptime: 86400 * 5 });
+    if (p === '/rest/config/folders') return json(res, 200, [
+      { id: 'photos', label: 'Phone photos', path: '/data/photos', paused: false, devices: [{ deviceID: me }, { deviceID: phone }] },
+      { id: 'docs', label: 'Documents', path: '/data/docs', paused: false, devices: [{ deviceID: me }, { deviceID: laptop }, { deviceID: phone }] },
+      { id: 'old', label: 'Old backups', path: '/data/old', paused: true, devices: [{ deviceID: me }] },
+    ]);
+    if (p === '/rest/config/devices') return json(res, 200, [{ deviceID: me, name: 'pve' }, { deviceID: phone, name: 'Pixel', paused: false }, { deviceID: laptop, name: 'Laptop', paused: false }]);
+    if (p === '/rest/system/connections') return json(res, 200, { total: { inBytesTotal: 5e9, outBytesTotal: 2e9 }, connections: { [phone]: { connected: true, paused: false, address: '192.168.1.50:22000' }, [laptop]: { connected: false, paused: false, address: '' } } });
+    if (p === '/rest/db/status') {
+      const f = url.searchParams.get('folder');
+      if (f === 'photos') return json(res, 200, { state: 'syncing', globalBytes: 20e9, needBytes: 5e9, globalFiles: 4200, errors: 0, pullErrors: 0 });
+      if (f === 'docs') return json(res, 200, { state: 'idle', globalBytes: 2e9, needBytes: 0, globalFiles: 980, errors: 0, pullErrors: 2 });
+      return json(res, 404, {});
+    }
+    if (p === '/rest/db/scan' && req.method === 'POST') { state.syncScans++; return json(res, 200, {}); }
+    return json(res, 404, {});
+  };
+}
+
+// Tdarr server API
+function tdarrHandler() {
+  return async (req, res, url) => {
+    if (req.headers['x-api-key'] !== KEYS.tdarr) return json(res, 401, { message: 'Unauthorized' });
+    const p = url.pathname;
+    if (p === '/api/v2/status') return json(res, 200, { status: 'good', version: '2.45.01' });
+    if (p === '/api/v2/cruddb' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)) || '{}');
+      if (b.data && b.data.collection === 'StatisticsJSONDB' && b.data.docID === 'statistics') return json(res, 200, {
+        _id: 'statistics', totalFileCount: 5120, totalTranscodeCount: 1830, totalHealthCheckCount: 4990, sizeDiff: 812.4,
+        table1Count: 42, table1ViewableCount: 40, table2Count: 1830, table3Count: 7, table4Count: 12, table5Count: 4990, table6Count: 2,
+      });
+      return json(res, 400, {});
+    }
+    if (p === '/api/v2/get-nodes') return json(res, 200, {
+      node1: { _id: 'node1', nodeName: 'pve-gpu', workers: {
+        w1: { file: '/media/tv/The Bear/Season 4/The.Bear.S04E01.mkv', percentage: 63.2, workerType: 'transcodegpu', ETA: '0:04:10', fps: 212 },
+        w2: { file: '/media/movies/Dune (2021)/Dune.2021.mkv', percentage: 12.5, workerType: 'healthcheckcpu', ETA: '0:21:00', fps: 0 },
+      } },
+    });
+    return json(res, 404, {});
+  };
+}
+
+// Nextcloud Server info
+function nextcloudHandler() {
+  return (req, res, url) => {
+    const want = `Basic ${Buffer.from(`${LOGINS.nextcloud.username}:${LOGINS.nextcloud.password}`).toString('base64')}`;
+    if (url.pathname !== '/ocs/v2.php/apps/serverinfo/api/v1/info') return json(res, 404, {});
+    if (req.headers.authorization !== want) return json(res, 401, { ocs: { meta: { status: 'failure', statuscode: 997 } } });
+    if (req.headers['ocs-apirequest'] !== 'true') return json(res, 412, {});
+    return json(res, 200, { ocs: { meta: { status: 'ok', statuscode: 200 }, data: {
+      nextcloud: {
+        system: { version: '31.0.4.1', freespace: 1.9e12, apps: { num_installed: 54, num_updates_available: 2, app_updates: { calendar: '5.2.1', deck: '1.15.0' } } },
+        storage: { num_users: 4, num_files: 183422, num_storages: 6 },
+        shares: { num_shares: 37 },
+      },
+      server: { webserver: 'Apache', php: { version: '8.3.14' }, database: { type: 'pgsql', version: '16.4', size: 512e6 } },
+      activeUsers: { last5minutes: 1, last1hour: 2, last24hours: 3 },
+    } } });
+  };
+}
+
+// Gluetun control server (3.40+: every route needs a role; this one uses an API key)
+function gluetunHandler() {
+  return (req, res, url) => {
+    if (req.headers['x-api-key'] !== KEYS.gluetun) return json(res, 401, { error: 'unauthorized' });
+    const p = url.pathname;
+    if (p === '/v1/vpn/status') return json(res, 200, { status: 'running' });
+    if (p === '/v1/publicip/ip') return json(res, 200, { public_ip: '185.65.134.77', region: 'Zurich', country: 'Switzerland', city: 'Zurich', organization: 'M247 Europe SRL' });
+    if (p === '/v1/portforward') return json(res, 200, { port: 51413 });
+    if (p === '/v1/dns/status') return json(res, 401, { error: 'unauthorized' }); // not in this role: left out
+    return json(res, 404, {});
+  };
+}
+
+// Scrutiny web app
+function scrutinyHandler() {
+  const at = new Date(Date.now() - 3600e3).toISOString();
+  const drive = (wwn, name, model, cap, status, temp, hours, extra = {}) => ({ device: { wwn, device_name: name, model_name: model, capacity: cap, device_status: status, device_protocol: 'ATA', host_id: 'pve', archived: false, ...extra }, smart: { collector_date: at, temp, power_on_hours: hours } });
+  return (req, res, url) => {
+    if (url.pathname === '/api/health') return json(res, 200, { success: true });
+    if (url.pathname === '/api/summary') return json(res, 200, { success: true, data: { summary: {
+      '0x5000c500a1': drive('0x5000c500a1', 'sda', 'ST8000VN004', 8e12, 0, 34, 21880),
+      '0x5000c500a2': drive('0x5000c500a2', 'sdb', 'ST8000VN004', 8e12, 2, 41, 30120),
+      '0x5000c500a3': drive('0x5000c500a3', 'sdc', 'WDC WD40EFRX', 4e12, 1, 46, 52010, { friendly_name: 'Old parity' }),
+      '0x5000c500a4': drive('0x5000c500a4', 'nvme0', 'Samsung 980 PRO', 1e12, 0, 38, 9000, { device_protocol: 'NVMe' }),
+      '0x5000c500a5': drive('0x5000c500a5', 'sdz', 'Retired', 2e12, 1, 30, 1, { archived: true }),
+    } } });
+    return json(res, 404, {});
+  };
+}
+
+// Gatus with security.basic turned on
+function gatusHandler() {
+  const ns = (ms) => ms * 1e6;
+  const r = (ok, ms, err) => ({ status: ok ? 200 : 0, hostname: 'x', duration: ns(ms), success: ok, timestamp: new Date().toISOString(), ...(err ? { errors: [err] } : {}) });
+  const eps = [
+    { name: 'Home Assistant', group: 'home', key: 'home_home-assistant', results: [r(true, 40), r(true, 38)] },
+    { name: 'Website', group: 'public', key: 'public_website', results: [r(true, 120), r(false, 10002, 'context deadline exceeded')] },
+    { name: 'Router', group: '', key: '_router', results: [r(true, 3)] },
+  ];
+  const up = { 'home_home-assistant': '1', public_website: '0.9712', _router: '0.99999' };
+  return (req, res, url) => {
+    if (req.headers.authorization !== `Basic ${Buffer.from(`${LOGINS.gatus.username}:${LOGINS.gatus.password}`).toString('base64')}`) { res.writeHead(401); return res.end(); }
+    const p = url.pathname;
+    if (p === '/api/v1/endpoints/statuses') return json(res, 200, eps);
+    const m = /^\/api\/v1\/endpoints\/([^/]+)\/uptimes\/24h$/.exec(p);
+    if (m && up[decodeURIComponent(m[1])]) { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(up[decodeURIComponent(m[1])]); }
+    return json(res, 404, {});
+  };
+}
+
+// Traefik API (api.insecure, no sign-in)
+function traefikHandler() {
+  return (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/api/version') return json(res, 200, { Version: '3.5.2', Codename: 'chabichou', startDate: new Date().toISOString() });
+    if (p === '/api/http/routers') return json(res, 200, [
+      { name: 'jellyfin@docker', provider: 'docker', status: 'enabled', rule: 'Host(`jellyfin.example.com`)', service: 'jellyfin', tls: { certResolver: 'le' }, entryPoints: ['websecure'] },
+      { name: 'grafana@docker', provider: 'docker', status: 'disabled', rule: 'Host(`grafana.example.com`) || Host(`stats.example.com`)', service: 'grafana', error: ['the service "grafana@docker" does not exist'] },
+      { name: 'wiki@file', provider: 'file', status: 'enabled', rule: 'Host(`wiki.example.com`)', service: 'wiki' },
+      { name: 'api@internal', provider: 'internal', status: 'enabled', rule: 'PathPrefix(`/api`)', service: 'api@internal' },
+    ]);
+    if (p === '/api/http/services') return json(res, 200, [
+      { name: 'jellyfin@docker', provider: 'docker', status: 'enabled', loadBalancer: { servers: [{ url: 'http://172.18.0.5:8096' }] }, serverStatus: { 'http://172.18.0.5:8096': 'UP' } },
+      { name: 'wiki@file', provider: 'file', status: 'enabled', loadBalancer: { servers: [{ url: 'http://192.168.1.40:3000' }] }, serverStatus: { 'http://192.168.1.40:3000': 'DOWN' } },
+    ]);
+    return json(res, 404, {});
+  };
+}
+
+// Nginx Proxy Manager admin API
+function npmHandler(state) {
+  const token = 'npm-jwt-token';
+  const soon = new Date(Date.now() + 6 * 86400e3).toISOString();
+  const later = new Date(Date.now() + 70 * 86400e3).toISOString();
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/api/' || p === '/api') return json(res, 200, { status: 'OK', setup: true, version: { major: 2, minor: 13, revision: 4 } });
+    if (p === '/api/tokens' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)) || '{}');
+      if (b.identity !== LOGINS.npm.username || b.secret !== LOGINS.npm.password) return json(res, 401, { error: { code: 401, message: 'Invalid email or password' } });
+      state.npmLogins++;
+      return json(res, 200, { token, expires: new Date(Date.now() + 86400e3).toISOString() });
+    }
+    if (req.headers.authorization !== `Bearer ${token}`) return json(res, 401, { error: { message: 'Unauthorized' } });
+    if (p === '/api/nginx/proxy-hosts') return json(res, 200, [
+      { id: 1, domain_names: ['sonarr.example.com'], forward_scheme: 'http', forward_host: '192.168.1.20', forward_port: 8989, enabled: true, certificate_id: 3, meta: { nginx_online: true, nginx_err: null }, certificate: { id: 3, nice_name: 'sonarr', expires_on: soon, provider: 'letsencrypt' } },
+      { id: 2, domain_names: ['photos.example.com'], forward_scheme: 'http', forward_host: '192.168.1.30', forward_port: 2283, enabled: true, certificate_id: 4, meta: { nginx_online: false, nginx_err: 'nginx: [emerg] host not found in upstream "immich"\nnginx: configuration file test failed' }, certificate: { id: 4, nice_name: 'photos', expires_on: later, provider: 'letsencrypt' } },
+      { id: 3, domain_names: ['old.example.com'], forward_scheme: 'http', forward_host: '192.168.1.99', forward_port: 80, enabled: false, certificate_id: 0, meta: {}, certificate: null },
+    ]);
+    return json(res, 404, {});
+  };
+}
+
+// Vaultwarden
+function vaultwardenHandler() {
+  return (req, res, url) => {
+    if (url.pathname === '/api/alive') return json(res, 200, new Date().toISOString());
+    if (url.pathname === '/api/version') return json(res, 200, '1.35.1');
+    return json(res, 404, {});
+  };
+}
+
+// Readers: Kavita, Komga, Grimmory and BookOrbit
+function kavitaHandler(state) {
+  const token = 'kavita-jwt';
+  const series = (id, name, pagesRead, pages, libraryId = 1, libraryName = 'Manga') => ({ id, name, pagesRead, pages, libraryId, libraryName });
+  return async (req, res, url) => {
+    const p = url.pathname.toLowerCase();
+    const q = url.searchParams;
+    if (p === '/api/plugin/authenticate' && req.method === 'POST') {
+      if (q.get('apiKey') !== KEYS.kavita || q.get('pluginName') !== 'SignalBox') return json(res, 401, 'Unauthorized');
+      state.kavitaLogins++;
+      return json(res, 200, { username: 'tanner', token, refreshToken: 'r', apiKey: KEYS.kavita });
+    }
+    if (p === '/api/plugin/version') return q.get('apiKey') === KEYS.kavita ? json(res, 200, '0.8.8.3') : json(res, 401, '');
+    if (req.headers.authorization !== `Bearer ${token}`) return json(res, 401, '');
+    if (p === '/api/stats/server/stats') return json(res, 200, { chapterCount: 5400, volumeCount: 610, seriesCount: 212, totalFiles: 5420, totalSize: 182e9 });
+    if (p === '/api/series/on-deck' && req.method === 'POST') return json(res, 200, [series(7, 'Frieren', 180, 400), series(9, 'Dune', 300, 600, 2, 'Books')]);
+    if (p === '/api/series/recently-added-v2' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)) || '{}');
+      if (!Array.isArray(b.statements)) return json(res, 400, {});
+      return json(res, 200, [series(12, 'Dandadan', 0, 300), series(7, 'Frieren', 180, 400)]);
+    }
+    if (p === '/api/image/series-cover') return png(res, `kv${q.get('seriesId')}`);
+    return json(res, 404, {});
+  };
+}
+
+function komgaHandler() {
+  return (req, res, url) => {
+    if (req.headers['x-api-key'] !== KEYS.komga) return json(res, 401, {});
+    const p = url.pathname;
+    const q = url.searchParams;
+    if (p === '/api/v1/libraries') return json(res, 200, [{ id: 'L1', name: 'Comics' }]);
+    if (p === '/actuator/info') return json(res, 200, { build: { version: '1.23.4' } });
+    if (p === '/api/v1/series' && q.get('size') === '1') return json(res, 200, { content: [], totalElements: 88 });
+    if (p === '/api/v1/books' && q.get('read_status') === 'IN_PROGRESS') return json(res, 200, { content: [{ id: '0B7K', name: 'Saga 058', seriesTitle: 'Saga', metadata: { title: 'Chapter Fifty-Eight' }, media: { pagesCount: 40 }, readProgress: { page: 10 } }], totalElements: 1 });
+    if (p === '/api/v1/books' && q.get('size') === '1') return json(res, 200, { content: [], totalElements: 1311 });
+    if (p === '/api/v1/series/latest') return json(res, 200, { content: [{ id: '0S1A', name: 'Monstress', booksCount: 9, metadata: { title: 'Monstress' } }] });
+    if (/^\/api\/v1\/(books|series)\/[A-Za-z0-9]+\/thumbnail$/.test(p)) return png(res, p);
+    return json(res, 404, {});
+  };
+}
+
+function grimmoryHandler() {
+  const token = 'grimmory-jwt';
+  const book = (id, title, authors, readProgress) => ({ id, title, authors, readProgress, libraryId: 1, readStatus: readProgress ? 'READING' : 'UNREAD' });
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/api/v1/healthcheck') return json(res, 200, { status: 200, message: 'Pong', data: { status: 'UP', version: 'v2.3.1' } });
+    if (p === '/api/v1/auth/login' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)) || '{}');
+      if (b.username !== LOGINS.grimmory.username || b.password !== LOGINS.grimmory.password) return json(res, 401, { message: 'Invalid credentials' });
+      return json(res, 200, { accessToken: token, refreshToken: 'r', isDefaultPassword: false });
+    }
+    if (req.headers.authorization !== `Bearer ${token}`) return json(res, 401, {});
+    if (p === '/api/v1/app/books') return json(res, 200, { content: [], page: 0, size: 1, totalElements: 2140, totalPages: 2140 });
+    if (p === '/api/v1/app/books/continue-reading') return json(res, 200, [book(41, 'Project Hail Mary', ['Andy Weir'], 62.5)]);
+    if (p === '/api/v1/app/books/recently-added') return json(res, 200, [book(77, 'The Wager', ['David Grann'], null), book(41, 'Project Hail Mary', ['Andy Weir'], 62.5)]);
+    if (/^\/api\/v1\/media\/book\/\d+\/thumbnail$/.test(p)) return png(res, p);
+    return json(res, 404, {});
+  };
+}
+
+function bookorbitHandler() {
+  const card = (id, title, authors, readingProgress, extra = {}) => ({ id, title, authors, readingProgress, hasCover: true, seriesName: null, ...extra });
+  return (req, res, url) => {
+    const p = url.pathname;
+    if (req.headers['x-api-key'] !== KEYS.bookorbit) return json(res, 401, { message: 'Unauthorized' });
+    if (p === '/api/v1/auth/me') return json(res, 200, { id: 1, username: 'tanner', authenticationMethod: 'api_key' });
+    if (p === '/api/v1/dashboard/widgets/library-overview') return json(res, 200, { totalBooks: 934, totalAuthors: 401, totalSeries: 77, totalStorageBytes: 41e9, booksAddedThisYear: 120 });
+    if (p === '/api/v1/dashboard/scrollers/continue-reading') return json(res, 200, { books: [card(5, 'Piranesi', ['Susanna Clarke'], 0.4)], total: 1 });
+    if (p === '/api/v1/dashboard/scrollers/continue-listening') return json(res, 200, { books: [card(6, 'Dungeon Crawler Carl', ['Matt Dinniman'], 0.85), card(5, 'Piranesi', ['Susanna Clarke'], 0.4)], total: 2 });
+    if (p === '/api/v1/dashboard/scrollers/recently-added') return json(res, 200, { books: [card(9, 'Orbital', ['Samantha Harvey'], null, { hasCover: false })], total: 1 });
+    if (/^\/api\/v1\/books\/\d+\/cover$/.test(p)) return png(res, p);
+    return json(res, 404, {});
+  };
+}
+
 /** Starts every pretend service. Returns their URLs, the shared state, and a stop() function. */
+// Frigate on its authenticated port: /api/login gives a JWT cookie; everything else needs it
+const FRIGATE_JWT = 'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ0YW5uZXIifQ.c2lnbmF0dXJl';
+function frigateHandler(state) {
+  const now = Date.now() / 1000;
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/api/login' && req.method === 'POST') {
+      const b = JSON.parse((await body(req)) || '{}');
+      if (b.user !== LOGINS.frigate.username || b.password !== LOGINS.frigate.password) return json(res, 401, { message: 'Login failed' });
+      state.frigateLogins++;
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Set-Cookie': [`frigate_token=${FRIGATE_JWT}; Path=/; HttpOnly; Secure`] });
+      return res.end('{}');
+    }
+    if (req.headers.cookie !== `frigate_token=${FRIGATE_JWT}`) return json(res, 401, { message: 'Unauthorized' });
+    if (p === '/api/version') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('0.16.2-4d58206'); }
+    if (p === '/api/stats') return json(res, 200, {
+      cameras: { front_door: { camera_fps: 5.1, detection_fps: 1.2, process_fps: 5, skipped_fps: 0, detection_enabled: 1 }, driveway: { camera_fps: 5, detection_fps: 0.4, process_fps: 5, skipped_fps: 0, detection_enabled: 1 }, garage: { camera_fps: 0, detection_fps: 0, process_fps: 0, skipped_fps: 0, detection_enabled: 0 } },
+      detectors: { coral: { inference_speed: 8.7, pid: 400 } },
+      service: { uptime: 302400, version: '0.16.2-4d58206', latest_version: '0.16.3', storage: { '/media/frigate/recordings': { total: 1907729, used: 1201000, free: 706729, mount_type: 'ext4' }, '/tmp/cache': { total: 1000, used: 10, free: 990, mount_type: 'tmpfs' } } },
+    });
+    if (p === '/api/events') return json(res, 200, [
+      { id: `${Math.floor(now - 120)}.512345-ab12cd`, camera: 'front_door', label: 'person', sub_label: ['Tanner', 0.92], top_score: 0.88, start_time: now - 120, end_time: null, has_snapshot: true },
+      { id: `${Math.floor(now - 3600)}.100000-ef34gh`, camera: 'driveway', label: 'car', sub_label: null, top_score: 0.81, start_time: now - 3600, end_time: now - 3500, has_snapshot: true },
+      { id: '../../etc/passwd', camera: 'driveway', label: 'car', start_time: now },
+    ]);
+    if (/^\/api\/(front_door|driveway)\/latest\.jpg$/.test(p)) return png(res, p);
+    if (/^\/api\/events\/[\d.]+-[a-z0-9]+\/thumbnail\.jpg$/.test(p)) return png(res, p, true);
+    return json(res, 404, { message: 'Not found' });
+  };
+}
+
+// UniFi Network Integration API on a UniFi OS console (under /proxy/network)
+function unifiHandler() {
+  const SITE = '88f7af54-98f8-306a-a1c7-c9349722b1f6';
+  return (req, res, url) => {
+    if (req.headers['x-api-key'] !== KEYS.unifi) return json(res, 401, { statusCode: 401, statusName: 'UNAUTHORIZED', message: 'Missing credentials' });
+    const p = url.pathname.replace(/^\/proxy\/network\/integration\/v1/, '');
+    if (p === url.pathname) return json(res, 404, {});
+    if (p === '/info') return json(res, 200, { applicationVersion: '10.0.160' });
+    if (p === '/sites') return json(res, 200, { offset: 0, limit: 50, count: 1, totalCount: 1, data: [{ id: SITE, internalReference: 'default', name: 'Default' }] });
+    if (p === `/sites/${SITE}/devices`) return json(res, 200, { offset: 0, limit: 200, count: 4, totalCount: 4, data: [
+      { id: 'a1b2c3d4-0001-4000-8000-000000000001', name: 'Gateway', model: 'UCG Ultra', macAddress: '94:2a:6f:00:00:01', ipAddress: '192.168.1.1', state: 'ONLINE', features: ['switching'] },
+      { id: 'a1b2c3d4-0002-4000-8000-000000000002', name: 'Office Switch', model: 'USW Lite 8 PoE', macAddress: '94:2a:6f:00:00:02', ipAddress: '192.168.1.2', state: 'ONLINE', firmwareUpdatable: true },
+      { id: 'a1b2c3d4-0003-4000-8000-000000000003', name: 'Living Room AP', model: 'U7 Pro', macAddress: '94:2a:6f:00:00:03', ipAddress: '192.168.1.3', state: 'ONLINE' },
+      { id: 'a1b2c3d4-0004-4000-8000-000000000004', name: 'Garage AP', model: 'U6 Mesh', macAddress: '94:2a:6f:00:00:04', ipAddress: '192.168.1.4', state: 'OFFLINE' },
+    ] });
+    if (p === `/sites/${SITE}/clients`) return json(res, 200, { offset: 0, limit: 200, count: 5, totalCount: 5, data: [
+      { type: 'WIRED', name: 'pve' }, { type: 'WIRED', name: 'nas' }, { type: 'WIRELESS', name: 'iPhone' }, { type: 'WIRELESS', name: 'Roku' }, { type: 'VPN', name: 'laptop' },
+    ] });
+    return json(res, 404, {});
+  };
+}
+
+// Unraid's GraphQL API: answers the handful of queries SignalBox sends
+function unraidHandler(state) {
+  return async (req, res, url) => {
+    if (url.pathname !== '/graphql' || req.method !== 'POST') return json(res, 404, {});
+    if (req.headers['x-api-key'] !== KEYS.unraid) return json(res, 401, { errors: [{ message: 'Unauthorized' }] });
+    const q = JSON.parse((await body(req)) || '{}').query || '';
+    state.unraidQueries.push(q.replace(/\s+/g, ' ').slice(0, 60));
+    if (q.includes('parityCheckStatus')) return json(res, 200, { data: { array: { parityCheckStatus: { status: 'RUNNING', progress: 42, running: true, errors: 0 } } } });
+    if (q.includes('versions { core')) return json(res, 200, { errors: [{ message: 'Cannot query field "core" on type "InfoVersions".' }] });
+    if (q.includes('info {')) return json(res, 200, { data: { info: { os: { hostname: 'tower', uptime: new Date(Date.now() - 864000000).toISOString() }, versions: { unraid: '7.1.4' } } } });
+    if (q.includes('capacity')) return json(res, 200, { data: { array: {
+      state: 'STARTED', capacity: { kilobytes: { free: '9000000000', used: '15000000000', total: '24000000000' } },
+      parities: [{ name: 'parity', status: 'DISK_OK', temp: 34, numErrors: 0 }],
+      disks: [{ name: 'disk1', status: 'DISK_OK', temp: 36, numErrors: 0 }, { name: 'disk2', status: 'DISK_OK', temp: 52, numErrors: 0 }, { name: 'disk3', status: 'DISK_DSBL', temp: null, numErrors: 12 }, { name: 'disk4', status: 'DISK_NP', temp: null, numErrors: 0 }],
+      caches: [{ name: 'cache', status: 'DISK_OK', temp: 41, numErrors: 0, fsSize: 1000000000, fsUsed: 250000000 }],
+    } } });
+    if (q.includes('array { state }')) return json(res, 200, { data: { array: { state: 'STARTED' } } });
+    if (q.includes('docker')) return json(res, 200, { data: { docker: { containers: [{ names: ['/plex'], state: 'RUNNING' }, { names: ['/signalbox'], state: 'RUNNING' }, { names: ['/old'], state: 'EXITED' }] } } });
+    if (q.includes('vms')) return json(res, 200, { data: { vms: { domains: [{ name: 'Windows 11', state: 'SHUTOFF' }, { name: 'HAOS', state: 'RUNNING' }] } } });
+    if (q.includes('notifications')) return json(res, 200, { data: { notifications: { overview: { unread: { info: 3, warning: 1, alert: 0, total: 4 } } } } });
+    return json(res, 200, { errors: [{ message: 'Unknown query' }] });
+  };
+}
+
+// TrueNAS 25.x: JSON-RPC 2.0 over the WebSocket at /api/current
+const TN_POOLS = [
+  { name: 'tank', status: 'ONLINE', healthy: true, warning: false, size: 32e12, allocated: 20e12, free: 12e12, scan: { function: 'SCRUB', state: 'SCANNING', percentage: 63.2 } },
+  { name: 'fast', status: 'DEGRADED', healthy: false, warning: false, size: 2e12, allocated: 0.5e12, free: 1.5e12, scan: { function: 'SCRUB', state: 'FINISHED', percentage: 100 } },
+];
+const TN_INFO = { version: 'TrueNAS-25.10.1', hostname: 'truenas', uptime_seconds: 432000.5, physmem: 68719476736 };
+const TN_ALERTS = [{ level: 'CRITICAL', formatted: 'Pool fast state is DEGRADED: One or more devices has been removed.', dismissed: false }, { level: 'INFO', formatted: 'Update available', dismissed: false }, { level: 'WARNING', formatted: 'Old', dismissed: true }];
+function truenasUpgrade(state) {
+  return (req, socket, head) => {
+    if (new URL(req.url, 'http://mock').pathname !== '/api/current') return ws.refuse(socket, 404, 'Not Found');
+    const c = ws.accept(req, socket, head);
+    if (!c) return;
+    let authed = false;
+    c.on('message', (text) => {
+      const m = JSON.parse(text);
+      const reply = (result) => c.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, result }));
+      const fail = (message) => c.send(JSON.stringify({ jsonrpc: '2.0', id: m.id, error: { code: -32001, message, data: { reason: message } } }));
+      state.truenasCalls.push(m.method);
+      if (m.method === 'auth.login_with_api_key') { authed = m.params[0] === KEYS.truenas; return reply(authed); }
+      if (!authed) return fail('Not authenticated');
+      if (m.method === 'system.info') return reply(TN_INFO);
+      if (m.method === 'pool.query') return reply(TN_POOLS.map((p) => Object.fromEntries(m.params[1].select.map((k) => [k, p[k]]))));
+      if (m.method === 'alert.list') return reply(TN_ALERTS);
+      if (m.method === 'app.query') return reply([{ name: 'jellyfin', state: 'RUNNING' }, { name: 'immich', state: 'STOPPED' }]);
+      return fail('Method does not exist');
+    });
+  };
+}
+// TrueNAS 24.10 and older: no /api/current, only REST at /api/v2.0
+function truenasOldHandler() {
+  return (req, res, url) => {
+    if (req.headers.authorization !== `Bearer ${KEYS.truenas}`) return json(res, 401, {});
+    if (url.pathname === '/api/v2.0/system/info') return json(res, 200, { ...TN_INFO, version: 'TrueNAS-SCALE-24.10.2' });
+    if (url.pathname === '/api/v2.0/pool') return json(res, 200, [TN_POOLS[0]]);
+    if (url.pathname === '/api/v2.0/alert/list') return json(res, 200, []);
+    return json(res, 404, {});
+  };
+}
+
+// Tailscale's API: an OAuth client secret gets a one-hour token, which lists the tailnet's machines
+function tailscaleHandler(state) {
+  const token = 'tskey-oauth-token-1';
+  return async (req, res, url) => {
+    if (url.pathname === '/api/v2/oauth/token' && req.method === 'POST') {
+      const f = new URLSearchParams(await body(req));
+      if (f.get('client_secret') !== KEYS.tailscale || !f.get('client_id')) return json(res, 401, { message: 'invalid client' });
+      state.tailscaleTokens++;
+      return json(res, 200, { access_token: token, token_type: 'Bearer', expires_in: 3600, scope: 'devices:core:read' });
+    }
+    if (req.headers.authorization !== `Bearer ${token}`) return json(res, 401, { message: 'API token invalid' });
+    const now = Date.now();
+    if (url.pathname === '/api/v2/tailnet/-/devices') return json(res, 200, { devices: [
+      { name: 'pve.tail1234.ts.net', hostname: 'pve', os: 'linux', user: 'tanner@github', addresses: ['100.64.0.1', 'fd7a:115c:a1e0::1'], connectedToControl: true, lastSeen: iso(now), updateAvailable: true, keyExpiryDisabled: true, expires: '0001-01-01T00:00:00Z', clientVersion: '1.90.6-t123', authorized: true },
+      { name: 'iphone.tail1234.ts.net', hostname: 'iPhone', os: 'iOS', user: 'tanner@github', addresses: ['100.64.0.2'], connectedToControl: false, lastSeen: iso(now - 3 * 3600000), updateAvailable: false, keyExpiryDisabled: false, expires: iso(now + 5 * DAY), clientVersion: '1.90.4', authorized: true },
+      { name: 'new-laptop.tail1234.ts.net', hostname: 'new-laptop', os: 'windows', user: 'tanner@github', addresses: ['100.64.0.3'], connectedToControl: true, lastSeen: iso(now), keyExpiryDisabled: false, expires: iso(now + 170 * DAY), clientVersion: '1.90.6', authorized: false },
+    ] });
+    return json(res, 404, {});
+  };
+}
+
+// Calibre-Web: OPDS with HTTP basic auth
+function calibrewebHandler() {
+  const entry = (id, title, author) => `<entry><title>${title}</title><id>urn:uuid:${id}</id><author><name>${author}</name></author>
+    <link type="image/jpeg" href="/opds/cover/${id}" rel="http://opds-spec.org/image"/><link rel="http://opds-spec.org/acquisition" href="/opds/download/${id}/epub/" type="application/epub+zip"/></entry>`;
+  return (req, res, url) => {
+    const want = `Basic ${Buffer.from(`${LOGINS.calibreweb.username}:${LOGINS.calibreweb.password}`).toString('base64')}`;
+    if (req.headers.authorization !== want) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="calibre-web"' }); return res.end(); }
+    if (url.pathname === '/opds/stats') return json(res, 200, { books: 1342, authors: 610, categories: 88, series: 140 });
+    if (url.pathname === '/opds/new') {
+      res.writeHead(200, { 'Content-Type': 'application/atom+xml; charset=utf-8' });
+      return res.end(`<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Calibre-Web</title>${entry(41, 'Project Hail Mary', 'Andy Weir')}${entry(40, 'Piranesi &amp; Other Stories', 'Susanna Clarke')}</feed>`);
+    }
+    if (/^\/opds\/cover\/\d+$/.test(url.pathname)) return png(res, url.pathname);
+    return json(res, 404, {});
+  };
+}
+
+// Synology DSM's Web API (entry.cgi, POST form)
+function synologyHandler(state) {
+  const SID = 'syno-sid-1';
+  return async (req, res, url) => {
+    if (url.pathname !== '/webapi/entry.cgi' || req.method !== 'POST') return json(res, 404, {});
+    const f = new URLSearchParams(await body(req));
+    if (url.search) state.synoQueryStrings.push(url.search);
+    const api = f.get('api');
+    if (api === 'SYNO.API.Auth' && f.get('method') === 'login') {
+      if (f.get('account') === 'twofa') return json(res, 200, { success: false, error: { code: 403 } });
+      if (f.get('account') !== LOGINS.synology.username || f.get('passwd') !== LOGINS.synology.password) return json(res, 200, { success: false, error: { code: 400 } });
+      state.synoLogins++;
+      return json(res, 200, { success: true, data: { sid: SID } });
+    }
+    if (f.get('_sid') !== SID) return json(res, 200, { success: false, error: { code: 119 } });
+    if (api === 'SYNO.Core.System') return json(res, 200, { success: true, data: { model: 'DS923+', firmware_ver: 'DSM 7.2.2-72806 Update 4', up_time: '250:10:05', sys_temp: 41, ram_size: 4096 } });
+    if (api === 'SYNO.Storage.CGI.Storage') return json(res, 200, { success: true, data: {
+      volumes: [{ id: 'volume_1', vol_path: '/volume1', status: 'normal', size: { total: '15994000000000', used: '9000000000000' } }, { id: 'volume_2', vol_path: '/volume2', status: 'degraded', size: { total: '3998000000000', used: '1000000000000' } }],
+      disks: [{ id: 'sata1', name: 'Drive 1', status: 'normal', smart_status: 'normal', temp: 35 }, { id: 'sata2', name: 'Drive 2', status: 'normal', smart_status: 'normal', temp: 37 }, { id: 'sata3', name: 'Drive 3', status: 'crashed', smart_status: 'failing', temp: 44 }],
+    } });
+    if (api === 'SYNO.Docker.Container') return json(res, 200, { success: true, data: { containers: [{ name: 'plex', status: 'running' }, { name: 'old', status: 'stopped' }] } });
+    return json(res, 200, { success: false, error: { code: 102 } });
+  };
+}
+
+// rTorrent's XML-RPC (as the web server in front of it passes it through, with basic auth)
+function rtorrentHandler(state) {
+  const v = (x) => (typeof x === 'number' ? `<value><i8>${x}</i8></value>` : `<value><string>${String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;')}</string></value>`);
+  const reply = (res, inner) => { res.writeHead(200, { 'Content-Type': 'text/xml' }); res.end(`<?xml version="1.0" encoding="UTF-8"?>\n<methodResponse>\n<params>\n<param>${inner}</param>\n</params>\n</methodResponse>`); };
+  const now = Math.floor(Date.now() / 1000);
+  return async (req, res, url) => {
+    if (url.pathname !== '/RPC2' || req.method !== 'POST') return json(res, 404, {});
+    const want = `Basic ${Buffer.from(`${LOGINS.rtorrent.username}:${LOGINS.rtorrent.password}`).toString('base64')}`;
+    if (req.headers.authorization !== want) { res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="rtorrent"' }); return res.end(); }
+    const xml = await body(req);
+    const method = (/<methodName>([^<]+)<\/methodName>/.exec(xml) || [])[1];
+    const strings = [...xml.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
+    if (method === 'system.client_version') return reply(res, v('0.9.8'));
+    if (method === 'd.multicall2') {
+      if (strings.includes('d.pause=') || strings.includes('d.resume=')) { state.rtPauses.push(strings.includes('d.pause=') ? 'pause' : 'resume'); state.rtPaused = strings.includes('d.pause='); return reply(res, '<value><array><data/></array></value>'); }
+      const rows = [
+        ['AAAA1111', 'Debian 13 DVD', 4e9, 1e9, state.rtPaused ? 0 : 2500000, 1, state.rtPaused ? 0 : 1, 0, '', 0, 0, now - 600, '/downloads/linux', 'linux', 800e9],
+        ['BBBB2222', 'Big Buck Bunny 4K', 2e9, 2e9, 0, 1, 1, 1, '', 0, now - 3600, now - 7200, '/downloads/movies', 'movies', 800e9],
+      ];
+      const cols = strings.slice(2);
+      return reply(res, `<value><array><data>${rows.map((r) => `<value><array><data>${cols.map((_, i) => v(r[i])).join('')}</data></array></value>`).join('')}</data></array></value>`);
+    }
+    res.writeHead(200, { 'Content-Type': 'text/xml' });
+    return res.end('<?xml version="1.0"?><methodResponse><fault><value><struct><member><name>faultCode</name><value><i4>-506</i4></value></member><member><name>faultString</name><value><string>Method not defined</string></value></member></struct></value></fault></methodResponse>');
+  };
+}
+
+// Dockge: Socket.IO (Engine.IO v4) over a WebSocket, only what SignalBox uses
+function dockgeUpgrade(state) {
+  const stacks = { immich: { name: 'immich', status: 3, isManagedByDockge: true }, nextcloud: { name: 'nextcloud', status: 4, isManagedByDockge: true }, draft: { name: 'draft', status: 1, isManagedByDockge: true } };
+  return (req, socket, head) => {
+    const url = new URL(req.url, 'http://mock');
+    if (url.pathname !== '/socket.io/' || url.searchParams.get('EIO') !== '4' || url.searchParams.get('transport') !== 'websocket') return ws.refuse(socket, 400, 'Bad Request');
+    const c = ws.accept(req, socket, head);
+    if (!c) return;
+    let user = null;
+    c.send('0{"sid":"abc","upgrades":[],"pingInterval":25000,"pingTimeout":20000,"maxPayload":1000000}');
+    const list = () => c.send(`42${JSON.stringify(['agent', 'stackList', { ok: true, stackList: stacks, endpoint: '' }])}`);
+    c.on('message', (text) => {
+      if (text === '40') { c.send('40{"sid":"def"}'); c.send('2'); return; }
+      if (text === '3') { state.dockgePongs++; return; }
+      const m = /^42(\d+)(\[[\s\S]*)$/.exec(text);
+      if (!m) return;
+      const [event, ...args] = JSON.parse(m[2]);
+      const ack = (v) => c.send(`43${m[1]}${JSON.stringify([v])}`);
+      if (event === 'login') {
+        if (args[0].username !== LOGINS.dockge.username || args[0].password !== LOGINS.dockge.password) return ack({ ok: false, msg: 'authIncorrectCreds' });
+        user = args[0].username;
+        state.dockgeLogins++;
+        ack({ ok: true, token: 'jwt' });
+        return setTimeout(list, 20);
+      }
+      if (!user) return ack({ ok: false, msg: 'You are not logged in.' });
+      if (event === 'agent' && args[0] === '' && /^(start|stop|restart)Stack$/.test(args[1])) {
+        const st = stacks[args[2]];
+        if (!st) return ack({ ok: false, msg: 'Stack not found' });
+        state.stackActions.push(`dockge:${args[1]}:${args[2]}`);
+        st.status = args[1] === 'stopStack' ? 4 : 3;
+        return ack({ ok: true, msg: 'Done' });
+      }
+      return ack({ ok: false, msg: 'Unknown' });
+    });
+  };
+}
+
+// Komodo Core: POST /read/<Type> and /execute/<Type> with an API key and secret
+function komodoHandler(state) {
+  return async (req, res, url) => {
+    if (req.headers['x-api-key'] !== LOGINS.komodo.username || req.headers['x-api-secret'] !== LOGINS.komodo.password) return json(res, 401, { error: 'invalid api key', trace: [] });
+    const m = /^\/(read|execute)\/(\w+)$/.exec(url.pathname);
+    if (!m || req.method !== 'POST') return json(res, 404, {});
+    const b = JSON.parse((await body(req)) || '{}');
+    if (m[2] === 'GetVersion') return json(res, 200, { version: '1.19.5' });
+    if (m[2] === 'GetStacksSummary') return json(res, 200, { total: 3, running: 1, stopped: 0, down: 1, unhealthy: 1, unknown: 0 });
+    if (m[2] === 'ListStacks') return json(res, 200, [
+      { id: '6650a1b2c3d4e5f6a7b8c9d0', name: 'arr-stack', info: { state: 'running', server_name: 'pve-docker', server_id: 's1' } },
+      { id: '6650a1b2c3d4e5f6a7b8c9d1', name: 'monitoring', info: { state: 'unhealthy', server_name: 'pve-docker', server_id: 's1' } },
+      { id: '6650a1b2c3d4e5f6a7b8c9d2', name: 'games', info: { state: 'down', server_name: 'old-box', server_id: 's2' } },
+    ]);
+    if (m[2] === 'ListServers') return json(res, 200, [{ name: 'pve-docker', info: { state: 'Ok' } }, { name: 'old-box', info: { state: 'NotOk' } }]);
+    if (m[1] === 'execute' && /^(Start|Stop|Restart)Stack$/.test(m[2])) { state.stackActions.push(`komodo:${m[2]}:${b.stack}`); return json(res, 200, { id: 'update1', operation: m[2] }); }
+    return json(res, 404, {});
+  };
+}
+
+// ntfy: health, stats and polling topics (newline-delimited JSON), with an access token
+function ntfyHandler(state) {
+  return async (req, res, url) => {
+    if (url.pathname === '/' && req.method === 'POST') {
+      const m = JSON.parse((await body(req)) || '{}');
+      if (m.topic === 'locked' && req.headers.authorization !== `Bearer ${KEYS.ntfy}`) return json(res, 403, { code: 40301, http: 403, error: 'forbidden' });
+      state.ntfySent.push(m);
+      return json(res, 200, { id: 'x', event: 'message', topic: m.topic });
+    }
+    if (url.pathname === '/v1/health') return json(res, 200, { healthy: true });
+    if (url.pathname === '/v1/stats') return json(res, 200, { messages: 48213, messages_rate: 0.02 });
+    const m = /^\/([-_A-Za-z0-9,]+)\/json$/.exec(url.pathname);
+    if (!m || url.searchParams.get('poll') !== '1') return json(res, 404, { code: 40401, http: 404, error: 'page not found' });
+    const topics = m[1].split(',');
+    if (topics.includes('private') && req.headers.authorization !== `Bearer ${KEYS.ntfy}`) return json(res, 403, { code: 40301, http: 403, error: 'forbidden' });
+    const now = Math.floor(Date.now() / 1000);
+    const all = [
+      { id: 'a1', time: now - 600, event: 'message', topic: 'backups', title: 'Backup failed', message: 'restic: repository is locked', priority: 5, tags: ['warning'] },
+      { id: 'a2', time: now - 3600, event: 'message', topic: 'alerts', message: 'Disk 3 on tower is getting warm (52°C)', priority: 4 },
+      { id: 'a3', time: now - 7200, event: 'message', topic: 'backups', title: 'Backup done', message: 'Nightly backup finished in 14 min', priority: 3, click: 'https://example.com/report' },
+      { id: 'a4', time: now - 7300, event: 'keepalive', topic: 'alerts' },
+    ].filter((x) => topics.includes(x.topic));
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    return res.end(all.map((x) => JSON.stringify(x)).join('\n') + (all.length ? '\n' : ''));
+  };
+}
+
+// Mealie's API, with a Bearer token
+function mealieHandler() {
+  const R = (id, name, slug, created) => ({ id, name, slug, image: 'abc', totalTime: '45 minutes', createdAt: created });
+  const ids = ['5b6c1d2e-0000-4000-8000-000000000001', '5b6c1d2e-0000-4000-8000-000000000002', '5b6c1d2e-0000-4000-8000-000000000003'];
+  return (req, res, url) => {
+    if (req.headers.authorization !== `Bearer ${KEYS.mealie}`) return json(res, 401, { detail: 'Not authenticated' });
+    const p = url.pathname;
+    if (p === '/api/users/self') return json(res, 200, { username: 'tanner', fullName: 'Tanner', groupSlug: 'home', householdSlug: 'family' });
+    if (p === '/api/app/about') return json(res, 200, { version: 'v3.5.0', production: true });
+    if (p === '/api/households/statistics') return json(res, 200, { totalRecipes: 214, totalUsers: 2, totalCategories: 12, totalTags: 30, totalTools: 4 });
+    if (p === '/api/households/mealplans') {
+      const d = (n) => { const t = new Date(Date.now() + n * 86400000); return `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`; };
+      if (url.searchParams.get('start_date') !== d(0)) return json(res, 200, { items: [] });
+      return json(res, 200, { page: 1, per_page: 100, total: 3, items: [
+        { id: 1, date: d(0), entryType: 'dinner', title: '', recipe: R(ids[0], 'Chicken Tikka Masala', 'chicken-tikka-masala') },
+        { id: 2, date: d(0), entryType: 'breakfast', title: 'Leftover pancakes', recipe: null },
+        { id: 3, date: d(2), entryType: 'dinner', title: '', recipe: R(ids[1], 'Smash Burgers', 'smash-burgers') },
+      ] });
+    }
+    if (p === '/api/recipes') return json(res, 200, { page: 1, per_page: 10, total: 214, items: [R(ids[2], 'Sourdough Focaccia', 'sourdough-focaccia'), R(ids[1], 'Smash Burgers', 'smash-burgers')] });
+    if (/^\/api\/media\/recipes\/[0-9a-f-]{36}\/images\/min-original\.webp$/.test(p)) return png(res, p);
+    return json(res, 404, {});
+  };
+}
+
+// FreshRSS's Google Reader API
+function freshrssHandler(state) {
+  const token = 'tanner/0123456789abcdef';
+  return async (req, res, url) => {
+    const p = url.pathname;
+    if (p === '/api/greader.php/accounts/ClientLogin' && req.method === 'POST') {
+      const f = new URLSearchParams(await body(req));
+      if (f.get('Email') !== LOGINS.freshrss.username || f.get('Passwd') !== LOGINS.freshrss.password) { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('Unauthorized!'); }
+      state.freshrssLogins++;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(`SID=${token}\nLSID=null\nAuth=${token}\n`);
+    }
+    if (req.headers.authorization !== `GoogleLogin auth=${token}`) { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('Unauthorized!'); }
+    if (p === '/api/greader.php/reader/api/0/unread-count') return json(res, 200, { max: 142, unreadcounts: [{ id: 'feed/1', count: 100 }, { id: 'feed/2', count: 42 }, { id: 'feed/3', count: 0 }, { id: 'user/-/label/Tech', count: 142 }, { id: 'user/-/state/com.google/reading-list', count: 142 }] });
+    if (p === '/api/greader.php/reader/api/0/stream/contents/user/-/state/com.google/reading-list') {
+      const now = Math.floor(Date.now() / 1000);
+      return json(res, 200, { items: [
+        { title: 'Proxmox VE 9.2 released', published: now - 1800, canonical: [{ href: 'https://example.com/pve92' }], origin: { title: 'Proxmox news' } },
+        { title: 'Self-hosting tips &amp; tricks', published: now - 7200, canonical: [{ href: 'javascript:alert(1)' }], origin: { title: 'selfh.st' } },
+      ] });
+    }
+    return json(res, 404, {});
+  };
+}
+
+// authentik's API, with an admin's token
+function authentikHandler() {
+  return (req, res, url) => {
+    if (req.headers.authorization !== `Bearer ${KEYS.authentik}`) return json(res, 403, { detail: 'Authentication credentials were not provided.' });
+    const p = url.pathname;
+    const now = Date.now();
+    if (p === '/api/v3/admin/version/') return json(res, 200, { version_current: '2025.10.2', version_latest: '2025.12.1', version_latest_valid: true, build_hash: 'x', outdated: true, outpost_outdated: false });
+    if (p === '/api/v3/core/users/') return json(res, 200, { pagination: { count: 6 }, results: [] });
+    if (p === '/api/v3/core/applications/') return json(res, 200, { pagination: { count: 11 }, results: [] });
+    if (p === '/api/v3/events/events/' && url.searchParams.get('action') === 'login') return json(res, 200, { pagination: { count: 400 }, results: [
+      { action: 'login', created: iso(now - 300000), user: { username: 'tanner', pk: 1 }, client_ip: '192.168.1.50' },
+      { action: 'login', created: iso(now - 7200000), user: { username: 'mom', pk: 2 }, client_ip: '10.0.0.8' },
+    ] });
+    if (p === '/api/v3/events/events/' && url.searchParams.get('action') === 'login_failed') return json(res, 200, { pagination: { count: 90 }, results: [
+      { action: 'login_failed', created: iso(now - 600000), user: { username: 'AnonymousUser' }, context: { username: 'admin' }, client_ip: '203.0.113.9' },
+      { action: 'login_failed', created: iso(now - 3 * DAY), user: { username: 'AnonymousUser' }, context: { username: 'root' }, client_ip: '203.0.113.10' },
+    ] });
+    return json(res, 404, {});
+  };
+}
+
 export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
   if (art) addArt(state);
@@ -1096,8 +1766,16 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     transmission: transmissionHandler(state), deluge: delugeHandler(state), nzbget: nzbgetHandler(state), lidarr: lidarrHandler(state), navidrome: navidromeHandler(state),
     immich: immichHandler(state), pihole: piholeHandler(state), adguard: adguardHandler(state), uptimekuma: uptimeKumaHandler(state), proxmox: proxmoxHandler(state),
     docker: dockerHandler(state), portainer: portainerHandler(state), homeassistant: homeAssistantHandler(state), paperless: paperlessHandler(state), speedtest: speedtestHandler(state),
-    // Stands in for the dashboard-icons site: a square PNG for every name, except "missing"
-    logos: (req, res, url) => (/^\/(?!missing)[a-z]+\.png$/.test(url.pathname) ? png(res, url.pathname, true) : json(res, 404, {})),
+    glances: glancesHandler(state), beszel: beszelHandler(state), syncthing: syncthingHandler(state), tdarr: tdarrHandler(state), nextcloud: nextcloudHandler(state),
+    gluetun: gluetunHandler(state), scrutiny: scrutinyHandler(state), gatus: gatusHandler(state), traefik: traefikHandler(state), npm: npmHandler(state), vaultwarden: vaultwardenHandler(state),
+    kavita: kavitaHandler(state), komga: komgaHandler(state), grimmory: grimmoryHandler(state), bookorbit: bookorbitHandler(state),
+    calibreweb: calibrewebHandler(state), frigate: frigateHandler(state), unifi: unifiHandler(state), unraid: unraidHandler(state),
+    truenas: (req, res) => json(res, 404, {}), truenasold: truenasOldHandler(state), tailscale: tailscaleHandler(state),
+    synology: synologyHandler(state), rtorrent: rtorrentHandler(state), dockge: (req, res) => json(res, 404, {}), komodo: komodoHandler(state),
+    ntfy: ntfyHandler(state), mealie: mealieHandler(state), freshrss: freshrssHandler(state), authentik: authentikHandler(state),
+    // Stands in for the dashboard-icons site: a square PNG for every name, except "missing" and names
+    // that site doesn't use (it has home-assistant.png, not homeassistant.png)
+    logos: (req, res, url) => (/^\/(?!missing|homeassistant\.png)[a-z-]+\.png$/.test(url.pathname) ? png(res, url.pathname, true) : json(res, 404, {})),
   };
   const servers = {};
   const urls = {};
@@ -1107,10 +1785,13 @@ export async function startMocks({ media = null, hostile = false, art = false } 
       const url = new URL(req.url, 'http://mock');
       Promise.resolve(h(req, res, url)).catch((e) => json(res, 500, { error: e.message }));
     };
-    const secure = name === 'proxmox' && tlsCert;
+    const secure = ['proxmox', 'frigate', 'unifi', 'truenas', 'truenasold', 'synology'].includes(name) && tlsCert;
     const s = secure ? https.createServer(tlsCert, handle) : http.createServer(handle);
     await new Promise((r) => s.listen(0, '127.0.0.1', r));
     if (name === 'proxmox') s.on('upgrade', proxmoxUpgrade(state));
+    if (name === 'truenas') s.on('upgrade', truenasUpgrade(state));
+    if (name === 'dockge') s.on('upgrade', dockgeUpgrade(state));
+    if (name === 'truenasold') s.on('upgrade', (_req, socket) => ws.refuse(socket, 404, 'Not Found'));
     servers[name] = s;
     urls[name] = `${secure ? 'https' : 'http'}://127.0.0.1:${s.address().port}`;
   }

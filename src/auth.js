@@ -137,6 +137,38 @@ export function removeUser(actor, id) {
   store.saveNow();
 }
 
+/* ---------- Their own dashboard ---------- */
+
+// Cards are named by short keys the web page gives them ("playing", "my-list", "servers").
+// The server only checks the shape; a key for a card that isn't on the page is simply ignored there.
+const CARD_KEY = /^[a-z0-9-]{1,40}$/;
+
+export function dashboardOf(id) {
+  const d = (userById(id) || {}).dashboard || {};
+  return { order: d.order || [], hidden: d.hidden || [], guide: d.guide === 'hidden' ? 'hidden' : 'open' };
+}
+
+/** Save the card order, the hidden cards, and whether the getting-started guide is put away. */
+export function setDashboard(actor, body) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  const keys = (v) => {
+    if (!Array.isArray(v) || v.length > 100 || !v.every((k) => typeof k === 'string' && CARD_KEY.test(k))) throw new UpstreamError('That layout doesn\'t look right', 400);
+    return [...new Set(v)];
+  };
+  const d = { ...(u.dashboard || {}) };
+  if (body.reset === true) { delete d.order; delete d.hidden; }
+  if (body.order !== undefined) d.order = keys(body.order);
+  if (body.hidden !== undefined) d.hidden = keys(body.hidden);
+  if (body.guide !== undefined) {
+    if (body.guide !== 'open' && body.guide !== 'hidden') throw new UpstreamError('That layout doesn\'t look right', 400);
+    d.guide = body.guide;
+  }
+  u.dashboard = d;
+  store.save();
+  return dashboardOf(u.id);
+}
+
 export async function changeOwnPassword(actor, { current, password }) {
   const u = userById(actor.id);
   if (!(await checkPassword(String(current || ''), u.pass))) throw new UpstreamError('Your current password isn\'t right', 403);
