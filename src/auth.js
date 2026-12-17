@@ -91,6 +91,7 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
 
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, createdAt: u.createdAt,
+  links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
 });
 
 export const userById = (id) => store.get().users.find((u) => u.id === id) || null;
@@ -109,6 +110,8 @@ export async function updateUser(actor, id, body) {
   if (!u) throw new UpstreamError('No one with that id', 404);
   if (body.displayName !== undefined) u.displayName = String(body.displayName).trim().slice(0, 40) || u.username;
   if (body.autoApprove !== undefined) u.autoApprove = !!body.autoApprove;
+  // Which Plex / Jellyfin watchlist shows on their My list (checked by synced.cleanLinks first)
+  if (body.links && typeof body.links === 'object') u.links = { ...(u.links || {}), ...body.links };
   if (body.role !== undefined) {
     const role = body.role === 'admin' ? 'admin' : 'member';
     if (u.role === 'admin' && role !== 'admin' && db.users.filter((x) => x.role === 'admin').length === 1) throw new UpstreamError('SignalBox needs at least one admin', 400);
@@ -172,6 +175,13 @@ export async function signIn({ username, password }, ip) {
   pruneSessions();
   store.saveNow();
   return { token, user: publicUser(u) };
+}
+
+/** Is this session still signed in, as an admin? (A terminal stays open only while it is.) */
+export function stillAdmin(hash, userId) {
+  const s = store.get().sessions[hash];
+  const u = s && s.userId === userId ? userById(userId) : null;
+  return !!(u && u.role === 'admin');
 }
 
 export function signOut(hash) {

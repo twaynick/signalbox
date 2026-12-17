@@ -12,7 +12,7 @@ export class UpstreamError extends Error {
 }
 
 // Keys and tokens never reach the logs, even inside an upstream URL.
-const SECRET_PARAMS = /([?&](apikey|api_key|X-Plex-Token|token)=)[^&]+/gi;
+const SECRET_PARAMS = /([?&](apikey|api_key|X-Plex-Token|token|t|s|p)=)[^&]+/gi;
 export const redact = (s) => String(s).replace(SECRET_PARAMS, '$1***');
 
 export async function request(url, { method = 'GET', headers = {}, body, timeout = 10000, service = 'Service', raw = false } = {}) {

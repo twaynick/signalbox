@@ -1,6 +1,8 @@
 // SignalBox web app. Plain JavaScript, no build step.
 // Every bit of text from a service goes in with textContent, never as HTML.
 
+import { Terminal } from './term.js';
+
 /* ================= Helpers ================= */
 
 const app = document.getElementById('app');
@@ -341,7 +343,10 @@ function card(title, right, ...body) {
   return h('section', { class: 'card' }, h('div', { class: 'card-head' },
     h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
 }
-const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf' };
+const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker' };
+const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge'];
+const USENET = new Set(['sabnzbd', 'nzbget']);
+const anyDl = (c) => DL_CLIENTS.some((id) => c[id]);
 
 function renderDashboard() {
   document.title = 'Dashboard · SignalBox';
@@ -378,8 +383,8 @@ function renderDashboard() {
   };
   let tStream, tDown, tReq, tSvc, tBooks;
   if (admin) {
-    if (c.plex || c.jellyfin || c.radarr || c.sonarr) tStream = tile('Streaming now', '#playing');
-    if (c.sabnzbd || c.qbittorrent) tDown = tile('Downloading', '#/downloads');
+    if (c.plex || c.jellyfin || c.emby || c.navidrome || c.radarr || c.sonarr) tStream = tile('Streaming now', '#playing');
+    if (anyDl(c)) tDown = tile('Downloading', '#/downloads');
     if (c.radarr || c.sonarr) tReq = tile('Requests', '#/requests');
     if (c.audiobookshelf) tBooks = tile('Listening', '#books');
     tSvc = tile('Services', '#/settings/services');
@@ -401,15 +406,16 @@ function renderDashboard() {
 
   // Now playing (admin)
   let playingBody, downBody, pauseBtn;
-  if (admin && (c.plex || c.jellyfin || c.radarr || c.sonarr)) {
+  if (admin && (c.plex || c.jellyfin || c.emby || c.navidrome || c.radarr || c.sonarr)) {
     playingBody = h('div', { class: 'divided' });
-    const sec = card({ title: 'Now playing', logos: ['plex', 'jellyfin'] }, h('span', { class: 'lbl', id: 'playing-sum' }), playingBody);
+    const sec = card('Now playing', h('span', { class: 'lbl', id: 'playing-sum' }), playingBody);
+    sec.querySelector('h2').append(h('span', { class: 'lbl live-tag', text: 'Live' }));
     sec.id = 'playing';
     sec.classList.add('s7');
     grid.append(sec);
   }
   let limitSeg;
-  if (admin && (c.sabnzbd || c.qbittorrent)) {
+  if (admin && anyDl(c)) {
     downBody = h('div');
     limitSeg = speedLimits();
     pauseBtn = h('button', { class: 'btn small', type: 'button', text: 'Pause all' });
@@ -420,7 +426,7 @@ function renderDashboard() {
       busy(pauseBtn, false, pausing ? 'Resume all' : 'Pause all');
       pauseBtn.dataset.paused = pausing ? '1' : '0';
     });
-    const sec = card({ title: 'Downloads', logos: ['sabnzbd', 'qbittorrent'] }, pauseBtn, downBody, limitSeg.el, h('a', { class: 'lbl', href: '#/downloads', style: 'display:block;margin-top:12px;color:var(--cyan)', text: 'All downloads →' }));
+    const sec = card({ title: 'Downloads', logos: DL_CLIENTS }, pauseBtn, downBody, limitSeg.el, h('a', { class: 'lbl', href: '#/downloads', style: 'display:block;margin-top:12px;color:var(--cyan)', text: 'All downloads →' }));
     sec.classList.add(playingBody ? 's5' : 's12');
     grid.append(sec);
   }
@@ -445,9 +451,9 @@ function renderDashboard() {
 
   // Recently added (everyone, if a media server is connected)
   let recentBody;
-  if (c.plex || c.jellyfin) {
+  if (c.plex || c.jellyfin || c.emby) {
     recentBody = h('div', { class: 'shelf' });
-    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin'] }, null, recentBody);
+    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, null, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
@@ -470,6 +476,60 @@ function renderDashboard() {
     sec.classList.add(c.radarr || c.sonarr ? 's7' : 's12');
     grid.append(sec);
   }
+
+  // Indexers (Prowlarr) and subtitles (Bazarr), admin
+  let idxBody;
+  let subBody;
+  if (admin && c.prowlarr) {
+    idxBody = h('div');
+    const sec = card({ title: 'Indexers', logos: ['prowlarr'] }, h('span', { class: 'lbl', text: 'Today' }), idxBody);
+    sec.classList.add(c.bazarr ? 's7' : 's12');
+    grid.append(sec);
+  }
+  if (admin && c.bazarr) {
+    subBody = h('div');
+    const sec = card({ title: 'Subtitles', logos: ['bazarr'] }, h('span', { class: 'lbl', text: 'Missing' }), subBody);
+    sec.classList.add(c.prowlarr ? 's5' : 's12');
+    grid.append(sec);
+  }
+
+  // Plex this week (Tautulli), admin
+  let weekBody;
+  if (admin && c.tautulli) {
+    weekBody = h('div');
+    const sec = card({ title: 'Plex this week', logos: ['tautulli'] }, h('span', { class: 'lbl', text: 'Last 7 days' }), weekBody);
+    sec.id = 'plex-week';
+    sec.classList.add('s12');
+    grid.append(sec);
+  }
+
+  // Music (Lidarr and Navidrome), admin
+  let musicBody;
+  if (admin && (c.lidarr || c.navidrome)) {
+    musicBody = h('div');
+    const sec = card({ title: 'Music', logos: ['lidarr', 'navidrome'] }, null, musicBody);
+    sec.id = 'music';
+    sec.classList.add('s12');
+    grid.append(sec);
+  }
+
+  // Homelab (admin): servers, uptime, ad blocking, photos
+  const lab = {};
+  const labCard = (key, opts, right, span) => {
+    lab[key] = h('div');
+    const sec = card(opts, right, lab[key]);
+    sec.id = key;
+    sec.classList.add(span);
+    grid.append(sec);
+  };
+  if (admin && c.proxmox) labCard('servers', { title: 'Servers', logos: ['proxmox'] }, null, 's12');
+  if (admin && c.uptimekuma) labCard('uptime', { title: 'Uptime', logos: ['uptimekuma'] }, h('span', { class: 'lbl', id: 'uptime-sum' }), c.pihole || c.adguard ? 's7' : 's12');
+  if (admin && (c.pihole || c.adguard)) labCard('adblock', { title: 'Ad blocking', logos: ['pihole', 'adguard'] }, h('span', { class: 'lbl', text: 'Last 24 h' }), c.uptimekuma ? 's5' : 's12');
+  if (admin && c.homeassistant) labCard('home', { title: 'Home', logos: ['homeassistant'] }, null, 's12');
+  if (admin && (c.docker || c.portainer)) labCard('containers', { title: 'Containers', logos: ['docker', 'portainer'] }, h('span', { class: 'lbl', id: 'containers-sum' }), 's12');
+  if (admin && c.immich) labCard('photos', { title: 'Photos', logos: ['immich'] }, null, 's12');
+  if (admin && c.speedtest) labCard('speed', { title: 'Internet speed', logos: ['speedtest'] }, null, c.paperless ? 's5' : 's12');
+  if (admin && c.paperless) labCard('documents', { title: 'Documents', logos: ['paperless'] }, null, c.speedtest ? 's7' : 's12');
 
   // Services (admin)
   let svcBody;
@@ -515,6 +575,18 @@ function renderDashboard() {
       }));
     });
   }
+  if (idxBody) paintIndexers(idxBody);
+  if (subBody) paintSubtitles(subBody);
+  if (weekBody) paintWeek(weekBody);
+  if (musicBody) paintMusic(musicBody);
+  if (lab.servers) paintServers(lab.servers);
+  if (lab.uptime) paintUptime(lab.uptime);
+  if (lab.adblock) paintAdblock(lab.adblock);
+  if (lab.photos) paintPhotos(lab.photos);
+  if (lab.home) paintHome(lab.home);
+  if (lab.containers) paintContainers(lab.containers);
+  if (lab.speed) paintSpeed(lab.speed);
+  if (lab.documents) paintDocuments(lab.documents);
   if (listBody) {
     every(5000, async () => {
       let d;
@@ -586,22 +658,595 @@ function renderDashboard() {
   }
 }
 
+/* Prowlarr: are the indexers working, and what did they do today */
+const statBox = (n, label, color) => h('div', { class: 'stat' }, h('b', { style: color ? `color:${color}` : null, text: String(n) }), h('span', { class: 'lbl', text: label }));
+async function paintIndexers(body) {
+  const resultBox = h('div');
+  const testBtn = h('button', { class: 'btn small', type: 'button', text: 'Test all indexers' });
+  testBtn.addEventListener('click', async () => {
+    busy(testBtn, true, 'Testing…');
+    try {
+      const r = await api('/indexers/test', { method: 'POST' });
+      clear(resultBox, h('p', { class: r.ok ? 'ok-line' : 'err-line', style: 'margin-top:10px', text: r.message }),
+        r.failed.map((f) => h('p', { class: 'meta', style: 'margin-top:4px', text: `${f.name}: ${f.why || 'failed'}` })));
+      load();
+    } catch (err) { clear(resultBox, h('p', { class: 'err-line', style: 'margin-top:10px', text: err.message })); }
+    busy(testBtn, false, 'Test all indexers');
+  });
+  async function load() {
+    let d;
+    try { d = await api('/indexers'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    const working = d.enabled - d.failing.length;
+    clear(body,
+      h('div', { class: 'stats' },
+        statBox(`${working}/${d.enabled}`, 'Working', d.failing.length ? 'var(--amber)' : 'var(--green)'),
+        statBox(d.today.grabs, 'Grabs'), statBox(d.today.queries, 'Searches'),
+        d.today.failed ? statBox(d.today.failed, 'Failed', 'var(--red)') : null),
+      d.failing.length ? h('div', { class: 'divided', style: 'margin-top:10px' }, d.failing.map((f) => h('div', { class: 'li', style: 'padding:8px 0' },
+        h('span', { class: 'dot down' }), h('b', { class: 'grow', text: f.name }), h('span', { class: 'meta', text: `paused until ${whenTime(f.until)}` })))) : null,
+      d.health.map((x) => h('p', { class: x.type === 'error' ? 'err-line' : 'meta', style: `margin-top:8px${x.type === 'warning' ? ';color:var(--amber)' : ''}`, text: x.message })),
+      !d.failing.length && d.busiest.length ? h('p', { class: 'meta', style: 'margin-top:10px', text: `Busiest: ${d.busiest.slice(0, 3).map((b) => `${b.name} (${plural(b.grabs, 'grab')})`).join(' · ')}` }) : null,
+      h('div', { class: 'btns', style: 'margin-top:12px' }, testBtn), resultBox);
+  }
+  load();
+  every(60000, load);
+}
+
+/* Tautulli: who watched what on Plex in the last 7 days */
+async function paintWeek(body) {
+  async function load() {
+    let d;
+    try { d = await api('/stats/week'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    const most = Math.max(1, ...d.perDay.map((x) => x.plays));
+    const hours = d.users.reduce((a, u) => a + u.hours, 0);
+    clear(body,
+      h('div', { class: 'stats' },
+        statBox(d.plays, plural(d.plays, 'play').replace(/^\d+ /, '')),
+        statBox(Math.round(hours * 10) / 10, 'Hours'),
+        statBox(d.users.length, plural(d.users.length, 'person').replace(/^\d+ /, '').replace('persons', 'people'))),
+      d.perDay.length ? h('div', { class: 'week-bars', role: 'img', 'aria-label': d.perDay.map((x) => `${x.day}: ${x.plays}`).join(', ') },
+        d.perDay.map((x) => h('div', { class: 'wb', title: `${x.day}: ${plural(x.plays, 'play')}` },
+          h('i', { style: `height:${Math.round((x.plays / most) * 100)}%` }), h('span', { text: weekday(x.day) })))) : null,
+      h('div', { class: 'week-cols' },
+        h('div', {}, h('p', { class: 'lbl', text: 'Who watched' }),
+          d.users.length ? h('div', { class: 'divided' }, d.users.map((u) => h('div', { class: 'li', style: 'padding:6px 0' }, h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'meta', text: `${plural(u.plays, 'play')} · ${u.hours} h` }))))
+            : h('p', { class: 'meta', text: 'Nobody yet.' })),
+        h('div', {}, h('p', { class: 'lbl', text: 'Most watched' }),
+          d.topShow ? h('p', { class: 'meta' }, 'Show: ', h('b', { text: d.topShow.title }), ` · ${plural(d.topShow.plays, 'play')}`) : null,
+          d.topMovie ? h('p', { class: 'meta' }, 'Movie: ', h('b', { text: `${d.topMovie.title}${d.topMovie.year ? ` (${d.topMovie.year})` : ''}` }), ` · ${plural(d.topMovie.plays, 'play')}`) : null,
+          !d.topShow && !d.topMovie ? h('p', { class: 'meta', text: 'Nothing yet.' }) : null,
+          d.recent.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Lately' }),
+            h('div', { class: 'divided' }, d.recent.map((r) => h('div', { class: 'li', style: 'padding:6px 0' },
+              h('span', { class: 'grow ellipsis', text: r.title }), h('span', { class: 'meta', text: [r.user, r.at ? ago(r.at) : ''].filter(Boolean).join(' · ') }))))] : null)));
+  }
+  load();
+  every(5 * 60000, load);
+}
+const weekday = (d) => { const t = Date.parse(`${d}T12:00:00`); return Number.isNaN(t) ? String(d).slice(-2) : new Date(t).toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 2); };
+
+/* Lidarr and Navidrome: the music library, what's missing or coming out, and the newest albums */
+async function paintMusic(body) {
+  const searchBtn = h('button', { class: 'btn small', type: 'button', text: 'Search for missing albums' });
+  searchBtn.addEventListener('click', async () => {
+    busy(searchBtn, true, 'Asking Lidarr…');
+    try { const r = await api('/music/search', { method: 'POST' }); toast(r.message, 'New albums show up here once they\'re imported.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    busy(searchBtn, false, 'Search for missing albums');
+  });
+  const albumRow = (a, right) => h('div', { class: 'li', style: 'padding:6px 0' },
+    h('span', { class: 'grow ellipsis' }, h('b', { text: a.title }), a.artist ? h('span', { class: 'meta', text: ` · ${a.artist}` }) : null), right ? h('span', { class: 'meta', text: right }) : null);
+  const shortDate = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '');
+  async function load() {
+    let d;
+    try { d = await api('/music'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+    const l = d.lidarr;
+    const nd = d.navidrome;
+    const lidarrPart = !l ? null : l.error ? h('p', { class: 'err-line', text: `Lidarr: ${l.error}` }) : [
+      h('div', { class: 'stats' },
+        statBox(l.artists, plural(l.artists, 'artist').replace(/^\d+ /, '')),
+        statBox(l.albums, plural(l.albums, 'album').replace(/^\d+ /, '')),
+        statBox(l.tracksTotal ? `${Math.round((l.tracks / l.tracksTotal) * 100)}%` : l.tracks, 'Tracks on disk'),
+        l.missing != null ? statBox(l.missing, 'Missing', l.missing ? 'var(--amber)' : 'var(--green)') : null,
+        statBox(fmtBytes(l.sizeBytes), 'On disk')),
+      h('div', { class: 'week-cols' },
+        h('div', {}, h('p', { class: 'lbl', text: 'Coming out · 30 days' }),
+          l.upcoming.length ? h('div', { class: 'divided' }, l.upcoming.map((a) => albumRow(a, shortDate(a.date)))) : h('p', { class: 'meta', text: 'Nothing announced.' }),
+          l.downloading.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Downloading' }), h('div', { class: 'divided' }, l.downloading.map((q) => albumRow({ title: q.title }, q.state === 'importing' || q.state === 'importpending' ? 'Importing' : `${q.percent}%`)))] : null),
+        h('div', {}, h('p', { class: 'lbl', text: 'Missing' }),
+          l.missingList.length ? h('div', { class: 'divided' }, l.missingList.map((a) => albumRow(a, a.date ? String(new Date(a.date).getFullYear()) : ''))) : h('p', { class: 'meta', text: 'Nothing missing.' }),
+          l.missing ? h('div', { class: 'btns', style: 'margin-top:10px' }, searchBtn) : null))];
+    const ndPart = !nd ? null : nd.error ? h('p', { class: 'err-line', text: `Navidrome: ${nd.error}` }) : nd.albums.length ? [
+      h('p', { class: 'lbl', style: 'margin-top:16px', text: 'Newest in Navidrome' }),
+      h('div', { class: 'recent-grid album-grid' }, nd.albums.slice(0, 6).map((a) => h('div', { class: 'pcard' }, h('div', { class: 'pwrap' }, poster(a.poster, a.title, 'lg book')), h('div', { class: 't', text: a.title }), h('div', { class: 'd', text: [a.artist, a.year].filter(Boolean).join(' · ') }))))] : null;
+    clear(body, lidarrPart, ndPart);
+  }
+  load();
+  every(2 * 60000, load);
+}
+
+/* ---------- Homelab cards ---------- */
+
+const fmtUp = (sec) => { if (!sec) return ''; const d = Math.floor(sec / 86400); const hr = Math.floor((sec % 86400) / 3600); return d ? `up ${d} d ${hr} h` : `up ${hr} h ${Math.floor((sec % 3600) / 60)} min`; };
+const meter = (label, pct, extra) => h('div', { class: 'meter' }, h('div', { class: 'row' }, h('span', { class: 'lbl grow', text: label }), h('span', { class: 'mono meta', text: extra || `${Math.round(pct)}%` })),
+  bar(pct, pct >= 90 ? 'var(--red)' : pct >= 75 ? 'var(--amber)' : 'var(--cyan)'));
+
+/** A button that asks "sure?" on the first press and acts on the second (within 5 seconds). */
+function twoStep(label, sure, fn, cls = 'btn small') {
+  const b = h('button', { class: cls, type: 'button', text: label });
+  let armed = null;
+  b.addEventListener('click', async () => {
+    if (!armed) {
+      b.textContent = sure;
+      b.classList.add('warn');
+      armed = setTimeout(() => { armed = null; b.textContent = label; b.classList.remove('warn'); }, 5000);
+      return;
+    }
+    clearTimeout(armed);
+    armed = null;
+    b.classList.remove('warn');
+    busy(b, true, '…');
+    try { await fn(); } finally { busy(b, false, label); }
+  });
+  return b;
+}
+
+/* Proxmox: nodes and the VMs and containers on them */
+/** A link to Proxmox's own console: the node shell, an LXC's console (xterm.js) or a VM's screen (noVNC).
+ *  VMs only have this; nodes and containers also get a terminal inside SignalBox (openTerminal). */
+function consoleLink(web, node, guest) {
+  const base = pickUrl(web.local, web.remote);
+  if (!base) return null;
+  const q = new URLSearchParams(guest
+    ? (guest.kind === 'LXC' ? { console: 'lxc', xtermjs: '1', vmid: String(guest.vmid), vmname: guest.name, node, cmd: '' } : { console: 'kvm', novnc: '1', vmid: String(guest.vmid), vmname: guest.name, node, resize: 'off', cmd: '' })
+    : { console: 'shell', xtermjs: '1', vmid: '0', vmname: '', node, cmd: '' });
+  const vm = guest && guest.kind !== 'LXC';
+  return h('a', { class: `btn small${vm ? '' : ' ghost ext'}`, href: `${base}/?${q}`, target: '_blank', rel: 'noopener noreferrer', title: guest ? `Open ${guest.name}'s console in Proxmox` : `Open ${node}'s shell in Proxmox`, 'aria-label': guest ? `${guest.name} console in Proxmox` : `${node} shell in Proxmox`, text: vm ? 'Console' : '↗' });
+}
+
+/* A terminal inside SignalBox: the node shell or an LXC console, relayed by the server (see src/term.js) */
+const TERM_KEYS = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', null], ['↑', '\x1b[A'], ['↓', '\x1b[B'], ['←', '\x1b[D'], ['→', '\x1b[C'], ['|', '|'], ['~', '~'], ['/', '/'], ['-', '-']];
+async function openTerminal(target, label, btn) {
+  let ticket;
+  if (btn) busy(btn, true, '…');
+  try { ticket = await api('/term/open', { method: 'POST', body: target }); } catch (err) { toast('Couldn\'t open the terminal', err.message, 'err'); return; } finally { if (btn) busy(btn, false, label); }
+  const status = h('span', { class: 'pill term-state', text: 'Connecting…' });
+  const sub = h('span', { class: 'meta ellipsis term-title' });
+  const screen = h('div', { class: 'term-box' });
+  const again = h('button', { class: 'btn small', type: 'button', text: 'Reconnect', hidden: true });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const keys = h('div', { class: 'term-keys', role: 'toolbar', 'aria-label': 'Terminal keys' });
+  const dlg = h('dialog', { class: 'sheet term-sheet', 'aria-label': `Terminal: ${ticket.title}` },
+    h('div', { class: 'term-head' },
+      svcLogo('proxmox', 'Proxmox', 22),
+      h('div', { class: 'grow ellipsis' }, h('b', { text: ticket.title }), ' ', sub),
+      status, again,
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close terminal', text: '✕', onclick: close })),
+    screen, keys);
+  // Escape belongs to the shell (vim, less), not to the dialog
+  dlg.addEventListener('cancel', (e) => e.preventDefault());
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  let sock = null;
+  let ready = false;
+  const send = (m) => { if (sock && ready && sock.readyState === 1) sock.send(m); };
+  const term = new Terminal(screen, { onData: (d) => send(`i${d}`), onResize: (c, r) => send(`r${c}x${r}`), onTitle: (t) => { sub.textContent = t; } });
+  term.onCtrl = (on) => ctrlBtn && ctrlBtn.classList.toggle('on', on);
+  let ctrlBtn = null;
+  for (const [k, seq] of TERM_KEYS) {
+    const b = h('button', { class: 'btn small', type: 'button', text: k, tabindex: '-1' });
+    b.addEventListener('mousedown', (e) => e.preventDefault()); // keep the keyboard up
+    b.addEventListener('click', () => { if (seq == null) term.armCtrl(!term.ctrl); else term.onData(seq); term.focus(); });
+    if (seq == null) ctrlBtn = b;
+    keys.append(b);
+  }
+  const ro = new ResizeObserver(() => term.fit());
+  ro.observe(screen);
+  // Phones: keep the prompt and the key bar above the on-screen keyboard
+  const vv = window.visualViewport;
+  const fitKeyboard = () => { if (vv && innerWidth <= 640) dlg.style.height = `${Math.round(vv.height)}px`; };
+  if (vv) { vv.addEventListener('resize', fitKeyboard); fitKeyboard(); }
+  term.fit();
+  const paint = (text, kind) => { status.textContent = text; status.className = `pill term-state ${kind || ''}`; };
+  function connect(t) {
+    ready = false;
+    again.hidden = true;
+    paint('Connecting…');
+    sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/term/ws?ticket=${encodeURIComponent(t)}`);
+    sock.binaryType = 'arraybuffer';
+    let ended = '';
+    sock.onmessage = (e) => {
+      if (typeof e.data !== 'string') { term.write(new Uint8Array(e.data)); return; }
+      let n;
+      try { n = JSON.parse(e.data); } catch { return; }
+      if (n.t === 'status') paint(n.text.replace(/^Connecting to .*/, 'Connecting…'));
+      if (n.t === 'ready') { ready = true; paint('Connected', 'ok'); term.fit(); send(`r${term.cols}x${term.rows}`); term.focus(); }
+      if (n.t === 'end') ended = n.text || '';
+    };
+    sock.onclose = () => {
+      const was = ready;
+      ready = false;
+      paint(was ? 'Disconnected' : 'Couldn\'t connect', 'off');
+      if (ended || !was) term.write(`\r\n\x1b[33m${ended || 'SignalBox couldn\'t reach the terminal.'}\x1b[0m\r\n`);
+      else term.write('\r\n\x1b[2m[disconnected]\x1b[0m\r\n');
+      if (dlg.open) again.hidden = false;
+    };
+  }
+  again.addEventListener('click', async () => {
+    busy(again, true, '…');
+    try { const r = await api('/term/open', { method: 'POST', body: target }); term.write('\r\n'); connect(r.ticket); } catch (err) { term.write(`\r\n\x1b[33m${err.message}\x1b[0m\r\n`); }
+    busy(again, false, 'Reconnect');
+  });
+  dlg.addEventListener('close', () => { ro.disconnect(); if (vv) vv.removeEventListener('resize', fitKeyboard); if (sock) sock.close(); dlg.remove(); });
+  connect(ticket.ticket);
+}
+function termButton(label, target, title) {
+  const b = h('button', { class: 'btn small', type: 'button', text: label, title });
+  b.addEventListener('click', () => openTerminal(target, label, b));
+  return b;
+}
+
+async function paintServers(body) {
+  async function act(g, action) {
+    const [node, type, vmid] = g.id.split('/');
+    try { const r = await api(`/servers/${encodeURIComponent(node)}/${type}/${vmid}/${action}`, { method: 'POST' }); toast(r.message, 'Proxmox is on it. This card catches up in a few seconds.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    setTimeout(load, 3000);
+  }
+  async function load() {
+    let d;
+    try { d = await api('/servers'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    clear(body,
+      h('div', { class: 'node-grid' }, d.nodes.map((n) => h('div', { class: 'node' },
+        h('div', { class: 'row' }, h('span', { class: `dot${n.online ? '' : ' down'}` }), h('b', { class: 'grow', text: n.name }), h('span', { class: 'meta', text: n.online ? fmtUp(n.uptime) : 'offline' }), n.online ? [termButton('Shell', { node: n.name, type: 'node' }, `Open ${n.name}'s shell here`), consoleLink(d.web, n.name)] : null),
+        n.online ? [meter('CPU', n.cpuPct, `${n.cpuPct}% of ${n.cores}`), meter('Memory', n.memPct, `${fmtBytes(n.memBytes)} / ${fmtBytes(n.memTotal)}`), meter('Root disk', n.diskPct)] : null))),
+      h('p', { class: 'lbl', style: 'margin-top:14px', text: `VMs and containers · ${d.running} of ${d.total} running` }),
+      h('div', { class: 'divided guests' }, d.guests.map((g) => {
+        const on = g.status === 'running';
+        return h('div', { class: 'li guest', 'data-id': g.id },
+          h('span', { class: `dot${on ? '' : ' off'}` }),
+          h('span', { class: 'tag', text: g.kind }),
+          h('span', { class: 'grow ellipsis' }, h('b', { text: g.name }), h('span', { class: 'meta', text: ` · ${g.vmid}${d.nodes.length > 1 ? ` · ${g.node}` : ''}` })),
+          h('span', { class: 'mono meta g-stats', text: on ? `CPU ${g.cpuPct}% · ${fmtBytes(g.memBytes)} · ${fmtUp(g.uptime)}` : g.status }),
+          h('span', { class: 'btns' }, on ? (g.kind === 'LXC' ? [termButton('Terminal', { node: g.node, type: 'lxc', vmid: g.vmid }, `Open a terminal in ${g.name}`), consoleLink(d.web, g.node, g)] : consoleLink(d.web, g.node, g)) : null, on
+            ? [twoStep('Reboot', `Reboot ${g.name}?`, () => act(g, 'reboot')), twoStep('Shut down', `Shut down ${g.name}?`, () => act(g, 'shutdown'))]
+            : twoStep('Start', `Start ${g.name}?`, () => act(g, 'start'))));
+      })));
+  }
+  load();
+  every(15000, load);
+}
+
+/* Uptime Kuma: what's down first, then everything else */
+async function paintUptime(body) {
+  async function load() {
+    let d;
+    try { d = await api('/uptime'); } catch (err) { d = { error: err.message }; }
+    const sum = document.getElementById('uptime-sum');
+    if (d.error) { if (sum) sum.textContent = ''; return clear(body, h('p', { class: 'err-line', text: d.error })); }
+    if (sum) { sum.textContent = d.down ? `${d.down} down` : `${d.up}/${d.total} up`; sum.style.color = d.down ? 'var(--red)' : ''; }
+    clear(body,
+      d.certsSoon.length ? h('p', { class: 'meta', style: 'color:var(--amber);margin-bottom:8px', text: `Certificates expiring soon: ${d.certsSoon.map((x) => `${x.name} (${x.days} d)`).join(', ')}` }) : null,
+      d.monitors.length ? h('div', { class: 'mon-grid' }, d.monitors.map((m) => h('div', { class: `mon ${m.status}`, title: `${m.name}: ${m.status}` },
+        h('span', { class: `dot${m.status === 'up' ? '' : m.status === 'down' ? ' down' : ' off'}` }),
+        h('span', { class: 'grow ellipsis', text: m.name }),
+        h('span', { class: 'mono meta', text: m.status === 'up' ? [m.ms != null ? `${m.ms} ms` : '', m.uptime24h != null ? `${m.uptime24h}%` : ''].filter(Boolean).join(' · ') : m.status })))) : h('p', { class: 'meta', text: 'No monitors yet.' }));
+  }
+  load();
+  every(30000, load);
+}
+
+/* Pi-hole / AdGuard Home: blocked today, and a pause button */
+async function paintAdblock(body) {
+  const set = async (minutes, btn) => {
+    busy(btn, true, '…');
+    try { const r = await api('/adblock', { method: 'POST', body: { minutes } }); toast(r.message, (r.errors || []).join(' · ')); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    load();
+  };
+  async function load() {
+    let d;
+    try { d = await api('/adblock'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    const off = d.servers.filter((x) => !x.on);
+    const btn = h('button', { class: `btn small${off.length ? ' good' : ''}`, type: 'button', text: off.length ? 'Turn blocking back on' : 'Pause for 5 min' });
+    btn.addEventListener('click', () => set(off.length ? 0 : 5, btn));
+    const merged = new Map();
+    for (const t of d.servers.flatMap((x) => x.top)) merged.set(t.domain, (merged.get(t.domain) || 0) + t.count);
+    const top = [...merged].map(([domain, count]) => ({ domain, count })).sort((a, b) => b.count - a.count).slice(0, 4);
+    clear(body, (d.errors || []).map((e) => h('p', { class: 'err-line', text: e })),
+      h('div', { class: 'stats' }, statBox(d.queries.toLocaleString(), 'Queries'), statBox(d.blocked.toLocaleString(), 'Blocked', 'var(--green)'), statBox(`${d.pct}%`, 'Blocked share')),
+      h('div', { class: 'divided', style: 'margin-top:10px' }, d.servers.map((x) => h('div', { class: 'li', style: 'padding:7px 0' },
+        svcLogo(x.id, x.name, 20, true), h('b', { class: 'grow', text: x.name }),
+        h('span', { class: 'meta', style: x.on ? 'color:var(--green)' : 'color:var(--amber)', text: x.on ? 'Blocking' : x.resumeIn ? `Paused · back in ${fmtLeft(x.resumeIn)}` : 'Off' })))),
+      top.length ? h('p', { class: 'meta', style: 'margin-top:8px', text: `Most blocked: ${top.map((t) => t.domain).join(', ')}` }) : null,
+      h('div', { class: 'btns', style: 'margin-top:12px' }, btn));
+  }
+  load();
+  every(30000, load);
+}
+
+/* Immich: library size, storage, jobs, latest uploads */
+async function paintPhotos(body) {
+  async function load() {
+    let d;
+    try { d = await api('/photos'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    clear(body,
+      h('div', { class: 'stats' }, statBox(d.photos.toLocaleString(), 'Photos'), statBox(d.videos.toLocaleString(), 'Videos'), statBox(fmtBytes(d.usageBytes), 'Library'),
+        d.jobs.failed ? statBox(d.jobs.failed, 'Failed jobs', 'var(--red)') : null),
+      h('div', { class: 'week-cols' },
+        h('div', {},
+          d.disk ? meter('Disk', d.disk.pct, `${fmtBytes(d.disk.usedBytes)} / ${fmtBytes(d.disk.sizeBytes)}`) : null,
+          h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Background jobs' }),
+          d.jobs.busy.length ? h('div', { class: 'divided' }, d.jobs.busy.map((j) => h('div', { class: 'li', style: 'padding:6px 0' }, h('span', { class: 'grow', text: j.label }), h('span', { class: 'meta', text: `${j.active} running · ${j.waiting} waiting${j.paused ? ' · paused' : ''}` }))))
+            : h('p', { class: 'meta', text: 'All caught up.' })),
+        h('div', {}, h('p', { class: 'lbl', text: 'By person' }),
+          h('div', { class: 'divided' }, d.users.slice(0, 5).map((u) => h('div', { class: 'li', style: 'padding:6px 0' }, h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'meta', text: `${u.photos.toLocaleString()} photos · ${fmtBytes(u.usageBytes)}` })))))),
+      d.recent.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Latest uploads' }),
+        h('div', { class: 'thumbs' }, d.recent.map((a) => h('div', { class: 'thumb' }, h('img', { src: a.thumb, alt: '', loading: 'lazy' }), a.video ? h('span', { class: 'vid', text: '▶' }) : null)))] : null);
+  }
+  load();
+  every(60000, load);
+}
+
+/* Home Assistant: lights, locks, garage, thermostat, cameras */
+async function paintHome(body) {
+  let dimming = false;
+  let pendingTemp = null;
+  let tempTimer = null;
+  const doAct = async (payload, el) => {
+    if (el) el.disabled = true;
+    try { await api('/home/action', { method: 'POST', body: payload }); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    if (el) el.disabled = false;
+    load();
+  };
+  function lightTile(l) {
+    const t = h('button', { class: `ha-light${l.on ? ' on' : ''}`, type: 'button', 'aria-pressed': l.on ? 'true' : 'false' },
+      h('b', { class: 'ellipsis', text: l.name }), h('small', { text: l.on ? (l.percent != null ? `On · ${l.percent}%` : 'On') : 'Off' }));
+    t.addEventListener('click', () => doAct({ action: 'light.toggle', entity: l.id }, t));
+    if (!l.dimmable) return h('div', { class: 'ha-lwrap' }, t);
+    const r = h('input', { type: 'range', class: 'ha-dim', min: '1', max: '100', step: '1', value: String(l.on ? l.percent || 100 : 1), 'aria-label': `${l.name} brightness` });
+    r.addEventListener('input', () => { dimming = true; t.querySelector('small').textContent = `On · ${r.value}%`; });
+    r.addEventListener('change', () => { dimming = false; doAct({ action: 'light.dim', entity: l.id, value: Number(r.value) }, r); });
+    return h('div', { class: 'ha-lwrap' }, t, r);
+  }
+  function thermostat(c) {
+    const shown = h('span', { class: 'ha-temp', text: c.target != null ? `${Math.round(c.target)}°` : '–' });
+    const nudge = (dir) => () => {
+      const base = pendingTemp != null ? pendingTemp : c.target;
+      if (base == null) return;
+      pendingTemp = Math.max(c.min, Math.min(c.max, base + dir * c.step));
+      shown.textContent = `${Math.round(pendingTemp)}°`;
+      clearTimeout(tempTimer);
+      tempTimer = setTimeout(() => { const v = pendingTemp; pendingTemp = null; doAct({ action: 'climate.temp', entity: c.id, value: v }); }, 900);
+    };
+    const minus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Cooler', text: '−' });
+    const plus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Warmer', text: '+' });
+    minus.addEventListener('click', nudge(-1));
+    plus.addEventListener('click', nudge(1));
+    const doing = c.action === 'heating' ? 'Heating' : c.action === 'cooling' ? 'Cooling' : c.mode === 'off' ? 'Off' : 'Idle';
+    return h('div', { class: 'ha-box' }, h('div', { class: 'row' }, h('b', { class: 'grow', text: c.name }), h('span', { class: 'meta', style: c.action === 'heating' ? 'color:var(--amber)' : c.action === 'cooling' ? 'color:var(--cyan)' : '', text: `${doing}${c.current != null ? ` · inside ${Math.round(c.current)}°` : ''}` })),
+      h('div', { class: 'row', style: 'margin-top:8px;justify-content:center;gap:16px' }, minus, shown, plus));
+  }
+  function load() {
+    if (dimming || pendingTemp != null) return;
+    api('/home').then((d) => {
+      if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+      const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
+      allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
+      const secure = [...d.locks.map((l) => {
+        const locked = l.state === 'locked';
+        const b = locked ? twoStep('Unlock', `Unlock ${l.name}?`, () => doAct({ action: 'lock.unlock', entity: l.id })) : h('button', { class: 'btn small', type: 'button', text: 'Lock' });
+        if (!locked) b.addEventListener('click', () => doAct({ action: 'lock.lock', entity: l.id }, b));
+        return h('div', { class: 'li', style: 'padding:8px 0' }, h('b', { class: 'grow', text: l.name }), h('span', { class: 'meta', style: `color:${locked ? 'var(--green)' : 'var(--amber)'}`, text: locked ? 'Locked' : l.state === 'unlocked' ? 'Unlocked' : l.state }), b);
+      }), ...d.garages.map((g) => {
+        const closed = g.state === 'closed';
+        const b = twoStep(closed ? 'Open' : 'Close', `${closed ? 'Open' : 'Close'} ${g.name}?`, () => doAct({ action: closed ? 'cover.open' : 'cover.close', entity: g.id }));
+        return h('div', { class: 'li', style: 'padding:8px 0' }, h('b', { class: 'grow', text: g.name }), h('span', { class: 'meta', style: `color:${closed ? 'var(--green)' : 'var(--amber)'}`, text: g.state.charAt(0).toUpperCase() + g.state.slice(1) }), b);
+      })];
+      clear(body,
+        h('div', { class: 'ha-grid' },
+          h('div', {}, h('div', { class: 'row' }, h('p', { class: 'lbl grow', text: `Lights · ${d.lightsOn} on` }), d.lightsOn ? allOff : null),
+            d.lights.length ? h('div', { class: 'ha-lights' }, d.lights.map(lightTile)) : h('p', { class: 'meta', text: 'No lights.' })),
+          h('div', {},
+            secure.length ? [h('p', { class: 'lbl', text: 'Locks & doors' }), h('div', { class: 'divided' }, secure)] : null,
+            d.climate.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Climate' }), d.climate.map(thermostat)] : null)),
+        d.cameras.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Cameras' }),
+          h('div', { class: 'ha-cams' }, d.cameras.map((cam) => h('figure', { class: 'ha-cam' }, h('img', { src: `${cam.image}&t=${Math.floor(Date.now() / 10000)}`, alt: cam.name, loading: 'lazy' }), h('figcaption', { text: cam.name }))))] : null);
+    }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
+  }
+  load();
+  every(10000, load);
+}
+
+/* Docker / Portainer: containers on each host */
+async function paintContainers(body) {
+  const act = async (c, action) => {
+    try { const r = await api(`/containers/${c.hostId}/${c.id}/${action}`, { method: 'POST' }); toast(r.message); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    setTimeout(load, 1500);
+  };
+  let open = new Set();
+  async function load() {
+    let d;
+    try { d = await api('/containers'); } catch (err) { d = { error: err.message }; }
+    const sum = document.getElementById('containers-sum');
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    if (sum) { sum.textContent = `${d.running}/${d.total} running${d.unhealthy ? ` · ${d.unhealthy} unhealthy` : ''}`; sum.style.color = d.unhealthy ? 'var(--amber)' : ''; }
+    if (!open.size && d.hosts[0]) open.add(d.hosts[0].id); // the first host starts open
+    for (const hst of d.hosts) if (hst.containers.some((c) => c.health === 'unhealthy')) open.add(hst.id); // and any with a problem
+    clear(body, d.errors.map((e) => h('p', { class: 'err-line', text: e })), d.hosts.map((hst) => {
+      const det = h('details', { class: 'ct-host', open: open.has(hst.id) ? '' : null },
+        h('summary', {}, h('b', { text: hst.name }), h('span', { class: 'meta', text: ` · ${hst.running} of ${hst.containers.length} running` })),
+        h('div', { class: 'divided' }, hst.containers.map((c) => {
+          const on = c.state === 'running';
+          return h('div', { class: 'li ct', 'data-name': c.name },
+            h('span', { class: `dot${on ? (c.health === 'unhealthy' ? ' warn' : '') : c.state === 'exited' ? ' off' : ' down'}` }),
+            h('span', { class: 'grow ellipsis' }, h('b', { text: c.name }), h('span', { class: 'meta', text: ` · ${c.image}` })),
+            h('span', { class: 'mono meta ct-status', style: c.health === 'unhealthy' ? 'color:var(--amber)' : '', text: c.status }),
+            h('span', { class: 'btns' }, on ? [twoStep('Restart', `Restart ${c.name}?`, () => act(c, 'restart')), twoStep('Stop', `Stop ${c.name}?`, () => act(c, 'stop'))]
+              : twoStep('Start', `Start ${c.name}?`, () => act(c, 'start'))));
+        })));
+      det.addEventListener('toggle', () => { if (det.open) open.add(hst.id); else open.delete(hst.id); });
+      return det;
+    }));
+  }
+  load();
+  every(15000, load);
+}
+
+/* Speedtest Tracker: latest result, a small chart of the last tests, run one */
+async function paintSpeed(body) {
+  const runBtn = h('button', { class: 'btn small', type: 'button', text: 'Run a test' });
+  runBtn.addEventListener('click', async () => {
+    busy(runBtn, true, 'Starting…');
+    try { const r = await api('/speed/run', { method: 'POST' }); toast(r.message, 'It takes about a minute; this card updates by itself.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    busy(runBtn, false, 'Run a test');
+    setTimeout(load, 60000);
+  });
+  async function load() {
+    let d;
+    try { d = await api('/speed'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    const l = d.latest;
+    const most = Math.max(1, ...d.recent.map((r) => r.down));
+    clear(body,
+      l ? [h('div', { class: 'stats' }, statBox(l.down, 'Down Mbps', 'var(--cyan)'), statBox(l.up, 'Up Mbps', 'var(--green)'), statBox(l.ping, 'Ping ms')),
+        h('p', { class: 'meta', style: 'margin-top:6px', text: [ago(Date.parse(l.at)), l.isp, l.server].filter(Boolean).join(' · ') })] : h('p', { class: 'meta', text: 'No tests yet.' }),
+      d.lastFailed ? h('p', { class: 'err-line', text: `The last test failed (${ago(Date.parse(d.lastFailed.at))}).` }) : null,
+      d.recent.length > 1 ? h('div', { class: 'week-bars speed-bars', role: 'img', 'aria-label': `Last ${d.recent.length} tests: ${d.recent.map((r) => r.down).join(', ')} Mbps down` },
+        d.recent.map((r) => h('div', { class: 'wb', title: `${new Date(r.at).toLocaleString()} · ${r.down} down / ${r.up} up` }, h('i', { style: `height:${Math.round((r.down / most) * 100)}%` })))) : null,
+      d.avgDown != null ? h('p', { class: 'meta', text: `Average of the last ${d.recent.length}: ${d.avgDown} down · ${d.avgUp} up` }) : null,
+      h('div', { class: 'btns', style: 'margin-top:12px' }, d.running ? h('span', { class: 'meta', text: 'A test is running…' }) : runBtn));
+  }
+  load();
+  every(5 * 60000, load);
+}
+
+/* Paperless-ngx: documents and the inbox */
+async function paintDocuments(body) {
+  async function load() {
+    let d;
+    try { d = await api('/documents'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    const row = (x) => h('div', { class: 'li', style: 'padding:6px 0' }, h('span', { class: 'grow ellipsis' }, h('b', { text: x.title }), x.correspondent ? h('span', { class: 'meta', text: ` · ${x.correspondent}` }) : null), h('span', { class: 'meta', text: x.added ? ago(Date.parse(x.added)) : '' }));
+    clear(body,
+      h('div', { class: 'stats' }, statBox(d.total.toLocaleString(), 'Documents'), statBox(d.inbox, 'In the inbox', d.inbox ? 'var(--amber)' : 'var(--green)'), statBox(d.correspondents, 'Correspondents')),
+      d.inboxList.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Waiting in the inbox' }), h('div', { class: 'divided' }, d.inboxList.map(row))] : null,
+      d.latest.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Latest' }), h('div', { class: 'doc-thumbs' }, d.latest.map((x) => h('figure', { class: 'doc' }, h('img', { src: x.thumb, alt: '', loading: 'lazy' }), h('figcaption', { class: 'ellipsis', text: x.title }))))] : null);
+  }
+  load();
+  every(2 * 60000, load);
+}
+
+/* Bazarr: what's missing subtitles */
+const subCodes = (list) => list.map((l) => `${l.code}${l.forced ? ' forced' : ''}${l.hi ? ' HI' : ''}`).join(', ');
+async function paintSubtitles(body) {
+  const allBtn = h('button', { class: 'btn small', type: 'button', text: 'Search for all missing' });
+  allBtn.addEventListener('click', async () => {
+    busy(allBtn, true, 'Asking Bazarr…');
+    try { const r = await api('/subtitles/search', { method: 'POST' }); toast(r.message, 'New subtitles show up on each title\'s page.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    busy(allBtn, false, 'Search for all missing');
+  });
+  async function load() {
+    let d;
+    try { d = await api('/subtitles/overview'); } catch (err) { d = { error: err.message }; }
+    if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+    clear(body,
+      h('div', { class: 'stats' },
+        statBox(d.movies, plural(d.movies, 'movie').replace(/^\d+ /, ''), d.movies ? 'var(--amber)' : 'var(--green)'),
+        statBox(d.episodes, plural(d.episodes, 'episode').replace(/^\d+ /, ''), d.episodes ? 'var(--amber)' : 'var(--green)'),
+        d.providers ? statBox(d.providers, 'Providers down', 'var(--red)') : null),
+      d.wanted.length ? h('div', { class: 'divided', style: 'margin-top:10px' }, d.wanted.map((w) => maybeLink(w.libraryId ? `#/${w.kind}/${w.libraryId}` : null, { class: 'li', style: 'padding:8px 0' },
+        h('b', { class: 'grow ellipsis', text: w.title }), h('span', { class: 'tag', style: 'color:var(--amber)', text: subCodes(w.missing) })))) : h('p', { class: 'meta', style: 'margin-top:10px', text: 'Nothing is missing subtitles.' }),
+      d.movies || d.episodes ? h('div', { class: 'btns', style: 'margin-top:12px' }, allBtn) : null);
+  }
+  load();
+  every(60000, load);
+}
+
+/** Subtitle chips for a movie page (from Bazarr): what it has, and what's missing. */
+function subtitleChips(kind, id) {
+  const box = h('div', { class: 'chips subs-chips', hidden: true });
+  if (!S.connected.bazarr) return box;
+  api(`/subtitles/${kind}/${id}`).then((d) => {
+    if (!d || !d.connected || d.error || d.unknown) return;
+    if (kind === 'movie') {
+      add(box, d.have.length ? h('span', { class: 'chip ok', title: 'Subtitles (Bazarr)', text: `Subtitles: ${subCodes(d.have)}` }) : null,
+        d.missing.length ? h('span', { class: 'chip maybe', title: 'Bazarr is still looking for these', text: `Missing: ${subCodes(d.missing)}` }) : null);
+    } else if (d.missingEpisodes) {
+      add(box, h('span', { class: 'chip maybe', text: `Subtitles missing on ${plural(d.missingEpisodes, 'episode')}` }));
+    }
+    box.hidden = !box.childElementCount;
+  }).catch(() => {});
+  return box;
+}
+
+/* Now playing, laid out like twaynick-dashboard: the server's logo, the title with the episode,
+   who and where, quality and how it plays (green for direct play, amber for transcoding), and times under the bar.
+   Servers report positions every few seconds, so a playing stream's clock is carried forward in between. */
+const SERVER_NAME = { plex: 'Plex', jellyfin: 'Jellyfin', emby: 'Emby', navidrome: 'Navidrome', signalbox: 'SignalBox' };
+const BAR_COLOR = { plex: 'var(--amber)', jellyfin: 'var(--cyan)', emby: 'var(--green)', navidrome: 'var(--violet)', signalbox: 'var(--cyan)' };
+const streamClock = new Map();
+function shownPosition(s) {
+  const now = Date.now();
+  const prev = streamClock.get(String(s.id));
+  let pos = s.positionMs;
+  if (prev && s.state !== 'paused' && prev.state !== 'paused') {
+    const est = prev.pos + (now - prev.at);
+    if (pos < est && est - pos < 15000) pos = s.durationMs ? Math.min(est, s.durationMs) : est;
+  }
+  streamClock.set(String(s.id), { pos, at: now, state: s.state });
+  return pos;
+}
+const msClock = (ms) => clock(Math.max(0, Math.round((ms || 0) / 1000)));
+
+function streamRow(s) {
+  const pos = shownPosition(s);
+  const pct = s.durationMs ? Math.min(100, (pos / s.durationMs) * 100) : 0;
+  const how = s.method === 'Transcoding' || /^Converting/.test(s.method || '') ? 'warn' : s.method === 'Direct Play' ? 'ok' : '';
+  const srv = s.server === 'signalbox' ? h('img', { class: 'np-srv', src: 'logo.svg', alt: 'SignalBox', title: 'SignalBox' }) : svcLogo(s.server, SERVER_NAME[s.server] || s.server, 18, true);
+  srv.classList.add('np-srv');
+  return maybeLink(s.link, { class: `np-row${s.kind === 'music' ? ' music' : ''}`, 'data-sid': String(s.id) }, poster(s.poster, s.title, s.kind === 'music' ? 'book' : ''),
+    h('div', { class: 'grow' },
+      h('div', { class: 'np-line' }, srv, h('b', { class: 'ellipsis', text: s.title }), s.detail ? h('span', { class: 'np-detail ellipsis', text: s.detail }) : null),
+      h('div', { class: 'np-meta' },
+        [s.user, s.device].filter(Boolean).join(' · '),
+        s.quality || s.method ? [s.user || s.device ? ' · ' : '', h('span', { class: how, text: [s.quality, s.method].filter(Boolean).join(' · ') })] : null,
+        s.state === 'paused' ? h('span', { class: 'np-paused', text: ' · Paused' }) : null),
+      bar(pct, s.state === 'paused' ? 'var(--muted)' : BAR_COLOR[s.server] || 'var(--cyan)'),
+      h('div', { class: 'np-times' }, h('span', { class: 'np-pos', text: msClock(pos) }), h('span', { text: msClock(s.durationMs) }))));
+}
+
+/** Between polls: move the bars and times of playing streams, without redrawing. */
+function tickStreams(body) {
+  for (const row of body.querySelectorAll('.np-row')) {
+    const c = streamClock.get(row.dataset.sid);
+    if (!c || c.state === 'paused' || !row._dur) continue;
+    const pos = Math.min(row._dur, c.pos + (Date.now() - c.at));
+    const fill = row.querySelector('.trk > i');
+    if (fill) fill.style.width = `${Math.min(100, (pos / row._dur) * 100)}%`;
+    row.querySelector('.np-pos').textContent = msClock(pos);
+  }
+}
+
 function paintPlaying(body, p, t) {
   if (p.error) return clear(body, h('p', { class: 'err-line', text: p.error }));
   const ss = p.sessions || [];
   const sum = document.getElementById('playing-sum');
   const tc = ss.filter((s) => s.method === 'Transcoding').length;
-  if (sum) sum.textContent = ss.length ? `${ss.length} stream${ss.length === 1 ? '' : 's'}${tc ? ` · ${tc} transcode` : ''}` : '';
+  if (sum) sum.textContent = p.totalKbps ? `${(p.totalKbps / 1000).toFixed(1)} Mbps total` : ss.length ? `${ss.length} stream${ss.length === 1 ? '' : 's'}${tc ? ` · ${tc} transcode` : ''}` : '';
   if (t) {
     t.big.textContent = ss.length;
     const n = (srv) => ss.filter((s) => s.server === srv).length;
-    t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') : 'nobody watching';
+    t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin'], [n('emby'), 'Emby'], [n('navidrome'), 'Navidrome']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') + (tc ? ` · ${tc} transcode` : '') : 'nobody watching';
   }
   if (!ss.length) {
     if (body.dataset.idle === '1') return; // already showing the strip; it doesn't need redrawing every few seconds
     body.dataset.idle = '1';
+    body.dataset.sig = '';
     const strip = h('div', { class: 'recent-grid' });
-    clear(body, h('div', { class: 'empty', style: 'padding-bottom:14px' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex and Jellyfin show up here.'),
+    clear(body, h('div', { class: 'empty', style: 'padding-bottom:14px' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex, Jellyfin, Emby and Navidrome show up here.'),
       h('div', { class: 'idle-strip', hidden: true }, h('p', { class: 'lbl', text: 'Recently added · tap to check' }), strip));
     recentlyAdded().then((items) => {
       if (!items.length || !strip.isConnected) return;
@@ -611,11 +1256,23 @@ function paintPlaying(body, p, t) {
     return;
   }
   body.dataset.idle = '';
-  clear(body, ss.map((s) => maybeLink(s.link, { class: 'li' }, poster(s.poster, s.title),
-    h('div', { class: 'grow' },
-      h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: s.title }), h('span', { class: 'tag', style: `color:${s.server === 'plex' ? 'var(--amber)' : s.server === 'signalbox' ? 'var(--cyan)' : 'var(--violet)'}`, text: s.server === 'plex' ? 'Plex' : s.server === 'signalbox' ? 'SignalBox' : 'Jellyfin' })),
-      h('div', { class: 'meta', text: [s.detail, s.user, s.device, [s.quality, s.method].filter(Boolean).join(' ')].filter(Boolean).join(' · ') }),
-      h('div', { style: 'margin-top:8px' }, bar(s.durationMs ? (s.positionMs / s.durationMs) * 100 : 0, s.state === 'paused' ? 'var(--muted)' : 'var(--cyan)'))))));
+  // Same streams as last time? Only move the bars and times (no redraw, no flicker)
+  const sig = ss.map((s) => [s.id, s.state, s.method, s.quality, s.title, s.detail, s.user, s.device].join('|')).join('/');
+  if (sig === body.dataset.sig && body.querySelector('.np-row')) {
+    for (const s of ss) {
+      const row = body.querySelector(`.np-row[data-sid="${CSS.escape(String(s.id))}"]`);
+      if (!row) continue;
+      const pos = shownPosition(s);
+      row._dur = s.durationMs;
+      const fill = row.querySelector('.trk > i');
+      if (fill) fill.style.width = `${s.durationMs ? Math.min(100, (pos / s.durationMs) * 100) : 0}%`;
+      row.querySelector('.np-pos').textContent = msClock(pos);
+    }
+    return;
+  }
+  body.dataset.sig = sig;
+  clear(body, ss.map((s) => { const r = streamRow(s); r._dur = s.durationMs; return r; }));
+  if (!body._ticking) { body._ticking = true; every(1000, () => tickStreams(body)); }
 }
 
 function paintDownloadsMini(body, d, t, pauseBtn) {
@@ -642,7 +1299,7 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
   const ppBox = pp.length ? h('div', { class: 'pp-box' }, h('p', { class: 'lbl', text: 'Unpacking & moving' }), h('div', { class: 'divided' }, pp)) : null;
   if (!d.items.length) return clear(body, errs, head, pp.length ? null : h('div', { class: 'empty', style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'), ppBox);
   clear(body, errs, head, h('div', { class: 'divided' }, d.items.slice(0, 3).map((it) => h('a', { class: 'linky', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
-    h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${it.client === 'sabnzbd' ? 'var(--amber)' : 'var(--green)'}`, text: it.client === 'sabnzbd' ? 'NZB' : 'TOR' }),
+    h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${USENET.has(it.client) ? 'var(--amber)' : 'var(--green)'}`, text: USENET.has(it.client) ? 'NZB' : 'TOR' }),
       h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
       h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),
     h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)'))))), ppBox);
@@ -757,8 +1414,16 @@ function libraryCard() {
     input.placeholder = k === 'have' ? 'Search your library' : 'Find a movie or show to add';
   }, 'Library or add new');
   const types = [['all', 'All'], c.radarr ? ['movie', 'Movies'] : null, c.sonarr ? ['show', 'Shows'] : null].filter(Boolean);
-  const typeSeg = types.length > 2 ? seg(types, () => type, (k) => { type = k; }, 'Movies, shows or both') : null;
-  const logos = h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''} big`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id], 22)));
+  // The logo follows All / Movies / Shows: Radarr for movies, Sonarr for shows, both for all
+  const logos = h('span', { 'aria-hidden': 'true' });
+  const paintLogos = () => {
+    const shown = type === 'movie' ? ['radarr'] : type === 'show' ? ['sonarr'] : ids;
+    logos.className = `seg-logos${shown.length > 1 ? ' pair' : ''} big`;
+    logos.dataset.shows = shown.join(' ');
+    clear(logos, shown.map((id) => svcLogo(id, SVC_NAME[id], 22)));
+  };
+  paintLogos();
+  const typeSeg = types.length > 2 ? seg(types, () => type, (k) => { type = k; paintLogos(); }, 'Movies, shows or both') : null;
   const sec = h('section', { class: 'card s12 libcard' },
     h('div', { class: 'card-head' }, h('h2', { class: 'with-logos' }, logos, 'Library'), modeSeg),
     h('form', { class: 'toolbar', role: 'search', style: 'margin-bottom:0', onsubmit: (e) => { e.preventDefault(); find(); } }, input, typeSeg),
@@ -833,11 +1498,20 @@ function watchReady(items) {
 
 /* ================= My list ================= */
 
-function listItem(it, { onRemove, showWho } = {}) {
+/* Where a list item comes from, when it isn't only SignalBox: small logo chips */
+const SOURCE_NAME = { plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist', seerr: 'Seerr', pulsarr: 'Pulsarr', signalbox: 'SignalBox' };
+function sourceChips(it) {
+  const list = (it.sources || (it.source ? [it.source] : [])).filter((x) => x !== 'signalbox');
+  if (!list.length) return null;
+  return h('span', { class: 'src-chips' }, list.map((x) => h('span', { class: 'src-chip', title: `From ${SOURCE_NAME[x] || x}` }, svcLogo(x, SOURCE_NAME[x] || x, 14), h('span', { text: x === 'plex' ? 'Plex' : x === 'jellyfin' ? 'Jellyfin' : SOURCE_NAME[x] || x }))));
+}
+
+function listItem(it, { onRemove, showWho, onGet } = {}) {
   const p = it.progress;
   const color = STATE_COLOR[p.state] || 'var(--cyan)';
   const acts = h('div', { class: 'acts' });
-  if (onRemove) {
+  // Only SignalBox's own requests can be removed here; synced ones are removed in their own app
+  if (onRemove && typeof it.id === 'number') {
     const rm = h('button', { class: 'btn small ghost', type: 'button', text: 'Remove' });
     rm.addEventListener('click', async () => {
       busy(rm, true, 'Removing…');
@@ -845,7 +1519,22 @@ function listItem(it, { onRemove, showWho } = {}) {
     });
     acts.append(rm);
   }
+  // On a watchlist but not in Radarr/Sonarr yet: request it from here
+  if (onGet && it.synced && !it.libraryId && it.extId && p.state === 'paused') {
+    const get = h('button', { class: 'btn small primary', type: 'button', text: 'Get it' });
+    get.addEventListener('click', async () => {
+      busy(get, true, 'Adding…');
+      try {
+        const out = await api('/list', { method: 'POST', body: { type: it.type, extId: it.extId } });
+        toast(`Added ${it.title}`, out.request.status === 'pending' ? 'Waiting for the admin\'s OK. You\'ll see it start here.' : 'It\'s on its way. Watch the progress below.');
+        onGet();
+      } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(get, false, 'Get it'); }
+    });
+    acts.append(get);
+  }
   const href = it.libraryId ? listHref(it) : null;
+  const chips = sourceChips(it);
+  const kind = it.type === 'movie' ? 'Movie' : `Show${it.seasons ? ` · season ${it.seasons.join(', ')}` : ''}`;
   return h('article', { class: `mi ${p.state}` }, href ? h('a', { class: 'linky', href, 'aria-hidden': 'true', tabindex: '-1' }, poster(it.poster, it.title)) : poster(it.poster, it.title),
     h('div', { class: 'grow' },
       h('div', { class: 'top-line' },
@@ -853,7 +1542,8 @@ function listItem(it, { onRemove, showWho } = {}) {
         h('span', { class: 'state', style: `color:${color}`, text: p.label })),
       bar(p.pct, color, true),
       h('p', { class: 'why', text: p.why }),
-      showWho && it.who ? h('div', { class: 'row', style: 'margin-top:8px;font-size:13px' }, avatar(it.who.name, it.who.color, 22), h('span', { class: 'muted', text: `${it.who.name} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ago(it.createdAt)}` })) : null,
+      showWho && it.who ? h('div', { class: 'row wrap', style: 'margin-top:8px;font-size:13px' }, avatar(it.who.name, it.who.color, 22), h('span', { class: 'muted', text: `${it.who.name} · ${kind}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), chips)
+        : chips ? h('div', { class: 'row wrap', style: 'margin-top:8px' }, chips) : null,
       acts.childElementCount ? acts : null));
 }
 
@@ -879,7 +1569,9 @@ function renderList() {
     h('form', { class: 'searchbar', role: 'search', onsubmit: (e) => { e.preventDefault(); find(); } }, input, segBtns.length > 2 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Type' }, segBtns) : null, h('button', { class: 'btn primary', type: 'submit', text: 'Search' })),
     results);
   const listBox = h('div', { class: 'mylist' });
-  add(main, searchCard, listBox);
+  const syncNote = h('p', { class: 'muted sync-note', hidden: true });
+  const syncErrs = h('div');
+  add(main, searchCard, syncNote, syncErrs, listBox);
 
   let mineIds = new Set();
   let seq = 0;
@@ -944,12 +1636,18 @@ function renderList() {
     let d;
     try { d = await api('/list'); } catch (err) { clear(listBox, h('p', { class: 'err-line', text: err.message })); return; }
     watchReady(d.items);
-    mineIds = new Set(d.items.map((x) => `${x.type}:${x.extId}`));
+    // A watchlist title that isn't in Radarr/Sonarr yet can still be added from search
+    mineIds = new Set(d.items.filter((x) => !x.synced || x.libraryId).map((x) => `${x.type}:${x.extId}`));
+    const linked = d.linked || {};
+    const from = [linked.plex ? `Plex watchlist (${linked.plex})` : '', linked.jellyfin ? `Jellyfin watchlist (${linked.jellyfin})` : ''].filter(Boolean);
+    syncNote.hidden = !from.length;
+    syncNote.textContent = from.length ? `Also showing your ${from.join(' and ')}. Remove those in their own app.` : '';
+    clear(syncErrs, (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-bottom:12px', text: e })));
     if (!d.items.length) {
       clear(listBox, h('div', { class: 'card empty' }, h('b', { text: 'Your list is empty' }), 'Search above for a movie or show. You\'ll see its progress here, and why if it\'s not moving yet.'));
       return;
     }
-    clear(listBox, d.items.map((it) => listItem(it, { onRemove: loadList })));
+    clear(listBox, d.items.map((it) => listItem(it, { onRemove: loadList, onGet: loadList })));
   }
   every(4000, loadList);
   if (matchMedia('(min-width: 641px)').matches) input.focus();
@@ -961,22 +1659,25 @@ function pendingRow(it, after) {
   const out = h('div');
   const approve = h('button', { class: 'btn small good', type: 'button', text: 'Approve' });
   const deny = h('button', { class: 'btn small warn', type: 'button', text: 'Deny' });
-  const note = h('input', { class: 'input', placeholder: 'Reason (optional, they\'ll see it)', 'aria-label': 'Reason for denying', maxlength: 200, style: 'min-height:34px' });
+  const note = h('input', { class: 'input', placeholder: it.source === 'seerr' ? 'Reason (Seerr doesn\'t keep one)' : 'Reason (optional, they\'ll see it)', 'aria-label': 'Reason for denying', maxlength: 200, style: 'min-height:34px' });
   const confirmDeny = h('button', { class: 'btn small warn', type: 'button', text: 'Deny it' });
   const denyRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, note, confirmDeny);
+  // SignalBox's own requests, or ones waiting in Seerr / Pulsarr (decided there through SignalBox)
+  const path = it.synced ? `/requests/ext/${it.source}/${it.decideId}` : `/requests/${it.id}`;
+  const sentTo = it.synced ? `${it.sourceName} sends it to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}` : `Sent to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}`;
   approve.addEventListener('click', async () => {
     busy(approve, true, 'Approving…');
-    try { await api(`/requests/${it.id}/approve`, { method: 'POST' }); toast(`Approved ${it.title}`, 'Sent to ' + (it.type === 'movie' ? 'Radarr' : 'Sonarr')); after(); } catch (err) { msg(out, err.message); busy(approve, false); }
+    try { await api(`${path}/approve`, { method: 'POST' }); toast(`Approved ${it.title}`, sentTo); after(); } catch (err) { msg(out, err.message); busy(approve, false); }
   });
   deny.addEventListener('click', () => { denyRow.hidden = !denyRow.hidden; if (!denyRow.hidden) note.focus(); });
   confirmDeny.addEventListener('click', async () => {
     busy(confirmDeny, true, 'Denying…');
-    try { await api(`/requests/${it.id}/deny`, { method: 'POST', body: { note: note.value } }); after(); } catch (err) { msg(out, err.message); busy(confirmDeny, false); }
+    try { await api(`${path}/deny`, { method: 'POST', body: { note: note.value } }); after(); } catch (err) { msg(out, err.message); busy(confirmDeny, false); }
   });
   return h('div', { class: 'li', style: 'align-items:flex-start' }, poster(it.poster, it.title),
     h('div', { class: 'grow' },
       h('b', { style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
-      h('div', { class: 'row', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ago(it.createdAt)}` })),
+      h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
       it.error ? h('p', { class: 'err-line', style: 'margin-bottom:8px', text: `Last try: ${it.error}` }) : null,
       h('div', { class: 'btns' }, approve, deny), denyRow, out));
 }
@@ -985,18 +1686,20 @@ function renderRequests() {
   document.title = 'Requests · SignalBox';
   const pendingBox = h('div', { class: 'divided' });
   const allBox = h('div', { class: 'mylist' });
+  const errBox = h('div');
   const main = shell('/requests',
     h('div', { class: 'title-row' }, h('h1', { text: 'Requests' }), h('a', { class: 'btn', href: '#/settings/requests', text: 'Approval rules' })),
     h('section', { class: 'card', style: 'margin-bottom:24px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Waiting for your OK' })), pendingBox),
-    h('h2', { style: 'margin:0 0 14px', text: 'Everyone\'s lists' }), allBox);
+    h('h2', { style: 'margin:0 0 14px', text: 'Everyone\'s lists' }), errBox, allBox);
   void main;
   async function load() {
     let d;
     try { d = await api('/requests'); } catch (err) { clear(allBox, h('p', { class: 'err-line', text: err.message })); return; }
+    clear(errBox, (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-bottom:12px', text: e })));
     const pending = d.items.filter((x) => x.status === 'pending');
     clear(pendingBox, pending.length ? pending.map((it) => pendingRow(it, load)) : h('div', { class: 'empty' }, h('b', { text: 'All caught up' }), 'When someone adds something that needs your OK, it shows up here.'));
     const rest = d.items.filter((x) => x.status !== 'pending');
-    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), 'Lists from everyone show up here with live progress.'));
+    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), (S.connected.seerr || S.connected.pulsarr) ? 'Lists from everyone, Seerr and Pulsarr show up here with live progress.' : 'Lists from everyone show up here with live progress.'));
   }
   every(5000, load);
 }
@@ -1041,7 +1744,7 @@ function renderDownloads() {
     if (!d.items.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), pp.length ? 'Nothing downloading. Finished ones are being unpacked below.' : 'Nothing downloading right now.'));
     clear(list, d.items.map((it) => h('div', { style: 'padding:14px 0' },
       h('div', { class: 'row dl-top' },
-        svcLogo(it.client, it.client === 'sabnzbd' ? 'SABnzbd' : 'qBittorrent', 22, true),
+        svcLogo(it.client, SVC_NAME[it.client] || it.client, 22, true),
         h('span', { class: 'grow ellipsis dl-name', style: 'color:var(--bright)', title: it.name, text: it.name }),
         h('span', { class: 'mono dl-meta', style: 'color:var(--muted);font-size:13px;white-space:nowrap', text: `${Math.round(it.percent)}% · ${fmtBytes(it.leftBytes)} left${it.secondsLeft != null && it.state === 'downloading' ? ` · ${fmtLeft(it.secondsLeft)}` : ''}` })),
       h('div', { class: 'row', style: 'margin-top:8px' }, h('div', { class: 'grow' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')),
@@ -1051,8 +1754,8 @@ function renderDownloads() {
 
 /* ================= Settings ================= */
 
-const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)' };
-const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books' };
+const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)', Requests: 'var(--pink)', Music: 'var(--red)', Photos: 'var(--pink)', Network: 'var(--green)', Monitoring: 'var(--green)', Servers: 'var(--violet)', Home: 'var(--cyan)', Everyday: 'var(--amber)' };
+const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' };
 
 /** A service's logo (downloaded by the server), or its first two letters if there isn't one. */
 function svcLogo(id, name, size = 40, labelled = false) {
@@ -1118,7 +1821,14 @@ function serviceCard(s, open) {
   const fields = [h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Address' }), url, h('p', { class: 'hint', text: `Usually port ${s.port}. Use the address SignalBox can reach, like the LAN IP.` })),
     h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Remote address (optional)' }), remote, h('p', { class: 'hint', text: 'Where you open it away from home, like through a reverse proxy. Only used for "Open" links; SignalBox itself always uses the address above.' }))];
   let user, secret;
-  if (s.auth === 'login') {
+  if (s.auth === 'none') {
+    user = { value: '' };
+    secret = { value: '' };
+  } else if (s.auth === 'login' && s.noUser) {
+    user = { value: '' };
+    secret = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: s.hasSecret ? '•••••••• saved' : '', 'aria-label': `${s.name} password` });
+    fields.push(h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), secret));
+  } else if (s.auth === 'login') {
     user = h('input', { class: 'input', value: s.username || '', autocomplete: 'off', 'aria-label': `${s.name} username` });
     secret = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: s.hasSecret ? '•••••••• saved' : '', 'aria-label': `${s.name} password` });
     fields.push(h('div', { class: 'form-grid' }, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), secret)));
@@ -1126,14 +1836,24 @@ function serviceCard(s, open) {
     secret = h('input', { class: 'input', type: 'password', autocomplete: 'off', placeholder: s.hasSecret ? '•••••••• saved (leave blank to keep)' : '', 'aria-label': `${s.name} ${s.keyLabel}`, spellcheck: false });
     fields.push(h('label', { class: 'f' }, h('span', { class: 'lbl', text: s.keyLabel }), secret));
   }
-  fields.push(h('p', { class: 'hint', text: `Where to find it: ${s.where}` }));
-  const form = () => (s.auth === 'login' ? { url: url.value, username: user.value, password: secret.value, publicUrl: remote.value } : { url: url.value, key: secret.value, publicUrl: remote.value });
+  fields.push(h('p', { class: 'hint', text: s.auth === 'none' ? s.where : `Where to find it: ${s.where}` }));
+  // Proxmox: an optional user and password for terminals, for Proxmox versions that refuse API tokens there
+  let cUser = null;
+  let cPass = null;
+  if (s.consoleLogin) {
+    cUser = h('input', { class: 'input', value: s.consoleUser || '', placeholder: 'root@pam', autocomplete: 'off', spellcheck: false, 'aria-label': `${s.name} console user` });
+    cPass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: s.hasConsolePassword ? '•••••••• saved (leave blank to keep)' : '', 'aria-label': `${s.name} console password` });
+    fields.push(h('div', { class: 'form-grid' }, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Console sign-in (optional)' }), cUser), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Console password' }), cPass)),
+      h('p', { class: 'hint', text: 'Only for the Shell and Terminal buttons. Leave it empty to use the API token; add a Proxmox user (with its realm, like root@pam) if your Proxmox says it doesn\'t let tokens open terminals. Users with two-factor sign-in won\'t work. Clear the user to remove it.' }));
+  }
+  const extra = () => (cUser ? { consoleUser: cUser.value, consolePassword: cPass.value } : {});
+  const form = () => ({ ...(s.auth === 'login' ? { url: url.value, username: user.value, password: secret.value, publicUrl: remote.value } : { url: url.value, key: secret.value, publicUrl: remote.value }), ...extra() });
   const testBtn = h('button', { class: 'btn', type: 'button', text: 'Test' });
   const saveBtn = h('button', { class: 'btn primary', type: 'submit', text: s.connected ? 'Save changes' : 'Test and save' });
   const removeBtn = h('button', { class: 'btn warn ghost', type: 'button', text: 'Disconnect', hidden: !s.connected });
   testBtn.addEventListener('click', async () => {
     busy(testBtn, true, 'Testing…');
-    try { const r = await api(`/settings/services/${s.id}/test`, { method: 'POST', body: form() }); msg(out, `It answered in ${r.ms} ms${r.version ? ` · ${s.name} ${r.version}` : ''}${r.as ? ` · signed in as ${r.as}` : ''}.`, 'ok'); } catch (err) { msg(out, err.message); }
+    try { const r = await api(`/settings/services/${s.id}/test`, { method: 'POST', body: form() }); msg(out, `It answered in ${r.ms} ms${r.version ? ` · ${s.name} ${r.version}` : ''}${r.as ? ` · signed in as ${r.as}` : ''}.${r.note ? ` ${r.note}.` : ''}`, 'ok'); } catch (err) { msg(out, err.message); }
     busy(testBtn, false);
   });
   const f = h('form', { class: 'body', novalidate: true }, fields, openLinks, out, h('div', { class: 'btns' }, saveBtn, testBtn, removeBtn));
@@ -1147,9 +1867,10 @@ function serviceCard(s, open) {
       paintLinks();
       secret.value = '';
       secret.placeholder = '•••••••• saved (leave blank to keep)';
+      if (cPass) { s.hasConsolePassword = !!cUser.value.trim(); cPass.value = ''; cPass.placeholder = s.hasConsolePassword ? '•••••••• saved (leave blank to keep)' : ''; }
       paint();
       removeBtn.hidden = false;
-      msg(out, `Connected${r.version ? ` to ${s.name} ${r.version}` : ''}.`, 'ok');
+      msg(out, `Connected${r.version ? ` to ${s.name} ${r.version}` : ''}.${r.note ? ` ${r.note}.` : ''}`, 'ok');
       const me = await api('/me'); S.connected = me.connected;
       busy(saveBtn, false, 'Save changes');
     } catch (err) { msg(out, err.message); busy(saveBtn, false); }
@@ -1215,12 +1936,42 @@ async function settingsPeople(body) {
   async function load() {
     let d;
     try { d = await api('/people'); } catch (err) { return clear(listBox, h('p', { class: 'err-line', text: err.message })); }
-    clear(listBox, d.people.map((p) => personRow(p, load)));
+    const links = await api('/people/links').catch(() => null);
+    clear(listBox, d.people.map((p) => personRow(p, load, links)));
   }
   load();
 }
 
-function personRow(p, reload) {
+/** Which Plex and Jellyfin watchlist shows on this person's My list. */
+function watchlistPickers(p, links, out) {
+  if (!links) return null;
+  const now = links.people.find((x) => x.id === p.id) || { links: { plex: 'auto', jellyfin: 'auto' } };
+  const save = async (what, value) => {
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { links: { [what]: value } } }); toast(`Saved ${p.displayName}'s ${what === 'plex' ? 'Plex' : 'Jellyfin'} watchlist`); } catch (err) { msg(out, err.message); }
+  };
+  const parts = [];
+  if (links.plex.pulsarr || links.plex.owner) {
+    const auto = `Match by name${now.plexNow ? ` (${now.plexNow})` : ' (no match)'}`;
+    const sel = h('select', { class: 'input', 'aria-label': `${p.displayName}'s Plex watchlist` },
+      h('option', { value: 'auto', text: auto, selected: now.links.plex === 'auto' }),
+      h('option', { value: 'off', text: 'Off', selected: now.links.plex === 'off' }),
+      links.plex.owner ? h('option', { value: 'owner', text: 'Plex account of the saved token', selected: now.links.plex === 'owner' }) : null,
+      links.plex.users.map((u) => h('option', { value: `p:${u.id}`, text: `${u.name} (Pulsarr)`, selected: now.links.plex === `p:${u.id}` })));
+    sel.addEventListener('change', () => save('plex', sel.value));
+    parts.push(h('label', { class: 'row', style: 'gap:8px' }, svcLogo('plex', 'Plex', 18), h('span', { class: 'muted', text: 'Plex watchlist' }), sel));
+  }
+  if (links.jellyfin.plugin) {
+    const sel = h('select', { class: 'input', 'aria-label': `${p.displayName}'s Jellyfin watchlist` },
+      h('option', { value: 'auto', text: `Match by name${now.jellyfinNow ? ` (${now.jellyfinNow})` : ' (no match)'}`, selected: now.links.jellyfin === 'auto' }),
+      h('option', { value: 'off', text: 'Off', selected: now.links.jellyfin === 'off' }),
+      links.jellyfin.users.map((u) => h('option', { value: u.id, text: u.name, selected: now.links.jellyfin === u.id })));
+    sel.addEventListener('change', () => save('jellyfin', sel.value));
+    parts.push(h('label', { class: 'row', style: 'gap:8px' }, svcLogo('jellyfin', 'Jellyfin', 18), h('span', { class: 'muted', text: 'Jellyfin watchlist' }), sel));
+  }
+  return parts.length ? h('div', { class: 'links-row' }, parts) : null;
+}
+
+function personRow(p, reload, links) {
   const self = p.id === S.me.id;
   const out = h('div');
   const auto = h('input', { type: 'checkbox', checked: p.autoApprove || p.role === 'admin', disabled: p.role === 'admin', 'aria-label': `Approve ${p.displayName}'s requests automatically` });
@@ -1250,6 +2001,7 @@ function personRow(p, reload) {
     h('div', { class: 'grow' },
       h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null),
       h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
+      watchlistPickers(p, links, out),
       h('div', { class: 'btns', style: 'margin-top:10px' }, role, pwBtn, rm), pwRow, out));
 }
 
@@ -1422,7 +2174,8 @@ function renderLibrary(q) {
     if (my !== seq) return;
     if (reset) clear(grid);
     const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
-    if (status === 'ondisk') document.getElementById('lib-count').textContent = tab === 'all' ? `${n(d.movies, 'movie')} · ${n(d.shows, 'show')}` : n(d.total, tab === 'movies' ? 'movie' : 'show');
+    const countEl = document.getElementById('lib-count'); // gone if they already left the page
+    if (status === 'ondisk' && countEl) countEl.textContent = tab === 'all' ? `${n(d.movies, 'movie')} · ${n(d.shows, 'show')}` : n(d.total, tab === 'movies' ? 'movie' : 'show');
     if (d.counts) statusBtns.forEach((b) => { b.querySelector('.n').textContent = d.counts[b.dataset.status]; b.hidden = b.dataset.status === 'partial' && tab === 'movies'; });
     const empty = { ondisk: `No ${tab === 'all' ? 'movies or shows' : tab} with files yet.`, partial: 'No shows are missing episodes. Everything that has started is complete.', missing: 'Nothing is missing. Everything Radarr and Sonarr track has files.' };
     if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : empty[status] }));
@@ -1595,6 +2348,7 @@ async function renderMovie(id) {
       h('h1', { text: m.title }),
       facts([m.year, m.runtime ? hoursMin(m.runtime * 60) : null, m.rating, m.genres.join(', ')]),
       chips.el,
+      subtitleChips('movie', m.id),
       m.overview ? h('p', { class: 'dsum', text: m.overview }) : null,
       !m.file ? h('p', { class: 'muted', text: 'There\'s no file for this yet. Once it downloads, it plays here.' }) : null,
       h('div', { class: 'dbtns' },
@@ -1605,6 +2359,7 @@ async function renderMovie(id) {
           { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', runtime: m.runtime }) },
           { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
           { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
+          S.connected.bazarr && m.file ? { label: 'Find subtitles', post: `/subtitles/movie/${m.id}/search`, sub: 'Reload the page to see what it found.' } : null,
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', options: [
             m.file ? { what: 'file', head: 'Delete the file, keep the movie', text: 'Frees the space. It stays in Radarr, so Find releases can grab a smaller copy later.', size: m.file.size, unmonitor: true } : null,
             { what: 'all', head: 'Remove the movie and its file', text: 'Gone from Radarr and the library. You can add it again any time.', size: m.file ? m.file.size : 0 },
@@ -1652,6 +2407,7 @@ async function renderShow(id) {
     h('section', { class: 'dhero', 'aria-label': s.title },
       h('h1', { text: s.title }),
       facts([s.year, s.network, s.rating, seasons.length ? plural(seasons.length, 'season') : null, s.genres.join(', ')]),
+      subtitleChips('show', s.id),
       s.overview ? h('p', { class: 'dsum', text: s.overview }) : null,
       !start ? h('p', { class: 'muted', text: 'No episodes have downloaded yet. They show up here as soon as they do.' }) : null,
       h('div', { class: 'dbtns' },
@@ -1660,6 +2416,7 @@ async function renderShow(id) {
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
+          S.connected.bazarr && start ? { label: 'Find subtitles', post: `/subtitles/show/${s.id}/search`, sub: 'Bazarr looks for every missing episode subtitle.' } : null,
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: s.title, app: 'Sonarr', options: [
             ...seasons.map((x) => ({ what: 'season', season: x.number, head: `Delete season ${x.number}`, text: `${plural(x.episodes, 'episode')}. The show stays in Sonarr.`, size: seasonSize(s, x.number), unmonitor: true })),
@@ -1691,7 +2448,7 @@ function episodeRow(e, isNext) {
   if (p && p.done) still.append(h('span', { class: 'seen', text: '✓' }));
   const air = e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
   const label = `Play episode ${e.number}, ${e.title}${p && p.done ? ', watched' : ''}`;
-  return h(blocked ? 'div' : 'a', { class: `erow${p && p.done ? ' done' : ''}${blocked ? ' off' : ''}`, href: blocked ? null : `#/watch/episode/${e.id}`, 'aria-label': blocked ? null : label },
+  return h(blocked ? 'div' : 'a', { class: `erow${p && p.done ? ' done' : ''}${blocked ? ' off' : ''}`, 'data-ep': e.number, href: blocked ? null : `#/watch/episode/${e.id}`, 'aria-label': blocked ? null : label },
     still,
     h('div', { class: 'etext' },
       h('div', { class: 'enum' }, h('span', { text: `Episode ${e.number}` }), isNext ? h('span', { class: 'chip up', text: started ? 'Resume' : 'Up next' }) : null, p && p.done ? h('span', { class: 'chip ok', text: 'Watched' }) : null),
@@ -1751,6 +2508,16 @@ async function renderSeason(id, n) {
       onclick: () => { S.seasonHop = { id: String(s.id), show: s, at: Date.now(), y: window.scrollY, left: main.querySelector('.seasonpick').scrollLeft }; },
     }))) : null,
     h('section', { class: 'elist', 'aria-label': 'Episodes' }, eps.map((e) => episodeRow(e, e.id === s.next))));
+  // Bazarr: mark episodes that are still missing subtitles
+  if (S.connected.bazarr) {
+    api(`/subtitles/show/${s.id}`).then((d) => {
+      if (!d || !d.episodes) return;
+      for (const e of d.episodes.filter((x) => x.season === num && x.missing.length)) {
+        const row = main.querySelector(`.erow[data-ep="${e.number}"] .enum`);
+        if (row) row.append(h('span', { class: 'chip maybe', title: 'Missing subtitles (Bazarr)', text: `No ${subCodes(e.missing)} subs` }));
+      }
+    }).catch(() => {});
+  }
   // Keep the chosen season in view in the picker (it scrolls sideways on phones), and the page where it was
   const pick = main.querySelector('.seasonpick');
   const cur = pick && pick.querySelector('[aria-current=page]');
@@ -2348,7 +3115,8 @@ function renderBooks(q) {
     try { d = await api(`/books/list?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '48' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
     if (reset) clear(grid);
-    document.getElementById('book-count').textContent = d.total ? `${d.total} book${d.total === 1 ? '' : 's'}` : '';
+    const bc = document.getElementById('book-count');
+    if (bc) bc.textContent = d.total ? `${d.total} book${d.total === 1 ? '' : 's'}` : '';
     if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: d.note || (filter.value ? 'Nothing matches that.' : 'No books yet.') }));
     add(grid, d.items.map((b) => pcard(`#/book/${b.id}`, b.cover, b.title, b.author, { book: true, pct: b.progress ? b.progress.pct : 0, done: b.progress && b.progress.done })));
     offset = d.offset + d.items.length;

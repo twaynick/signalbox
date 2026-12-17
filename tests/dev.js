@@ -5,7 +5,7 @@
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startMocks, KEYS, QB } from './mock.js';
+import { startMocks, KEYS, QB, LOGINS } from './mock.js';
 import { makeMediaRoot, hasFfmpeg } from './media.js';
 
 const blank = process.argv.includes('--blank');
@@ -15,6 +15,7 @@ const port = Number(process.env.PORT) || 0;
 const media = hasFfmpeg() ? makeMediaRoot() : null;
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
+process.env.SB_PLEX_DISCOVER ||= mocks.urls.plexDiscover;
 const store = await import('../src/store.js');
 const auth = await import('../src/auth.js');
 const { createServer } = await import('../src/server.js');
@@ -45,6 +46,15 @@ if (!blank) {
     sabnzbd: { url: mocks.urls.sabnzbd, key: KEYS.sabnzbd }, qbittorrent: { url: mocks.urls.qbittorrent, username: QB.username, password: QB.password },
     jellyfin: { url: mocks.urls.jellyfin, key: KEYS.jellyfin }, plex: { url: mocks.urls.plex, key: KEYS.plex },
     audiobookshelf: { url: mocks.urls.audiobookshelf, key: KEYS.audiobookshelf },
+    seerr: { url: mocks.urls.seerr, key: KEYS.seerr }, pulsarr: { url: mocks.urls.pulsarr, key: KEYS.pulsarr },
+    prowlarr: { url: mocks.urls.prowlarr, key: KEYS.prowlarr }, bazarr: { url: mocks.urls.bazarr, key: KEYS.bazarr },
+    emby: { url: mocks.urls.emby, key: KEYS.emby }, tautulli: { url: mocks.urls.tautulli, key: KEYS.tautulli },
+    nzbget: { url: mocks.urls.nzbget, ...LOGINS.nzbget }, transmission: { url: mocks.urls.transmission, ...LOGINS.transmission }, deluge: { url: mocks.urls.deluge, ...LOGINS.deluge },
+    lidarr: { url: mocks.urls.lidarr, key: KEYS.lidarr }, navidrome: { url: mocks.urls.navidrome, ...LOGINS.navidrome },
+    proxmox: { url: mocks.urls.proxmox, key: KEYS.proxmox }, uptimekuma: { url: mocks.urls.uptimekuma, key: KEYS.uptimekuma },
+    pihole: { url: mocks.urls.pihole, ...LOGINS.pihole }, adguard: { url: mocks.urls.adguard, ...LOGINS.adguard }, immich: { url: mocks.urls.immich, key: KEYS.immich },
+    docker: { url: mocks.urls.docker }, portainer: { url: mocks.urls.portainer, key: KEYS.portainer }, homeassistant: { url: mocks.urls.homeassistant, key: KEYS.homeassistant },
+    paperless: { url: mocks.urls.paperless, key: KEYS.paperless }, speedtest: { url: mocks.urls.speedtest, key: KEYS.speedtest },
   };
   for (const [id, b] of Object.entries(conns)) await call('admin', `/api/settings/services/${id}/save`, b);
   await call('admin', '/api/people', { displayName: 'Mom', username: 'mom', password: 'mom-password-1' });

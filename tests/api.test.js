@@ -62,6 +62,12 @@ const conns = () => ({
   jellyfin: { url: mocks.urls.jellyfin, key: KEYS.jellyfin },
   plex: { url: mocks.urls.plex, key: KEYS.plex },
   audiobookshelf: { url: mocks.urls.audiobookshelf, key: KEYS.audiobookshelf },
+  seerr: { url: mocks.urls.seerr, key: KEYS.seerr },
+  pulsarr: { url: mocks.urls.pulsarr, key: KEYS.pulsarr },
+  prowlarr: { url: mocks.urls.prowlarr, key: KEYS.prowlarr },
+  bazarr: { url: mocks.urls.bazarr, key: KEYS.bazarr },
+  emby: { url: mocks.urls.emby, key: KEYS.emby },
+  tautulli: { url: mocks.urls.tautulli, key: KEYS.tautulli },
 });
 const byTitle = (items, t) => items.find((x) => x.title === t);
 
@@ -117,7 +123,7 @@ test('services are tested before saving, and keys never come back to the browser
   const list = await admin.call('/api/settings/services');
   const text = JSON.stringify(list.data);
   for (const secret of [...Object.values(KEYS), QB.password]) assert.ok(!text.includes(secret), `leaked ${secret}`);
-  assert.ok(list.data.services.every((s) => s.connected));
+  assert.ok(list.data.services.filter((s) => conns()[s.id]).every((s) => s.connected));
 
   const me = await admin.call('/api/me');
   assert.equal(me.data.connected.radarr, true);
@@ -289,12 +295,12 @@ test('downloads from both clients show together, and pause/resume reaches both',
   assert.equal(mocks.state.qbStopped, false);
 
   const live = await admin.call('/api/live');
-  assert.equal(live.data.playing.sessions.length, 2);
+  assert.equal(live.data.playing.sessions.length, 3); // Plex, Jellyfin and Emby
   const books = await admin.call('/api/books');
   assert.equal(books.data.inProgress[0].title, 'Project Hail Mary');
   assert.equal(books.data.inProgress[0].progress, 42);
   const h = await admin.call('/api/health');
-  assert.equal(h.data.up, 7);
+  assert.equal(h.data.up, 13);
 });
 
 test('wrong passwords lock that name out for a while', async () => {

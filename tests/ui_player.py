@@ -16,6 +16,23 @@ OUT.mkdir(parents=True, exist_ok=True)
 failures = []
 
 
+
+# Seerr hands out TMDB poster addresses (on the admin's dashboard); answer them locally
+def _png(w, h, rgb):
+    import struct, zlib
+    row = b"\x00" + bytes(rgb) * w
+    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(row * h)) + chunk(b"IEND", b"")
+
+
+GREY_PNG = _png(20, 30, (52, 60, 74))
+
+
+def tmdb_stub(ctx):
+    ctx.route("https://image.tmdb.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=GREY_PNG))
+    return ctx
+
+
 def check(cond, what):
     print(("ok   " if cond else "FAIL ") + what)
     if not cond:
@@ -56,7 +73,7 @@ try:
         b = pw.chromium.launch(args=["--autoplay-policy=no-user-gesture-required"])
 
         # ---------- Mom on a laptop ----------
-        ctx = b.new_context(viewport={"width": 1280, "height": 860})
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 860}))
         page = ctx.new_page()
         errs = watch(page, "mom")
         sign_in(page, base, "mom", "mom-password-1")
@@ -187,7 +204,7 @@ try:
         ctx.close()
 
         # ---------- Phone ----------
-        ctx = b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True)
+        ctx = tmdb_stub(b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True))
         page = ctx.new_page()
         errs = watch(page, "phone")
         sign_in(page, base, "mom", "mom-password-1")
@@ -236,7 +253,7 @@ try:
         ctx.close()
 
         # ---------- Admin: Settings → Video playback ----------
-        ctx = b.new_context(viewport={"width": 1280, "height": 900})
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
         page = ctx.new_page()
         errs = watch(page, "admin")
         sign_in(page, base, "tanner", "correct-horse-battery")

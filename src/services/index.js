@@ -5,6 +5,24 @@ import { CATALOG, byId, cleanUrl, links, svc } from './catalog.js';
 import * as arr from './arr.js';
 import * as downloads from './downloads.js';
 import * as media from './media.js';
+import * as pulsarr from './pulsarr.js';
+import * as seerr from './seerr.js';
+import * as plexwatch from './plexwatch.js';
+import * as synced from '../synced.js';
+import * as prowlarr from './prowlarr.js';
+import * as bazarr from './bazarr.js';
+import * as tautulli from './tautulli.js';
+import * as clients from './clients.js';
+import * as lidarr from './lidarr.js';
+import * as navidrome from './navidrome.js';
+import * as immich from './immich.js';
+import * as dns from './dns.js';
+import * as uptimekuma from './uptimekuma.js';
+import * as proxmox from './proxmox.js';
+import * as homeassistant from './homeassistant.js';
+import * as containers from './containers.js';
+import * as paperless from './paperless.js';
+import * as speedtest from './speedtest.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
 import * as books from '../books.js';
@@ -17,6 +35,27 @@ const TESTS = {
   jellyfin: media.testJellyfin,
   plex: media.testPlex,
   audiobookshelf: media.testAbs,
+  seerr: seerr.test,
+  pulsarr: pulsarr.test,
+  prowlarr: prowlarr.test,
+  bazarr: bazarr.test,
+  emby: media.testEmby,
+  tautulli: tautulli.test,
+  nzbget: clients.testNzbget,
+  transmission: clients.testTransmission,
+  deluge: clients.testDeluge,
+  lidarr: lidarr.test,
+  navidrome: navidrome.test,
+  immich: immich.test,
+  pihole: dns.testPihole,
+  adguard: dns.testAdguard,
+  uptimekuma: uptimekuma.test,
+  proxmox: proxmox.test,
+  docker: containers.testDocker,
+  portainer: containers.testPortainer,
+  homeassistant: homeassistant.test,
+  paperless: paperless.test,
+  speedtest: speedtest.test,
 };
 
 export function clearAllCaches() {
@@ -25,6 +64,20 @@ export function clearAllCaches() {
   media.clearCaches();
   library.clearCaches();
   books.clearCaches();
+  synced.clearCaches();
+  prowlarr.clearCaches();
+  bazarr.clearCaches();
+  tautulli.clearCaches();
+  lidarr.clearCaches();
+  navidrome.clearCaches();
+  immich.clearCaches();
+  dns.clearCaches();
+  uptimekuma.clearCaches();
+  proxmox.clearCaches();
+  homeassistant.clearCaches();
+  containers.clearCaches();
+  paperless.clearCaches();
+  speedtest.clearCaches();
   health.clear();
 }
 
@@ -42,9 +95,21 @@ function fromForm(id, body) {
   if (def.auth === 'login') {
     conn.username = String(body.username || '').slice(0, 100);
     conn.password = body.password ? String(body.password).slice(0, 200) : (sameHost ? saved.password || '' : '');
+  } else if (def.auth === 'none') {
+    // Nothing to keep secret (a Docker socket proxy has no key)
   } else {
     conn.key = body.key ? String(body.key).trim().slice(0, 300) : (sameHost ? saved.key || '' : '');
     if (!conn.key) throw new UpstreamError(`Enter the ${def.keyLabel}`, 400);
+  }
+  if (def.consoleLogin) {
+    // Optional: a Proxmox user and password, used only to open terminals (see proxmox.js)
+    const user = String(body.consoleUser || '').trim().slice(0, 100);
+    if (user) {
+      if (!/^[^\s@:]+@[^\s@:]+$/.test(user)) throw new UpstreamError('Enter the console user with its realm, like root@pam', 400);
+      conn.consoleUser = user;
+      conn.consolePassword = body.consolePassword ? String(body.consolePassword).slice(0, 200) : (sameHost && saved.consoleUser === user ? saved.consolePassword || '' : '');
+      if (!conn.consolePassword) throw new UpstreamError(`Enter the password for ${user}`, 400);
+    }
   }
   return conn;
 }
@@ -61,14 +126,15 @@ async function attempt(id, conn) {
 export async function test(id, body) {
   const conn = fromForm(id, body);
   const t0 = Date.now();
-  const out = await attempt(id, conn);
+  const { pin, ...out } = await attempt(id, conn);
   return { ok: true, ms: Date.now() - t0, ...out };
 }
 
 export async function save(id, body) {
   const conn = fromForm(id, body);
-  const out = await attempt(id, conn); // never save something that doesn't answer
-  store.get().services[id] = { ...conn, enabled: true, version: out.version || '', savedAt: Date.now() };
+  const { pin, ...out } = await attempt(id, conn); // never save something that doesn't answer
+  // A self-signed certificate seen while testing is remembered, and from then on it's the only one accepted
+  store.get().services[id] = { ...conn, ...(pin ? { pin: { pem: pin.pem, fingerprint: pin.fingerprint } } : {}), enabled: true, version: out.version || '', savedAt: Date.now() };
   store.saveNow();
   clearAllCaches();
   return { ok: true, ...out, url: conn.url, publicUrl: conn.publicUrl || '' };

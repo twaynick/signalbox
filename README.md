@@ -2,13 +2,13 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.6.3 (Plex-style movie, show and season pages)**
+**v0.18.0 (Home Assistant, Docker, Portainer, Paperless-ngx and Speedtest Tracker)**
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
-- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex and Audiobookshelf. Each one is tested before it's saved, and keys never go back to the browser.
+- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx and Speedtest Tracker. Each one is tested before it's saved, and keys never go back to the browser.
 - **Dashboard.**
-  - What's streaming
-  - Downloads from both clients, with pause/resume all
+  - What's streaming on SignalBox, Plex, Jellyfin, Emby and Navidrome: server logo, episode, quality, Direct Play or Transcoding, paused, times under the bar, and total bandwidth
+  - Downloads from every client (SABnzbd, NZBGet, qBittorrent, Transmission, Deluge), with pause/resume all
   - Requests waiting on you
   - Recently added
   - What's coming up in the next 7 days
@@ -26,6 +26,20 @@ A self-hosted control center for your homelab, in the neon card theme. One Docke
   - Needs the admin (an import problem)
   - Not approved (with your reason)
   - Ready, with a pop-up when something finishes
+- **Watchlists on My list.** Each person's Plex watchlist (through Pulsarr, or straight from Plex for the account whose token is saved) and Jellyfin watchlist (when the Jellyfin Enhanced or KefinTweaks plugin is installed; they keep it as Jellyfin's "liked" flag) show on their My list with the same live progress, marked with a small Plex or Jellyfin chip. Something on a watchlist that isn't in Radarr/Sonarr yet has a **Get it** button. SignalBox matches people by name; change it under Settings → People.
+- **Indexers (Prowlarr).** A dashboard card with how many indexers work, which ones Prowlarr has paused and until when, its health warnings, and today's searches and grabs. **Test all indexers** says which failed and why.
+- **Subtitles (Bazarr).** A dashboard card with how many movies and episodes are missing subtitles (and which), plus **Search for all missing**. Movie pages show the subtitles a movie has and the ones still missing; show pages say how many episodes are missing some, and season pages mark each one. Admins get **Find subtitles** in the ⋯ menu.
+- **Plex this week (Tautulli).** Plays, hours and people for the last 7 days, a bar per day, who watched how much, the most watched show and movie, and the latest plays.
+- **Home (Home Assistant).** Lights (tap to toggle, slide to dim, All lights off), locks and garage doors (unlocking and opening ask first), the thermostat (− and +) and camera snapshots.
+- **Containers (Docker socket proxy and Portainer).** Every container on each host, unhealthy and stopped ones first, with Start, Stop and Restart (each asks first).
+- **Internet speed (Speedtest Tracker)** and **Documents (Paperless-ngx).** The latest speed test with recent ones and **Run a test**; document count, the inbox and the latest documents.
+- **Servers (Proxmox VE).** Each node's CPU, memory and disk, and every VM and container with **Start**, **Shut down** and **Reboot** (each asks once more before it acts). **Shell** and **Terminal** open a node's shell or a container's console right in SignalBox (WebSockets must pass through any reverse proxy in front of it). Some Proxmox versions don't let API tokens open terminals; for those, add an optional console sign-in in the Proxmox settings. Proxmox's self-signed certificate is trusted the first time you save it, and only that certificate after that.
+- **Uptime (Uptime Kuma).** Every monitor, down ones first, with response time, 24-hour uptime and certificates that expire within two weeks.
+- **Ad blocking (Pi-hole 6 and AdGuard Home).** Queries and blocked in the last 24 hours, together and per server, the most blocked domains, and **Pause for 5 min** / **Turn blocking back on** for both at once.
+- **Photos (Immich).** Photos, videos, library size, disk use, background jobs, use per person and the latest uploads.
+- **Music (Lidarr and Navidrome).** A dashboard card with artists, albums, how many tracks are on disk, missing albums (with **Search for missing albums**), what's coming out in the next 30 days, what's downloading, and Navidrome's newest albums. Navidrome listeners show in Now playing.
+- **Emby.** Streams on Emby show in Now playing and new Emby titles in Recently added.
+- **Seerr and Pulsarr on Requests.** Their requests show on the Requests page next to SignalBox's own, with live progress from Radarr/Sonarr, and the ones waiting for an OK can be approved or declined right there.
 
 - **Library + video player:** movies and shows from Radarr/Sonarr, played straight from your media folders, with per-person resume and Continue watching. Movie, show and season pages are laid out like Plex: big artwork, one bright Play button, a cast row, a seasons row, and episode lists with pictures. Admins get a ⋯ menu to make Radarr/Sonarr search again, re-read a title, or open it there, **Find releases**: search your indexers by hand and grab a specific release, such as a season pack, and **Delete files…** to free up space (sort the Library by **Biggest first** to see what takes the most).
 - **Books + audiobook player:** your Audiobookshelf library, chapters, speed, a mini player that keeps going while you browse, and per-person progress.

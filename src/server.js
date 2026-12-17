@@ -13,6 +13,20 @@ import * as arr from './services/arr.js';
 import * as downloads from './services/downloads.js';
 import * as media from './services/media.js';
 import * as requests from './requests.js';
+import * as synced from './synced.js';
+import * as prowlarr from './services/prowlarr.js';
+import * as bazarr from './services/bazarr.js';
+import * as tautulli from './services/tautulli.js';
+import * as lidarr from './services/lidarr.js';
+import * as navidrome from './services/navidrome.js';
+import * as immich from './services/immich.js';
+import * as dns from './services/dns.js';
+import * as uptimekuma from './services/uptimekuma.js';
+import * as proxmox from './services/proxmox.js';
+import * as homeassistant from './services/homeassistant.js';
+import * as containers from './services/containers.js';
+import * as paperless from './services/paperless.js';
+import * as speedtest from './services/speedtest.js';
 import * as library from './library.js';
 import * as books from './books.js';
 import * as progress from './progress.js';
@@ -21,6 +35,8 @@ import * as transcode from './transcode.js';
 import * as tv from './tv.js';
 import * as logos from './logos.js';
 import * as releases from './releases.js';
+import * as term from './term.js';
+import * as ws from './ws.js';
 import { qrPng } from './qr.js';
 import { isInt, redact, UpstreamError } from './util.js';
 
@@ -105,8 +121,8 @@ const routes = [
 
   // Dashboard
   ['GET', /^\/api\/live$/, ANY, async (_m, _b, _q, u) => {
-    const pending = requests.pendingCount();
-    if (u.role !== 'admin') return { at: Date.now(), pending };
+    if (u.role !== 'admin') return { at: Date.now(), pending: requests.pendingCount() };
+    const pending = await synced.pendingCount();
     const [dl, playing, ours] = await Promise.all([section(downloads.all), section(media.nowPlaying), progress.watchingNow().catch(() => [])]);
     let play = playing;
     if (ours.length) {
@@ -118,6 +134,7 @@ const routes = [
     if (play && play.sessions) {
       play = { ...play, sessions: await Promise.all(play.sessions.map(async (x) => (x.link !== undefined ? x : { ...x, link: await library.linkFor(x.kind, x.title, x.year) }))) };
     }
+    if (play && play.sessions) play = { ...play, totalKbps: play.sessions.reduce((t, x) => t + (Number(x.kbps) || 0), 0) };
     return { at: Date.now(), downloads: dl, playing: play, pending };
   }],
   ['GET', /^\/api\/health$/, ADMIN, () => services.health()],
@@ -131,14 +148,54 @@ const routes = [
 
   // Search and lists
   ['GET', /^\/api\/search$/, ANY, (_m, _b, q) => arr.search(q.get('term'), q.get('type'), services.connected())],
-  ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => requests.list(u)],
+  // Their own requests plus their Plex / Jellyfin watchlists
+  ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => synced.myList(u)],
   ['POST', /^\/api\/list$/, ANY, (_m, b, _q, u) => requests.create(u, b)],
   ['POST', /^\/api\/list\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => requests.remove(u, id(m))],
 
   // Requests (admin)
-  ['GET', /^\/api\/requests$/, ADMIN, (_m, _b, _q, u) => requests.list(u, true)],
+  ['GET', /^\/api\/requests$/, ADMIN, (_m, _b, _q, u) => synced.everyone(u)],
+  ['POST', /^\/api\/requests\/ext\/(seerr|pulsarr)\/(\d{1,10})\/(approve|deny)$/, ADMIN, (m, b) => synced.decide(m[1], m[2], m[3], b.note)],
   ['POST', /^\/api\/requests\/(\d+)\/approve$/, ADMIN, (m, _b, _q, u) => requests.approve(u, id(m))],
   ['POST', /^\/api\/requests\/(\d+)\/deny$/, ADMIN, (m, b, _q, u) => requests.deny(u, id(m), b.note)],
+
+  // Indexers (Prowlarr) and subtitles (Bazarr)
+  ['GET', /^\/api\/indexers$/, ADMIN, () => section(prowlarr.summary)],
+  ['POST', /^\/api\/indexers\/test$/, ADMIN, () => prowlarr.testAll()],
+  ['GET', /^\/api\/subtitles\/overview$/, ADMIN, () => section(bazarr.overview)],
+  ['POST', /^\/api\/subtitles\/search$/, ADMIN, () => bazarr.search('all')],
+  // Which subtitles a title has is fine for everyone to see; only admins start a search
+  ['GET', /^\/api\/subtitles\/(movie|show)\/(\d{1,10})$/, ANY, async (m) => {
+    if (!catalog.svc('bazarr')) return { connected: false };
+    const d = await section(() => (m[1] === 'movie' ? bazarr.forMovie(m[2]) : bazarr.forShow(m[2])));
+    return { connected: true, ...(d || { have: [], missing: [], unknown: true }) };
+  }],
+  ['POST', /^\/api\/subtitles\/(movie|show)\/(\d{1,10})\/search$/, ADMIN, (m) => bazarr.search(m[1], m[2])],
+
+  // Plex stats (Tautulli), admin: who watched what is private to the household's admins
+  ['GET', /^\/api\/stats\/week$/, ADMIN, () => section(tautulli.week)],
+  // Music card: Lidarr (what's missing, coming out, downloading) and Navidrome (newest albums)
+  ['GET', /^\/api\/music$/, ADMIN, async () => {
+    const [lid, nd] = await Promise.all([catalog.svc('lidarr') ? section(lidarr.overview) : null, catalog.svc('navidrome') ? section(async () => ({ albums: await navidrome.newest() })) : null]);
+    return { lidarr: lid, navidrome: nd };
+  }],
+  ['POST', /^\/api\/music\/search$/, ADMIN, () => lidarr.searchMissing()],
+  // Homelab cards (admins): photos, ad blocking, uptime, servers
+  ['GET', /^\/api\/photos$/, ADMIN, () => section(immich.overview)],
+  ['GET', /^\/api\/adblock$/, ADMIN, () => section(dns.overview)],
+  ['POST', /^\/api\/adblock$/, ADMIN, (_m, b) => dns.setBlocking(b.minutes)],
+  ['GET', /^\/api\/uptime$/, ADMIN, () => section(uptimekuma.overview)],
+  ['GET', /^\/api\/servers$/, ADMIN, () => section(proxmox.overview)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/(start|shutdown|reboot)$/, ADMIN, (m) => proxmox.act(m[1], m[2], m[3], m[4])],
+  // A terminal (node shell or LXC console): a one-time ticket for the WebSocket at /api/term/ws
+  ['POST', /^\/api\/term\/open$/, ADMIN, (_m, b, _q, u) => term.start(b, u)],
+  ['GET', /^\/api\/containers$/, ADMIN, () => section(containers.overview)],
+  ['POST', /^\/api\/containers\/([a-z0-9-]+)\/([0-9a-f]+)\/(start|stop|restart)$/, ADMIN, (m) => containers.act(m[1], m[2], m[3])],
+  ['GET', /^\/api\/home$/, ADMIN, () => section(homeassistant.overview)],
+  ['POST', /^\/api\/home\/action$/, ADMIN, (_m, b) => homeassistant.act(b)],
+  ['GET', /^\/api\/documents$/, ADMIN, () => section(paperless.overview)],
+  ['GET', /^\/api\/speed$/, ADMIN, () => section(speedtest.overview)],
+  ['POST', /^\/api\/speed\/run$/, ADMIN, () => speedtest.run()],
 
   // Downloads (admin)
   ['GET', /^\/api\/downloads$/, ADMIN, () => downloads.all()],
@@ -238,7 +295,8 @@ const routes = [
   // Settings → People
   ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers() })],
   ['POST', /^\/api\/people$/, ADMIN, async (_m, b) => ({ person: await auth.addMember(b) })],
-  ['POST', /^\/api\/people\/(\d+)$/, ADMIN, async (m, b, _q, u) => ({ person: await auth.updateUser(u, id(m), b) })],
+  ['GET', /^\/api\/people\/links$/, ADMIN, () => synced.linkOptions()],
+  ['POST', /^\/api\/people\/(\d+)$/, ADMIN, async (m, b, _q, u) => ({ person: await auth.updateUser(u, id(m), { ...b, links: b.links ? synced.cleanLinks(b.links) : undefined }) })],
   ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); tv.forgetUser(id(m)); store.saveNow(); return { ok: true }; }],
 
   // TVs linked to SignalBox
@@ -454,8 +512,11 @@ async function api(req, res, url) {
     res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=604800' }));
     return res.end(buf);
   }
-  const img = /^\/api\/img\/(plex|jellyfin|audiobookshelf)$/.exec(p);
-  if (img && req.method === 'GET') return pipeImage(res, await media.image(img[1], url.searchParams));
+  const img = /^\/api\/img\/(plex|jellyfin|emby|audiobookshelf|navidrome|immich|homeassistant|paperless)$/.exec(p);
+  if (img && req.method === 'GET') {
+    const other = { immich, homeassistant, paperless }[img[1]];
+    return pipeImage(res, await (other ? other.image(url.searchParams) : media.image(img[1], url.searchParams)));
+  }
 
   for (const [method, re, who, fn] of routes) {
     const m = p.match(re);
@@ -524,7 +585,7 @@ async function staticFile(req, res, url) {
 }
 
 export function createServer() {
-  return http.createServer(async (req, res) => {
+  const server = http.createServer(async (req, res) => {
     let url;
     try {
       url = new URL(req.url, 'http://signalbox');
@@ -543,6 +604,15 @@ export function createServer() {
       else res.destroy();
     }
   });
+  // WebSockets: only the terminal uses one
+  server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => socket.destroy());
+    let url;
+    try { url = new URL(req.url, 'http://signalbox'); } catch { return ws.refuse(socket, 400, 'Bad Request'); }
+    if (url.pathname === '/api/term/ws' && req.method === 'GET') return term.upgrade(req, socket, head, url);
+    return ws.refuse(socket, 404, 'Not Found');
+  });
+  return server;
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

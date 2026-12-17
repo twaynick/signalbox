@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.19.0 · 2026-12-17
+A terminal inside SignalBox, for admins.
+- **Shell and Terminal on the Servers card.** Each node gets **Shell** (the node's own shell) and each running container gets **Terminal**. Both open a full terminal on the page: colours, cursor keys, tab completion, top / htop, nano, vim and less all work, and copy and paste do too. On a phone there's a key bar (Esc, Tab, Ctrl, arrows) and the terminal stays above the on-screen keyboard. VMs keep **Console**, which opens Proxmox's own screen in a new tab. The small ↗ next to Shell and Terminal opens Proxmox's console as before.
+- **How it connects.** The page asks SignalBox for a one-time ticket (good for 30 seconds, only for that admin's session), then opens a WebSocket to SignalBox, which opens the terminal on Proxmox with your saved token and passes keys and screen output back and forth. The browser never sees the token. A terminal closes after 30 minutes without typing, after 12 hours, or when you sign out, and each admin can have 4 open at once. SignalBox logs who opened which terminal.
+- **Console sign-in (optional).** Some Proxmox versions don't accept API tokens for terminals. If yours says so, add a Proxmox user and password (like root@pam) under Settings → Services → Proxmox VE → Console sign-in. It's only used for terminals, and it's checked when you save. Users with two-factor sign-in can't be used for this. The token needs **Sys.Console** for node shells and **VM.Console** for containers.
+- If SignalBox sits behind a reverse proxy, turn on its WebSocket support (in Nginx Proxy Manager it's the "Websockets Support" switch), or the terminal can't connect.
+- Phones: the admin dashboard no longer scrolls sideways (long service names and container images are cut off with "…"), and VM and container buttons move under the name.
+- Roku app version 0.19.0 (version number only).
+
+## 0.18.0 · 2026-12-17
+More homelab cards (admins only, shown once connected).
+- **Home Assistant** (Settings → Services → Home, with a long-lived access token). A **Home** card that finds things by type: lights (tap to toggle, a slider for dimmable ones, **All lights off**), locks and garage doors (**Unlock** and **Open** ask "Unlock Front door?" first; locking doesn't), each thermostat (− / + sends the new temperature after a short pause) and camera snapshots, refreshed every 10 seconds. SignalBox only calls the Home Assistant services those buttons need, and only for things Home Assistant lists.
+- **Docker and Portainer** (Settings → Services → Servers). A **Containers** card listing every container per host (Docker, and each Portainer Docker environment), unhealthy and stopped ones first, with image, status, and **Start / Stop / Restart** (each asks first). Docker is reached through a socket proxy and needs no key; the settings say which proxy switches to turn on. The header says "12/14 running · 1 unhealthy".
+- **Paperless-ngx** (Settings → Services → Everyday). A **Documents** card: total documents, how many are waiting in the inbox (and which), correspondents, and thumbnails of the latest ones.
+- **Speedtest Tracker** (Settings → Services → Monitoring, 1.x API token). An **Internet speed** card: latest download, upload and ping with ISP and server, a bar per recent test, the average, and **Run a test**.
+- **Proxmox Console and Shell buttons.** Each node gets **Shell** and each running VM or container gets **Console**. They open Proxmox's own console (xterm.js for shells and containers, noVNC for VMs) in a new tab, at its home or remote address. A terminal inside SignalBox itself is planned for 0.19.0.
+- Roku app version 0.18.0 (version number only).
+
+## 0.17.0 · 2026-12-17
+Homelab cards. All are for admins and only show up once the service is connected.
+- **Proxmox VE** (Settings → Services → Servers). A **Servers** card with each node's CPU, memory, root disk and uptime, and every VM and container (templates left out) with CPU, memory and uptime. **Start**, **Shut down** and **Reboot** each ask "Shut down homeassistant?" first. Uses an API token (PVEAuditor to read, VM.PowerMgmt to start and stop). Proxmox's own self-signed certificate is read and trusted the first time you save, and saving says which one (its SHA-256 fingerprint). After that SignalBox only talks to that address if it shows that exact certificate, and refuses before sending the token if it doesn't. A normal trusted certificate (like Let's Encrypt) just works.
+- **Uptime Kuma** (Settings → Services → Monitoring). An **Uptime** card: every monitor with a status light, down ones first (and in red), response time and 24-hour uptime, plus a line for certificates expiring within 14 days. The card header says "1 down" or "12/12 up". Reads Uptime Kuma's /metrics with an API key.
+- **Pi-hole 6 and AdGuard Home** (Settings → Services → Network). An **Ad blocking** card: queries, blocked and blocked share for the last 24 hours across both, each server's state ("Blocking" or "Paused · back in 4 min"), the most blocked domains, and **Pause for 5 min** / **Turn blocking back on**, which does both at once. Pi-hole asks only for its password (an app password works best); SignalBox signs in once and keeps that session, because Pi-hole allows only a few at a time. Pi-hole 5 isn't supported.
+- **Immich** (Settings → Services → Photos). A **Photos** card: photos, videos, library size, disk use, background jobs still running or waiting, failed jobs, use per person and the 8 latest uploads as thumbnails (fetched through SignalBox, so the key stays on the server).
+- Roku app version 0.17.0 (version number only).
+
+## 0.16.0 · 2026-12-16
+Five more services.
+- **NZBGet, Transmission and Deluge** (Settings → Services → Downloads). Their downloads join SABnzbd's and qBittorrent's everywhere: the dashboard's Downloads card and tile, the Downloads page (each with its logo and an NZB or TOR tag), **Pause all / Resume all**, total speed, free disk space, and the History list with finished and failed ones. NZBGet's unpacking and repairing show under "Unpacking & moving" with a percentage, and its data used today and this month count toward the totals. Transmission works with 2.x through 4.x; Deluge uses the Web UI password (no username) and connects the Web UI to its daemon if needed.
+- **Lidarr** (Settings → Services → Music). A new **Music** card for admins: artists, albums, how many tracks are on disk, missing albums and **Search for missing albums**, what's coming out in the next 30 days, and what's downloading. Albums Lidarr is importing show under "Unpacking & moving" like Radarr's and Sonarr's.
+- **Navidrome** (Settings → Services → Music). Whoever is listening shows in **Now playing** with the album cover, artist, album, format and bitrate. The Music card shows Navidrome's newest albums. SignalBox signs each request with a salted token, so your password isn't sent as-is.
+- **Readarr is not included.** Its developers retired it (the Servarr wiki marks it "retired, no longer in active development").
+- Logs hide Navidrome's token and salt along with the other keys.
+- Roku app version 0.16.0 (version number only).
+
+## 0.15.0 · 2026-12-16
+A new Now playing card, Emby and Tautulli.
+- **Now playing looks like twaynick-dashboard.** Each stream has its server's logo (SignalBox, Plex, Jellyfin or Emby) next to the title, with the season, episode and episode name on the same line. Under it: who, which device, then the quality and Direct Play (green) or Transcoding (amber), and **Paused** when it is. The bar has the elapsed and total time under it and moves every second between updates, without redrawing. The card header has a pulsing **Live** tag and the total bandwidth of all streams ("32.2 Mbps total") when the servers report it.
+- **Emby** (Settings → Services → Watch). Its streams show in Now playing and its new titles in Recently added, like Jellyfin. Uses an API key from Emby's Dashboard → Advanced → API Keys. Pointing it at a Jellyfin server says so instead of connecting.
+- **Tautulli** (Settings → Services → Watch). A new **Plex this week** dashboard card for admins: plays, hours watched and how many people, a bar for each of the last 7 days, who watched how much, the most watched show and movie, and the latest plays.
+- Roku app version 0.15.0 (version number only).
+
+## 0.14.0 · 2026-12-16
+Indexers and subtitles.
+- **Prowlarr** (Settings → Services → Library). A new **Indexers** card on the dashboard shows how many indexers are working ("1/2"), which ones Prowlarr has paused after failures and until when, Prowlarr's own warnings, and today's grabs, searches and failed searches. **Test all indexers** runs Prowlarr's test and lists each failure with Prowlarr's reason. Admins only.
+- **Bazarr** (Settings → Services → Library). A new **Subtitles** card shows how many movies and episodes are missing subtitles, the first few by name with the missing languages, how many subtitle providers are having trouble, and **Search for all missing**.
+- **Subtitles on title pages.** With Bazarr connected, a movie page shows "Subtitles: EN" and, in amber, "Missing: ES". A show page says how many episodes are missing subtitles, and its season pages mark each of those episodes ("No ES subs"). Everyone sees these; only admins get **Find subtitles** in the ⋯ menu, which asks Bazarr to look for that movie's or show's missing subtitles.
+- Roku app version 0.14.0 (version number only).
+
+## 0.13.0 · 2026-12-16
+Your other request apps and watchlists, in SignalBox.
+- **Seerr and Pulsarr on the Requests page.** Connect them under Settings → Services (new "Requests" group). Their requests show next to SignalBox's own, each with a small Seerr or Pulsarr chip, who asked for it, and the same live progress from Radarr/Sonarr ("Downloading 64%", "Searching", "Ready"). The ones waiting for an OK sit in "Waiting for your OK" and can be approved or declined from SignalBox; the count on the Requests tab includes them. Seerr means the merged Seerr app or the older Overseerr and Jellyseerr; they all use the same API key from Settings → General.
+- **Plex watchlists on My list.** With Pulsarr connected, each person sees their own Plex watchlist on My list, marked with a Plex chip. Without Pulsarr, the first admin sees the watchlist of the Plex account whose token is saved, read straight from Plex. A title that's on the watchlist but not in Radarr/Sonarr yet says "Not requested" and has a **Get it** button; once it's requested it becomes one row, not two.
+- **Jellyfin watchlists on My list** when Jellyfin Enhanced or KefinTweaks is installed (SignalBox checks Jellyfin's plugin list). Those plugins keep the watchlist as Jellyfin's "liked" flag, so that's what SignalBox reads.
+- **Settings → People: whose watchlist is whose.** SignalBox matches people to Plex/Pulsarr and Jellyfin users by name. Each person now has a "Plex watchlist" and a "Jellyfin watchlist" picker to change the match or turn it off.
+- Synced titles are removed in their own app (Plex, Jellyfin, Seerr), so they have no Remove button here. If one of those apps can't be reached, its line says so above the list and the rest still loads.
+- Fix: leaving the Library page right after opening it could log an error in the browser.
+- Not on the TV yet: the Roku app's My list still shows only SignalBox's own list. Roku app version 0.13.0 (version number only).
+
+## 0.12.2 · 2026-12-16
+- **The dashboard's Library card logo follows the All / Movies / Shows buttons:** the Radarr logo for Movies, the Sonarr logo for Shows, and both together for All.
+- Roku app version 0.12.2 (version number only).
+
 ## 0.12.1 · 2026-12-16
 Fixes the release build. No changes to the app.
 - **The Docker image builds again.** Since 0.11.1 the "image" step failed at once with "authentication required - incorrect username or password". The real reason was Docker Hub's pull limit for GitHub's shared machines ("429 Too Many Requests" in the full log), not a password. The release now gets the three images it needs (QEMU's binfmt, BuildKit and the `node:22-alpine` base) from Google's copy of Docker Hub, `mirror.gcr.io`, and never talks to Docker Hub. Still published to `ghcr.io` for amd64 and arm64. No secrets or settings needed.

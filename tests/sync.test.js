@@ -1,0 +1,226 @@
+// Seerr and Pulsarr on the Requests page; Plex and Jellyfin watchlists on My list.
+// Run: node --test tests/sync.test.js
+
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { startMocks, KEYS } from './mock.js';
+
+process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-sync-'));
+process.env.TZ = 'America/Chicago';
+
+let mocks, server, base, store, auth;
+
+before(async () => {
+  mocks = await startMocks();
+  process.env.SB_LOGO_SOURCE = mocks.urls.logos;
+  process.env.SB_PLEX_DISCOVER = mocks.urls.plexDiscover;
+  store = await import('../src/store.js');
+  auth = await import('../src/auth.js');
+  const { createServer } = await import('../src/server.js');
+  store.load();
+  server = createServer();
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+after(async () => {
+  await new Promise((r) => server.close(r));
+  await mocks.stop();
+});
+
+function client() {
+  let cookie = '';
+  return async (path, body) => {
+    const h = {};
+    if (cookie) h.Cookie = cookie;
+    if (body !== undefined) Object.assign(h, { 'Content-Type': 'application/json', 'X-SignalBox': '1' });
+    const res = await fetch(base + path, { method: body !== undefined ? 'POST' : 'GET', headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
+    const set = res.headers.get('set-cookie');
+    if (set) cookie = set.split(';')[0];
+    return { status: res.status, data: await res.json() };
+  };
+}
+const admin = client();
+const mom = client();
+const save = (id, body) => admin(`/api/settings/services/${id}/save`, body);
+const by = (items, title) => items.filter((x) => x.title === title);
+
+test('setup: people and the library apps', async () => {
+  const code = auth.setupCode();
+  assert.equal((await admin('/api/setup', { code, username: 'tanner', password: 'correct-horse-battery', displayName: 'Tanner' })).status, 200);
+  for (const id of ['radarr', 'sonarr', 'jellyfin', 'plex']) assert.equal((await save(id, { url: mocks.urls[id], key: KEYS[id] })).status, 200, id);
+  assert.equal((await admin('/api/people', { displayName: 'Mom', username: 'mom', password: 'mom-password-1' })).status, 200);
+  assert.equal((await mom('/api/login', { username: 'mom', password: 'mom-password-1' })).status, 200);
+});
+
+test('Seerr and Pulsarr are tested before saving, with plain reasons', async () => {
+  const badSeerr = await admin('/api/settings/services/seerr/test', { url: mocks.urls.seerr, key: 'nope' });
+  assert.equal(badSeerr.status, 400);
+  assert.match(badSeerr.data.error, /refused the API key/);
+  const notSeerr = await admin('/api/settings/services/seerr/test', { url: mocks.urls.radarr, key: 'x' });
+  assert.equal(notSeerr.status, 400);
+  const badPulsarr = await admin('/api/settings/services/pulsarr/test', { url: mocks.urls.pulsarr, key: 'nope' });
+  assert.equal(badPulsarr.status, 400);
+  assert.match(badPulsarr.data.error, /Pulsarr refused the API key/);
+  const away = await admin('/api/settings/services/pulsarr/test', { url: 'http://127.0.0.1:9', key: 'x' });
+  assert.match(away.data.error, /Can't reach Pulsarr at http:\/\/127\.0\.0\.1:9/);
+
+  const s = await save('seerr', { url: mocks.urls.seerr, key: KEYS.seerr });
+  assert.equal(s.status, 200);
+  assert.equal(s.data.version, '3.0.1');
+  const p = await save('pulsarr', { url: mocks.urls.pulsarr, key: KEYS.pulsarr });
+  assert.equal(p.status, 200);
+  assert.equal(p.data.version, '1.2.0');
+  const list = (await admin('/api/settings/services')).data.services;
+  assert.ok(list.find((x) => x.id === 'seerr').hasSecret);
+  assert.ok(!JSON.stringify(list).includes(KEYS.seerr));
+});
+
+test('Requests page shows Seerr and Pulsarr requests next to SignalBox\'s own', async () => {
+  await mom('/api/list', { type: 'movie', extId: 693134 }); // SignalBox's own, waits for an OK
+  const r = await admin('/api/requests');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.data.errors, []);
+  const items = r.data.items;
+
+  const wild = by(items, 'The Wild Robot').find((x) => x.source === 'seerr');
+  assert.equal(wild.status, 'pending');
+  assert.equal(wild.decideId, 41);
+  assert.equal(wild.who.name, 'Mom'); // matched to the SignalBox person
+  assert.equal(wild.poster, 'https://image.tmdb.org/t/p/w500/wild.jpg');
+
+  const nos = by(items, 'Nosferatu').find((x) => x.source === 'seerr');
+  assert.equal(nos.libraryId, 3); // matched to Radarr by TMDB id, so it shows live progress
+  assert.equal(nos.progress.state, 'searching');
+  assert.equal(nos.who.name, 'Grandpa Joe');
+  assert.equal(nos.who.id, null);
+
+  const shrinking = by(items, 'Shrinking').find((x) => x.source === 'seerr');
+  assert.equal(shrinking.progress.state, 'denied');
+
+  const anora = by(items, 'Anora').find((x) => x.source === 'pulsarr');
+  assert.equal(anora.status, 'pending');
+  assert.equal(anora.decideId, 7);
+  assert.equal(anora.who.name, 'Mom'); // Pulsarr alias "Mom"
+
+  const sev = by(items, 'Severance').find((x) => x.source === 'pulsarr');
+  assert.equal(sev.libraryId, 11);
+  assert.equal(sev.progress.state, 'ready');
+  assert.equal(sev.who.name, 'Tanner');
+
+  assert.ok(items.find((x) => x.source === undefined && x.title === 'Dune: Part Two'));
+  assert.equal(r.data.pending, 3); // Dune (here) + The Wild Robot (Seerr) + Anora (Pulsarr)
+  assert.equal((await admin('/api/live')).data.pending, 3);
+
+  // Members can't see it or decide
+  assert.equal((await mom('/api/requests')).status, 403);
+  assert.equal((await mom('/api/requests/ext/seerr/41/approve', {})).status, 403);
+});
+
+test('admins approve and decline Seerr and Pulsarr requests from SignalBox', async () => {
+  const a = await admin('/api/requests/ext/seerr/41/approve', {});
+  assert.equal(a.status, 200);
+  assert.deepEqual(mocks.state.seerrDecisions, [[41, 'approve']]);
+  const again = await admin('/api/requests/ext/seerr/41/deny', {});
+  assert.notEqual(again.status, 200); // Seerr only decides pending ones
+
+  const rej = await admin('/api/requests/ext/pulsarr/7/deny', { note: 'Not this one' });
+  assert.equal(rej.status, 200);
+  assert.deepEqual(mocks.state.pulsarrDecisions[0], [7, 'reject', { reason: 'Not this one' }]);
+
+  const items = (await admin('/api/requests')).data.items;
+  assert.equal(by(items, 'The Wild Robot').find((x) => x.source === 'seerr').status, 'approved');
+  assert.equal(by(items, 'Anora').length, 0);
+  assert.equal((await admin('/api/requests/ext/ombi/1/approve', {})).status, 404);
+});
+
+test('My list shows each person\'s Plex watchlist (through Pulsarr) and Jellyfin watchlist', async () => {
+  const m = await mom('/api/list');
+  assert.equal(m.status, 200);
+  assert.equal(m.data.linked.plex, 'Mom');
+  assert.equal(m.data.linked.jellyfin, 'Mom');
+  const items = m.data.items;
+  // Paddington is on both her Plex and Jellyfin watchlists: shown once, with both sources
+  const pad = by(items, 'Paddington in Peru');
+  assert.equal(pad.length, 1);
+  assert.deepEqual(pad[0].sources.sort(), ['jellyfin', 'plex']);
+  assert.equal(pad[0].progress.state, 'ready');
+  assert.equal(pad[0].libraryId, 2);
+  // Back to the Future only on Jellyfin
+  assert.deepEqual(by(items, 'Back to the Future')[0].sources, ['jellyfin']);
+  // Her own SignalBox request is still there
+  assert.ok(by(items, 'Dune: Part Two')[0].sources === undefined || by(items, 'Dune: Part Two')[0].sources.includes('signalbox'));
+
+  const t = await admin('/api/list');
+  assert.equal(t.data.linked.plex, 'Tanner'); // Pulsarr display name
+  const plur = by(t.data.items, 'Pluribus')[0];
+  assert.equal(plur.source, 'plex');
+  assert.equal(plur.progress.state, 'paused');
+  assert.match(plur.progress.why, /not in Sonarr/);
+  assert.equal(plur.extId, 450001); // so "Get it" can request it
+  // The Jellyfin user "tanner" has no likes
+  assert.ok(!t.data.items.some((x) => x.source === 'jellyfin'));
+});
+
+test('a synced title requested here merges into one row', async () => {
+  const r = await admin('/api/list', { type: 'show', extId: 450001 });
+  assert.equal(r.status, 200);
+  const rows = by((await admin('/api/list')).data.items, 'Pluribus');
+  assert.equal(rows.length, 1);
+  assert.equal(typeof rows[0].id, 'number');
+  assert.deepEqual(rows[0].sources, ['signalbox', 'plex']);
+});
+
+test('admins choose whose watchlist shows on each person\'s list', async () => {
+  const o = await admin('/api/people/links');
+  assert.equal(o.status, 200);
+  assert.equal(o.data.jellyfin.plugin, 'Jellyfin Enhanced');
+  assert.deepEqual(o.data.plex.users.map((x) => x.name), ['Tanner', 'Mom']);
+  const momId = (await admin('/api/people')).data.people.find((x) => x.username === 'mom').id;
+  assert.equal(o.data.people.find((x) => x.id === momId).plexNow, 'Mom');
+
+  const bad = await admin(`/api/people/${momId}`, { links: { plex: 'everyone' } });
+  assert.equal(bad.status, 400);
+  const off = await admin(`/api/people/${momId}`, { links: { plex: 'off', jellyfin: 'off' } });
+  assert.equal(off.status, 200);
+  assert.deepEqual(off.data.person.links, { plex: 'off', jellyfin: 'off' });
+  const m = await mom('/api/list');
+  assert.ok(!m.data.items.some((x) => x.synced));
+  assert.equal((await mom('/api/people/links')).status, 403);
+  await admin(`/api/people/${momId}`, { links: { plex: 'p:1', jellyfin: 'auto' } });
+  assert.equal((await mom('/api/list')).data.linked.plex, 'Tanner');
+});
+
+test('no Jellyfin watchlist without a watchlist plugin', async () => {
+  mocks.state.jfWatchlistPlugin = false;
+  await save('jellyfin', { url: mocks.urls.jellyfin, key: KEYS.jellyfin }); // clears caches
+  const m = await mom('/api/list');
+  assert.ok(!m.data.items.some((x) => x.sources && x.sources.includes('jellyfin')));
+  assert.equal(m.data.linked.jellyfin, '');
+});
+
+test('without Pulsarr, the first admin gets the Plex account\'s own watchlist', async () => {
+  assert.equal((await admin('/api/settings/services/pulsarr/remove', {})).status, 200);
+  const t = await admin('/api/list');
+  assert.equal(t.status, 200);
+  assert.deepEqual(t.data.errors, []);
+  assert.match(t.data.linked.plex, /Plex account/);
+  const dune = by(t.data.items, 'Dune: Part Two');
+  assert.equal(dune.length, 1);
+  assert.equal(dune[0].source, 'plex');
+  const sev = by(t.data.items, 'Severance')[0]; // ids came from the metadata lookup
+  assert.equal(sev.libraryId, 11);
+  // Mom isn't the token owner
+  assert.ok(!(await mom('/api/list')).data.items.some((x) => x.sources && x.sources.includes('plex')));
+});
+
+test('a broken source shows as a line, not a broken page', async () => {
+  store.get().services.seerr = { url: 'http://127.0.0.1:9', key: 'x', enabled: true };
+  (await import('../src/synced.js')).clearCaches();
+  const r = await admin('/api/requests');
+  assert.equal(r.status, 200);
+  assert.match(r.data.errors[0], /^Seerr: /);
+  assert.ok(r.data.items.find((x) => x.title === 'Dune: Part Two'));
+});

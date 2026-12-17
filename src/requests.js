@@ -118,7 +118,7 @@ export function remove(user, id) {
 
 /* ---------- Where each one is, in words ---------- */
 
-const out = (state, label, pct, why, extra = {}) => ({ state, label, pct, why, ...extra });
+export const out = (state, label, pct, why, extra = {}) => ({ state, label, pct, why, ...extra });
 
 async function movieProgress(r) {
   const [m, q, rss, post] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie'), postStages().catch(() => [])]);
@@ -217,7 +217,7 @@ function queueState(items, app, post = []) {
   return out('downloading', `Downloading ${pct}%`, pct, [what, eta ? eta.charAt(0).toUpperCase() + eta.slice(1) : 'Working out the time left'].filter(Boolean).join(' · '), { secondsLeft });
 }
 
-async function progressOf(r) {
+export async function progressOf(r) {
   if (r.status === 'pending') return out('waiting', 'Waiting for OK', 0, r.error ? 'The admin tried to approve this, but it didn\'t go through yet' : 'An admin needs to approve this first. You\'ll see it start here.');
   if (r.status === 'denied') return out('denied', 'Not approved', 0, r.note ? `The admin said: ${r.note}` : 'The admin passed on this one');
   if (!r.libraryId) return out('waiting', 'Waiting', 0, 'Getting it set up');
@@ -235,7 +235,7 @@ const shape = (r, p, withWho) => ({
   ...(withWho ? { who: (() => { const u = userById(r.userId); return u ? { id: u.id, name: u.displayName, color: u.color } : { id: r.userId, name: 'Removed person', color: '#8798ad' }; })() } : {}),
 });
 
-const ORDER = { stuck: 0, downloading: 1, partial: 2, unpacking: 3, importing: 3, queued: 4, waiting: 5, searching: 6, unreleased: 7, unknown: 8, paused: 9, ready: 10, missing: 11, denied: 12 };
+export const ORDER = { stuck: 0, downloading: 1, partial: 2, unpacking: 3, importing: 3, queued: 4, waiting: 5, searching: 6, unreleased: 7, unknown: 8, paused: 9, ready: 10, missing: 11, denied: 12 };
 
 /** Someone's own list, or (admins) everyone's. */
 export async function list(user, everyone = false) {

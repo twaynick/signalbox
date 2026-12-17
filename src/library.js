@@ -83,6 +83,7 @@ const allMovies = remember(60000, async () => {
     size: num(m.sizeOnDisk) || num(m.movieFile && m.movieFile.size), monitored: m.monitored !== false,
     allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null, studio: m.studio || '',
     slug: String(m.titleSlug || m.tmdbId || ''),
+    tmdbId: num(m.tmdbId) || null, imdbId: m.imdbId || null,
   }));
 });
 
@@ -122,6 +123,7 @@ const allShows = remember(60000, async () => {
       })).sort((a, b) => a.number - b.number),
       seasonPosters: Object.fromEntries((s.seasons || []).map((x) => [x.seasonNumber, picture(x.images, 'poster', 'w500')]).filter(([, u]) => u)),
       rating: s.certification || '', slug: String(s.titleSlug || ''),
+      tvdbId: num(s.tvdbId) || null, tmdbId: num(s.tmdbId) || null, imdbId: s.imdbId || null,
     };
   });
 });

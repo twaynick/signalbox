@@ -1,12 +1,16 @@
-// Download clients: SABnzbd (usenet) and qBittorrent (torrents), shown as one list.
+// Download clients: SABnzbd and NZBGet (usenet), qBittorrent, Transmission and Deluge (torrents), shown as one list.
 
 import { need, svc } from './catalog.js';
 import { queue as arrQueue } from './arr.js';
+import * as more from './clients.js';
+import { musicQueue } from './lidarr.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
-export const clearCaches = () => { caches.forEach((c) => c.clear()); qbSid = null; };
+export const clearCaches = () => { caches.forEach((c) => c.clear()); qbSid = null; more.clearCaches(); };
+const MORE = Object.keys(more.QUEUES);
+export const USENET = new Set(['sabnzbd', 'nzbget']);
 
 /* ---------- SABnzbd ---------- */
 
@@ -91,6 +95,15 @@ async function importsNow() {
       out.push({ client: kinds[i] === 'movie' ? 'radarr' : 'sonarr', name: r.title, by: kinds[i] === 'movie' ? 'Radarr' : 'Sonarr', stage, problem, detail: String(r.problem || '').slice(0, 160) });
     }
   });
+  if (svc('lidarr')) {
+    const seen = new Set();
+    for (const r of await musicQueue().catch(() => [])) {
+      const stage = IMPORT_STATE[r.state];
+      if (!stage || seen.has(r.title)) continue; // an album is one download, listed once per track
+      seen.add(r.title);
+      out.push({ client: 'lidarr', name: r.title, by: 'Lidarr', stage, problem: r.problem != null && r.problem !== '' || r.state === 'importblocked' || r.state === 'failedpending', detail: String(r.problem || '').slice(0, 160) });
+    }
+  }
   return out.slice(0, 8);
 }
 
@@ -209,6 +222,7 @@ export async function postStages() {
   const jobs = [];
   if (svc('sabnzbd')) jobs.push(sabPostProcessing());
   if (svc('qbittorrent')) jobs.push(qbQueue().then((q) => q.post));
+  for (const id of MORE) if (svc(id)) jobs.push(more.QUEUES[id]().then((q) => q.post));
   const parts = await Promise.allSettled(jobs);
   return parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value);
 }
@@ -217,6 +231,7 @@ export async function all() {
   const jobs = [];
   if (svc('sabnzbd')) jobs.push(sabQueue());
   if (svc('qbittorrent')) jobs.push(qbQueue());
+  for (const id of MORE) if (svc(id)) jobs.push(more.QUEUES[id]());
   if (!jobs.length) return { configured: false, clients: [], items: [], speedBps: 0, errors: [] };
   const parts = await Promise.allSettled(jobs);
   const clients = parts.filter((p) => p.status === 'fulfilled').map((p) => p.value);
@@ -225,6 +240,7 @@ export async function all() {
   const speedBps = clients.reduce((a, c) => a + c.speedBps, 0);
   const leftBytes = items.reduce((a, x) => a + (x.leftBytes || 0), 0);
   const sab = clients.find((c) => c.client === 'sabnzbd');
+  const nzb = clients.find((c) => c.client === 'nzbget' && c.today != null);
   const [usage, sabPost, imports] = await Promise.all([
     sab ? sabUsage().catch(() => null) : null,
     sab ? sabPostProcessing().catch(() => []) : [],
@@ -238,9 +254,10 @@ export async function all() {
     // The numbers for the dashboard's Downloads card
     leftBytes,
     secondsLeft: speedBps > 0 && leftBytes > 0 ? Math.round(leftBytes / speedBps) : null,
-    freeBytes: sab && sab.freeBytes != null ? sab.freeBytes : null,
-    today: usage ? usage.today : null,
-    month: usage ? usage.month : null,
+    freeBytes: (clients.find((c) => c.freeBytes != null) || {}).freeBytes ?? null,
+    // Data used: SABnzbd and NZBGet count it themselves
+    today: usage || nzb ? (usage ? usage.today : 0) + (nzb ? nzb.today || 0 : 0) : null,
+    month: usage || nzb ? (usage ? usage.month : 0) + (nzb ? nzb.month || 0 : 0) : null,
     limit: sab ? { client: 'sabnzbd', pct: sab.limitPct } : null,
     // Downloaded, not in the library yet: unpacking and moving, then Radarr/Sonarr importing
     postProcessing: [...sabPost, ...clients.flatMap((c) => c.post || [])],
@@ -276,8 +293,10 @@ export async function pauseAll(paused) {
       if (!res.ok) throw new UpstreamError(`qBittorrent answered ${res.status}`);
     })());
   }
+  for (const id of MORE) if (svc(id)) jobs.push(more.PAUSE[id](paused));
   const parts = await Promise.allSettled(jobs);
   caches.forEach((c) => c.clear());
+  more.clearCaches();
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
   if (errors.length === parts.length && errors.length) throw new UpstreamError(errors[0]);
   return { ok: true, errors };
@@ -312,6 +331,7 @@ export async function history(q) {
       })),
     })));
   }
+  for (const id of MORE) if (svc(id)) jobs.push(more.HISTORY[id](Math.min(2000, n * (want === 'all' ? 1 : 3) + 20)).then((items) => ({ items })));
   if (!jobs.length) return { configured: false, items: [], total: 0, errors: [] };
   const parts = await Promise.allSettled(jobs);
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);

@@ -1,0 +1,82 @@
+// Seerr (the merged Overseerr / Jellyseerr; either of the older two works the same way).
+// SignalBox shows its requests on the Requests page next to its own, and approves or declines
+// the pending ones there. API: /api/v1, X-Api-Key header (Settings → General → API Key).
+
+import { svc } from './catalog.js';
+import { cached, isInt, num, request, UpstreamError } from '../util.js';
+
+const caches = [];
+const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
+export const clearCaches = () => { caches.forEach((c) => c.clear()); };
+
+function call(path, conn, opts = {}) {
+  const s = conn || svc('seerr');
+  if (!s) throw new UpstreamError('Seerr isn\'t connected', 400);
+  return request(`${s.url}/api/v1${path}`, { timeout: 5000, ...opts, service: 'Seerr', headers: { 'X-Api-Key': s.key || '' } });
+}
+
+function friendly(err, conn) {
+  if (/answered 401|answered 403/.test(err.message)) return new UpstreamError('Seerr refused the API key. Copy it from Settings → General → API Key.', 400);
+  if (/unreachable|timed out/.test(err.message)) return new UpstreamError(`Can't reach Seerr at ${conn.url}`, 400);
+  if (/answered 404/.test(err.message)) return new UpstreamError('That address answered, but it isn\'t Seerr, Overseerr or Jellyseerr', 400);
+  return err;
+}
+
+export async function test(conn) {
+  try {
+    const st = await call('/status', conn);
+    if (!st || !st.version) throw new UpstreamError('That doesn\'t look like Seerr, Overseerr or Jellyseerr', 400);
+    const count = await call('/request/count', conn); // needs the key; /status doesn't
+    return { version: st.version, pending: num(count && count.pending) };
+  } catch (err) {
+    throw friendly(err, conn);
+  }
+}
+
+// 1 pending, 2 approved, 3 declined, 4 failed, 5 completed
+const STATUS = { 1: 'pending', 2: 'approved', 3: 'denied', 4: 'approved', 5: 'approved' };
+const TMDB_POSTER = (p) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/w500${p}` : null);
+
+/** Title, year and poster from Seerr's own TMDB lookups; they rarely change, so keep them a day. */
+const details = cached(24 * 3600e3, async (kind, tmdbId) => {
+  if (!isInt(tmdbId)) return null;
+  const d = await call(kind === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`).catch(() => null);
+  if (!d) return null;
+  const date = kind === 'movie' ? d.releaseDate : d.firstAirDate;
+  return { title: String((kind === 'movie' ? d.title : d.name) || '').slice(0, 200), year: num(String(date || '').slice(0, 4)) || null, poster: TMDB_POSTER(d.posterPath) };
+});
+
+/** Up to 100 requests, newest first, with titles. */
+export const requests = remember(30000, async () => {
+  const d = await call('/request?take=100&skip=0&filter=all&sort=added', null, { timeout: 8000 });
+  const list = (d && d.results) || [];
+  const out = [];
+  // A few at a time, so a long list doesn't hit Seerr with 100 lookups at once
+  for (let i = 0; i < list.length; i += 8) {
+    out.push(...await Promise.all(list.slice(i, i + 8).map(async (r) => {
+      const media = r.media || {};
+      const type = r.type === 'tv' || media.mediaType === 'tv' ? 'show' : 'movie';
+      const info = (await details(type, num(media.tmdbId))) || {};
+      const by = r.requestedBy || {};
+      return {
+        source: 'seerr', sourceId: String(num(r.id)), seerrId: num(r.id),
+        type, title: info.title || `TMDB ${media.tmdbId}`, year: info.year || null, poster: info.poster || null,
+        ids: { tmdb: num(media.tmdbId) || undefined, tvdb: num(media.tvdbId) || undefined, imdb: media.imdbId || undefined },
+        status: STATUS[r.status] || 'approved', failed: r.status === 4, is4k: !!r.is4k,
+        seasons: type === 'show' ? (r.seasons || []).map((s) => num(s.seasonNumber)).filter((n) => n > 0) : [],
+        createdAt: Date.parse(r.createdAt) || 0,
+        who: { name: by.displayName || by.username || by.plexUsername || by.jellyfinUsername || '', seerrId: num(by.id) },
+      };
+    })));
+  }
+  return out;
+});
+
+async function decide(id, what) {
+  if (!isInt(id)) throw new UpstreamError('Bad request id', 400);
+  await call(`/request/${id}/${what}`, null, { method: 'POST' });
+  clearCaches();
+  return { ok: true };
+}
+export const approve = (id) => decide(id, 'approve');
+export const decline = (id) => decide(id, 'decline');

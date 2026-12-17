@@ -1,7 +1,8 @@
-// Plex, Jellyfin and Audiobookshelf: what's playing, what was just added, books in progress, and artwork.
+// Plex, Jellyfin, Emby and Audiobookshelf: what's playing, what was just added, books in progress, and artwork.
 
 import { svc } from './catalog.js';
 import { cached, num, request, UpstreamError } from '../util.js';
+import * as navidrome from './navidrome.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
@@ -16,6 +17,12 @@ const jfCall = (path, conn, opts = {}) => {
   const s = conn || svc('jellyfin');
   return request(`${s.url}${path}`, { ...opts, service: 'Jellyfin', headers: jfHeaders(s) });
 };
+// Emby speaks almost the same API as Jellyfin (they share a past), under /emby, with X-Emby-Token
+const embyCall = (path, conn, opts = {}) => {
+  const s = conn || svc('emby');
+  const base = String(s.url || '').replace(/\/emby\/?$/i, '');
+  return request(`${base}/emby${path}`, { ...opts, service: 'Emby', headers: { 'X-Emby-Token': s.key || '' } });
+};
 const absCall = (path, conn, opts = {}) => {
   const s = conn || svc('audiobookshelf');
   return request(`${s.url}${path}`, { ...opts, service: 'Audiobookshelf', headers: { Authorization: `Bearer ${s.key || ''}` } });
@@ -24,8 +31,10 @@ const absCall = (path, conn, opts = {}) => {
 const PLEX_IMG = /^\/library\/metadata\/\d+\/(thumb|art)(\/\d+)?$/;
 const JF_ID = /^[a-f0-9]{32}$/i;
 const ABS_ID = /^[a-zA-Z0-9_-]{1,64}$/;
+const EMBY_ID = /^[a-zA-Z0-9]{1,40}$/; // Emby ids are short numbers; newer builds may use GUIDs
 const plexImg = (path) => (path && PLEX_IMG.test(path) ? `/api/img/plex?path=${encodeURIComponent(path)}` : null);
 const jfImg = (id) => (id && JF_ID.test(id) ? `/api/img/jellyfin?id=${id}` : null);
+const embyImg = (id) => (id != null && EMBY_ID.test(String(id)) ? `/api/img/emby?id=${id}` : null);
 const absImg = (id) => (id && ABS_ID.test(id) ? `/api/img/audiobookshelf?id=${id}` : null);
 const res = (h) => (h >= 2000 ? '4K' : h >= 1000 ? '1080p' : h >= 700 ? '720p' : h ? `${h}p` : '');
 const ep = (s, e) => (s != null && e != null ? `S${s} · E${e}` : '');
@@ -42,6 +51,18 @@ export async function testPlex(conn) {
 export async function testJellyfin(conn) {
   const d = await jfCall('/System/Info', conn, { timeout: 6000 });
   if (!d || !d.Version) throw new UpstreamError('That doesn\'t look like Jellyfin', 400);
+  return { version: d.Version };
+}
+
+export async function testEmby(conn) {
+  let d;
+  try { d = await embyCall('/System/Info', conn, { timeout: 6000 }); } catch (err) {
+    if (/answered 401|answered 403/.test(err.message)) throw new UpstreamError('Emby refused the API key. Make one in Emby → Settings → Advanced → API Keys.', 400);
+    if (/unreachable|timed out/.test(err.message)) throw new UpstreamError(`Can't reach Emby at ${conn.url}`, 400);
+    throw err;
+  }
+  if (!d || !d.Version) throw new UpstreamError('That doesn\'t look like Emby', 400);
+  if (/jellyfin/i.test(d.ProductName || '')) throw new UpstreamError('That\'s Jellyfin, not Emby. Add it as Jellyfin instead.', 400);
   return { version: d.Version };
 }
 
@@ -71,26 +92,31 @@ async function plexSessions() {
         quality: media.videoResolution ? (/^\d+$/.test(media.videoResolution) ? `${media.videoResolution}p` : String(media.videoResolution).toUpperCase()) : '',
         method: transcoding ? 'Transcoding' : tc ? 'Direct Stream' : 'Direct Play',
         positionMs: num(m.viewOffset), durationMs: num(m.duration),
+        kbps: num(m.Session && m.Session.bandwidth), // what this stream uses on the network
         poster: plexImg(m.type === 'episode' ? m.grandparentThumb || m.thumb : m.thumb),
       };
     });
 }
 
-async function jfSessions() {
-  const list = (await jfCall('/Sessions?activeWithinSeconds=120')) || [];
+async function jfSessions(server = 'jellyfin') {
+  const emby = server === 'emby';
+  const list = (await (emby ? embyCall : jfCall)('/Sessions?ActiveWithinSeconds=120')) || [];
+  const img = emby ? embyImg : jfImg;
   return list.filter((s) => s.NowPlayingItem && ['Movie', 'Episode'].includes(s.NowPlayingItem.Type)).map((s) => {
     const it = s.NowPlayingItem;
     const ps = s.PlayState || {};
     const video = (it.MediaStreams || []).find((x) => x.Type === 'Video');
     return {
-      id: `jf-${s.Id}`, server: 'jellyfin', kind: it.Type === 'Episode' ? 'show' : 'movie', year: it.Type === 'Movie' ? num(it.ProductionYear) || null : null,
+      id: `${emby ? 'emby' : 'jf'}-${s.Id}`, server, kind: it.Type === 'Episode' ? 'show' : 'movie', year: it.Type === 'Movie' ? num(it.ProductionYear) || null : null,
       title: it.Type === 'Episode' ? it.SeriesName : it.Name,
       detail: it.Type === 'Episode' ? `${ep(it.ParentIndexNumber, it.IndexNumber)} · ${it.Name}` : String(it.ProductionYear || ''),
       user: s.UserName || '', device: s.DeviceName || s.Client || '',
       state: ps.IsPaused ? 'paused' : 'playing', quality: res(num(video && video.Height)),
       method: ps.PlayMethod === 'Transcode' ? 'Transcoding' : ps.PlayMethod === 'DirectStream' ? 'Direct Stream' : 'Direct Play',
       positionMs: Math.round(num(ps.PositionTicks) / 10000), durationMs: Math.round(num(it.RunTimeTicks) / 10000),
-      poster: jfImg(it.Type === 'Episode' ? it.SeriesId : it.Id),
+      // Transcodes report their bitrate; for direct play, the file's own bitrate
+      kbps: Math.round(num((s.TranscodingInfo && s.TranscodingInfo.Bitrate) || ((it.MediaSources || [])[0] || {}).Bitrate || it.Bitrate) / 1000),
+      poster: img(it.Type === 'Episode' ? it.SeriesId : it.Id),
     };
   });
 }
@@ -98,12 +124,14 @@ async function jfSessions() {
 export const nowPlaying = remember(3000, async () => {
   const plex = svc('plex');
   const jf = svc('jellyfin');
-  if (!plex && !jf) return { configured: false, sessions: [] };
-  const parts = await Promise.allSettled([plex ? plexSessions() : [], jf ? jfSessions() : []]);
+  const emby = svc('emby');
+  const nd = svc('navidrome');
+  if (!plex && !jf && !emby && !nd) return { configured: false, sessions: [] };
+  const parts = await Promise.allSettled([plex ? plexSessions() : [], jf ? jfSessions() : [], emby ? jfSessions('emby') : [], nd ? navidrome.sessions() : []]);
   return {
     configured: true,
     sessions: parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])),
-    errors: parts.map((p, i) => (p.status === 'rejected' ? `${i ? 'Jellyfin' : 'Plex'}: ${p.reason.message}` : null)).filter(Boolean),
+    errors: parts.map((p, i) => (p.status === 'rejected' ? `${['Plex', 'Jellyfin', 'Emby', 'Navidrome'][i]}: ${p.reason.message}` : null)).filter(Boolean),
   };
 });
 
@@ -112,7 +140,8 @@ export const nowPlaying = remember(3000, async () => {
 export const recentlyAdded = remember(60000, async () => {
   const plex = svc('plex');
   const jf = svc('jellyfin');
-  if (!plex && !jf) return { configured: false, items: [] };
+  const emby = svc('emby');
+  if (!plex && !jf && !emby) return { configured: false, items: [] };
   const items = [];
   const jobs = [];
   if (plex) {
@@ -137,6 +166,18 @@ export const recentlyAdded = remember(60000, async () => {
           server: 'jellyfin', kind: isEp ? 'show' : 'movie', title: isEp ? it.SeriesName : it.Name,
           year: isEp ? null : num(it.ProductionYear) || null, season: isEp ? num(it.ParentIndexNumber) : null,
           addedAt: Date.parse(it.DateCreated) || 0, poster: jfImg(isEp ? it.SeriesId : it.Id),
+        });
+      }
+    }));
+  }
+  if (emby) {
+    jobs.push(embyCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=30&Fields=DateCreated').then((d) => {
+      for (const it of (d && d.Items) || []) {
+        const isEp = it.Type === 'Episode';
+        items.push({
+          server: 'emby', kind: isEp ? 'show' : 'movie', title: isEp ? it.SeriesName : it.Name,
+          year: isEp ? null : num(it.ProductionYear) || null, season: isEp ? num(it.ParentIndexNumber) : null,
+          addedAt: Date.parse(it.DateCreated) || 0, poster: embyImg(isEp ? it.SeriesId : it.Id),
         });
       }
     }));
@@ -202,9 +243,46 @@ export async function image(kind, query) {
     const s = svc('jellyfin');
     return request(`${s.url}/Items/${query.get('id')}/Images/Primary?fillHeight=360&quality=85`, { raw: true, service: 'Jellyfin', headers: { ...jfHeaders(s), Accept: 'image/*' } });
   }
+  if (kind === 'emby' && svc('emby') && EMBY_ID.test(query.get('id') || '')) {
+    const s = svc('emby');
+    const base = String(s.url).replace(/\/emby\/?$/i, '');
+    return request(`${base}/emby/Items/${query.get('id')}/Images/Primary?fillHeight=360&quality=85`, { raw: true, service: 'Emby', headers: { 'X-Emby-Token': s.key, Accept: 'image/*' } });
+  }
+  if (kind === 'navidrome') return navidrome.image(query);
   if (kind === 'audiobookshelf' && svc('audiobookshelf') && ABS_ID.test(query.get('id') || '')) {
     const s = svc('audiobookshelf');
     return request(`${s.url}/api/items/${query.get('id')}/cover?width=300`, { raw: true, service: 'Audiobookshelf', headers: { Authorization: `Bearer ${s.key}`, Accept: 'image/*' } });
   }
   throw new UpstreamError('Unknown image', 404);
 }
+
+/* ---------- Jellyfin watchlist (Jellyfin Enhanced / KefinTweaks) ---------- */
+// Those plugins keep each person's watchlist as Jellyfin's "Likes" flag on library items,
+// so SignalBox reads that flag, but only once one of them is installed.
+
+const WATCHLIST_PLUGIN = /jellyfin\s*enhanced|kefin|watch\s*list/i;
+
+/** The installed plugin that adds a watchlist, or null. */
+export const jfWatchlistPlugin = remember(10 * 60000, async () => {
+  const list = (await jfCall('/Plugins', null, { timeout: 5000 })) || [];
+  const hit = list.find((p) => WATCHLIST_PLUGIN.test(p.Name || '') && !/disabled|malfunction/i.test(p.Status || ''));
+  return hit ? { name: hit.Name, version: hit.Version || '' } : null;
+});
+
+export const jfUsers = remember(5 * 60000, async () => ((await jfCall('/Users', null, { timeout: 5000 })) || [])
+  .filter((u) => u && JF_ID.test(u.Id || '')).map((u) => ({ id: u.Id, name: u.Name || '' })));
+
+/** One Jellyfin user's watchlist: movies and shows they marked, newest first. */
+export const jfWatchlist = remember(60000, async (userId) => {
+  if (!JF_ID.test(userId || '')) throw new UpstreamError('Bad Jellyfin user', 400);
+  const q = new URLSearchParams({ userId, Recursive: 'true', IncludeItemTypes: 'Movie,Series', Filters: 'Likes', Fields: 'ProviderIds,DateCreated', SortBy: 'DateCreated', SortOrder: 'Descending', Limit: '200' });
+  const d = await jfCall(`/Items?${q}`, null, { timeout: 8000 });
+  return ((d && d.Items) || []).filter((i) => i.Type === 'Movie' || i.Type === 'Series').map((i) => {
+    const p = i.ProviderIds || {};
+    const n = (v) => (/^\d{1,10}$/.test(String(v || '')) ? Number(v) : undefined);
+    return {
+      source: 'jellyfin', sourceId: i.Id, type: i.Type === 'Series' ? 'show' : 'movie', title: String(i.Name || '').slice(0, 200), year: num(i.ProductionYear) || null,
+      ids: { tmdb: n(p.Tmdb), tvdb: n(p.Tvdb), imdb: p.Imdb || undefined }, poster: jfImg(i.Id), status: 'approved', createdAt: Date.parse(i.DateCreated) || 0,
+    };
+  });
+});
