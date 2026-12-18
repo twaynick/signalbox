@@ -1010,3 +1010,5 @@ a.meal-name:hover { color: var(--cyan); }
   .rd-top { padding: 8px 10px; gap: 8px; }
   .rd-text { padding: 22px 18px; }
 }
+.tv-rename { width: auto; flex: 1 1 220px; max-width: 340px; }
+.tv-rename-form { flex-wrap: nowrap; width: 100%; max-width: 560px; }

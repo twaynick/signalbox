@@ -126,8 +126,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
       m.zone = "themes"
     else if key = "OK" then
       choice = m.choices[m.btnIndex]
-      if choice = "unlink" then
+      if choice = "unlink" or choice = "changeServer" then
         ' Tell SignalBox first, so this TV's keys stop working there too
+        m.after = choice
         apiCall("unlink", "POST", "/api/tv/unlink")
       else
         go(choice)
@@ -141,7 +142,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
 end function
 
 sub handleApi(id as string, r as object)
-  if id = "unlink" then go("unlink")
+  if id = "unlink" then go(m.after)
   if id = "theme" then
     if r.ok then
       go("theme", { theme: r.data.theme })

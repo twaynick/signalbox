@@ -204,8 +204,13 @@ export function setTheme(actor, theme) {
   return { theme };
 }
 
+// Accounts whose password nobody may change, like a public demo's shared test account (SB_LOCKED_USERS=name1,name2)
+const lockedNames = () => String(process.env.SB_LOCKED_USERS || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+export const isLocked = (u) => !!u && lockedNames().includes(String(u.username).toLowerCase());
+
 export async function changeOwnPassword(actor, { current, password }) {
   const u = userById(actor.id);
+  if (isLocked(u)) throw new UpstreamError('This is a shared demo account, so its password can\'t be changed', 403);
   if (!(await checkPassword(String(current || ''), u.pass))) throw new UpstreamError('Your current password isn\'t right', 403);
   validPassword(password);
   u.pass = await hashPassword(password);

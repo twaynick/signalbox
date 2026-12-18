@@ -16,8 +16,8 @@ sub init()
   a.width = 960
   a.horizAlign = "right"
   b.translation = [962, 0]
+  ' Start empty (with an example as a hint), so a typed address never lands after a half-filled one
   m.address = m.global.server
-  if m.address = "" then m.address = "http://192.168.1."
   startScan()
 end sub
 
@@ -44,9 +44,15 @@ sub onScanned()
   else if m.found.Count() > 1 then
     m.status.text = "Found " + m.found.Count().ToStr() + " SignalBox servers on this network. Pick yours."
   else
-    m.status.text = "Didn't find SignalBox on this network by itself. Enter its address instead."
+    net = m.scan.networks
+    if net = invalid or net = "" then
+      m.status.text = "This TV doesn't seem to be on a network. Check its connection, or enter the address."
+    else
+      m.status.text = "Didn't find SignalBox on " + net + " (port 1111). Enter its address instead."
+    end if
   end if
-  m.buttons.SetFocus(true)
+  ' Someone may already be typing an address: leave the keyboard where it is
+  if m.dialog = invalid then m.buttons.SetFocus(true)
 end sub
 
 sub onButton()
@@ -72,8 +78,10 @@ sub openKeyboard()
   d.title = "SignalBox address"
   d.message = ["Like 192.168.1.130:1111 (the same one you use in a browser)"]
   d.text = m.address
+  if d.textEditBox <> invalid then d.textEditBox.hintText = "192.168.1.130:1111"
   d.buttons = ["Connect", "Cancel"]
   d.ObserveField("buttonSelected", "onKeyboardButton")
+  d.ObserveField("wasClosed", "onKeyboardClosed")
   m.dialog = d
   m.top.GetScene().dialog = d
 end sub
@@ -83,6 +91,7 @@ sub onKeyboardButton()
   choice = d.buttonSelected
   text = d.text
   d.close = true
+  m.dialog = invalid
   m.buttons.SetFocus(true)
   if choice <> 0 then return
   addr = text.Trim()
@@ -95,6 +104,11 @@ sub onKeyboardButton()
   rest = Mid(addr, Instr(1, addr, "//") + 2)
   if Instr(1, rest, ":") = 0 and Instr(1, rest, "/") = 0 and Left(LCase(addr), 5) = "http:" then addr = addr + ":1111"
   checkAddress(addr)
+end sub
+
+sub onKeyboardClosed()
+  m.dialog = invalid
+  m.buttons.SetFocus(true)
 end sub
 
 sub checkAddress(addr as string)

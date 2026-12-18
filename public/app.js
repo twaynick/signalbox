@@ -2711,7 +2711,7 @@ function serviceCard(s, open) {
     cUser = h('input', { class: 'input', value: s.consoleUser || '', placeholder: 'root@pam', autocomplete: 'off', spellcheck: false, 'aria-label': `${s.name} console user` });
     cPass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: s.hasConsolePassword ? '•••••••• saved (leave blank to keep)' : '', 'aria-label': `${s.name} console password` });
     fields.push(h('div', { class: 'form-grid' }, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Console sign-in (optional)' }), cUser), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Console password' }), cPass)),
-      h('p', { class: 'hint', text: 'Only for the Shell and Terminal buttons. Leave it empty to use the API token; add a Proxmox user (with its realm, like root@pam) if your Proxmox says it doesn\'t let tokens open terminals. Users with two-factor sign-in won\'t work. Clear the user to remove it.' }));
+      h('p', { class: 'hint', text: 'Only for the Shell and Terminal buttons. Leave it empty to use the API token; add a Proxmox user (with its realm, like root@pam) if your Proxmox says it doesn\'t let tokens open terminals. If it has two-factor sign-in, the first terminal asks for your code. Clear the user to remove it.' }));
   }
   const extra = () => ({ ...(cUser ? { consoleUser: cUser.value, consolePassword: cPass.value } : {}), ...Object.fromEntries(xf.map(([id, input]) => [id, input.value])) });
   const form = () => ({ ...(s.auth === 'login' ? { url: url.value, username: user.value, password: secret.value, publicUrl: remote.value } : { url: url.value, key: secret.value, publicUrl: remote.value }), ...extra() });
@@ -4416,12 +4416,29 @@ async function settingsTvs(body, q = new URLSearchParams()) {
         if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
         try { await api(`/tvs/${t.id}/remove`, { method: 'POST' }); load(); } catch (err) { toast('Couldn\'t remove it', err.message, 'err'); }
       });
+      const nameRow = h('div', { class: 'row wrap' });
+      const showName = () => clear(nameRow, h('b', { class: 'tv-name', text: t.name }), h('span', { class: 'tag', style: `color:${t.shared ? 'var(--amber)' : 'var(--cyan)'}`, text: t.shared ? 'Shared' : 'Personal' }));
+      showName();
+      const rn = h('button', { class: 'btn small ghost', type: 'button', text: 'Rename' });
+      rn.addEventListener('click', () => {
+        const input = h('input', { class: 'input tv-rename', type: 'text', maxlength: '40', value: t.name, 'aria-label': 'TV name' });
+        const save = h('button', { class: 'btn small', type: 'submit', text: 'Save' });
+        const cancel = h('button', { class: 'btn small ghost', type: 'button', text: 'Cancel' });
+        const f = h('form', { class: 'row tv-rename-form' }, input, save, cancel);
+        cancel.addEventListener('click', () => { showName(); rn.hidden = false; });
+        f.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          try { const r = await api(`/tvs/${t.id}/rename`, { method: 'POST', body: { name: input.value } }); t.name = r.tv.name; showName(); rn.hidden = false; toast('Renamed', `It's "${t.name}" now. The TV picks it up next time it opens.`); }
+          catch (err) { toast('Couldn\'t rename it', err.message, 'err'); }
+        });
+        clear(nameRow, f); rn.hidden = true; input.focus(); input.select();
+      });
       return h('div', { class: 'li' },
         h('span', { class: 'mono-logo', style: `background:${t.shared ? 'var(--amber)' : 'var(--cyan)'}`, 'aria-hidden': 'true', text: 'TV' }),
         h('div', { class: 'grow' },
-          h('div', { class: 'row wrap' }, h('b', { text: t.name }), h('span', { class: 'tag', style: `color:${t.shared ? 'var(--amber)' : 'var(--cyan)'}`, text: t.shared ? 'Shared' : 'Personal' })),
+          nameRow,
           h('div', { class: 'meta', text: [t.model, admin ? `linked by ${t.owner}` : '', `last seen ${ago(t.lastSeen)}`].filter(Boolean).join(' · ') })),
-        rm);
+        rn, rm);
     }));
   }
   load();

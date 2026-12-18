@@ -322,6 +322,17 @@ test('wrong passwords lock that name out for a while', async () => {
   auth._resetLockouts();
 });
 
+test('a locked demo account can\'t change its password', async () => {
+  process.env.SB_LOCKED_USERS = 'someone, MOM';
+  try {
+    const r = await mom.call('/api/me/password', { method: 'POST', body: { current: 'mom-password-1', password: 'mom-password-9' } });
+    assert.equal(r.status, 403);
+    assert.match(r.data.error, /demo account/);
+  } finally {
+    delete process.env.SB_LOCKED_USERS;
+  }
+});
+
 test('changing your password signs out your other devices', async () => {
   const other = client();
   await other.call('/api/login', { method: 'POST', body: { username: 'mom', password: 'mom-password-1' } });

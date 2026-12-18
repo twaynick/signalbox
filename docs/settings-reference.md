@@ -7,6 +7,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - `TZ` is your time zone, like `America/Chicago`. Release dates, air times and what counts as "today" on the dashboard all use it.
 - `PORT` is the port SignalBox listens on inside the container. It's `1111` unless you change it.
 - `SB_TRUST_PROXY=1` tells SignalBox it's behind a reverse proxy. It'll take the visitor's address from the proxy and mark cookies `Secure` over HTTPS. Only set this if the port can't be reached without the proxy. [Remote access](/docs/remote-access/) has the details.
+- `SB_LOCKED_USERS` is a comma-separated list of usernames whose password can't be changed from the app. It's meant for a public demo server where many people share one test account.
 - `SB_PUBLIC_URL` is the address phones should open when they scan a TV's QR code, like `https://signalbox.example.com`.
 - `SB_BIF_CACHE_MB=2048` sets how much room the TV's fast-forward previews may use in the config folder, in megabytes. The oldest are cleared past it.
 - `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy.

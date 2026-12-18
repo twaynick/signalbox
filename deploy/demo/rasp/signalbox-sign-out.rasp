@@ -1,0 +1,24 @@
+# SignalBox: sign out again, back to the very first screen (for Roku's App Behavior Analysis).
+# Settings > Change server unlinks the TV on SignalBox and forgets the server address.
+params:
+    rasp_version: 1
+    default_keypress_wait: 1.5
+    channels:
+        SignalBox: dev
+steps:
+    - launch: SignalBox
+    - pause: 8
+    # Left opens the side menu: Home, Search, My list, Library, Settings
+    - press: left
+    - press: down
+    - press: down
+    - press: down
+    - press: down
+    - press: ok
+    - pause: 3
+    # Settings: down past the colour themes to the buttons, then right to "Change server"
+    - press: down
+    - press: down
+    - press: right
+    - press: ok
+    - pause: 5

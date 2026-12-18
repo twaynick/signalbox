@@ -139,6 +139,17 @@ export function remove(user, id) {
   return { ok: true };
 }
 
+/** A new name for a TV. Its owner or an admin can do it; the TV shows it next time it asks who it is. */
+export function rename(user, id, body) {
+  const tv = tvs().find((t) => t.id === Number(id));
+  if (!tv || (user.role !== 'admin' && tv.userId !== user.id)) throw new UpstreamError('No TV with that id', 404);
+  const name = String((body && body.name) || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (!name) throw new UpstreamError('Give the TV a name', 400);
+  tv.name = name;
+  store.saveNow();
+  return { ok: true, tv: shape(tv) };
+}
+
 /** Forget TVs that belonged to someone who was removed. */
 export function forgetUser(userId) {
   store.get().tvs = tvs().filter((t) => t.userId !== userId);

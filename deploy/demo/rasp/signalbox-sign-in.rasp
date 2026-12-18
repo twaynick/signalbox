@@ -1,0 +1,41 @@
+# SignalBox: sign in to the public demo server (for Roku's App Behavior Analysis).
+# Starts from a TV that isn't set up: the setup screen, which first searches the local network.
+# script-login and script-password are filled in by Roku from the Test Credentials page.
+params:
+    rasp_version: 1
+    default_keypress_wait: 1.5
+    channels:
+        SignalBox: dev
+steps:
+    - launch: SignalBox
+    # The setup screen searches the TV's network for about 20 seconds; then "Enter the address" is the only button
+    - pause: 25
+    - press: ok
+    - pause: 2
+    - text: https://demo.signalbox.site
+    # Down from the keyboard to its first button, "Connect"
+    - press: down
+    - press: down
+    - press: down
+    - press: down
+    - press: ok
+    # The link screen: "New code", then "Sign in on the TV"
+    - pause: 5
+    - press: down
+    - press: ok
+    - pause: 2
+    - text: script-login
+    - press: down
+    - press: down
+    - press: down
+    - press: down
+    - press: ok
+    - pause: 2
+    - text: script-password
+    - press: down
+    - press: down
+    - press: down
+    - press: down
+    - press: ok
+    # Signed in: Home loads
+    - pause: 10

@@ -1,0 +1,84 @@
+# SignalBox public demo: what Roku's reviewers (and anyone trying SignalBox) sign in to.
+# It has its own Radarr and Sonarr with a few Creative Commons films from the Blender Studio,
+# and nothing else: no downloaders, no indexers, none of your own media or services.
+#
+#   1. cp .env.example .env   and fill it in
+#   2. docker compose up -d
+#   3. ./setup.sh             (once: fetches the films, connects everything, makes the accounts)
+#
+# Only SignalBox is reachable from the internet, through the Cloudflare tunnel.
+# Radarr and Sonarr listen on this machine only (for checking on them over SSH, if ever needed).
+services:
+  signalbox:
+    image: ghcr.io/twaynick/signalbox:latest
+    container_name: sb-demo
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      - TZ=${TZ:-America/Chicago}
+      - SB_TRUST_PROXY=1
+      - SB_PUBLIC_URL=${DEMO_URL}
+      - SB_LOCKED_USERS=${DEMO_USER:-demo}
+    volumes:
+      - ./signalbox:/config
+      - ./media:/media:ro
+    ports:
+      - "127.0.0.1:1111:1111"
+
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: sb-demo-radarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - ./radarr:/config
+      - ./media/movies:/movies
+    ports:
+      - "127.0.0.1:7878:7878"
+
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sb-demo-sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=${TZ:-America/Chicago}
+    volumes:
+      - ./sonarr:/config
+      - ./media/tv:/tv
+    ports:
+      - "127.0.0.1:8989:8989"
+
+  # The way in from the internet: a free Cloudflare Tunnel (no ports opened on your router)
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: sb-demo-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      - TUNNEL_TOKEN=${TUNNEL_TOKEN}
+    depends_on:
+      - signalbox
+
+  # Runs only when setup.sh asks for it
+  setup:
+    image: mirror.gcr.io/library/node:22-alpine
+    profiles: ["setup"]
+    working_dir: /demo
+    user: "1000:1000"
+    environment:
+      - DEMO_URL=${DEMO_URL}
+      - DEMO_USER=${DEMO_USER:-demo}
+      - DEMO_PASSWORD=${DEMO_PASSWORD}
+      - ADMIN_USER=${ADMIN_USER:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD}
+      - SETUP_CODE=${SETUP_CODE:-}
+    volumes:
+      - ./:/demo

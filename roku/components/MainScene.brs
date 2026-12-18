@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, theme: "cyan", caps: "", deviceName: "", toast: {}, launched: false })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, theme: "cyan", caps: "", deviceName: "", toast: {}, launched: false, launchToPlayer: false })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -167,6 +167,7 @@ sub onNav(event as object)
     start()
   else if n.dest = "linked" then
     writeReg("server", m.global.server)
+    writeReg("lastServer", m.global.server)
     writeReg("token", m.global.token)
     writeReg("mediaKey", m.global.mediaKey)
     writeReg("shared", flag(m.global.shared))
@@ -234,6 +235,7 @@ sub showHome()
   if m.pending <> invalid then
     link = m.pending
     m.pending = invalid
+    m.global.launchToPlayer = (link.screen = "PlayerScreen")
     openLink(link)
   end if
 end sub

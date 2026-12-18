@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.36.0 · 2026-12-18
+Getting the Roku app through Roku's certification tests, plus a public demo server for their reviewers.
+
+- **Demo server kit** in `deploy/demo/`: SignalBox with its own Radarr and Sonarr, a few Creative Commons films from the Blender Studio and the Caminandes shorts, reachable through a free Cloudflare Tunnel. `setup.sh` downloads the films, adds them, makes the accounts and prints the ids Roku's Deep Linking page needs. Sign-in and sign-out scripts for Roku's App Behavior Analysis are in `deploy/demo/rasp/`.
+- `SB_LOCKED_USERS` stops the listed accounts from changing their own password, so a shared demo login keeps working.
+- Roku: a deep link that starts a video now tells Roku the app has finished launching when the video starts, as Roku asks.
+- Roku: the address keyboard starts empty (with an example) instead of "http://192.168.1.", and the network search finishing no longer pulls focus away from the keyboard if you've already started typing.
+- Roku: the network search checks the server this TV used before first (even on another network or port), and retries addresses the TV couldn't check the first time because it had too many connections open.
+- Roku: Settings → Change server now unlinks the TV on SignalBox too, like Unlink does.
+
+## 0.35.0 · 2026-12-18
+- **Rename TVs.** Settings → TVs has a Rename button next to each one. You can rename your own TVs, and admins can rename any of them. The TV picks up the new name the next time it opens.
+
+## 0.34.1 · 2026-12-18
+- The TV's network search also finds SignalBox servers older than 0.34, so the server doesn't have to be updated first.
+- If it finds nothing, the setup screen says which network it looked on (like "192.168.1.x"), which makes a TV on a different VLAN easy to spot.
+- Proxmox: the Console sign-in hint no longer says two-factor users won't work. They do since 0.33.
+
 ## 0.34.0 · 2026-12-18
 The Roku app finds SignalBox by itself.
 

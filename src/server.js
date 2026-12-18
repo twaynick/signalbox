@@ -375,6 +375,7 @@ const routes = [
   ['GET', /^\/api\/tvs\/pending$/, ANY, (_m, _b, q) => tv.waiting(q.get('code'))],
   ['POST', /^\/api\/tvs\/link$/, ANY, (_m, b, _q, u) => tv.link(u, b)],
   ['POST', /^\/api\/tvs\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => tv.remove(u, id(m))],
+  ['POST', /^\/api\/tvs\/(\d+)\/rename$/, ANY, (m, b, _q, u) => tv.rename(u, id(m), b)],
 ];
 
 /* ---------- The TV app's API (Authorization: Bearer sbtv_…) ---------- */

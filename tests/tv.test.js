@@ -232,6 +232,12 @@ test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { s
   const tvs = await call('/api/tvs', { cookie: adminCookie });
   assert.equal(tvs.data.tvs.length, 2, 'admins see every TV');
   const basement = tvs.data.tvs.find((x) => x.name === 'Basement TV');
+  // Renaming: owner or admin, and the TV hears the new name
+  assert.equal((await call(`/api/tvs/${basement.id}/rename`, { method: 'POST', body: { name: 'Hacked' }, cookie: momCookie })).status, 404, 'members can only rename their own');
+  assert.equal((await call(`/api/tvs/${basement.id}/rename`, { method: 'POST', body: { name: '   ' }, cookie: adminCookie })).status, 400);
+  const rn = await call(`/api/tvs/${basement.id}/rename`, { method: 'POST', body: { name: '  Rec   room TV ' }, cookie: adminCookie });
+  assert.equal(rn.data.tv.name, 'Rec room TV');
+  assert.equal((await tvGet('/api/tv/me', t.token, momId)).data.tv.name, 'Rec room TV');
   assert.equal((await call(`/api/tvs/${basement.id}/remove`, { method: 'POST', cookie: momCookie })).status, 404, 'members can only remove their own');
   assert.equal((await call(`/api/tvs/${basement.id}/remove`, { method: 'POST', cookie: adminCookie })).status, 200);
   assert.equal((await tvGet('/api/tv/me', t.token, momId)).status, 401);

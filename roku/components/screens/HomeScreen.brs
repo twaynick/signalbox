@@ -100,7 +100,8 @@ end sub
 sub handleApi(id as string, r as object)
   if id <> "home" then return
   ' The first Home answer (rows or an error) means the app has finished starting
-  if m.global.launched <> true then
+  ' (unless a deep link is about to play something: then the player sends it)
+  if m.global.launched <> true and m.global.launchToPlayer <> true then
     m.global.launched = true
     m.top.signalBeacon("AppLaunchComplete")
   end if

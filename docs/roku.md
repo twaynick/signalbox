@@ -40,6 +40,8 @@ Press the **Play/Pause** button on the remote to pause or resume everything, or 
 
 Shared TVs never show it, even when you pick your own profile. Anyone in the room can pick any profile on a Shared TV, so I kept it off those.
 
-## Unlinking a TV
+## Renaming or unlinking a TV
 
-Every linked TV is listed in **Settings → TVs**. Remove one there and it'll ask to be linked again next time it opens.
+Every linked TV is listed in **Settings → TVs**. Pick **Rename** to give it a better name than the one Roku reported, like "Living room". You can rename your own TVs, and admins can rename any of them. The TV shows the new name in its Settings the next time it opens.
+
+Remove one there and it'll ask to be linked again next time it opens.
