@@ -1,5 +1,55 @@
 # Changelog
 
+## 0.32.0 · 2026-12-18
+Captions and fast-forward previews, the two things Roku's store review needs.
+- **Subtitles everywhere.** SignalBox finds text subtitles inside a file (SRT, ASS, MP4 text, WebVTT) and subtitle files next to it named the way Bazarr saves them (`Movie.en.srt`, `Movie.en.forced.srt`, `.sdh`, `.ass`). They come out as clean WebVTT, with styling and odd tags stripped and old Windows-encoded files read correctly. Picture subtitles (PGS, VobSub) are skipped, since they'd need OCR.
+- **On the Roku**, captions follow the TV's own caption setting (On, Off, On replay, On mute), and every track is in the `*` menu with its language.
+- **In the browser**, there's a Subtitles menu in the player. SignalBox draws the captions itself, so they stay in step even on converted streams after you skip around. Your language is remembered on that device.
+- **Fast-forward previews on the Roku.** The first time something plays, the server makes a strip of small pictures (one every 10 seconds, from keyframes only so it's quick) and the TV shows them while you fast-forward or rewind. They're kept in the config folder, 2 GB at most (`SB_BIF_CACHE_MB` to change it).
+- Roku app version 0.32.0.
+
+## 0.31.0 · 2026-12-17
+Getting ready for 1.0: a security, speed and bug pass, and sign-in on the TV.
+- **Sign in on the TV.** The Roku's link screen has a new **Sign in on the TV** button: type your username and password with the remote (the password is hidden, and voice works where the remote has a mic). It's always a personal TV, and wrong passwords count toward the same 15-minute lockout as the sign-in page. Linking with a code or QR code works as before. Roku's store review needs this, since its testers sign in with the remote.
+- **Faster pages.** The app's own files are sent gzipped and remembered by the browser (a return visit checks in and gets "nothing changed" instead of downloading 300 KB of app again). Big API answers like the whole library are gzipped for browsers too, so first load away from home is about a quarter of the size. The TV app still gets plain answers.
+- **Setup code can't be guessed.** Five wrong setup codes from one address lock it out for 15 minutes, and every 20 wrong codes from anywhere swap in a fresh code (printed to the log).
+- **Sturdier streaming.** A service dropping its connection halfway through a picture, PDF or audiobook, or a converted video part being cleaned up while it's sent, now just ends that one response instead of possibly stopping SignalBox. A missing ffmpeg during conversion is reported instead of crashing.
+- A broken address (like a stray `%`) gets a plain "bad address" instead of a server error. Video playlists carry the same safety headers as everything else. The list of wrong sign-in tries can't grow without limit.
+- The compose files (and the Proxmox script) drop every Linux capability and set no-new-privileges. SignalBox never needed them.
+- Roku app version 0.31.0.
+
+## 0.30.0 · 2026-12-17
+A reader inside SignalBox, for books and comics from Kavita, Komga and Calibre-Web.
+- **Tap a book on the Reading card and it opens right in SignalBox.** Kavita series open at the chapter you're up to, Komga series at the first book you haven't finished.
+- **Comics and manga** turn page by page: tap or click the right side, press →, or drag the slider. The next two pages load ahead, and **Fit width** suits webtoons. Kavita and Komga unpack CBZ, CBR and the rest, so every comic format they read works here. Your page is saved back to them, so their own apps agree.
+- **EPUBs** show a chapter at a time in a clean reading column, with text size, dark, sepia and light pages, and the book's table of contents. Every chapter is cleaned on the server first: only plain text tags, pictures and links survive, so nothing in a book can run code or restyle the app.
+- **PDFs** open in your browser's own PDF viewer, with an "Open in a new tab" button for phones.
+- Your place is kept per person and picked up on any device. EPUBs are cached in the config folder (1 GB at most, oldest cleared first).
+- Calibre-Web books open from their EPUB, CBZ or PDF. Grimmory and BookOrbit still open in their own apps.
+- Admins only for now, like the Reading card, since it reads through the account you connected.
+- Roku app version 0.30.0 (version number only).
+
+## 0.29.0 · 2026-12-17
+Downloads on the Roku, for admins.
+- **A Downloads screen on the TV.** Admins on their own TV get a Downloads item in the menu: what's downloading across every client, speed, time left, space to go and free space, then what's being unpacked or imported. It updates every three seconds. **Play/Pause** on the remote (or the Pause all button) pauses or resumes everything.
+- It never shows on a Shared TV, even with an admin's profile picked, since anyone can pick any profile there. The server checks this too, not just the app.
+- Roku app version 0.29.0.
+
+## 0.28.0 · 2026-12-17
+Every row left on the compatibility list (the P3 ones), 34 services in all. Admins only, shown once connected, each with a docs page and an ⓘ hint.
+- **Watching:** Kodi (what's playing, Play/Pause and Stop), Jellystat (library sizes, recent plays, most watched this week), Maintainerr (a **Leaving soon** card with what its rules will remove and when).
+- **Books:** Storyteller (synced, processing and latest books), LazyLibrarian (**Wanted books** with a Search for all wanted button).
+- **Requests:** Ombi's movie and TV requests now show on the Requests page next to Seerr's, with Approve and Decline (your note goes along as the reason).
+- **Downloads:** JDownloader 2 joins the Downloads card and page through your My.JDownloader account (signed, encrypted requests; the password never leaves SignalBox), with pause, resume and history. autobrr gets its own card with grabs, rejections and errors.
+- **Photos and files:** PhotoPrism, FileBrowser and Seafile (one **Files** card for the last two).
+- **Network:** Technitium DNS joins the Ad blocking card and its pause button. OPNsense and pfSense share a **Firewall** card (gateways, delay and loss, traffic, updates; self-signed certificates pinned on first save). wg-easy shows VPN peers. Caddy lists your sites and failing upstreams. Cloudflare Tunnels and Pangolin share a **Tunnels** card.
+- **Monitoring and security:** Netdata (active alerts), Healthchecks (**Scheduled jobs**, down and late first), CrowdSec (blocked addresses and why), plus Authelia and Pocket ID as up/down tiles.
+- **Everyday:** Tandoor joins the Meals card next to Mealie. Karakeep and Linkwarden share a **Bookmarks** card. n8n shows failed runs (no run button: n8n's API can't start a workflow). Actual Budget is an up/down tile and SignalBox never reads your budget. **Gotify** can receive SignalBox's alerts, alongside or instead of ntfy.
+- **Code and games:** Gitea and Forgejo share a **Code** card (repos, open issues and pull requests). RomM and a Minecraft server (players online, over the game's own status ping) share a **Games** card.
+- Scrypted is an up/down tile only. It has no simple camera API, and I didn't want SignalBox holding its password just for a list.
+- Fixed: the Ad blocking card showed logos for blockers that weren't connected.
+- Roku app version 0.28.0 (version number only).
+
 ## 0.27.0 · 2026-12-17
 The dashboard is now yours to arrange.
 - **Edit layout.** Move cards around (drag them, or use the arrows on a phone) and hide the ones you don't need. Each person's layout is saved to their account, so it follows them to other devices and doesn't change anyone else's. Hidden cards don't load anything in the background. Reset to default puts it all back.

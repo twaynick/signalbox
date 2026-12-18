@@ -172,6 +172,7 @@ function route() {
   if ((mm = /^\/watch\/(movie|episode)\/(\d+)$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
   if (path === '/books') return renderBooks(new URLSearchParams(query || ''));
   if ((mm = /^\/book\/([\w-]{1,64})$/.exec(path))) return renderBook(mm[1]);
+  if (admin && (mm = /^\/read\/(kavita|komga|calibreweb)\/([\w-]{1,44})$/.exec(path))) return renderRead(mm[1], mm[2]);
   if (path === '/account') return renderSettings('account');
   if (path === '/tvs') return renderSettings('tvs');
   if (admin && path === '/requests') return renderRequests();
@@ -344,8 +345,8 @@ function card(title, right, ...body) {
   return h('section', { class: 'card' }, h('div', { class: 'card-head' },
     h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
 }
-const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik' };
-const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent'];
+const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
+const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent', 'jdownloader'];
 const USENET = new Set(['sabnzbd', 'nzbget']);
 const anyDl = (c) => DL_CLIENTS.some((id) => c[id]);
 
@@ -475,12 +476,12 @@ function guideCard(force) {
   const docs = (page) => `https://signalbox.site/docs/${page}/`;
   const steps = admin ? [
     ['arr', 'Connect Radarr and Sonarr', 'This is what lets people add movies and shows to their list, and fills your Library.', '#/settings/services?open=radarr', 'Connect', docs('first-setup')],
-    ['downloads', 'Add your download client', 'SABnzbd, NZBGet, qBittorrent, Transmission, Deluge or rTorrent. You\'ll see progress on everyone\'s list and can pause from here.', '#/settings/services?open=sabnzbd', 'Add one', docs('first-setup')],
+    ['downloads', 'Add your download client', 'SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, rTorrent or JDownloader. You\'ll see progress on everyone\'s list and can pause from here.', '#/settings/services?open=sabnzbd', 'Add one', docs('first-setup')],
     ['player', 'Connect Plex, Jellyfin or Emby', 'Optional. SignalBox plays your files on its own, but this adds Now playing, Recently added and watchlists.', '#/settings/services?open=plex', 'Connect', docs('services/plex'), true],
     ['people', 'Invite the people you share with', 'Everyone gets their own sign-in, their own list and their own spot in each show.', '#/settings/people', 'Add people', docs('people-and-requests')],
     ['tv', 'Link a TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows or type its code in Settings → TVs.', '#/tvs', 'Link a TV', docs('roku')],
     ['away', 'Reach it from away', 'Optional. Put SignalBox behind your reverse proxy or Tailscale, and give services a remote address so Open links work away from home.', '#/settings/services', 'Settings', docs('remote-access'), true],
-    ['alerts', 'Get alerts on your phone', 'Optional. Connect ntfy and pick an alert topic, and SignalBox tells you when a service goes down or a request needs approving.', '#/settings/services?open=ntfy', 'Set up', docs('services/ntfy'), true],
+    ['alerts', 'Get alerts on your phone', 'Optional. Connect ntfy (and pick an alert topic) or Gotify, and SignalBox tells you when a service goes down or a request needs approving.', '#/settings/services?open=ntfy', 'Set up', docs('services/ntfy'), true],
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need. Each person\'s layout is their own.', null, 'Edit layout', null, true],
   ] : [
     ['list', 'Add something to your list', 'Search for a movie or show and add it. You\'ll see it come in, and it shows up in the Library when it\'s ready.', '#/list', 'Find something', docs('people-and-requests')],
@@ -686,8 +687,9 @@ function renderDashboard() {
   };
   if (admin && c.proxmox) labCard('servers', { title: 'Servers', logos: ['proxmox'] }, null, 's12');
   const uptimeOn = c.uptimekuma || c.gatus;
-  if (admin && uptimeOn) labCard('uptime', { title: 'Uptime', logos: ['uptimekuma', 'gatus'].filter((x) => c[x]) }, h('span', { class: 'lbl', id: 'uptime-sum' }), c.pihole || c.adguard ? 's7' : 's12');
-  if (admin && (c.pihole || c.adguard)) labCard('adblock', { title: 'Ad blocking', logos: ['pihole', 'adguard'] }, h('span', { class: 'lbl', text: 'Last 24 h' }), uptimeOn ? 's5' : 's12');
+  const dnsOn = c.pihole || c.adguard || c.technitium;
+  if (admin && uptimeOn) labCard('uptime', { title: 'Uptime', logos: ['uptimekuma', 'gatus'].filter((x) => c[x]) }, h('span', { class: 'lbl', id: 'uptime-sum' }), dnsOn ? 's7' : 's12');
+  if (admin && dnsOn) labCard('adblock', { title: 'Ad blocking', logos: ['pihole', 'adguard', 'technitium'].filter((x) => c[x]) }, h('span', { class: 'lbl', text: 'Last 24 h' }), uptimeOn ? 's5' : 's12');
   if (admin && (c.traefik || c.npm)) labCard('proxy', { title: 'Reverse proxy', logos: ['traefik', 'npm'].filter((x) => c[x]) }, h('span', { class: 'lbl', id: 'proxy-sum' }), 's12');
   if (admin && c.scrutiny) labCard('drives', { title: 'Drives', logos: ['scrutiny'] }, h('span', { class: 'lbl', id: 'drives-sum' }), c.gluetun ? 's7' : 's12');
   const readers = ['kavita', 'komga', 'grimmory', 'bookorbit', 'calibreweb'].filter((x) => c[x]);
@@ -697,8 +699,14 @@ function renderDashboard() {
   if (admin && (c.dockge || c.komodo)) labCard('stacks', { title: 'Stacks', logos: ['dockge', 'komodo'].filter((x) => c[x]) }, h('span', { class: 'lbl', id: 'stacks-sum' }), 's12');
   if (admin && c.ntfy) labCard('notify', { title: 'Notifications', logos: ['ntfy'] }, h('span', { class: 'lbl', id: 'notify-sum' }), c.authentik ? 's7' : 's12');
   if (admin && c.authentik) labCard('identity', { title: 'Sign-ins', logos: ['authentik'] }, null, c.ntfy ? 's5' : 's12');
-  if (admin && c.mealie) labCard('meals', { title: 'Meals', logos: ['mealie'] }, h('span', { class: 'lbl', id: 'meals-sum' }), c.freshrss ? 's7' : 's12');
-  if (admin && c.freshrss) labCard('news', { title: 'News', logos: ['freshrss'] }, h('span', { class: 'lbl', id: 'news-sum' }), c.mealie ? 's5' : 's12');
+  const mealsOn = c.mealie || c.tandoor;
+  if (admin && mealsOn) labCard('meals', { title: 'Meals', logos: ['mealie', 'tandoor'] }, h('span', { class: 'lbl', id: 'meals-sum' }), c.freshrss ? 's7' : 's12');
+  if (admin && c.freshrss) labCard('news', { title: 'News', logos: ['freshrss'] }, h('span', { class: 'lbl', id: 'news-sum' }), mealsOn ? 's5' : 's12');
+  // 0.28.0: the simpler services share one card shape (paintLab)
+  for (const [key, title, ids] of LAB_CARDS) {
+    const on = ids.filter((x) => c[x]);
+    if (admin && on.length) labCard(key, { title, logos: on }, h('span', { class: 'lbl', id: `${key}-sum` }), 's12');
+  }
   if (admin && c.unifi) labCard('network', { title: 'Network', logos: ['unifi'] }, h('span', { class: 'lbl', id: 'network-sum' }), c.tailscale ? 's6' : 's12');
   if (admin && c.tailscale) labCard('tailnet', { title: 'Tailnet', logos: ['tailscale'] }, h('span', { class: 'lbl', id: 'tailnet-sum' }), c.unifi ? 's6' : 's12');
   if (admin && c.gluetun) labCard('vpn', { title: 'VPN', logos: ['gluetun'] }, null, c.scrutiny ? 's5' : 's12');
@@ -808,6 +816,7 @@ function renderDashboard() {
   if (shown(lab.identity)) paintIdentity(lab.identity);
   if (shown(lab.meals)) paintMeals(lab.meals);
   if (shown(lab.news)) paintNews(lab.news);
+  for (const [key] of LAB_CARDS) if (shown(lab[key])) paintLab(lab[key], key);
   if (shown(listBody)) {
     every(5000, async () => {
       let d;
@@ -1652,8 +1661,9 @@ async function paintMeals(body) {
     const sum = document.getElementById('meals-sum');
     if (d.error) { if (sum) sum.textContent = ''; return clear(body, h('p', { class: 'err-line', text: d.error })); }
     if (sum) sum.textContent = d.recipes != null ? `${d.recipes.toLocaleString()} recipes` : '';
-    const base = d.links ? pickUrl(d.links.local, d.links.remote) : '';
-    const link = (r, inner, cls) => (base && r && r.path ? h('a', { class: cls, href: base + r.path, target: '_blank', rel: 'noopener noreferrer' }, inner) : h('span', { class: cls }, inner));
+    // Mealie and Tandoor recipes each open in their own app
+    const baseOf = (r) => { const l = d.links && r && d.links[r.src]; return l ? pickUrl(l.local, l.remote) || '' : ''; };
+    const link = (r, inner, cls) => (r && r.path && baseOf(r) ? h('a', { class: cls, href: baseOf(r) + r.path, target: '_blank', rel: 'noopener noreferrer' }, inner) : h('span', { class: cls }, inner));
     const days = [];
     for (const m of d.meals) { const last = days[days.length - 1]; if (last && last.date === m.date) last.meals.push(m); else days.push({ date: m.date, meals: [m] }); }
     const dayName = (iso) => { if (iso === d.today) return 'Today'; const dt = new Date(`${iso}T12:00:00`); return dt.toLocaleDateString(undefined, { weekday: 'long' }); };
@@ -1668,6 +1678,66 @@ async function paintMeals(body) {
   }
   load();
   every(10 * 60000, load);
+}
+
+/* The simpler services (0.28.0): one card shape from /api/lab/<key> */
+const LAB_CARDS = [
+  ['kodi', 'Kodi', ['kodi']],
+  ['jellystat', 'Jellyfin stats', ['jellystat']],
+  ['maintainerr', 'Leaving soon', ['maintainerr']],
+  ['autobrr', 'autobrr', ['autobrr']],
+  ['lazylibrarian', 'Wanted books', ['lazylibrarian']],
+  ['storyteller', 'Storyteller', ['storyteller']],
+  ['photoprism', 'PhotoPrism', ['photoprism']],
+  ['files', 'Files', ['filebrowser', 'seafile']],
+  ['firewall', 'Firewall', ['opnsense', 'pfsense']],
+  ['tunnels', 'Tunnels', ['cloudflared', 'pangolin']],
+  ['wgeasy', 'VPN peers', ['wgeasy']],
+  ['caddy', 'Caddy', ['caddy']],
+  ['netdata', 'Netdata', ['netdata']],
+  ['healthchecks', 'Scheduled jobs', ['healthchecks']],
+  ['crowdsec', 'CrowdSec', ['crowdsec']],
+  ['bookmarks', 'Bookmarks', ['karakeep', 'linkwarden']],
+  ['n8n', 'Automations', ['n8n']],
+  ['code', 'Code', ['gitea', 'forgejo']],
+  ['games', 'Games', ['romm', 'minecraft']],
+];
+const TONE = { ok: 'var(--green)', warn: 'var(--amber)', bad: 'var(--red)', muted: 'var(--muted)' };
+async function paintLab(body, key) {
+  async function act(a) {
+    try {
+      const r = await api(`/lab/${a.svc}/act`, { method: 'POST', body: { what: a.what, ...(a.id != null ? { id: a.id } : {}) } });
+      toast(r.message || 'Done');
+      setTimeout(load, 600);
+    } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+  }
+  const button = (a) => (a.confirm ? twoStep(a.label, a.confirm, () => act(a)) : (() => { const b = h('button', { class: 'btn small', type: 'button', text: a.label }); b.addEventListener('click', () => act(a)); return b; })());
+  async function load() {
+    let d;
+    try { d = await api(`/lab/${key}`); } catch (err) { d = { error: err.message }; }
+    const sum = document.getElementById(`${key}-sum`);
+    if (d.error) { if (sum) sum.textContent = ''; return clear(body, h('p', { class: 'err-line', text: d.error })); }
+    if (sum) sum.textContent = d.sum || '';
+    const sections = d.sections || [];
+    const halves = sections.filter((x) => x.half);
+    const row = (r) => {
+      const title = r.url ? h('a', { href: r.url, target: '_blank', rel: 'noopener noreferrer', class: 'ellipsis', text: r.title }) : h('b', { class: 'ellipsis', text: r.title });
+      return h('div', { class: 'li lab-row' },
+        h('div', { class: 'grow', style: 'min-width:0' }, title, r.sub ? h('div', { class: 'meta ellipsis', text: r.sub }) : null, r.pct != null ? h('div', { style: 'margin-top:6px' }, bar(r.pct, TONE[r.tone] || 'var(--cyan)')) : null),
+        r.right ? h('span', { class: 'mono lab-right', style: r.tone ? `color:${TONE[r.tone]}` : null, text: r.right }) : null,
+        (r.acts || []).length ? h('span', { class: 'btns' }, r.acts.map(button)) : null);
+    };
+    const sec = (x) => h('div', { class: 'lab-sec' }, x.title ? h('p', { class: 'lbl', text: x.title }) : null,
+      (x.rows || []).length ? h('div', { class: 'divided' }, x.rows.map(row)) : x.empty ? h('p', { class: 'meta', text: x.empty }) : null);
+    clear(body,
+      (d.errors || []).map((e) => h('p', { class: 'err-line', text: e })),
+      (d.stats || []).length ? h('div', { class: 'stats lab-stats' }, d.stats.map((x) => statBox(x.value, x.label, TONE[x.tone]))) : null,
+      sections.filter((x) => !x.half).map(sec),
+      halves.length ? h('div', { class: 'lab-halves' }, halves.map(sec)) : null,
+      (d.actions || []).length ? h('div', { class: 'btns', style: 'margin-top:12px' }, d.actions.map(button)) : null);
+  }
+  load();
+  every(key === 'kodi' ? 5000 : 60000, load);
 }
 
 /* FreshRSS: unread articles */
@@ -1711,6 +1781,7 @@ function interleave(lists, max) {
   for (let i = 0; out.length < max && lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length && out.length < max) out.push(l[i]);
   return out;
 }
+const READABLE = new Set(['kavita', 'komga', 'calibreweb']);
 async function paintReading(body) {
   async function load() {
     let d;
@@ -1724,6 +1795,9 @@ async function paintReading(body) {
       const inner = [h('span', { class: 'rd-cover' }, cover, many ? svcLogo(src.id, src.name, 18, true) : null,
         x.pct != null ? h('span', { class: 'trk' }, h('i', { style: `width:${x.pct}%` })) : null),
         h('span', { class: 't ellipsis', text: x.title }), h('span', { class: 'd ellipsis', text: x.pct != null ? `${x.pct}%${x.sub ? ` · ${x.sub}` : ''}` : x.sub })];
+      // Kavita, Komga and Calibre-Web books open in SignalBox's own reader; the others in their app
+      const [, ref] = x.id.split(':');
+      if (READABLE.has(src.id) && ref) return h('a', { class: 'rd-book', href: `#/read/${src.id}/${encodeURIComponent(ref)}`, title: `Read ${x.title}` }, inner);
       return base ? h('a', { class: 'rd-book', href: base + x.path, target: '_blank', rel: 'noopener noreferrer', title: `Open in ${src.name}` }, inner) : h('div', { class: 'rd-book' }, inner);
     };
     const tag = (src) => (x) => ({ x, src });
@@ -2138,7 +2212,7 @@ function watchReady(items) {
 /* ================= My list ================= */
 
 /* Where a list item comes from, when it isn't only SignalBox: small logo chips */
-const SOURCE_NAME = { plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist', seerr: 'Seerr', pulsarr: 'Pulsarr', signalbox: 'SignalBox' };
+const SOURCE_NAME = { plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist', seerr: 'Seerr', pulsarr: 'Pulsarr', ombi: 'Ombi', signalbox: 'SignalBox' };
 function sourceChips(it) {
   const list = (it.sources || (it.source ? [it.source] : [])).filter((x) => x !== 'signalbox');
   if (!list.length) return null;
@@ -2302,7 +2376,7 @@ function pendingRow(it, after) {
   const confirmDeny = h('button', { class: 'btn small warn', type: 'button', text: 'Deny it' });
   const denyRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, note, confirmDeny);
   // SignalBox's own requests, or ones waiting in Seerr / Pulsarr (decided there through SignalBox)
-  const path = it.synced ? `/requests/ext/${it.source}/${it.decideId}` : `/requests/${it.id}`;
+  const path = it.synced ? `/requests/ext/${it.decideSource || it.source}/${it.decideId}` : `/requests/${it.id}`;
   const sentTo = it.synced ? `${it.sourceName} sends it to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}` : `Sent to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}`;
   approve.addEventListener('click', async () => {
     busy(approve, true, 'Approving…');
@@ -2338,7 +2412,7 @@ function renderRequests() {
     const pending = d.items.filter((x) => x.status === 'pending');
     clear(pendingBox, pending.length ? pending.map((it) => pendingRow(it, load)) : h('div', { class: 'empty' }, h('b', { text: 'All caught up' }), 'When someone adds something that needs your OK, it shows up here.'));
     const rest = d.items.filter((x) => x.status !== 'pending');
-    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), (S.connected.seerr || S.connected.pulsarr) ? 'Lists from everyone, Seerr and Pulsarr show up here with live progress.' : 'Lists from everyone show up here with live progress.'));
+    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), (S.connected.seerr || S.connected.pulsarr || S.connected.ombi) ? 'Lists from everyone, and requests from Seerr, Pulsarr and Ombi, show up here with live progress.' : 'Lists from everyone show up here with live progress.'));
   }
   every(5000, load);
 }
@@ -2394,7 +2468,7 @@ function renderDownloads() {
 /* ================= Settings ================= */
 
 const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)', Requests: 'var(--pink)', Music: 'var(--red)', Photos: 'var(--pink)', Network: 'var(--green)', Monitoring: 'var(--green)', Servers: 'var(--violet)', Home: 'var(--cyan)', Everyday: 'var(--amber)', Files: 'var(--cyan)', Security: 'var(--red)' };
-const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security' };
+const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security', kodi: 'Watch', jellystat: 'Watch', maintainerr: 'Library', storyteller: 'Books', lazylibrarian: 'Books', autobrr: 'Downloads', ombi: 'Requests', jdownloader: 'Downloads', photoprism: 'Photos', filebrowser: 'Files', seafile: 'Files', scrypted: 'Home', technitium: 'Network', opnsense: 'Network', pfsense: 'Network', wgeasy: 'Network', caddy: 'Network', cloudflared: 'Network', pangolin: 'Network', netdata: 'Monitoring', healthchecks: 'Monitoring', authelia: 'Security', pocketid: 'Security', crowdsec: 'Security', tandoor: 'Everyday', karakeep: 'Everyday', linkwarden: 'Everyday', actual: 'Everyday', gitea: 'Code', forgejo: 'Code', n8n: 'Everyday', gotify: 'Everyday', romm: 'Games', minecraft: 'Games' };
 
 /** A service's logo (downloaded by the server), or its first two letters if there isn't one. */
 function svcLogo(id, name, size = 40, labelled = false) {
@@ -3467,6 +3541,37 @@ function appleWebKit() {
   return /CriOS|FxiOS|EdgiOS/.test(ua) || (/AppleWebKit/.test(ua) && !/Chrome\/|Chromium|Edg\/|Android/.test(ua));
 }
 
+/** WebVTT → [{ a, z, text }] (seconds). The server has already cleaned the text. */
+function parseVtt(text) {
+  const t = (m) => Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + Number(m[4]) / 1000;
+  const re = /(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})/;
+  const out = [];
+  for (const block of String(text).replace(/\r\n?/g, '\n').split(/\n{2,}/)) {
+    const lines = block.split('\n');
+    const at = lines.findIndex((l) => l.includes('-->'));
+    if (at < 0) continue;
+    const [x, y] = lines[at].split('-->');
+    const ma = re.exec(x);
+    const mz = re.exec(y || '');
+    if (ma && mz) out.push({ a: t(ma), z: t(mz), text: lines.slice(at + 1).join('\n') });
+  }
+  return out;
+}
+
+/** A cue's text as nodes: <i>, <b> and <u> become styled spans, line breaks stay, anything else is plain text. */
+function cueNodes(text) {
+  const out = [];
+  const style = { i: 0, b: 0, u: 0 };
+  for (const part of String(text).split(/(<\/?[ibu]>|\n)/i)) {
+    if (!part) continue;
+    const tag = /^<(\/?)([ibu])>$/i.exec(part);
+    if (tag) { style[tag[2].toLowerCase()] += tag[1] ? -1 : 1; continue; }
+    if (part === '\n') { out.push(h('br')); continue; }
+    out.push(h('span', { class: ['i', 'b', 'u'].filter((k) => style[k] > 0).map((k) => `cue-${k}`).join(' '), text: part }));
+  }
+  return out;
+}
+
 async function renderWatch(kind, id, q) {
   stopAudio(true);
   let info;
@@ -3488,6 +3593,8 @@ async function renderWatch(kind, id, q) {
   const speed = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Speed' }, [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, text: `${v}×`, selected: v === 1 })));
   const audioSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:220px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Audio track', hidden: true });
   const qualSel = h('select', { class: 'input vspeed vq', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
+  const capSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:200px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Subtitles', hidden: true });
+  const capBox = h('div', { class: 'vcap', 'aria-live': 'off' });
   const fullBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Full screen' }, icon('full'));
   const nextBtn = info.next ? h('a', { class: 'vbtn', href: `#/watch/episode/${info.next.id}`, text: 'Next episode ›' }) : null;
   const modeChip = h('span', { class: 'chip', style: 'margin-left:auto' });
@@ -3498,8 +3605,8 @@ async function renderWatch(kind, id, q) {
       h('div', { class: 'vrow' }, playBtn,
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds', text: '−10', onclick: () => seekTo(now() - 10) }),
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekTo(now() + 30) }),
-        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, qualSel, speed, nextBtn, fullBtn)),
-    overlay);
+        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, qualSel, speed, nextBtn, fullBtn)),
+    capBox, overlay);
   clear(app, root);
 
   const retry = h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => renderWatch(kind, id, q) });
@@ -3581,6 +3688,42 @@ async function renderWatch(kind, id, q) {
       mode = plan.mode === 'hls' ? 'hls' : height ? 'full' : plan.mode;
       load(at, !video.paused);
     });
+  }
+
+  // Subtitles: drawn by SignalBox itself (not the browser's <track>), so they stay in step on converted
+  // streams that start partway in. The choice is remembered by language on this device.
+  let cues = [];
+  let capOn = '';
+  const tracks = Array.isArray(plan.subtitles) ? plan.subtitles : [];
+  const paintCap = () => {
+    const t = now();
+    const c = capOn ? cues.find((x) => t >= x.a && t <= x.z) : null;
+    if ((c && capBox.dataset.at === String(c.a)) || (!c && !capBox.firstChild)) return;
+    capBox.dataset.at = c ? String(c.a) : '';
+    clear(capBox, c ? h('span', {}, cueNodes(c.text)) : null);
+  };
+  async function pickCaps(id) {
+    capOn = id;
+    cues = [];
+    paintCap();
+    const tr = tracks.find((x) => x.id === id);
+    if (tr) localStorage.setItem('sb.captions', tr.language); else localStorage.setItem('sb.captions', 'off');
+    if (!tr) return;
+    try {
+      const res = await fetch(`/api/play/${kind}/${info.id}/subs/${tr.id}.vtt`, { credentials: 'same-origin' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
+      if (capOn === id) { cues = parseVtt(await res.text()); paintCap(); }
+    } catch (err) { toast('Couldn\'t load those subtitles', err.message, 'err'); }
+  }
+  if (tracks.length) {
+    capSel.hidden = false;
+    const want = localStorage.getItem('sb.captions');
+    const first = want && want !== 'off' ? (tracks.find((x) => x.language === want && !x.forced) || tracks.find((x) => x.language === want)) : null;
+    add(capSel, h('option', { value: '', text: 'Subtitles off' }), tracks.map((x) => h('option', { value: x.id, text: x.label, selected: !!first && x.id === first.id })));
+    capSel.addEventListener('change', () => pickCaps(capSel.value));
+    if (first) pickCaps(first.id);
+    video.addEventListener('timeupdate', paintCap);
+    video.addEventListener('seeked', paintCap);
   }
 
   const p = info.progress;
@@ -4118,3 +4261,153 @@ async function settingsTvs(body, q = new URLSearchParams()) {
 }
 
 boot();
+
+/* ================= Reader: comics page by page, EPUBs chapter by chapter, PDFs in the browser's viewer ================= */
+
+const READ_PREFS = () => { try { return { size: 20, theme: 'dark', fit: 'height', ...JSON.parse(localStorage.getItem('sb.reader') || '{}') }; } catch { return { size: 20, theme: 'dark', fit: 'height' }; } };
+async function renderRead(svcId, id) {
+  stopAudio(true);
+  const prefs = READ_PREFS();
+  const keep = () => { try { localStorage.setItem('sb.reader', JSON.stringify(prefs)); } catch { /* private mode */ } };
+  const back = h('a', { class: 'vbtn', href: '#/', 'aria-label': 'Back to the dashboard' }, icon('back'));
+  const titleEl = h('h1', { class: 'ellipsis', text: 'Opening…' });
+  const subEl = h('div', { class: 'sub ellipsis' });
+  const where = h('span', { class: 'mono rd-where', role: 'status' });
+  const tools = h('div', { class: 'rd-tools' });
+  const body = h('div', { class: 'rd-body', tabindex: '-1' });
+  const root = h('div', { class: `reader theme-${prefs.theme}`, role: 'region', 'aria-label': 'Reader' },
+    h('div', { class: 'rd-top' }, back, h('div', { class: 'rd-name' }, titleEl, subEl), where, tools), body);
+  clear(app, root);
+  document.title = 'Reading · SignalBox';
+  let d;
+  try { d = await api(`/read/open/${svcId}/${encodeURIComponent(id)}`); } catch (err) {
+    titleEl.textContent = 'Couldn\'t open that';
+    clear(body, h('div', { class: 'rd-msg' }, h('p', { class: 'err-line', text: err.message }), h('a', { class: 'btn', href: '#/', text: 'Back to the dashboard' })));
+    return;
+  }
+  titleEl.textContent = d.title;
+  subEl.textContent = [d.sub, d.source].filter(Boolean).join(' · ');
+  document.title = `${d.title} · SignalBox`;
+  let saveT = null;
+  const save = (place, now = false) => {
+    clearTimeout(saveT);
+    const go = () => fetch(`/api/read/${d.key}/progress`, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(place) }).catch(() => {});
+    if (now) go(); else saveT = setTimeout(go, 1200);
+  };
+  const themeBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Change the page colour', text: 'Aa', onclick: () => {
+    const order = ['dark', 'sepia', 'light'];
+    prefs.theme = order[(order.indexOf(prefs.theme) + 1) % order.length];
+    root.className = `reader theme-${prefs.theme}`;
+    keep();
+  } });
+
+  if (d.kind === 'pdf') {
+    clear(tools, h('a', { class: 'btn small ghost', href: `/api/read/${d.key}/file`, target: '_blank', rel: 'noopener', text: 'Open in a new tab' }));
+    clear(body, h('iframe', { class: 'rd-pdf', src: `/api/read/${d.key}/file`, title: d.title }));
+    return;
+  }
+
+  if (d.kind === 'pages') {
+    let n = d.place.page || 0;
+    const img = h('img', { class: `rd-page fit-${prefs.fit}`, alt: '' });
+    const slider = h('input', { class: 'range', type: 'range', min: 1, max: d.pages, value: n + 1, 'aria-label': 'Page' });
+    const prev = h('button', { class: 'rd-tap left', type: 'button', 'aria-label': 'Previous page' });
+    const next = h('button', { class: 'rd-tap right', type: 'button', 'aria-label': 'Next page' });
+    const fitBtn = h('button', { class: 'vbtn', type: 'button', text: prefs.fit === 'height' ? 'Fit width' : 'Fit height', onclick: () => {
+      prefs.fit = prefs.fit === 'height' ? 'width' : 'height';
+      img.className = `rd-page fit-${prefs.fit}`;
+      fitBtn.textContent = prefs.fit === 'height' ? 'Fit width' : 'Fit height';
+      keep();
+    } });
+    clear(tools, fitBtn);
+    const src = (i) => `/api/read/${d.key}/page/${i}`;
+    const preload = [];
+    const show = (i, saveIt = true) => {
+      n = Math.max(0, Math.min(d.pages - 1, i));
+      img.src = src(n);
+      img.alt = `Page ${n + 1}`;
+      slider.value = n + 1;
+      setRange(slider, d.pages > 1 ? (n / (d.pages - 1)) * 100 : 100);
+      where.textContent = `${n + 1} / ${d.pages}`;
+      body.scrollTo(0, 0);
+      // The next two pages load in the background, so turning is instant
+      preload.length = 0;
+      for (const k of [n + 1, n + 2]) if (k < d.pages) { const p = new Image(); p.src = src(k); preload.push(p); }
+      if (saveIt) save({ page: n });
+      if (n === d.pages - 1 && saveIt) toast('That\'s the last page', d.title);
+    };
+    prev.onclick = () => show(n - 1);
+    next.onclick = () => show(n + 1);
+    slider.oninput = () => { where.textContent = `${slider.value} / ${d.pages}`; };
+    slider.onchange = () => show(Number(slider.value) - 1);
+    img.onerror = () => toast('That page didn\'t load', 'Try again in a moment', 'err');
+    clear(body, h('div', { class: 'rd-stage' }, img, prev, next), h('div', { class: 'rd-bar' }, slider));
+    show(n, false);
+    const keys = (e) => {
+      if (e.target.closest && e.target.closest('input, select, textarea')) return;
+      if (['ArrowRight', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); show(n + 1); } else if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); show(n - 1); } else if (e.key === 'Escape') location.hash = '#/';
+    };
+    document.addEventListener('keydown', keys);
+    onLeave(() => { document.removeEventListener('keydown', keys); clearTimeout(saveT); save({ page: n }, true); });
+    return;
+  }
+
+  // An EPUB
+  let ch = d.place.ch || 0;
+  const article = h('article', { class: 'rd-text', lang: '' });
+  const toc = d.toc.length ? h('select', { class: 'input rd-toc', 'aria-label': 'Contents' }, d.toc.map((t, i) => h('option', { value: String(i), text: t.title }))) : null;
+  const smaller = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Smaller text', text: 'A−', onclick: () => size(-1) });
+  const bigger = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Bigger text', text: 'A+', onclick: () => size(1) });
+  const prevBtn = h('button', { class: 'btn ghost', type: 'button', text: '‹ Previous chapter', onclick: () => load(ch - 1) });
+  const nextBtn = h('button', { class: 'btn primary', type: 'button', text: 'Next chapter ›', onclick: () => load(ch + 1) });
+  clear(tools, toc, smaller, bigger, themeBtn);
+  clear(body, article, h('div', { class: 'rd-nav' }, prevBtn, nextBtn));
+  function size(step) {
+    prefs.size = Math.max(14, Math.min(32, prefs.size + step * 2));
+    article.style.setProperty('--rd-size', `${prefs.size}px`);
+    keep();
+  }
+  size(0);
+  const posNow = () => { const max = body.scrollHeight - body.clientHeight; return max > 0 ? Math.round((body.scrollTop / max) * 1000) / 1000 : 0; };
+  const label = () => { where.textContent = `${ch + 1} / ${d.chapters} · ${Math.round(posNow() * 100)}%`; };
+  let loading = 0;
+  async function load(i, pos = 0, at = null) {
+    if (i < 0 || i >= d.chapters) return;
+    const mine = ++loading;
+    let c;
+    try { c = await api(`/read/${d.key}/chapter/${i}`); } catch (err) { toast('That chapter didn\'t load', err.message, 'err'); return; }
+    if (mine !== loading) return;
+    ch = i;
+    // Safe already: the server keeps only plain text tags, no attributes but links, ids and pictures
+    article.innerHTML = c.html;
+    prevBtn.disabled = ch === 0;
+    nextBtn.disabled = ch === d.chapters - 1;
+    nextBtn.textContent = ch === d.chapters - 1 ? 'The end' : 'Next chapter ›';
+    if (toc) { let k = -1; d.toc.forEach((t, j) => { if (t.ch <= ch) k = j; }); if (k >= 0) toc.value = String(k); }
+    await new Promise((r) => requestAnimationFrame(r));
+    const target = at && article.querySelector(`#${CSS.escape(at)}`);
+    if (target) target.scrollIntoView(); else body.scrollTop = pos * Math.max(0, body.scrollHeight - body.clientHeight);
+    label();
+    save({ ch, pos: posNow() }, true);
+    body.focus({ preventScroll: true });
+  }
+  if (toc) toc.onchange = () => load(d.toc[Number(toc.value)].ch);
+  article.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-ch]');
+    if (!a) return;
+    e.preventDefault();
+    const to = Number(a.dataset.ch);
+    if (to === ch && a.dataset.at) article.querySelector(`#${CSS.escape(a.dataset.at)}`)?.scrollIntoView();
+    else load(to, 0, a.dataset.at || null);
+  });
+  body.addEventListener('scroll', () => { label(); save({ ch, pos: posNow() }); }, { passive: true });
+  const keys = (e) => {
+    if (e.target.closest && e.target.closest('input, select, textarea')) return;
+    if (e.key === 'ArrowRight' && body.scrollTop >= body.scrollHeight - body.clientHeight - 2) load(ch + 1);
+    else if (e.key === 'ArrowLeft' && body.scrollTop <= 0) load(ch - 1);
+    else if (e.key === 'Escape') location.hash = '#/';
+  };
+  document.addEventListener('keydown', keys);
+  onLeave(() => { document.removeEventListener('keydown', keys); clearTimeout(saveT); save({ ch, pos: posNow() }, true); });
+  load(ch, d.place.pos || 0);
+}

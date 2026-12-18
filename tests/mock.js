@@ -12,6 +12,8 @@ import { createReadStream, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { MOVIE_FILES, EPISODE_FILES, SEV_FILES } from './media.js';
 import * as ws from '../src/ws.js';
+import { handlers2, makeState2, minecraftServer, SECURE2 } from './mock2.js';
+import { makeEpub, makeCbz, PDF } from './books.js';
 
 export const PVE_LOGIN = { user: 'root@pam', password: 'pve-root-pass' };
 
@@ -31,6 +33,13 @@ function posterPng(seed, w = 60, h = 90) {
   const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td) >>> 0); return Buffer.concat([len, td, crc]); };
   const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr.set([8, 2, 0, 0, 0], 8);
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+}
+// A comic page, big enough to look like one in screenshots
+const bigPage = new Map();
+function bigPng(res, seed) {
+  if (!bigPage.has(seed)) bigPage.set(seed, posterPng(seed, 600, 920));
+  res.writeHead(200, { 'Content-Type': 'image/png' });
+  res.end(bigPage.get(seed));
 }
 function png(res, seed, square = false) {
   res.writeHead(200, { 'Content-Type': 'image/png' });
@@ -70,6 +79,7 @@ export function makeState({ hostile = false } = {}) {
     syncScans: 0,
     npmLogins: 0,
     kavitaLogins: 0,
+    reads: [],
     frigateLogins: 0,
     synoLogins: 0,
     synoQueryStrings: [],
@@ -1328,6 +1338,10 @@ function kavitaHandler(state) {
       return json(res, 200, { username: 'tanner', token, refreshToken: 'r', apiKey: KEYS.kavita });
     }
     if (p === '/api/plugin/version') return q.get('apiKey') === KEYS.kavita ? json(res, 200, '0.8.8.3') : json(res, 401, '');
+    // The reader: pages and PDFs open with the API key in the address (Kavita allows that for these two)
+    const CH = { 70: { seriesFormat: 1, pages: 5, seriesId: 7, title: 'Frieren - Vol. 2', subtitle: 'Volume 2' }, 90: { seriesFormat: 3, pages: 2, seriesId: 9, title: 'Dune' }, 120: { seriesFormat: 4, pages: 3, seriesId: 12, title: 'Dandadan' } };
+    if (p === '/api/reader/image') return q.get('apiKey') === KEYS.kavita && CH[q.get('chapterId')] ? bigPng(res, `kvpage${q.get('chapterId')}-${q.get('page')}`) : json(res, 400, '');
+    if (p === '/api/reader/pdf') { if (q.get('apiKey') !== KEYS.kavita) return json(res, 400, ''); res.writeHead(200, { 'Content-Type': 'application/pdf' }); return res.end(PDF); }
     if (req.headers.authorization !== `Bearer ${token}`) return json(res, 401, '');
     if (p === '/api/stats/server/stats') return json(res, 200, { chapterCount: 5400, volumeCount: 610, seriesCount: 212, totalFiles: 5420, totalSize: 182e9 });
     if (p === '/api/series/on-deck' && req.method === 'POST') return json(res, 200, [series(7, 'Frieren', 180, 400), series(9, 'Dune', 300, 600, 2, 'Books')]);
@@ -1337,12 +1351,17 @@ function kavitaHandler(state) {
       return json(res, 200, [series(12, 'Dandadan', 0, 300), series(7, 'Frieren', 180, 400)]);
     }
     if (p === '/api/image/series-cover') return png(res, `kv${q.get('seriesId')}`);
+    if (p === '/api/reader/continue-point') return json(res, 200, { 7: { id: 70 }, 9: { id: 90 }, 12: { id: 120 } }[q.get('seriesId')] || null);
+    if (p === '/api/reader/chapter-info') { const c = CH[q.get('chapterId')]; return c ? json(res, 200, { ...c, volumeId: 3, libraryId: 1, seriesName: c.title }) : json(res, 400, 'perform-scan'); }
+    if (p === '/api/reader/get-progress') return json(res, 200, { pageNum: 2, chapterId: Number(q.get('chapterId')) });
+    if (p === '/api/reader/progress' && req.method === 'POST') { state.reads.push({ svc: 'kavita', ...JSON.parse(await body(req)) }); return json(res, 200, true); }
+    if (p === '/api/download/chapter') { if (q.get('chapterId') !== '90') return json(res, 400, 'permission-denied'); res.writeHead(200, { 'Content-Type': 'application/epub+zip' }); return res.end(makeEpub('Dune')); }
     return json(res, 404, {});
   };
 }
 
-function komgaHandler() {
-  return (req, res, url) => {
+function komgaHandler(state) {
+  return async (req, res, url) => {
     if (req.headers['x-api-key'] !== KEYS.komga) return json(res, 401, {});
     const p = url.pathname;
     const q = url.searchParams;
@@ -1353,6 +1372,14 @@ function komgaHandler() {
     if (p === '/api/v1/books' && q.get('size') === '1') return json(res, 200, { content: [], totalElements: 1311 });
     if (p === '/api/v1/series/latest') return json(res, 200, { content: [{ id: '0S1A', name: 'Monstress', booksCount: 9, metadata: { title: 'Monstress' } }] });
     if (/^\/api\/v1\/(books|series)\/[A-Za-z0-9]+\/thumbnail$/.test(p)) return png(res, p);
+    const BOOKS = { '0B7K': { name: 'Saga 058', seriesTitle: 'Saga', media: { status: 'READY', mediaProfile: 'DIVINA', pagesCount: 40 }, readProgress: { page: 10, completed: false } }, '0B02': { name: 'Monstress 2', seriesTitle: 'Monstress', media: { status: 'READY', mediaProfile: 'EPUB', pagesCount: 2 } }, '0B03': { name: 'Art book', seriesTitle: 'Monstress', media: { status: 'READY', mediaProfile: 'PDF', pagesCount: 1 } } };
+    if (p === '/api/v1/series/0S1A/books') return json(res, 200, { content: [{ id: '0B01', readProgress: { completed: true } }, { id: '0B02', readProgress: null }, { id: '0B03' }] });
+    let mb;
+    if ((mb = /^\/api\/v1\/books\/(\w+)$/.exec(p)) && BOOKS[mb[1]]) return json(res, 200, { id: mb[1], ...BOOKS[mb[1]], metadata: { title: BOOKS[mb[1]].name } });
+    if ((mb = /^\/api\/v1\/books\/0B7K\/pages\/(\d+)$/.exec(p))) return Number(mb[1]) >= 1 && Number(mb[1]) <= 40 ? bigPng(res, `kmpage${mb[1]}`) : json(res, 400, {});
+    if (p === '/api/v1/books/0B02/file') { res.writeHead(200, { 'Content-Type': 'application/epub+zip' }); return res.end(makeEpub('Monstress 2')); }
+    if (p === '/api/v1/books/0B03/file') { res.writeHead(200, { 'Content-Type': 'application/pdf' }); return res.end(PDF); }
+    if ((mb = /^\/api\/v1\/books\/(\w+)\/read-progress$/.exec(p)) && req.method === 'PATCH') { state.reads.push({ svc: 'komga', book: mb[1], ...JSON.parse(await body(req)) }); res.writeHead(204); return res.end(); }
     return json(res, 404, {});
   };
 }
@@ -1543,6 +1570,9 @@ function calibrewebHandler() {
       return res.end(`<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom"><title>Calibre-Web</title>${entry(41, 'Project Hail Mary', 'Andy Weir')}${entry(40, 'Piranesi &amp; Other Stories', 'Susanna Clarke')}</feed>`);
     }
     if (/^\/opds\/cover\/\d+$/.test(url.pathname)) return png(res, url.pathname);
+    // Book 40 is an EPUB, 41 only has a CBZ
+    if (url.pathname === '/opds/download/40/epub/') { res.writeHead(200, { 'Content-Type': 'application/epub+zip' }); return res.end(makeEpub('Piranesi & Other Stories')); }
+    if (url.pathname === '/opds/download/41/cbz/') { res.writeHead(200, { 'Content-Type': 'application/zip' }); return res.end(makeCbz()); }
     return json(res, 404, {});
   };
 }
@@ -1757,6 +1787,7 @@ function authentikHandler() {
 
 export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
+  state.v2 = makeState2();
   if (art) addArt(state);
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
@@ -1775,7 +1806,8 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     ntfy: ntfyHandler(state), mealie: mealieHandler(state), freshrss: freshrssHandler(state), authentik: authentikHandler(state),
     // Stands in for the dashboard-icons site: a square PNG for every name, except "missing" and names
     // that site doesn't use (it has home-assistant.png, not homeassistant.png)
-    logos: (req, res, url) => (/^\/(?!missing|homeassistant\.png)[a-z-]+\.png$/.test(url.pathname) ? png(res, url.pathname, true) : json(res, 404, {})),
+    ...handlers2(state.v2),
+    logos: (req, res, url) => (/^\/(?!missing|homeassistant\.png)[a-z0-9-]+\.png$/.test(url.pathname) ? png(res, url.pathname, true) : json(res, 404, {})),
   };
   const servers = {};
   const urls = {};
@@ -1785,7 +1817,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
       const url = new URL(req.url, 'http://mock');
       Promise.resolve(h(req, res, url)).catch((e) => json(res, 500, { error: e.message }));
     };
-    const secure = ['proxmox', 'frigate', 'unifi', 'truenas', 'truenasold', 'synology'].includes(name) && tlsCert;
+    const secure = ['proxmox', 'frigate', 'unifi', 'truenas', 'truenasold', 'synology', ...SECURE2].includes(name) && tlsCert;
     const s = secure ? https.createServer(tlsCert, handle) : http.createServer(handle);
     await new Promise((r) => s.listen(0, '127.0.0.1', r));
     if (name === 'proxmox') s.on('upgrade', proxmoxUpgrade(state));
@@ -1795,5 +1827,9 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     servers[name] = s;
     urls[name] = `${secure ? 'https' : 'http'}://127.0.0.1:${s.address().port}`;
   }
+  const mc = minecraftServer();
+  await new Promise((r) => mc.listen(0, '127.0.0.1', r));
+  servers.minecraft = mc;
+  urls.minecraft = `http://127.0.0.1:${mc.address().port}`;
   return { state, urls, stop: () => Promise.all(Object.values(servers).map((s) => new Promise((r) => s.close(r)))) };
 }

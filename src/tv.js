@@ -9,7 +9,7 @@
 
 import { randomBytes, createHash, randomInt } from 'node:crypto';
 import * as store from './store.js';
-import { publicUser, userById } from './auth.js';
+import { publicUser, userById, verify } from './auth.js';
 import { safeEqual, UpstreamError } from './util.js';
 
 const PAIR_MINUTES = 10;
@@ -108,6 +108,17 @@ export function link(user, body) {
   store.saveNow();
   p.result = { token, mediaKey, shared, name: tv.name };
   return { tv: shape(tv) };
+}
+
+/** Linking on the TV itself: the person types their username and password with the remote.
+ *  Same lockout as the sign-in page; the TV is always a personal one (shared TVs are linked by an admin from a phone). */
+export async function linkWithPassword(body, ip) {
+  prune();
+  const p = pending.get(String(body.pairId || ''));
+  if (!p || p.result || !safeEqual(sha(body.poll || ''), p.pollHash)) throw new UpstreamError('This code has expired. Get a new one and try again.', 410);
+  const u = await verify({ username: body.username, password: body.password }, ip);
+  link(u, { code: p.code, shared: false });
+  return pollPair(body);
 }
 
 const shape = (tv) => {

@@ -3,7 +3,7 @@
 
 import { Readable } from 'node:stream';
 import { need, svc } from './services/catalog.js';
-import { cached, num, request, UpstreamError } from './util.js';
+import { cached, num, pump, request, UpstreamError } from './util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
@@ -101,8 +101,5 @@ export async function stream(req, res, id, ino) {
   for (const h of ['content-length', 'content-range']) if (up.headers.get(h)) out[h] = up.headers.get(h);
   res.writeHead(up.status, out);
   if (req.method === 'HEAD' || !up.body) return res.end();
-  const body = Readable.fromWeb(up.body);
-  body.on('error', () => res.destroy());
-  req.on('close', () => body.destroy());
-  body.pipe(res);
+  pump(Readable.fromWeb(up.body), res);
 }

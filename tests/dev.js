@@ -6,6 +6,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMocks, KEYS, QB, LOGINS } from './mock.js';
+import { KEYS2, LOGINS2, CF_ACCOUNT } from './mock2.js';
 import { makeMediaRoot, hasFfmpeg } from './media.js';
 
 const blank = process.argv.includes('--blank');
@@ -65,6 +66,10 @@ if (!blank) {
     synology: { url: mocks.urls.synology, ...LOGINS.synology }, rtorrent: { url: `${mocks.urls.rtorrent}/RPC2`, ...LOGINS.rtorrent }, dockge: { url: mocks.urls.dockge, ...LOGINS.dockge }, komodo: { url: mocks.urls.komodo, ...LOGINS.komodo },
     ntfy: { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups, alerts, private' }, mealie: { url: mocks.urls.mealie, key: KEYS.mealie }, freshrss: { url: mocks.urls.freshrss, ...LOGINS.freshrss }, authentik: { url: mocks.urls.authentik, key: KEYS.authentik },
   };
+  // The 0.28 services
+  for (const id of ['kodi', 'jellystat', 'maintainerr', 'storyteller', 'lazylibrarian', 'autobrr', 'ombi', 'jdownloader', 'photoprism', 'filebrowser', 'seafile', 'scrypted', 'technitium', 'opnsense', 'pfsense', 'wgeasy', 'caddy', 'cloudflared', 'pangolin', 'netdata', 'healthchecks', 'authelia', 'pocketid', 'crowdsec', 'tandoor', 'karakeep', 'linkwarden', 'actual', 'gitea', 'forgejo', 'n8n', 'gotify', 'romm', 'minecraft']) {
+    conns[id] = { url: mocks.urls[id], ...(KEYS2[id] != null ? { key: KEYS2[id] } : {}), ...(LOGINS2[id] || {}), ...(id === 'cloudflared' ? { account: CF_ACCOUNT } : id === 'pangolin' ? { org: 'home' } : {}) };
+  }
   for (const [id, b] of Object.entries(conns)) await call('admin', `/api/settings/services/${id}/save`, b);
   await call('admin', '/api/people', { displayName: 'Mom', username: 'mom', password: 'mom-password-1' });
   await call('admin', '/api/people', { displayName: 'Jake', username: 'jake', password: 'jake-password-1', autoApprove: true });

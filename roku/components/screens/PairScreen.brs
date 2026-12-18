@@ -8,7 +8,7 @@ sub init()
   m.buttons = m.top.FindNode("buttons")
   m.buttons.textFont = fnt("mono", 28)
   m.buttons.focusedTextFont = fnt("mono", 28)
-  m.buttons.buttons = ["NEW CODE", "CHANGE SERVER"]
+  m.buttons.buttons = ["NEW CODE", "SIGN IN ON THE TV", "CHANGE SERVER"]
   m.buttons.ObserveField("buttonSelected", "onButton")
   m.poll = m.top.FindNode("poll")
   m.poll.ObserveField("fire", "doPoll")
@@ -84,22 +84,79 @@ sub handleApi(id as string, r as object)
   else if id = "poll" then
     if not r.ok or r.data = invalid then return
     if r.data.status = "linked" then
-      m.poll.control = "stop"
-      m.tick.control = "stop"
-      m.global.token = r.data.token
-      m.global.mediaKey = r.data.mediaKey
-      m.global.shared = r.data.shared
-      showToast("Linked as " + r.data.name, "Welcome to SignalBox")
-      go("linked")
+      finishLink(r.data)
     else if r.data.status = "expired" then
       startPair()
     end if
+  else if id = "password" then
+    if r.ok and r.data <> invalid and r.data.status = "linked" then
+      finishLink(r.data)
+    else
+      st = m.top.FindNode("status")
+      st.text = errorText(r)
+      if r.status = 410 then startPair()
+    end if
   end if
+end sub
+
+sub finishLink(data as object)
+  m.poll.control = "stop"
+  m.tick.control = "stop"
+  m.global.token = data.token
+  m.global.mediaKey = data.mediaKey
+  m.global.shared = data.shared
+  showToast("Linked as " + data.name, "Welcome to SignalBox")
+  go("linked")
+end sub
+
+' Signing in right here with the remote: username, then password (the password keyboard hides what's typed)
+sub askUsername()
+  d = CreateObject("roSGNode", "StandardKeyboardDialog")
+  d.title = "Your SignalBox username"
+  d.message = ["The one you use to sign in on a phone or computer"]
+  d.keyboardDomain = "generic"
+  d.text = orEmpty(m.username)
+  d.buttons = ["Next", "Cancel"]
+  d.ObserveField("buttonSelected", "onUsername")
+  m.dialog = d
+  m.top.GetScene().dialog = d
+end sub
+
+sub onUsername()
+  d = m.dialog
+  choice = d.buttonSelected
+  name = d.text.Trim()
+  d.close = true
+  m.buttons.SetFocus(true)
+  if choice <> 0 or name = "" then return
+  m.username = name
+  p = CreateObject("roSGNode", "StandardKeyboardDialog")
+  p.title = "Password for " + name
+  p.keyboardDomain = "password"
+  p.textEditBox.secureMode = true
+  p.buttons = ["Sign in", "Cancel"]
+  p.ObserveField("buttonSelected", "onPassword")
+  m.dialog = p
+  m.top.GetScene().dialog = p
+end sub
+
+sub onPassword()
+  d = m.dialog
+  choice = d.buttonSelected
+  pw = d.text
+  d.close = true
+  m.buttons.SetFocus(true)
+  if choice <> 0 or pw = "" or m.pairId = invalid then return
+  st = m.top.FindNode("status")
+  st.text = "Signing in…"
+  apiCall("password", "POST", "/api/tv/pair/password", keepCase(["pairId", m.pairId, "poll", m.pollSecret, "username", m.username, "password", pw]))
 end sub
 
 sub onButton()
   if m.buttons.buttonSelected = 0 then
     startPair()
+  else if m.buttons.buttonSelected = 1 then
+    askUsername()
   else
     go("changeServer")
   end if

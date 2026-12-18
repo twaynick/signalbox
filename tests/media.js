@@ -5,11 +5,11 @@
 //   <root>/books/...    ← audiobook parts served by the pretend Audiobookshelf
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
-const CACHE = join(tmpdir(), 'signalbox-fixtures-v2');
+const CACHE = join(tmpdir(), 'signalbox-fixtures-v3');
 
 // The test files run side by side (node --test), so each one makes its own copy under a private
 // name and then moves it into place in one step: nobody ever reads a half-written clip.
@@ -34,11 +34,23 @@ function sources() {
   const mp4 = ff(['-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100', '-t', '20',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '32', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '48k', '-shortest', '-movflags', '+faststart'], join(CACHE, 'clip.mp4'));
   const mkv = ff(['-i', mp4, '-c', 'copy'], join(CACHE, 'clip.mkv'));
-  // Dolby Digital Plus (English) + AAC (Spanish): Chrome can't play the first, so SignalBox converts the audio
-  const eac3 = ff(['-i', mp4, '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-map', '0:v', '-map', '0:a', '-map', '1:a', '-t', '20',
-    '-c:v', 'copy', '-c:a:0', 'eac3', '-b:a:0', '192k', '-ac:a:0', '6', '-c:a:1', 'aac', '-b:a:1', '64k',
-    '-metadata:s:a:0', 'language=eng', '-metadata:s:a:0', 'title=English 5.1', '-metadata:s:a:1', 'language=spa', '-metadata:s:a:1', 'title=Español',
-    '-disposition:a:0', 'default', '-disposition:a:1', '0'], join(CACHE, 'eac3.mkv'));
+  // Dolby Digital Plus (English) + AAC (Spanish): Chrome can't play the first, so SignalBox converts the audio.
+  // It also carries English subtitles inside (SRT, marked SDH) and German ones (ASS, with styling to strip).
+  const srtIn = join(CACHE, `inside-${process.pid}.srt`);
+  const assIn = join(CACHE, `inside-${process.pid}.ass`);
+  writeFileSync(srtIn, SRT_EN);
+  writeFileSync(assIn, ASS_DE);
+  let eac3;
+  try {
+    eac3 = ff(['-i', mp4, '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-i', srtIn, '-i', assIn, '-map', '0:v', '-map', '0:a', '-map', '1:a', '-map', '2:s', '-map', '3:s', '-t', '20',
+      '-c:v', 'copy', '-c:a:0', 'eac3', '-b:a:0', '192k', '-ac:a:0', '6', '-c:a:1', 'aac', '-b:a:1', '64k', '-c:s:0', 'srt', '-c:s:1', 'ass',
+      '-metadata:s:a:0', 'language=eng', '-metadata:s:a:0', 'title=English 5.1', '-metadata:s:a:1', 'language=spa', '-metadata:s:a:1', 'title=Español',
+      '-metadata:s:s:0', 'language=eng', '-metadata:s:s:1', 'language=ger', '-disposition:s:0', 'hearing_impaired',
+      '-disposition:a:0', 'default', '-disposition:a:1', '0'], join(CACHE, 'eac3.mkv'));
+  } finally {
+    rmSync(srtIn, { force: true });
+    rmSync(assIn, { force: true });
+  }
   // An old XviD rip: nothing in it plays in a browser, so SignalBox converts everything
   const avi = ff(['-f', 'lavfi', '-i', 'testsrc=size=480x270:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=44100', '-t', '20',
     '-c:v', 'mpeg4', '-q:v', '8', '-c:a', 'libmp3lame', '-b:a', '64k', '-shortest'], join(CACHE, 'old.avi'));
@@ -46,6 +58,25 @@ function sources() {
   const part2 = ff(['-f', 'lavfi', '-i', 'sine=frequency=520:sample_rate=22050', '-t', '30', '-c:a', 'libmp3lame', '-b:a', '32k'], join(CACHE, 'part2.mp3'));
   return { mp4, mkv, eac3, avi, part1, part2 };
 }
+
+export const SRT_EN = '1\n00:00:01,000 --> 00:00:04,000\nHello from <i>inside</i> the file\n\n2\n00:00:05,000 --> 00:00:08,500\n<font color="#ffff00">Second line</font>\n';
+const ASS_DE = `[Script Info]
+ScriptType: v4.00+
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Arial,20,&H00FFFFFF,&H000000FF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,1,0,2,10,10,10,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:02.00,0:00:05.00,Default,,0,0,0,,{\\an8}Hallo {\\i1}Welt{\\i0}
+`;
+// Subtitle files next to Paddington, the way Bazarr names them (the Spanish one is old Windows-1252 text)
+export const SIDE_SUBS = {
+  'Paddington.in.Peru.2024.1080p.WEB-DL.en.srt': Buffer.from('\ufeff1\r\n00:00:01,000 --> 00:00:03,000\r\nA bear from <b>Peru</b>\r\n\r\n2\r\n00:00:10,000 --> 00:00:12,000\r\nMarmalade\r\n', 'utf8'),
+  'Paddington.in.Peru.2024.1080p.WEB-DL.es.forced.srt': Buffer.from('1\n00:00:02,000 --> 00:00:04,000\nSe\xf1or Brown\n', 'latin1'),
+  'Paddington.in.Peru.2024.1080p.WEB-DL.nfo': Buffer.from('not a subtitle'),
+};
 
 // Radarr/Sonarr paths (as they'd see them) → which fixture goes there
 export const MOVIE_FILES = {
@@ -67,6 +98,8 @@ export function makeMediaRoot() {
     copyFileSync(from, real);
   };
   place(MOVIE_FILES[2], src.mp4);
+  const padDir = join(root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''));
+  for (const [name, body] of Object.entries(SIDE_SUBS)) writeFileSync(join(padDir, name), body);
   place(MOVIE_FILES[5], src.avi);
   place(MOVIE_FILES[6], src.eac3);
   copyFileSync(src.mp4, join(root, 'outside.mp4'));

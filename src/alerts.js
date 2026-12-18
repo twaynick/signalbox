@@ -1,25 +1,32 @@
-// SignalBox's own alerts, sent to an ntfy topic when one is set (Settings → Services → ntfy):
+// SignalBox's own alerts, sent to an ntfy topic when one is set (Settings → Services → ntfy) and to Gotify when it's connected:
 // a service that stops answering (after two checks in a row, so a blip doesn't wake anyone),
 // the same service coming back, and requests waiting for approval.
 
 import { byId, links, svc } from './services/catalog.js';
 import * as services from './services/index.js';
 import * as ntfy from './services/ntfy.js';
+import { gotifySend } from './services/everyday2.js';
 import * as requests from './requests.js';
 
 const state = { started: false, down: new Map(), alerted: new Set(), pending: null, primed: false };
 export const reset = () => { state.down.clear(); state.alerted.clear(); state.pending = null; state.primed = false; };
 
-const on = () => { const s = svc('ntfy'); return !!(s && s.alertTopic); };
+const ntfyOn = () => { const s = svc('ntfy'); return !!(s && s.alertTopic); };
+const on = () => ntfyOn() || !!svc('gotify');
 
 /** One round: compare with last time and send what changed. Gives back the alerts it sent. */
 export async function check() {
   if (!on()) { reset(); return []; }
   const sent = [];
-  const send = async (a) => { try { await ntfy.publish(a); sent.push(a.title); } catch (err) { console.error(`[signalbox] alert not sent: ${err.message}`); } };
+  const send = async (a) => {
+    const ways = [ntfyOn() ? ntfy.publish(a) : null, svc('gotify') ? gotifySend(a) : null].filter(Boolean);
+    const done = await Promise.allSettled(ways);
+    for (const d of done) if (d.status === 'rejected') console.error(`[signalbox] alert not sent: ${d.reason.message}`);
+    if (done.some((d) => d.status === 'fulfilled')) sent.push(a.title);
+  };
   const h = await services.health();
   for (const x of h.services) {
-    if (x.id === 'ntfy') continue; // it can't tell us it's down
+    if (x.id === 'ntfy' || x.id === 'gotify') continue; // they can't tell us they're down
     if (!x.up) {
       const n = (state.down.get(x.id) || 0) + 1;
       state.down.set(x.id, n);

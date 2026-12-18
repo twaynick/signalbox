@@ -9,6 +9,11 @@ services:
     image: signalbox:local
     container_name: signalbox
     restart: unless-stopped
+    # SignalBox needs no special Linux powers, so it gets none (and can't gain any later)
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     ports:
       - "1111:1111"
     environment:

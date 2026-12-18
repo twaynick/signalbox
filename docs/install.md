@@ -31,6 +31,10 @@ services:
     image: ghcr.io/twaynick/signalbox:latest
     container_name: signalbox
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     ports:
       - "1111:1111"
     environment:
@@ -42,6 +46,8 @@ services:
 volumes:
   signalbox-config:
 ```
+
+The `security_opt` and `cap_drop` lines take away Linux powers SignalBox never uses. You can leave them out, but there's no reason to.
 
 Start it, then check the log for your setup code:
 

@@ -255,6 +255,60 @@ test('the seek bar gets small preview pictures, made once and kept', { skip }, a
   assert.equal((await kid.call('/api/play/movie/7/thumb?t=0')).status >= 400, true, 'never from a file outside the media folder');
 });
 
+test('subtitles: tracks inside the file and files next to it, all as clean WebVTT', { skip }, async () => {
+  const pad = await kid.call('/api/play/movie/2');
+  assert.deepEqual(pad.data.subtitles.map((t) => [t.id, t.language, t.label, t.source]), [
+    ['x0', 'eng', 'English', 'sidecar'],
+    ['x1', 'spa', 'Spanish · Forced', 'sidecar'],
+  ], 'the .nfo is not a subtitle');
+  const en = await kid.call('/api/play/movie/2/subs/x0.vtt', { raw: true });
+  assert.equal(en.status, 200);
+  assert.match(en.headers.get('content-type'), /^text\/vtt/);
+  const enText = await en.text();
+  assert.match(enText, /^WEBVTT\n\n00:00:01\.000 --> 00:00:03\.000\nA bear from <b>Peru<\/b>/);
+  assert.match(await (await kid.call('/api/play/movie/2/subs/x1.vtt', { raw: true })).text(), /Señor Brown/, 'old Windows text is read right');
+  // The web player's converted streams start partway in: shift moves every cue
+  assert.match(await (await kid.call('/api/play/movie/2/subs/x0.vtt?shift=-5', { raw: true })).text(), /00:00:05\.000 --> 00:00:07\.000\nMarmalade/);
+
+  const wicked = await kid.call('/api/play/movie/6');
+  assert.deepEqual(wicked.data.subtitles.map((t) => [t.id, t.language, t.label]), [['e0', 'eng', 'English · SDH'], ['e1', 'ger', 'German']]);
+  const inside = await (await kid.call('/api/play/movie/6/subs/e0.vtt', { raw: true })).text();
+  assert.match(inside, /00:00:01\.0\d\d --> 00:00:04\.0\d\d\nHello from <i>inside<\/i> the file/, 'on the file\'s own clock (this one starts 21 ms in)');
+  assert.match(inside, /\nSecond line\n/);
+  assert.ok(!/font|color/.test(inside), 'styling tags never reach a player');
+  const de = await (await kid.call('/api/play/movie/6/subs/e1.vtt', { raw: true })).text();
+  assert.match(de, /00:00:02\.0\d\d --> 00:00:05\.0\d\d\n/);
+  assert.match(de, /Hallo/);
+  assert.ok(!/\\an8|\{/.test(de), 'ASS codes are gone');
+  assert.equal((await kid.call('/api/play/movie/6/subs/e7.vtt')).status, 404);
+  assert.equal((await kid.call('/api/play/movie/2/subs/x9.vtt')).status, 404);
+  assert.equal((await kid.call('/api/play/movie/7/subs/x0.vtt')).status >= 400, true, 'never next to a file outside the media folder');
+  assert.equal((await client().call('/api/play/movie/2/subs/x0.vtt')).status, 401);
+});
+
+test('fast-forward previews for the TV: a BIF file with a picture every 10 seconds, made once', { skip }, async () => {
+  const bif = await import('../src/bif.js');
+  const first = await kid.call('/api/play/movie/2/bif');
+  assert.ok([200, 404].includes(first.status), 'made already (playing it on the web starts it), or this starts it');
+  let res;
+  for (let i = 0; i < 100; i++) {
+    res = await kid.call('/api/play/movie/2/bif', { raw: true });
+    if (res.status === 200) break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.equal(res.status, 200);
+  const frames = bif.unpack(Buffer.from(await res.arrayBuffer()));
+  assert.deepEqual(frames.map((f) => f.t), [0, 10], 'a 20-second clip: pictures at 0 and 10 s');
+  for (const f of frames) assert.equal(f.jpeg.subarray(0, 2).toString('hex'), 'ffd8');
+  assert.equal((await kid.call('/api/play/movie/7/bif')).status >= 400, true);
+  // The pack/unpack round trip, with Roku's index layout
+  const packed = bif.pack([Buffer.from([0xff, 0xd8, 1]), Buffer.from([0xff, 0xd8, 2, 3])]);
+  assert.equal(packed.readUInt32LE(12), 2);
+  assert.equal(packed.readUInt32LE(16), 10000);
+  assert.equal(packed.readUInt32LE(64 + 16), 0xffffffff);
+  assert.deepEqual(bif.unpack(packed).map((f) => [f.t, f.jpeg.length]), [[0, 3], [10, 4]]);
+});
+
 test('converted audio keeps the picture and plays as MP4 with stereo AAC', { skip }, async () => {
   const res = await kid.call(`/api/play/movie/6/stream?${CHROME}&start=0&audio=0`, { raw: true });
   assert.equal(res.status, 200);

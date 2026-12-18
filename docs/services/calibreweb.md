@@ -12,8 +12,10 @@ SignalBox reads Calibre-Web's OPDS feed, which is the same one e-reader apps use
 
 ## What you get
 
-Your newest books show up in the **Recently added** row on the Reading card, with their covers, and the totals line tells you how many books and series you have. Clicking a book opens its page in Calibre-Web, where you can read it in the browser or send it to your e-reader.
+Your newest books show up in the **Recently added** row on the Reading card, with their covers, and the totals line tells you how many books and series you have. Clicking a book opens it in SignalBox's own reader. It uses the book's EPUB if there is one, then a CBZ, then a PDF.
 
 ## Good to know
+
+When you read a Calibre-Web book in SignalBox, your place is kept in SignalBox. To send a book to your e-reader, use Calibre-Web itself.
 
 Calibre-Web doesn't keep reading progress anywhere SignalBox can see it, so its books won't show in **Continue reading**. If you want that, Kavita, Komga and BookOrbit all do it.

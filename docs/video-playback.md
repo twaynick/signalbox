@@ -37,6 +37,25 @@ If the picture needs converting too (XviD, 10-bit H.264, or HEVC in a browser th
 
 iPhones and iPads get MKVs and converted video as an HLS stream, which they're happy with. It starts at 720p and steps up if the connection can keep up. On phones you can also pick the quality yourself in the player.
 
+## Subtitles
+
+SignalBox finds two kinds of subtitles and offers both in the player's Subtitles menu:
+
+- Text subtitles inside the file (SRT, ASS/SSA, MP4 text, WebVTT).
+- Subtitle files sitting next to the video with the same name, like `Movie (2024).en.srt` or `Movie (2024).en.forced.srt`. That's how Bazarr saves them, so anything Bazarr fetches just shows up.
+
+The language comes from the file's tags or the `.en` part of the name. `.forced`, `.sdh`, `.cc` and `.hi` show up in the label too. The web player remembers the last language you picked on that device.
+
+Picture-based subtitles (PGS from Blu-ray rips, VobSub from DVDs) can't be turned into text without OCR, so they're skipped. If a movie only has those, have Bazarr grab a text version.
+
+Subtitles inside a file get converted once and kept in the config folder (`cache/subs`, 300 MB at most). Files next to the video are read fresh each time, so a fix in Bazarr shows straight away.
+
+## Fast-forward previews on the TV
+
+When something plays on the Roku, SignalBox makes a strip of small pictures (one every 10 seconds) so you can see where you are while fast-forwarding or rewinding. It's done in the background the first time a title plays, from the file's keyframes, which usually takes under a minute for a movie. So the very first time you play something, the previews may not be there yet; after that they always are. Playing something in the browser starts them too.
+
+They're kept in `cache/bif` in the config folder. That's around 5 to 10 MB per movie, capped at 2 GB (oldest cleared first). Change the cap with `SB_BIF_CACHE_MB`.
+
 ## Using your graphics chip (Intel Quick Sync, AMD)
 
 If your server has an Intel or AMD graphics chip, converting gets a lot lighter. SignalBox uses it through VA-API.

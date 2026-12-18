@@ -1,5 +1,5 @@
 // Lists that live in other apps, shown next to SignalBox's own:
-//  · Requests page (admins): requests made in Seerr and Pulsarr, with approve / decline for the pending ones.
+//  · Requests page (admins): requests made in Seerr, Pulsarr and Ombi, with approve / decline for the pending ones.
 //  · My list (everyone): their Plex watchlist (through Pulsarr, or straight from Plex for the account whose
 //    token is saved) and their Jellyfin watchlist (when Jellyfin Enhanced or KefinTweaks is installed).
 // Each title is matched to Radarr/Sonarr by TMDB/TVDB/IMDb id, so it shows the same live progress.
@@ -9,13 +9,14 @@ import * as requests from './requests.js';
 import * as arr from './services/arr.js';
 import * as pulsarr from './services/pulsarr.js';
 import * as seerr from './services/seerr.js';
+import * as ombi from './services/ombi.js';
 import * as plexwatch from './services/plexwatch.js';
 import * as media from './services/media.js';
 import { svc } from './services/catalog.js';
 import { allMovies, allShows } from './library.js';
 import { cached, isInt, UpstreamError } from './util.js';
 
-const SOURCE = { seerr: 'Seerr', pulsarr: 'Pulsarr', plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist' };
+const SOURCE = { seerr: 'Seerr', pulsarr: 'Pulsarr', ombi: 'Ombi', plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist' };
 const low = (s) => String(s || '').trim().toLowerCase();
 
 /* ---------- Who is who in the other apps ---------- */
@@ -118,7 +119,7 @@ const { out } = requests;
 
 async function progressFor(it, lib) {
   const name = SOURCE[it.source];
-  if (it.status === 'pending') return out('waiting', 'Waiting for OK', 0, it.source === 'seerr' || it.source === 'pulsarr' ? `Waiting for an admin's OK in ${name}` : 'Waiting for an admin\'s OK');
+  if (it.status === 'pending') return out('waiting', 'Waiting for OK', 0, it.source === 'seerr' || it.source === 'pulsarr' || it.source === 'ombi' ? `Waiting for an admin's OK in ${name}` : 'Waiting for an admin\'s OK');
   if (it.status === 'denied') return out('denied', 'Not approved', 0, `Declined in ${name}`);
   if (lib) return requests.progressOf({ status: 'approved', type: it.type, libraryId: lib.id, note: '' });
   if (it.source === 'jellyfin') return out('ready', 'In Jellyfin', 100, 'In the Jellyfin library', { ready: true });
@@ -142,7 +143,8 @@ async function shape(idx, it, who) {
     id: `${it.source}:${it.sourceId}`, synced: true, source: it.source, sources: [it.source], sourceName: SOURCE[it.source],
     type: it.type, extId: extId || null, libraryId: lib ? lib.id : null, title, year: year || null, poster: poster || null,
     status: it.status, createdAt: it.createdAt || 0, note: '', error: '', progress: p,
-    decideId: it.status === 'pending' ? (it.source === 'seerr' ? it.seerrId : it.source === 'pulsarr' ? it.approvalId : null) || null : null,
+    decideId: it.status === 'pending' ? (it.source === 'seerr' ? it.seerrId : it.source === 'pulsarr' ? it.approvalId : it.source === 'ombi' ? it.ombiId : null) || null : null,
+    ...(it.source === 'ombi' ? { decideSource: it.ombiKind === 'tv' ? 'ombitv' : 'ombi' } : {}),
     ...(it.is4k ? { is4k: true } : {}), ...(it.seasons && it.seasons.length ? { seasons: it.seasons } : {}),
     ...(who ? { who } : {}),
   };
@@ -198,6 +200,7 @@ const outside = cached(4000, async () => {
   await Promise.all([
     svc('seerr') ? seerr.requests().then((l) => raw.push(...l), (err) => errors.push(errLine('seerr', err))) : null,
     svc('pulsarr') ? pulsarr.requests().then((l) => raw.push(...l), (err) => errors.push(errLine('pulsarr', err))) : null,
+    svc('ombi') ? ombi.requests().then((l) => raw.push(...l), (err) => errors.push(errLine('ombi', err))) : null,
   ]);
   const idx = await index();
   const items = [];
@@ -207,7 +210,7 @@ const outside = cached(4000, async () => {
 
 export async function everyone(u) {
   const base = await requests.list(u, true);
-  if (!svc('seerr') && !svc('pulsarr')) return { ...base, errors: [] };
+  if (!svc('seerr') && !svc('pulsarr') && !svc('ombi')) return { ...base, errors: [] };
   const ext = await outside();
   return { items: sortItems([...base.items, ...ext.items]), pending: base.pending + ext.items.filter((x) => x.status === 'pending').length, errors: ext.errors };
 }
@@ -215,7 +218,7 @@ export async function everyone(u) {
 /** Requests waiting for an OK, here and in Seerr/Pulsarr (for the badge). Never fails. */
 export async function pendingCount() {
   const own = requests.pendingCount();
-  if (!svc('seerr') && !svc('pulsarr')) return own;
+  if (!svc('seerr') && !svc('pulsarr') && !svc('ombi')) return own;
   const ext = await outside().catch(() => ({ items: [] }));
   return own + ext.items.filter((x) => x.status === 'pending').length;
 }
@@ -228,6 +231,9 @@ export async function decide(source, id, what, note) {
   } else if (source === 'pulsarr') {
     if (!svc('pulsarr')) throw new UpstreamError('Pulsarr isn\'t connected', 400);
     await (what === 'approve' ? pulsarr.approve(id) : pulsarr.reject(id, note));
+  } else if (source === 'ombi' || source === 'ombitv') {
+    if (!svc('ombi')) throw new UpstreamError('Ombi isn\'t connected', 400);
+    await ombi.decide(source === 'ombitv' ? 'tv' : 'movie', id, what, note);
   } else throw new UpstreamError('Unknown source', 404);
   outside.clear();
   arr.clearCaches();
@@ -239,5 +245,6 @@ export function clearCaches() {
   outside.clear();
   pulsarr.clearCaches();
   seerr.clearCaches();
+  ombi.clearCaches();
   plexwatch.clearCaches();
 }

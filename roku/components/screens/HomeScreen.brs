@@ -13,9 +13,11 @@ sub init()
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
 
-  ' The menu: Home, Search, My list, Library, (Who's watching), Settings
+  ' The menu: Home, Search, My list, Library, (Who's watching), (Downloads), Settings
   m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "My list" }, { id: "library", icon: "nav_movies", name: "Library" }]
   if m.global.shared then m.railDefs.Push({ id: "profiles", icon: "nav_profile", name: "Who's watching" })
+  ' Downloads: only for an admin on their own TV (SignalBox says so in /api/tv/me)
+  if m.global.canDownloads = true then m.railDefs.Push({ id: "downloads", icon: "nav_download", name: "Downloads" })
   m.railDefs.Push({ id: "settings", icon: "nav_gear", name: "Settings" })
   m.rail = m.top.FindNode("rail")
   items = m.top.FindNode("railItems")
@@ -289,6 +291,8 @@ sub openRail(id as string)
     go("LibraryScreen", {})
   else if id = "profiles" then
     go("profiles")
+  else if id = "downloads" then
+    go("DownloadsScreen", {})
   else if id = "settings" then
     go("SettingsScreen", {})
   end if

@@ -74,10 +74,21 @@ const byTitle = (items, t) => items.find((x) => x.title === t);
 test('a fresh install asks for setup and needs the code from the log', async () => {
   const s = await admin.call('/api/state');
   assert.equal(s.data.setup, true);
-  const code = auth.setupCode();
+  let code = auth.setupCode();
   assert.match(code, /^\d{8}$/);
   const wrong = await admin.call('/api/setup', { method: 'POST', body: { code: '12345678', username: 'tanner', password: ADMIN_PW } });
   assert.equal(wrong.status, 403);
+  // Guessing: 5 wrong codes lock that address out, even for the right code
+  for (let i = 0; i < 4; i++) await admin.call('/api/setup', { method: 'POST', body: { code: '00000000', username: 'tanner', password: ADMIN_PW } });
+  const locked = await admin.call('/api/setup', { method: 'POST', body: { code, username: 'tanner', password: ADMIN_PW } });
+  assert.equal(locked.status, 429);
+  auth._resetLockouts();
+  // …and 20 wrong codes from anywhere swap in a new code, so the old one stops working
+  for (let i = 0; i < 20; i++) await assert.rejects(auth.createFirstAdmin({ code: '99999999', username: 'x', password: ADMIN_PW }, `10.9.0.${i}`));
+  assert.notEqual(auth.setupCode(), code);
+  await assert.rejects(auth.createFirstAdmin({ code, username: 'tanner', password: ADMIN_PW }, '10.9.1.1'), /doesn't match/);
+  code = auth.setupCode();
+  auth._resetLockouts();
   const short = await admin.call('/api/setup', { method: 'POST', body: { code, username: 'tanner', password: 'short' } });
   assert.equal(short.status, 400);
   const ok = await admin.call('/api/setup', { method: 'POST', body: { code: `${code.slice(0, 4)} ${code.slice(4)}`, username: 'tanner', password: ADMIN_PW, displayName: 'Tanner' } });
@@ -340,6 +351,21 @@ test('the web app is served with strict headers and no path tricks', async () =>
   assert.equal(deep.status, 200);
   const sneaky = await fetch(`${base}/%2e%2e/package.json`);
   assert.equal(sneaky.status, 404);
+  assert.equal((await fetch(`${base}/%E0%A4%A.js`)).status, 400, 'a broken address is a 400, not a server error');
+  // The app's files come gzipped, and a browser that has them already gets a 304
+  const js = await fetch(`${base}/app.js`, { headers: { 'Accept-Encoding': 'gzip' } });
+  assert.equal(js.headers.get('content-encoding'), 'gzip');
+  const tag = js.headers.get('etag');
+  assert.ok(tag && (await js.text()).includes('renderRead'));
+  const again = await fetch(`${base}/app.js`, { headers: { 'If-None-Match': tag } });
+  assert.equal(again.status, 304);
+  assert.equal(again.headers.get('etag'), tag);
+  // Big API answers are gzipped too, only when the client asks for it
+  const lib = await admin.call('/api/library/all', { raw: true, headers: { 'Accept-Encoding': 'gzip' } });
+  assert.equal(lib.status, 200);
+  const libText = await lib.text();
+  assert.equal(lib.headers.get('content-encoding'), libText.length > 4096 ? 'gzip' : null);
+  JSON.parse(libText);
   const img = await client().call('/api/img/plex?path=/library/metadata/1/thumb');
   assert.equal(img.status, 401);
   const saved = readFileSync(join(dir, 'signalbox.json'), 'utf8');

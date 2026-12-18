@@ -53,6 +53,21 @@ sub handleApi(id as string, r as object)
     c.streamFormat = m.plan.streamFormat
     c.PlayStart = start
     if m.plan.title <> invalid then c.title = m.plan.title
+    ' Captions: Roku shows them by the TV's own caption setting (On, Off, On replay, On mute)
+    if m.plan.subtitles <> invalid and m.plan.subtitles.Count() > 0 then
+      tracks = []
+      for each t in m.plan.subtitles
+        tracks.Push({ Language: t.language, TrackName: mediaUrl(t.url), Description: t.label })
+      end for
+      c.SubtitleTracks = tracks
+    end if
+    ' Pictures while fast-forwarding and rewinding (made on the server the first time something plays)
+    if m.plan.previews <> invalid and m.plan.previews <> "" then
+      bifUrl = mediaUrl(m.plan.previews)
+      c.HDBifUrl = bifUrl
+      c.FHDBifUrl = bifUrl
+      c.SDBifUrl = bifUrl
+    end if
     m.video.content = c
     m.video.control = "play"
     m.video.SetFocus(true)

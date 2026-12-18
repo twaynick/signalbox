@@ -41,9 +41,9 @@ async function kavitaSignIn(s, timeout, who) {
   return u.token;
 }
 
-async function kavita(path, { conn, method = 'GET', body, raw = false, timeout = 8000 } = {}) {
+export async function kavita(path, { conn, method = 'GET', body, raw = false, timeout = 8000, accept } = {}) {
   const s = conn || need('kavita');
-  const go = async () => request(`${s.url}${path}`, { method, body, raw, timeout, service: 'Kavita', headers: { Authorization: `Bearer ${await kavitaToken(s, timeout)}`, ...(raw ? { Accept: 'image/*' } : {}) } });
+  const go = async () => request(`${s.url}${path}`, { method, body, raw, timeout, service: 'Kavita', headers: { Authorization: `Bearer ${await kavitaToken(s, timeout)}`, ...(raw ? { Accept: accept || 'image/*' } : {}) } });
   try { return await go(); } catch (err) {
     if (!/answered 401/.test(err.message)) throw err;
     tokens.delete('kavita');
@@ -82,9 +82,9 @@ async function kavitaShelf() {
 
 /* ---------- Komga: X-API-Key (Komga 1.13+) ---------- */
 
-function komga(path, { conn, raw = false, timeout = 8000 } = {}) {
+export function komga(path, { conn, raw = false, timeout = 8000, method = 'GET', body, accept } = {}) {
   const s = conn || need('komga');
-  return request(`${s.url}${path}`, { raw, timeout, service: 'Komga', headers: { 'X-API-Key': s.key || '', ...(raw ? { Accept: 'image/*' } : {}) } });
+  return request(`${s.url}${path}`, { raw, timeout, method, body, service: 'Komga', headers: { 'X-API-Key': s.key || '', ...(raw ? { Accept: accept || 'image/*' } : {}) } });
 }
 
 export async function testKomga(conn) {
@@ -230,7 +230,7 @@ async function bookorbitShelf() {
 
 /* ---------- Calibre-Web: its OPDS feed, with the web username and password (HTTP basic) ---------- */
 
-function calibreweb(path, { conn, raw = false, timeout = 8000 } = {}) {
+export function calibreweb(path, { conn, raw = false, timeout = 8000 } = {}) {
   const s = conn || need('calibreweb');
   const auth = s.username ? { Authorization: `Basic ${Buffer.from(`${s.username}:${s.password || ''}`).toString('base64')}` } : {};
   return request(`${s.url}${path}`, { raw: true, timeout, service: 'Calibre-Web', headers: { ...auth, Accept: raw ? 'image/*' : '*/*' } }).then(async (res) => {

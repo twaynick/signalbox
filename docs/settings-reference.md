@@ -8,6 +8,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - `PORT` is the port SignalBox listens on inside the container. It's `1111` unless you change it.
 - `SB_TRUST_PROXY=1` tells SignalBox it's behind a reverse proxy. It'll take the visitor's address from the proxy and mark cookies `Secure` over HTTPS. Only set this if the port can't be reached without the proxy. [Remote access](/docs/remote-access/) has the details.
 - `SB_PUBLIC_URL` is the address phones should open when they scan a TV's QR code, like `https://signalbox.example.com`.
+- `SB_BIF_CACHE_MB=2048` sets how much room the TV's fast-forward previews may use in the config folder, in megabytes. The oldest are cleared past it.
 - `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy.
 - `SB_FFMPEG` and `SB_FFPROBE` let you use a different ffmpeg or ffprobe from the one in the image.
 - `SB_DRI_DEVICE` is the graphics device used for converting, if yours isn't `/dev/dri/renderD128`.

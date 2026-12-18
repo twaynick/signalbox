@@ -1,6 +1,7 @@
 // Small helpers shared by every service module. No dependencies: Node 22's fetch is enough.
 
 import { timingSafeEqual } from 'node:crypto';
+import { pipeline } from 'node:stream';
 
 export class UpstreamError extends Error {
   /** `message` is shown to you on the dashboard, so keep URLs and keys out of it. */
@@ -75,3 +76,9 @@ export function safeEqual(a, b) {
 export const trimUrl = (u) => (u || '').replace(/\/+$/, '');
 export const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 export const isInt = (v) => /^\d{1,10}$/.test(String(v));
+
+/** Streams into a response. A source that fails halfway (a service dropping the connection,
+ *  a file removed while it's read) just ends that response, instead of taking the server down. */
+export function pump(src, res) {
+  pipeline(src, res, () => { /* the viewer left or the source broke: nothing more to send */ });
+}

@@ -1,0 +1,137 @@
+// Fast-forward preview pictures for Roku, in Roku's BIF format: one small JPEG every 10 seconds,
+// packed into one file with an index. Made once per video by ffmpeg from keyframes only (so it reads
+// the file quickly instead of decoding every frame; each slot gets the nearest keyframe), kept in the
+// config folder, oldest cleared first.
+
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as store from './store.js';
+import * as transcode from './transcode.js';
+
+export const INTERVAL = 10; // seconds between pictures
+const WIDTH = 320; // Roku's size for HD previews (320×180 for 16:9)
+const CACHE_MAX = Number(process.env.SB_BIF_CACHE_MB || 2048) * 1024 * 1024;
+const cacheDir = () => join(store.configDir, 'cache', 'bif');
+const MAGIC = Buffer.from([0x89, 0x42, 0x49, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const pathFor = (file) => join(cacheDir(), `${createHash('sha1').update(`${file.path}|${file.mtime}`).digest('hex')}.bif`);
+
+/** Packs JPEGs (one per INTERVAL seconds, from 0) into a BIF file. */
+export function pack(jpegs, interval = INTERVAL) {
+  const head = Buffer.alloc(64);
+  MAGIC.copy(head, 0);
+  head.writeUInt32LE(0, 8); // version
+  head.writeUInt32LE(jpegs.length, 12);
+  head.writeUInt32LE(interval * 1000, 16); // each index step is this many milliseconds
+  const index = Buffer.alloc((jpegs.length + 1) * 8);
+  let at = 64 + index.length;
+  jpegs.forEach((j, i) => {
+    index.writeUInt32LE(i, i * 8);
+    index.writeUInt32LE(at, i * 8 + 4);
+    at += j.length;
+  });
+  index.writeUInt32LE(0xffffffff, jpegs.length * 8);
+  index.writeUInt32LE(at, jpegs.length * 8 + 4);
+  return Buffer.concat([head, index, ...jpegs]);
+}
+
+/** Reads a BIF back (for tests): [{ t seconds, jpeg }] */
+export function unpack(buf) {
+  if (!buf.subarray(0, 8).equals(MAGIC)) throw new Error('not a BIF');
+  const n = buf.readUInt32LE(12);
+  const ms = buf.readUInt32LE(16) || 1000;
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const t = buf.readUInt32LE(64 + i * 8);
+    const a = buf.readUInt32LE(64 + i * 8 + 4);
+    const b = buf.readUInt32LE(64 + (i + 1) * 8 + 4);
+    out.push({ t: (t * ms) / 1000, jpeg: buf.subarray(a, b) });
+  }
+  return out;
+}
+
+function trimCache() {
+  let files = [];
+  try { files = readdirSync(cacheDir()).filter((n) => n.endsWith('.bif')).map((n) => { const st = statSync(join(cacheDir(), n)); return { p: join(cacheDir(), n), size: st.size, t: st.atimeMs > st.mtimeMs ? st.atimeMs : st.mtimeMs }; }); } catch { return; }
+  let total = files.reduce((a, f) => a + f.size, 0);
+  for (const f of files.sort((a, b) => a.t - b.t)) {
+    if (total <= CACHE_MAX) break;
+    try { rmSync(f.p); total -= f.size; } catch { /* fine */ }
+  }
+}
+
+// One at a time, newest request first: previews are nice to have, never worth slowing playback
+const queue = [];
+const building = new Map(); // bif path → promise
+let busy = false;
+
+async function make(file, out) {
+  const dir = mkdtempSync(join(tmpdir(), 'sb-bif-'));
+  try {
+    // Every keyframe, named by its time in milliseconds; the closest one fills each 10-second slot
+    const r = await transcode.ffmpeg(['-skip_frame', 'nokey', '-i', file.path, '-map', '0:v:0', '-an', '-sn', '-dn', '-fps_mode', 'passthrough',
+      '-vf', `scale=${WIDTH}:-2:flags=fast_bilinear,format=yuvj420p`, '-enc_time_base', '1:1000', '-frame_pts', '1', '-q:v', '6', join(dir, '%d.jpg')], 20 * 60000);
+    const shots = readdirSync(dir).filter((n) => /^\d+\.jpg$/.test(n)).map((n) => ({ ms: Number(n.slice(0, -4)), name: n })).sort((a, b) => a.ms - b.ms);
+    if (!r.ok && !shots.length) throw new Error(r.stderr.trim().split('\n').pop() || 'ffmpeg failed');
+    if (!shots.length) throw new Error('no pictures came out');
+    const p = await transcode.probe(file).catch(() => ({}));
+    const dur = p.duration || shots[shots.length - 1].ms / 1000 + INTERVAL;
+    const slots = Math.max(1, Math.min(Math.ceil(dur / INTERVAL), 100000));
+    const picked = [];
+    let k = 0;
+    for (let i = 0; i < slots; i++) {
+      const t = i * INTERVAL * 1000;
+      while (k + 1 < shots.length && Math.abs(shots[k + 1].ms - t) <= Math.abs(shots[k].ms - t)) k++;
+      picked.push(shots[k].name);
+    }
+    const cache = new Map();
+    const jpegs = picked.map((n) => { if (!cache.has(n)) cache.set(n, readFileSync(join(dir, n))); return cache.get(n); });
+    mkdirSync(cacheDir(), { recursive: true });
+    const tmp = `${out}.${process.pid}.tmp`;
+    writeFileSync(tmp, pack(jpegs));
+    renameSync(tmp, out);
+    trimCache();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function next() {
+  if (busy) return;
+  const job = queue.shift();
+  if (!job) return;
+  busy = true;
+  try { await make(job.file, job.out); job.done(); } catch (err) {
+    console.error(`[signalbox] fast-forward previews for ${job.file.path.split('/').pop()} failed: ${err.message}`);
+    job.done(err);
+  } finally { busy = false; building.delete(job.out); next(); }
+}
+
+/** The finished BIF's path, or null while it's being made (this starts it). */
+export function ready(file) {
+  const out = pathFor(file);
+  if (existsSync(out)) {
+    try { const now = new Date(); utimesSync(out, now, now); } catch { /* fine */ } // recently used stays in the cache
+    return out;
+  }
+  start(file);
+  return null;
+}
+
+/** Starts making one (if it isn't made or underway). Resolves when it's done. */
+export function start(file) {
+  const out = pathFor(file);
+  if (existsSync(out)) return Promise.resolve(out);
+  if (!building.has(out)) {
+    let done;
+    const p = new Promise((res, rej) => { done = (err) => (err ? rej(err) : res(out)); });
+    p.catch(() => {});
+    building.set(out, p);
+    queue.unshift({ file, out, done });
+    if (queue.length > 20) { const dropped = queue.pop(); building.delete(dropped.out); dropped.done(new Error('too many waiting')); }
+    next();
+  }
+  return building.get(out);
+}

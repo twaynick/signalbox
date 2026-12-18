@@ -99,6 +99,28 @@ test('a TV links with a code typed in by someone signed in', { skip }, async () 
   assert.ok(!JSON.stringify(list.data).includes(personal.token));
 });
 
+test('a TV can also sign in on the TV itself with a username and password', { skip }, async () => {
+  const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Bedroom TV', model: 'Roku Ultra' } });
+  const poll = { pairId: start.data.pairId, poll: start.data.poll };
+  // Only the TV that asked for the code can use it
+  assert.equal((await call('/api/tv/pair/password', { method: 'POST', body: { ...poll, poll: 'nope', username: 'mom', password: 'mom-password-1' } })).status, 410);
+  const wrong = await call('/api/tv/pair/password', { method: 'POST', body: { ...poll, username: 'mom', password: 'not-it-at-all' } });
+  assert.equal(wrong.status, 401);
+  assert.equal((await call('/api/tv/pair/poll', { method: 'POST', body: poll })).data.status, 'waiting', 'a wrong password leaves the code waiting');
+  const ok = await call('/api/tv/pair/password', { method: 'POST', body: { ...poll, username: 'MOM', password: 'mom-password-1' } });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.status, 'linked');
+  assert.equal(ok.data.shared, false, 'always a personal TV');
+  assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.user.name, 'Mom');
+  // TVs always get plain (not gzipped) answers, even big ones
+  const home = await call('/api/tv/home', { headers: { Authorization: `Bearer ${ok.data.token}`, 'Accept-Encoding': 'gzip' } });
+  assert.equal(home.status, 200);
+  assert.equal(home.headers.get('content-encoding'), null);
+  assert.equal((await call('/api/tv/pair/password', { method: 'POST', body: { ...poll, username: 'mom', password: 'mom-password-1' } })).status, 410, 'used once');
+  const mine = (await call('/api/tvs', { cookie: momCookie })).data.tvs.find((t) => t.name === 'Bedroom TV');
+  assert.equal((await call(`/api/tvs/${mine.id}/remove`, { method: 'POST', cookie: momCookie })).status, 200);
+});
+
 test('the TV API: home rails, details and how to play each file', { skip }, async () => {
   const home = await tvGet('/api/tv/home', personal.token);
   assert.equal(home.status, 200);
@@ -110,6 +132,22 @@ test('the TV API: home rails, details and how to play each file', { skip }, asyn
   assert.equal(pad.data.mode, 'direct');
   assert.equal(pad.data.streamFormat, 'mp4');
   assert.equal(pad.data.url, '/api/stream/movie/2');
+  // Captions for the Roku: WebVTT addresses with three-letter languages, opened with the media key
+  assert.deepEqual(pad.data.subtitles.map((t) => [t.url, t.language, t.label]), [['/api/play/movie/2/subs/x0.vtt', 'eng', 'English'], ['/api/play/movie/2/subs/x1.vtt', 'spa', 'Spanish · Forced']]);
+  const vtt = await call(`/api/play/movie/2/subs/x0.vtt?k=${personal.mediaKey}`, { raw: true });
+  assert.equal(vtt.status, 200);
+  assert.match(await vtt.text(), /^WEBVTT/);
+  assert.equal((await call('/api/play/movie/2/subs/x0.vtt?k=nope')).status, 401);
+  // Fast-forward previews: offered once they're made (the first play starts them)
+  let previews = pad.data.previews;
+  for (let i = 0; i < 100 && !previews; i++) {
+    await new Promise((r) => setTimeout(r, 200));
+    previews = (await tvGet(`/api/tv/play/movie/2?${ROKU}`, personal.token)).data.previews;
+  }
+  assert.equal(previews, '/api/play/movie/2/bif');
+  const b = await call(`${previews}?k=${personal.mediaKey}`, { raw: true });
+  assert.equal(b.status, 200);
+  assert.equal(Buffer.from(await b.arrayBuffer()).subarray(1, 4).toString(), 'BIF');
   const wicked = await tvGet(`/api/tv/play/movie/6?${ROKU}`, personal.token);
   assert.equal(wicked.data.mode, 'direct', 'Roku TVs play Dolby Digital Plus');
   assert.equal(wicked.data.streamFormat, 'mkv');
@@ -192,6 +230,42 @@ test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { s
   assert.equal((await tvGet('/api/tv/me', t2.token)).status, 401);
   assert.ok(!(await call('/api/tvs', { cookie: momCookie })).data.tvs.some((x) => x.name === 'Bedroom TV'));
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true })).status, 401);
+});
+
+test('Downloads on the TV: an admin\'s own TV only, with pause and resume', { skip }, async () => {
+  const link = async (name, cookie, shared = false) => {
+    const st = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: name } });
+    await call('/api/tvs/link', { method: 'POST', body: { code: st.data.code, shared }, cookie });
+    return (await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: st.data.pairId, poll: st.data.poll } })).data;
+  };
+  const mine = await link('Office TV', adminCookie);
+  assert.equal((await tvGet('/api/tv/me', mine.token)).data.downloads, true);
+  assert.equal((await tvGet('/api/tv/downloads', mine.token)).data.configured, false, 'nothing connected yet');
+  assert.equal((await call('/api/settings/services/sabnzbd/save', { method: 'POST', body: { url: mocks.urls.sabnzbd, key: KEYS.sabnzbd }, cookie: adminCookie })).status, 200);
+  const d = await tvGet('/api/tv/downloads', mine.token);
+  assert.equal(d.status, 200);
+  assert.ok(d.data.items.length > 0);
+  for (const x of d.data.items) {
+    assert.deepEqual(Object.keys(x).sort(), ['client', 'id', 'label', 'leftBytes', 'pct', 'secondsLeft', 'speedBps', 'state', 'title']);
+    assert.ok(['downloading', 'queued', 'waiting', 'stuck'].includes(x.state));
+  }
+  assert.equal(d.data.clients[0].name, 'SABnzbd');
+  const p = await call('/api/tv/downloads/pause', { method: 'POST', headers: { Authorization: `Bearer ${mine.token}` } });
+  assert.equal(p.status, 200);
+  assert.equal(p.data.paused, true);
+  assert.ok(Array.isArray(p.data.items), 'gives back the new list');
+  assert.equal((await call('/api/tv/downloads/resume', { method: 'POST', headers: { Authorization: `Bearer ${mine.token}` } })).data.paused, false);
+
+  // Not for members, and not on a shared TV, even with the admin's profile picked
+  const momTv = await link('Kitchen TV', momCookie);
+  assert.equal((await tvGet('/api/tv/me', momTv.token)).data.downloads, false);
+  assert.equal((await tvGet('/api/tv/downloads', momTv.token)).status, 403);
+  assert.equal((await call('/api/tv/downloads/pause', { method: 'POST', headers: { Authorization: `Bearer ${momTv.token}` } })).status, 403);
+  const shared = await link('Family TV', adminCookie, true);
+  const adminId = (await tvGet('/api/tv/me', shared.token)).data.profiles.find((x) => x.name === 'tanner').id;
+  assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.downloads, false);
+  assert.equal((await tvGet('/api/tv/downloads', shared.token, adminId)).status, 403);
+  await call('/api/settings/services/sabnzbd/remove', { method: 'POST', cookie: adminCookie });
 });
 
 test('a real Roku sends its keys in lowercase ("pairid", "extid"), and that works too', { skip }, async () => {

@@ -42,6 +42,15 @@ import * as ntfy from './ntfy.js';
 import * as mealie from './mealie.js';
 import * as freshrss from './freshrss.js';
 import * as authentik from './authentik.js';
+import * as media2 from './media2.js';
+import * as arr2 from './arr2.js';
+import * as ombi from './ombi.js';
+import * as jd from './jdownloader.js';
+import * as files from './files.js';
+import * as network2 from './network2.js';
+import * as monitor2 from './monitor2.js';
+import * as everyday2 from './everyday2.js';
+import * as uponly from './uponly.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
 import * as books from '../books.js';
@@ -104,6 +113,40 @@ const TESTS = {
   mealie: mealie.test,
   freshrss: freshrss.test,
   authentik: authentik.test,
+  kodi: media2.testKodi,
+  jellystat: media2.testJellystat,
+  maintainerr: media2.testMaintainerr,
+  storyteller: media2.testStoryteller,
+  romm: media2.testRomm,
+  lazylibrarian: arr2.testLazylibrarian,
+  autobrr: arr2.testAutobrr,
+  ombi: ombi.test,
+  jdownloader: jd.test,
+  photoprism: files.testPhotoprism,
+  filebrowser: files.testFilebrowser,
+  seafile: files.testSeafile,
+  technitium: dns.testTechnitium,
+  opnsense: network2.testOpnsense,
+  pfsense: network2.testPfsense,
+  wgeasy: network2.testWgeasy,
+  caddy: network2.testCaddy,
+  cloudflared: network2.testCloudflared,
+  pangolin: network2.testPangolin,
+  netdata: monitor2.testNetdata,
+  healthchecks: monitor2.testHealthchecks,
+  crowdsec: monitor2.testCrowdsec,
+  karakeep: everyday2.testKarakeep,
+  linkwarden: everyday2.testLinkwarden,
+  n8n: everyday2.testN8n,
+  gitea: everyday2.testForge('gitea'),
+  forgejo: everyday2.testForge('forgejo'),
+  tandoor: everyday2.testTandoor,
+  gotify: everyday2.testGotify,
+  minecraft: everyday2.testMinecraft,
+  authelia: uponly.testAuthelia,
+  pocketid: uponly.testPocketid,
+  actual: uponly.testActual,
+  scrypted: uponly.testScrypted,
 };
 
 export function clearAllCaches() {
@@ -144,6 +187,14 @@ export function clearAllCaches() {
   mealie.clearCaches();
   freshrss.clearCaches();
   authentik.clearCaches();
+  media2.clearCaches();
+  arr2.clearCaches();
+  ombi.clearCaches();
+  jd.clearCaches();
+  files.clearCaches();
+  network2.clearCaches();
+  monitor2.clearCaches();
+  everyday2.clearCaches();
   health.clear();
 }
 

@@ -57,10 +57,27 @@ export function setupCode() {
 
 export const needsSetup = () => store.get().users.length === 0;
 
-export async function createFirstAdmin({ code, username, password, displayName }) {
+// Wrong setup codes: 5 from one address locks it out for 15 minutes, and every 20 wrong codes
+// (from anywhere) swap in a fresh code, printed to the log, so the 8 digits can't be guessed in bulk.
+const setupFails = new Map(); // ip → { count, until }
+let setupWrong = 0;
+
+export async function createFirstAdmin({ code, username, password, displayName }, ip = '') {
   const db = store.get();
   if (db.users.length) throw new UpstreamError('SignalBox is already set up', 409);
-  if (!db.setupCode || !safeEqual(String(code || '').replace(/\s/g, ''), db.setupCode)) throw new UpstreamError('That setup code doesn\'t match the one in the container log', 403);
+  const f = setupFails.get(ip);
+  if (f && f.until > Date.now()) throw new UpstreamError('Too many wrong setup codes. Wait 15 minutes, then try again.', 429);
+  if (!db.setupCode || !safeEqual(String(code || '').replace(/\s/g, ''), db.setupCode)) {
+    const count = (f && !f.until ? f.count : 0) + 1; // a finished lockout starts the count over
+    setupFails.set(ip, { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : 0 });
+    if (setupFails.size > 5000) setupFails.clear();
+    if (++setupWrong % 20 === 0) {
+      db.setupCode = null;
+      const fresh = setupCode();
+      console.log(`[signalbox] too many wrong setup codes, so there's a new one: ${fresh.slice(0, 4)} ${fresh.slice(4)}`);
+    }
+    throw new UpstreamError('That setup code doesn\'t match the one in the container log', 403);
+  }
   validName(username);
   validPassword(password);
   const user = await newUser({ username, password, displayName, role: 'admin' });
@@ -183,7 +200,8 @@ export async function changeOwnPassword(actor, { current, password }) {
 const fails = new Map(); // "name|ip" → { count, until }
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
-export async function signIn({ username, password }, ip) {
+/** Checks a username and password (with the same lockout as the sign-in page). Returns the person. */
+export async function verify({ username, password }, ip) {
   const name = String(username || '').trim().toLowerCase();
   const key = `${name}|${ip}`;
   const f = fails.get(key);
@@ -198,9 +216,15 @@ export async function signIn({ username, password }, ip) {
     const expired = f && f.until && f.until <= Date.now(); // a finished lockout starts the count over
     const count = (f && !expired ? f.count : 0) + 1;
     fails.set(key, { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : 0 });
+    if (fails.size > 5000) pruneFails();
     throw new UpstreamError('That username and password don\'t match', 401);
   }
   fails.delete(key);
+  return u;
+}
+
+export async function signIn({ username, password }, ip) {
+  const u = await verify({ username, password }, ip);
   const token = randomBytes(32).toString('base64url');
   const db = store.get();
   db.sessions[sha(token)] = { userId: u.id, created: Date.now(), seen: Date.now() };
@@ -219,6 +243,13 @@ export function stillAdmin(hash, userId) {
 export function signOut(hash) {
   const db = store.get();
   if (hash && db.sessions[hash]) { delete db.sessions[hash]; store.saveNow(); }
+}
+
+/** Someone trying thousands of made-up names mustn't grow this list forever. */
+function pruneFails() {
+  const now = Date.now();
+  for (const [k, v] of fails) if (!v.until || v.until <= now) fails.delete(k);
+  while (fails.size > 5000) fails.delete(fails.keys().next().value);
 }
 
 function endSessionsFor(userId, keep = null) {
@@ -262,4 +293,4 @@ export function cookie(token, secure) {
 }
 
 // For tests
-export const _resetLockouts = () => fails.clear();
+export const _resetLockouts = () => { fails.clear(); setupFails.clear(); setupWrong = 0; };

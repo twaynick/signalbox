@@ -133,7 +133,8 @@ test('admins approve and decline Seerr and Pulsarr requests from SignalBox', asy
   const items = (await admin('/api/requests')).data.items;
   assert.equal(by(items, 'The Wild Robot').find((x) => x.source === 'seerr').status, 'approved');
   assert.equal(by(items, 'Anora').length, 0);
-  assert.equal((await admin('/api/requests/ext/ombi/1/approve', {})).status, 404);
+  assert.equal((await admin('/api/requests/ext/overseerr/1/approve', {})).status, 404);
+  assert.equal((await admin('/api/requests/ext/ombi/1/approve', {})).status, 400, 'Ombi isn\'t connected here');
 });
 
 test('My list shows each person\'s Plex watchlist (through Pulsarr) and Jellyfin watchlist', async () => {

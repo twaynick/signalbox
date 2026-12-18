@@ -226,6 +226,15 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--cyan); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+.lab-stats { margin-bottom: 14px; }
+.lab-sec + .lab-sec, .lab-halves { margin-top: 14px; }
+.lab-halves { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.lab-halves .lab-sec + .lab-sec { margin-top: 0; }
+.lab-row { align-items: center; gap: 12px; }
+.lab-row a { color: var(--white); font-weight: 600; display: block; }
+.lab-right { flex: none; font-size: 12px; letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+@media (max-width: 640px) { .lab-halves { grid-template-columns: 1fr; } .lab-row { flex-wrap: wrap; } }
+
 /* Dashboard layout: Edit layout bar, cards in edit mode, and the getting-started guide */
 .layout-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -6px 0 14px; }
 .layout-bar.card { justify-content: flex-start; margin: 0 0 20px; padding: 14px 18px; border-color: rgba(0,229,255,.4); flex-wrap: wrap; }
@@ -464,6 +473,11 @@ input.range.amber::-moz-range-thumb { background: var(--amber); box-shadow: 0 0 
 .vbtn svg { width: 22px; height: 22px; fill: currentColor; }
 .vtime { font-family: var(--mono); color: var(--text); font-size: 14px; letter-spacing: .06em; white-space: nowrap; }
 input.range.vvol { width: 100px; flex: none; }
+.vcap { position: absolute; left: 6%; right: 6%; bottom: 9%; text-align: center; pointer-events: none; transition: bottom .25s; z-index: 1; }
+.watch:not(.idle) .vcap { bottom: 150px; }
+.vcap span { display: inline; background: rgba(0,0,0,.72); color: #fff; font-size: clamp(16px, 2.6vw, 34px); line-height: 1.35; padding: 2px 10px; border-radius: 4px; box-decoration-break: clone; -webkit-box-decoration-break: clone; white-space: pre-wrap; }
+.vcap span span { background: none; padding: 0; font-size: inherit; }
+.vcap .cue-i { font-style: italic; } .vcap .cue-b { font-weight: 700; } .vcap .cue-u { text-decoration: underline; }
 .vprev { position: absolute; bottom: calc(100% - 44px); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; pointer-events: none; }
 .vprev img { width: 160px; aspect-ratio: 16/9; object-fit: cover; border: 2px solid var(--cyan); border-radius: 6px; background: #000; box-shadow: 0 0 16px rgba(0,229,255,.3); }
 .vprev span { background: rgba(0,0,0,.8); padding: 2px 8px; border-radius: 4px; color: var(--bright); font-size: 13px; }
@@ -907,3 +921,48 @@ a.meal-name:hover { color: var(--cyan); }
 .li.news { gap: 10px; padding: 7px 0; }
 .li.news a { color: var(--bright); text-decoration: none; font-weight: 600; }
 .li.news a:hover { color: var(--cyan); }
+
+/* ---------- Reader ---------- */
+.reader { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: #0b0d11; color: #d8e0ea; }
+.reader.theme-sepia { background: #f4ecd8; color: #3b2f22; }
+.reader.theme-light { background: #fbfbf8; color: #1d2229; }
+.rd-top { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid rgba(127,140,160,.25); background: rgba(10,12,16,.92); color: var(--text); flex-wrap: wrap; }
+.rd-name { min-width: 0; flex: 1 1 200px; }
+.rd-name h1 { font-size: 18px; margin: 0; color: var(--white); }
+.rd-name .sub { color: var(--muted); font-size: 13px; }
+.rd-where { color: var(--cyan); font-size: 14px; white-space: nowrap; }
+.rd-tools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.rd-tools .vbtn { min-width: 44px; }
+.rd-toc { width: auto; max-width: 220px; min-height: 40px; }
+@media (max-width: 640px) { .rd-tools { flex-wrap: wrap; flex: 1 1 100%; } .rd-toc { max-width: 160px; } }
+.rd-body { flex: 1; overflow: auto; outline: none; -webkit-overflow-scrolling: touch; }
+.rd-msg { max-width: 520px; margin: 60px auto; padding: 0 20px; display: grid; gap: 16px; justify-items: start; }
+/* Comics */
+.rd-stage { position: relative; min-height: calc(100% - 56px); display: flex; justify-content: center; align-items: flex-start; background: #000; }
+.rd-page { display: block; user-select: none; }
+.rd-page.fit-height { max-height: calc(100vh - 130px); max-width: 100%; margin: auto; }
+.rd-page.fit-width { width: 100%; max-width: 1100px; height: auto; }
+.rd-tap { position: absolute; top: 0; bottom: 0; background: transparent; border: 0; cursor: pointer; padding: 0; }
+.rd-tap.left { left: 0; width: 33%; }
+.rd-tap.right { right: 0; width: 67%; }
+.rd-tap:focus-visible { outline: 2px solid var(--cyan); outline-offset: -4px; }
+.rd-bar { position: sticky; bottom: 0; padding: 14px 24px; background: rgba(10,12,16,.92); }
+/* Books */
+.rd-text { --rd-size: 20px; max-width: 42em; margin: 0 auto; padding: 36px 24px 24px; font-family: Georgia, 'Iowan Old Style', 'Palatino Linotype', Palatino, serif; font-size: var(--rd-size); line-height: 1.65; overflow-wrap: break-word; }
+.rd-text h1, .rd-text h2, .rd-text h3, .rd-text h4 { font-family: inherit; color: inherit; line-height: 1.25; margin: 1.4em 0 .6em; }
+.rd-text h1 { font-size: 1.6em; } .rd-text h2 { font-size: 1.35em; } .rd-text h3 { font-size: 1.15em; }
+.rd-text p { margin: 0 0 .9em; }
+.rd-text img { max-width: 100%; height: auto; display: block; margin: 1em auto; }
+.rd-text a { color: #4cc9e0; }
+.theme-sepia .rd-text a, .theme-light .rd-text a { color: #00627a; }
+.rd-text blockquote { margin: 1em 1.5em; padding-left: 1em; border-left: 3px solid rgba(127,140,160,.4); }
+.rd-text table { border-collapse: collapse; margin: 1em 0; font-size: .9em; }
+.rd-text td, .rd-text th { border: 1px solid rgba(127,140,160,.35); padding: 4px 8px; }
+.rd-text pre { white-space: pre-wrap; font-size: .85em; }
+.rd-text hr { border: 0; border-top: 1px solid rgba(127,140,160,.35); margin: 2em auto; width: 40%; }
+.rd-nav { max-width: 42em; margin: 0 auto; padding: 8px 24px 48px; display: flex; justify-content: space-between; gap: 12px; }
+.rd-pdf { width: 100%; height: 100%; border: 0; background: #fff; display: block; }
+@media (max-width: 640px) {
+  .rd-top { padding: 8px 10px; gap: 8px; }
+  .rd-text { padding: 22px 18px; }
+}

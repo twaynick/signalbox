@@ -4,11 +4,12 @@
 //   pause(bool), history(n) → [{ client, name, ok, status, message, sizeBytes, finishedAt, seconds, category }]
 
 import { need } from './catalog.js';
+import * as jd from './jdownloader.js';
 import { cached, num, UpstreamError } from '../util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
-export const clearCaches = () => { caches.forEach((c) => c.clear()); trSession = null; delugeCookie = null; };
+export const clearCaches = () => { caches.forEach((c) => c.clear()); trSession = null; delugeCookie = null; jd.clearCaches(); };
 
 const basic = (s) => (s.username || s.password ? { Authorization: `Basic ${Buffer.from(`${s.username || ''}:${s.password || ''}`).toString('base64')}` } : {});
 
@@ -399,6 +400,6 @@ export async function rtorrentHistory(n) {
   }));
 }
 
-export const QUEUES = { transmission: transmissionQueue, deluge: delugeQueue, nzbget: nzbgetQueue, rtorrent: rtorrentQueue };
-export const PAUSE = { transmission: transmissionPause, deluge: delugePause, nzbget: nzbgetPause, rtorrent: rtorrentPause };
-export const HISTORY = { transmission: transmissionHistory, deluge: delugeHistory, nzbget: nzbgetHistory, rtorrent: rtorrentHistory };
+export const QUEUES = { transmission: transmissionQueue, deluge: delugeQueue, nzbget: nzbgetQueue, rtorrent: rtorrentQueue, jdownloader: jd.queue };
+export const PAUSE = { transmission: transmissionPause, deluge: delugePause, nzbget: nzbgetPause, rtorrent: rtorrentPause, jdownloader: jd.pause };
+export const HISTORY = { transmission: transmissionHistory, deluge: delugeHistory, nzbget: nzbgetHistory, rtorrent: rtorrentHistory, jdownloader: jd.history };

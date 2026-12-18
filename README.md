@@ -2,12 +2,12 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.27.0 (arrange and hide your dashboard cards, a getting-started guide, and the Roku QR link screen; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
+**v0.32.0 (subtitles on the web and Roku, fast-forward previews on the TV; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
 
 New here? Start with the docs: [install](https://signalbox.site/docs/install/), [first setup](https://signalbox.site/docs/first-setup/) and [every service](https://signalbox.site/docs/services/).
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
-- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx, Speedtest Tracker, Glances, Beszel, Syncthing, Tdarr, Nextcloud, Gluetun, Scrutiny, Gatus, Traefik, Nginx Proxy Manager, Vaultwarden, Kavita, Komga, Grimmory (BookLore), BookOrbit, Calibre-Web, Frigate, Unraid, TrueNAS, UniFi Network, Tailscale, Synology, Dockge, Komodo, rTorrent, ntfy, Mealie, FreshRSS and authentik. Each one is tested before it's saved, and keys never go back to the browser.
+- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx, Speedtest Tracker, Glances, Beszel, Syncthing, Tdarr, Nextcloud, Gluetun, Scrutiny, Gatus, Traefik, Nginx Proxy Manager, Vaultwarden, Kavita, Komga, Grimmory (BookLore), BookOrbit, Calibre-Web, Frigate, Unraid, TrueNAS, UniFi Network, Tailscale, Synology, Dockge, Komodo, rTorrent, ntfy, Mealie, FreshRSS, authentik, Kodi, Jellystat, Maintainerr, Storyteller, LazyLibrarian, autobrr, Ombi, JDownloader, PhotoPrism, FileBrowser, Seafile, Scrypted, Technitium DNS, OPNsense, pfSense, wg-easy, Caddy, Cloudflare Tunnels, Pangolin, Netdata, Healthchecks, Authelia, Pocket ID, CrowdSec, Tandoor, Karakeep, Linkwarden, Actual Budget, Gitea, Forgejo, n8n, Gotify, RomM and Minecraft servers. Each one is tested before it's saved, and keys never go back to the browser.
 - **Dashboard.**
   - What's streaming on SignalBox, Plex, Jellyfin, Emby and Navidrome: server logo, episode, quality, Direct Play or Transcoding, paused, times under the bar, and total bandwidth
   - Downloads from every client (SABnzbd, NZBGet, qBittorrent, Transmission, Deluge), with pause/resume all
@@ -49,9 +49,11 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
 
 - **Converting:** files a browser can't play are converted while they play (just the audio when that's enough), with Intel/AMD/NVIDIA hardware help where available.
 
-- **Roku app:** your list, library and player on the TV, with shared family TVs. See [roku/README.md](roku/README.md).
+- **Subtitles:** text subtitles inside your files and the ones Bazarr saves next to them, in the browser and on the TV.
 
-Not in this version yet: subtitles, audiobooks on the TV, Home controls and the rest of the compatibility list.
+- **Roku app:** your list, library and player on the TV, with captions, fast-forward previews and shared family TVs. See [roku/README.md](roku/README.md).
+
+Not in this version yet: audiobooks on the TV.
 
 ## Install on Proxmox (one script)
 

@@ -11,7 +11,7 @@ import { spawn, execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { extname } from 'node:path';
 import * as store from './store.js';
-import { cached, num, UpstreamError } from './util.js';
+import { cached, num, pump, UpstreamError } from './util.js';
 
 const FFMPEG = process.env.SB_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.SB_FFPROBE || 'ffprobe';
@@ -23,6 +23,9 @@ const MBPS = { 2160: 20, 1080: 8, 720: 4, 480: 2 };
 const run = (cmd, args, timeout = 20000) => new Promise((resolve) => {
   execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err }));
 });
+
+/** Runs ffmpeg with these arguments (subtitles and preview pictures use it too). */
+export const ffmpeg = (args, timeout = 120000) => run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], timeout);
 
 /* ---------- What this machine can do ---------- */
 
@@ -84,6 +87,7 @@ export async function probe(file) {
   const subs = streams.filter((s) => s.codec_type === 'subtitle').map((s) => ({
     n: sn++, codec: s.codec_name || '', language: (s.tags && s.tags.language) || '', title: String((s.tags && s.tags.title) || '').slice(0, 80),
     text: ['subrip', 'ass', 'ssa', 'mov_text', 'webvtt', 'text'].includes(s.codec_name),
+    forced: !!(s.disposition && s.disposition.forced), sdh: !!(s.disposition && s.disposition.hearing_impaired),
   }));
   const out = {
     duration: num(j.format && j.format.duration) || num(v && v.duration),
@@ -382,6 +386,7 @@ async function startHls(key, { user, file, p, n, audio, height, title }) {
     ];
     const proc = spawn(FFMPEG, args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
+    proc.on('error', (e) => { err += `${e.message}\n`; }); // ffmpeg missing: the 'close' below reports it instead of crashing
     proc.stderr.on('data', (d) => { if (err.length < 3000) err += d; });
     return { proc, errText: () => err };
   };
@@ -437,8 +442,8 @@ export async function hlsSegment(req, res, { key, user, file, p, n, audio, heigh
   // Older parts aren't needed again unless the viewer seeks back (then ffmpeg restarts), so keep the folder small
   for (const k of produced(s)) if (k < n - 3) { try { rmSync(join(s.dir, `${k}.ts`)); } catch { /* fine */ } }
   const size = statSync(path).size;
-  res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': String(size), 'Cache-Control': 'no-store' });
-  hlsRead(path).pipe(res);
+  res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': String(size), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+  pump(hlsRead(path), res);
 }
 
 export function hlsActive() {

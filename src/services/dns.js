@@ -1,4 +1,4 @@
-// Ad blocking: Pi-hole (v6 REST API) and AdGuard Home. Today's queries, how many were blocked,
+// Ad blocking: Pi-hole (v6 REST API), AdGuard Home and Technitium DNS Server. Today's queries, how many were blocked,
 // and pausing blocking for a few minutes (both, with one button).
 
 import { need, svc } from './catalog.js';
@@ -103,12 +103,48 @@ const adguard = remember(10000, async () => {
   };
 });
 
+/* ---------- Technitium DNS Server: an API token (Administration → Sessions → Create Token) ---------- */
+
+async function tn(path, conn) {
+  const s = conn || need('technitium');
+  const r = await request(`${s.url}/api${path}`, { service: 'Technitium', timeout: 8000, headers: { Authorization: `Bearer ${s.key || ''}` } });
+  if (r && r.status === 'invalid-token') throw new UpstreamError('Technitium refused that token', 400);
+  if (r && r.status === 'error') throw new UpstreamError(`Technitium said: ${String(r.errorMessage || 'error').slice(0, 120)}`, 502);
+  if (!r || r.status !== 'ok') throw new UpstreamError('That doesn\'t look like Technitium DNS Server', 400);
+  return r.response;
+}
+
+export async function testTechnitium(conn) {
+  try {
+    const st = await tn('/settings/get', conn);
+    return { version: String((st && st.version) || '') };
+  } catch (err) {
+    if (/answered 404|isn't JSON/.test(err.message)) throw new UpstreamError('That doesn\'t look like Technitium DNS Server (it\'s usually port 5380)', 400);
+    throw err;
+  }
+}
+
+const technitium = remember(10000, async () => {
+  const [d, st, top] = await Promise.all([tn('/dashboard/stats/get?type=LastDay'), tn('/settings/get'), tn('/dashboard/stats/getTop?type=LastDay&statsType=TopBlockedDomains&limit=5').catch(() => null)]);
+  const x = (d && d.stats) || {};
+  const total = num(x.totalQueries);
+  const blocked = num(x.totalBlocked);
+  const till = st && st.temporaryDisableBlockingTill ? Date.parse(st.temporaryDisableBlockingTill) : 0;
+  return {
+    id: 'technitium', name: 'Technitium', queries: total, blocked, pct: total ? Math.round((blocked / total) * 1000) / 10 : 0,
+    listSize: num(x.blockListZones) + num(x.blockedZones) || null, clients: num(x.totalClients) || null, on: !!(st && st.enableBlocking) && !(till > Date.now()),
+    resumeIn: till > Date.now() ? Math.round((till - Date.now()) / 1000) : null,
+    top: ((top && top.topBlockedDomains) || []).map((o) => ({ domain: String(o.name || ''), count: num(o.hits) })),
+  };
+});
+
 /* ---------- Together ---------- */
 
 export async function overview() {
   const jobs = [];
   if (svc('pihole')) jobs.push(pihole());
   if (svc('adguard')) jobs.push(adguard());
+  if (svc('technitium')) jobs.push(technitium());
   const parts = await Promise.allSettled(jobs);
   const servers = parts.filter((p) => p.status === 'fulfilled').map((p) => p.value);
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
@@ -124,7 +160,8 @@ export async function setBlocking(minutes) {
   const jobs = [];
   if (svc('pihole')) jobs.push(ph('/dns/blocking', { method: 'POST', body: m ? { blocking: false, timer: m * 60 } : { blocking: true, timer: null } }));
   if (svc('adguard')) jobs.push(ag('/protection', { method: 'POST', body: m ? { enabled: false, duration: m * 60000 } : { enabled: true } }));
-  if (!jobs.length) throw new UpstreamError('Connect Pi-hole or AdGuard Home first', 400);
+  if (svc('technitium')) jobs.push(tn(m ? `/settings/temporaryDisableBlocking?minutes=${m}` : '/settings/set?enableBlocking=true'));
+  if (!jobs.length) throw new UpstreamError('Connect Pi-hole, AdGuard Home or Technitium first', 400);
   const parts = await Promise.allSettled(jobs);
   caches.forEach((c) => c.clear());
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);

@@ -14,8 +14,8 @@
   <children>
     <Poster uri="pkg:/images/mark_96.png" width="96" height="96" translation="[160,120]" />
     <Label id="title" text="Link this TV" translation="[160,250]" color="0xFFFFFFFF" />
-    <Label id="steps" width="820" wrap="true" translation="[160,360]" color="0xC8D6E5FF" lineSpacing="14" />
-    <ButtonGroup id="buttons" translation="[160,820]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" iconUri="" focusedIconUri="" itemSpacings="[16]" buttonHeight="80" minWidth="420" />
+    <Label id="steps" width="820" wrap="true" translation="[160,350]" color="0xC8D6E5FF" lineSpacing="8" />
+    <ButtonGroup id="buttons" translation="[160,724]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" iconUri="" focusedIconUri="" itemSpacings="[12]" buttonHeight="72" minWidth="420" />
     <Group translation="[1080,150]">
       <Poster uri="pkg:/images/card.9.png" width="680" height="790" />
       <Poster uri="pkg:/images/ring.9.png" width="680" height="790" blendColor="0x00E5FF66" />
@@ -27,7 +27,7 @@
       <!-- Black-on-white QR from /api/tv/pair/qr.png, shown at its own pixel size so it stays sharp -->
       <Poster id="qr" translation="[176,404]" opacity="0" />
     </Group>
-    <Label id="status" width="880" wrap="true" translation="[160,920]" color="0xFF5470FF" />
+    <Label id="status" width="880" wrap="true" translation="[160,972]" color="0xFF5470FF" />
     <Timer id="poll" duration="3" repeat="true" />
     <Timer id="tick" duration="1" repeat="true" />
   </children>

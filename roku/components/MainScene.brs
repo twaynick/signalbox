@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, caps: "", deviceName: "", toast: {}, launched: false })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, caps: "", deviceName: "", toast: {}, launched: false })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -96,6 +96,7 @@ sub handleApi(id as string, r as object)
     push("ErrorScreen", { message: errorText(r), retry: true })
   else
     m.global.shared = r.data.tv.shared
+    m.global.canDownloads = r.data.downloads = true
     writeReg("shared", flag(m.global.shared))
     if m.global.shared then
       m.global.profileId = ""
