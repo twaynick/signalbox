@@ -1,27 +1,17 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, caps: "", deviceName: "", toast: {}, launched: false })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, theme: "cyan", caps: "", deviceName: "", toast: {}, launched: false })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
   m.global.mediaKey = readReg("mediaKey")
   m.global.shared = readReg("shared") = "1"
+  if readReg("theme") <> "" then m.global.theme = readReg("theme")
   di = CreateObject("roDeviceInfo")
   m.global.deviceName = di.GetFriendlyName()
   m.global.caps = deviceCaps(di)
-  ' Dark pop-ups and keyboards everywhere, in the app's colors
-  pal = CreateObject("roSGNode", "RSGPalette")
-  if pal <> invalid then
-    pal.colors = {
-      DialogBackgroundColor: "0x111318FF", DialogItemColor: "0xC8D6E5FF", DialogTextColor: "0xE6EDF5FF",
-      DialogFocusColor: "0x00E5FFFF", DialogFocusItemColor: "0x0A0C10FF", DialogSecondaryTextColor: "0x8798ADFF",
-      DialogSecondaryItemColor: "0x1F2733FF", DialogInputFieldColor: "0x161A21FF", DialogKeyboardColor: "0x161A21FF", DialogFootprintColor: "0x1F2733FF",
-      KeyboardColor: "0x161A21FF", InputFieldColor: "0x161A21FF", FocusColor: "0x00E5FFFF", FocusItemColor: "0x0A0C10FF",
-      PrimaryTextColor: "0xE6EDF5FF", SecondaryTextColor: "0x8798ADFF"
-    }
-    m.top.palette = pal
-  end if
+  setPalette()
   m.stack = []
   m.screens = m.top.FindNode("screens")
   m.toast = m.top.FindNode("toast")
@@ -37,6 +27,29 @@ sub init()
 end sub
 
 ' What this TV can play as it is; SignalBox converts the rest
+' Dark pop-ups and keyboards everywhere, in the app's colors (the focus in the chosen theme)
+sub setPalette()
+  pal = CreateObject("roSGNode", "RSGPalette")
+  if pal = invalid then return
+  a = accent().hex + "FF"
+  pal.colors = {
+    DialogBackgroundColor: "0x111318FF", DialogItemColor: "0xC8D6E5FF", DialogTextColor: "0xE6EDF5FF",
+    DialogFocusColor: a, DialogFocusItemColor: "0x0A0C10FF", DialogSecondaryTextColor: "0x8798ADFF",
+    DialogSecondaryItemColor: "0x1F2733FF", DialogInputFieldColor: "0x161A21FF", DialogKeyboardColor: "0x161A21FF", DialogFootprintColor: "0x1F2733FF",
+    KeyboardColor: "0x161A21FF", InputFieldColor: "0x161A21FF", FocusColor: a, FocusItemColor: "0x0A0C10FF",
+    PrimaryTextColor: "0xE6EDF5FF", SecondaryTextColor: "0x8798ADFF"
+  }
+  m.top.palette = pal
+end sub
+
+' The person's colour theme (from SignalBox, so it matches the web app). Screens already up are drawn again.
+sub useTheme(t as dynamic)
+  if t = invalid or t = "" or t = m.global.theme then return
+  m.global.theme = t
+  writeReg("theme", t)
+  setPalette()
+end sub
+
 function deviceCaps(di as object) as string
   mode = di.GetVideoMode()
   maxH = "1080"
@@ -97,6 +110,7 @@ sub handleApi(id as string, r as object)
   else
     m.global.shared = r.data.tv.shared
     m.global.canDownloads = r.data.downloads = true
+    useTheme(r.data.theme)
     writeReg("shared", flag(m.global.shared))
     if m.global.shared then
       m.global.profileId = ""
@@ -114,6 +128,7 @@ sub push(name as string, args as object)
   if node = invalid then return
   launchBeacons(name)
   node.args = args
+  paintAccent(node)
   node.ObserveField("nav", "onNav")
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
   m.screens.AppendChild(node)
@@ -173,6 +188,11 @@ sub onNav(event as object)
     start()
   else if n.dest = "home" then
     showHome()
+  else if n.dest = "theme" then
+    ' Picked in Settings: saved on SignalBox by the screen; draw everything again and come back to Settings
+    useTheme(args.theme)
+    showHome()
+    push("SettingsScreen", {})
   else
     if n.replace = true and m.stack.Count() > 1 then
       old = m.stack.Pop()

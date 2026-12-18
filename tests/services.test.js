@@ -426,12 +426,23 @@ test('Home Assistant: lights, locks, garage, thermostat, cameras, and only those
   assert.deepEqual(d.garages.map((g) => g.name), ['Garage door'], 'blinds are not garage doors');
   assert.equal(d.climate[0].target, 70);
   assert.equal(d.cameras[0].image, '/api/img/homeassistant?entity=camera.driveway');
+  assert.deepEqual(d.fans.map((f) => [f.name, f.on, f.percent]), [['Living Room Fan', true, 50]]);
+  assert.deepEqual(d.doors.map((x) => [x.name, x.open]), [['Back door', true], ['Office window', false]]);
+  assert.equal(d.doorsOpen, 1);
+  assert.deepEqual(d.safety.map((x) => [x.name, x.alert]), [['Hall smoke', false]]);
+  assert.deepEqual(d.lowBatteries, [{ id: 'sensor.porch_sensor_battery', name: 'Porch sensor', percent: 12 }]);
+  assert.deepEqual(d.climate[0].modes, ['off', 'heat', 'cool', 'heat_cool']);
+  const log = (await admin('/api/home/activity')).data;
+  assert.deepEqual(log.items.map((x) => x.text), ['Back door was opened', 'Front door was locked'], 'newest first, only things on the card');
   const act = (b) => admin('/api/home/action', b);
   assert.equal((await act({ action: 'light.dim', entity: 'light.kitchen', value: 40 })).status, 200);
   assert.equal((await act({ action: 'lock.unlock', entity: 'lock.front_door' })).status, 200);
   assert.equal((await act({ action: 'cover.open', entity: 'cover.garage_door' })).status, 200);
   assert.equal((await act({ action: 'climate.temp', entity: 'climate.hallway', value: 72 })).status, 200);
   assert.equal((await act({ action: 'lights.off' })).status, 200);
+  assert.equal((await act({ action: 'fan.toggle', entity: 'fan.living_room' })).status, 200);
+  assert.equal((await act({ action: 'climate.mode', entity: 'climate.hallway', value: 'cool' })).status, 200);
+  assert.equal((await act({ action: 'climate.mode', entity: 'climate.hallway', value: 'dry' })).status, 400);
   assert.equal((await act({ action: 'cover.open', entity: 'cover.blinds' })).status, 404, 'only listed things');
   assert.equal((await act({ action: 'climate.temp', entity: 'climate.hallway', value: 120 })).status, 400);
   assert.equal((await act({ action: 'script.turn_on', entity: 'script.anything' })).status, 400);
@@ -439,6 +450,7 @@ test('Home Assistant: lights, locks, garage, thermostat, cameras, and only those
   assert.deepEqual(mocks.state.haCalls, [
     'light.turn_on {"entity_id":"light.kitchen","brightness_pct":40}', 'lock.unlock {"entity_id":"lock.front_door"}',
     'cover.open_cover {"entity_id":"cover.garage_door"}', 'climate.set_temperature {"entity_id":"climate.hallway","temperature":72}', 'light.turn_off {"entity_id":["light.kitchen"]}',
+    'fan.toggle {"entity_id":"fan.living_room"}', 'climate.set_hvac_mode {"entity_id":"climate.hallway","hvac_mode":"cool"}',
   ]);
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ username: 'tanner', password: 'correct-horse-battery' }) });
   const cookie = login.headers.get('set-cookie').split(';')[0];
@@ -572,6 +584,38 @@ test('Terminals: a Proxmox that refuses tokens explains the console sign-in, whi
   // Taking the console user away goes back to the token
   assert.equal((await save({ consoleUser: '' })).status, 200);
   assert.equal((await admin('/api/settings/services')).data.services.find((x) => x.id === 'proxmox').hasConsolePassword, false);
+  mocks.state.pveTokenTerminals = true;
+});
+
+test('Terminals: a console user with two-factor sign-in is asked for the code once', async () => {
+  const cookie = admin.cookie();
+  mocks.state.pveTokenTerminals = false;
+  mocks.state.pveTfa = true;
+  const save = (extra) => admin('/api/settings/services/proxmox/save', { url: mocks.urls.proxmox, key: '', ...extra });
+  const ok = await save({ consoleUser: PVE_LOGIN.user, consolePassword: PVE_LOGIN.password });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.match(ok.data.note, /two-factor sign-in, so the first terminal asks for a code/);
+  const ask = await admin('/api/term/open', { node: 'pve', type: 'lxc', vmid: 110 });
+  assert.equal(ask.status, 428);
+  assert.equal(ask.data.needTfa, true);
+  const wrong = await admin('/api/term/open', { node: 'pve', type: 'lxc', vmid: 110, tfa: '000000' });
+  assert.equal(wrong.status, 428);
+  assert.match(wrong.data.error, /didn't accept that code/);
+  // A wrong code starts over, so the right one needs a fresh half ticket: the server gets it itself
+  const r = await admin('/api/term/open', { node: 'pve', type: 'lxc', vmid: 110, tfa: '123 456' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const t = await terminal(r.data.ticket, { cookie });
+  await until(() => t.screen.includes('root@signalbox:~# '), 'prompt after the two-factor code');
+  t.c.close();
+  // The next one doesn't ask again
+  const again = await admin('/api/term/open', { node: 'pve', type: 'lxc', vmid: 110 });
+  assert.equal(again.status, 200);
+  const t2 = await terminal(again.data.ticket, { cookie });
+  await until(() => t2.notes.some((n) => n.t === 'ready'), 'ready');
+  t2.c.close();
+  await until(() => mocks.state.termOpen === 0, 'closed');
+  assert.equal((await save({ consoleUser: '' })).status, 200);
+  mocks.state.pveTfa = false;
   mocks.state.pveTokenTerminals = true;
 });
 

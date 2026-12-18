@@ -7,11 +7,14 @@
 
 ## What you get
 
-A **Home** card. SignalBox looks through your Home Assistant setup and picks out a few kinds of things:
-- **Lights**: tap one to switch it, slide to dim it, or hit **All lights off**
-- **Locks and garage doors**: **Unlock** and **Open** check with you first, but locking doesn't
-- **Thermostats**: − and + change the temperature
+A **Home** card, laid out in three columns. SignalBox looks through your Home Assistant setup and picks out a few kinds of things:
+- **Security**: locks and garage doors (**Unlock** and **Open** check with you first, but locking doesn't), door and window sensors, smoke, CO and leak sensors, and any battery under 20%
+- **Lights & fans**: tap one to switch it, slide to dim it, or hit **All lights off**
+- **Climate**: − and + change the temperature, and the mode buttons (heat, cool, off and so on) come from your thermostat
+- **Recent activity**: the last day's changes to the things on the card
 - **Cameras**: a snapshot from each, refreshed every 10 seconds
+
+Along the top you get a quick read: doors open or closed, whether any alarm is going off, low batteries, and a button to open Home Assistant.
 
 SignalBox only ever calls the Home Assistant services those buttons need, and only for things Home Assistant itself lists.
 

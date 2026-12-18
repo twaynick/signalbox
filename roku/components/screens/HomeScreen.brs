@@ -26,7 +26,7 @@ sub init()
     g = items.CreateChild("Group")
     g.translation = [0, i * 100]
     hi = g.CreateChild("Poster")
-    hi.uri = "pkg:/images/btn_focus.9.png"
+    hi.uri = accentImg("btn_focus")
     hi.width = 88
     hi.height = 80
     hi.visible = false

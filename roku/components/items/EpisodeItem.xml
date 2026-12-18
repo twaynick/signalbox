@@ -9,19 +9,19 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/EpisodeItem.brs" />
   <children>
-    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1240" height="196" opacity="0.85" />
-    <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1240" height="196" opacity="0" />
-    <Poster id="still" width="320" height="180" translation="[8,8]" loadWidth="320" loadHeight="180" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
-    <Label id="num" width="320" height="180" translation="[8,8]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
-    <Rectangle id="track" translation="[8,180]" width="320" height="8" color="0x000000AA" visible="false" />
-    <Rectangle id="fill" translation="[8,180]" width="0" height="8" color="0x00E5FFFF" visible="false" />
+    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1240" height="176" opacity="0.85" />
+    <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1240" height="176" opacity="0" />
+    <Poster id="still" width="284" height="160" translation="[8,8]" loadWidth="284" loadHeight="160" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+    <Label id="num" width="284" height="160" translation="[8,8]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+    <Rectangle id="track" translation="[8,160]" width="284" height="8" color="0x000000AA" visible="false" />
+    <Rectangle id="fill" translation="[8,160]" width="0" height="8" color="0x00E5FFFF" visible="false" />
     <Group id="done" translation="[20,20]" visible="false">
       <Poster uri="pkg:/images/pill.9.png" width="118" height="34" blendColor="0x0A0C10E6" />
       <Poster uri="pkg:/images/nav_check.png" width="22" height="22" translation="[12,6]" blendColor="0x00FF9DFF" />
       <Label id="doneText" text="WATCHED" translation="[40,4]" color="0x00FF9DFF" />
     </Group>
-    <Label id="title" translation="[356,18]" width="850" color="0xFFFFFFFF" />
-    <Label id="meta" translation="[356,62]" width="850" color="0x00E5FFFF" />
-    <Label id="overview" translation="[356,100]" width="850" wrap="true" maxLines="2" lineSpacing="4" color="0xA9B8C9FF" />
+    <Label id="title" translation="[318,14]" width="890" color="0xFFFFFFFF" />
+    <Label id="meta" translation="[318,56]" width="890" color="0x00E5FFFF" />
+    <Label id="overview" translation="[318,92]" width="890" wrap="true" maxLines="2" lineSpacing="4" color="0xA9B8C9FF" />
   </children>
 </component>

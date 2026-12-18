@@ -1,8 +1,9 @@
-// Home Assistant: lights (on/off, dim), locks, garage doors, the thermostat and camera snapshots.
+// Home Assistant: lights and fans (on/off, dim), locks, garage doors, door and window sensors, smoke/leak
+// alarms, low batteries, the thermostat (set point and mode), recent activity and camera snapshots.
 // Uses a long-lived access token (your HA profile → Security → Long-lived access tokens).
 // SignalBox finds these by entity type, so there's nothing to set up beyond the token.
 
-import { need, svc } from './catalog.js';
+import { links, need, svc } from './catalog.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
@@ -51,10 +52,23 @@ export const overview = remember(3000, async () => {
       id: e.entity_id, name: nameOf(e), mode: e.state, action: a.hvac_action || null,
       current: a.current_temperature != null ? num(a.current_temperature) : null, target: a.temperature != null ? num(a.temperature) : null,
       min: num(a.min_temp, 45), max: num(a.max_temp, 95), step: num(a.target_temp_step, 1) || 1,
+      modes: (Array.isArray(a.hvac_modes) ? a.hvac_modes : []).filter((m) => typeof m === 'string' && /^[a-z_]{1,20}$/.test(m)).slice(0, 6),
     };
   });
+  const fans = of('fan').map((e) => ({ id: e.entity_id, name: nameOf(e), on: e.state === 'on', percent: e.state === 'on' && e.attributes.percentage != null ? Math.round(num(e.attributes.percentage)) : null, fan: true }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const cls = (e) => (e.attributes && e.attributes.device_class) || '';
+  const doors = of('binary_sensor').filter((e) => ['door', 'garage_door', 'window', 'opening'].includes(cls(e)))
+    .map((e) => ({ id: e.entity_id, name: nameOf(e), open: e.state === 'on', kind: cls(e) })).sort((a, b) => a.name.localeCompare(b.name));
+  const safety = of('binary_sensor').filter((e) => ['smoke', 'carbon_monoxide', 'gas', 'moisture', 'safety', 'problem'].includes(cls(e)))
+    .map((e) => ({ id: e.entity_id, name: nameOf(e), alert: e.state === 'on', kind: cls(e) })).sort((a, b) => a.name.localeCompare(b.name));
+  const lowBatteries = of('sensor').filter((e) => cls(e) === 'battery' && Number.isFinite(Number(e.state)) && Number(e.state) <= 20)
+    .map((e) => ({ id: e.entity_id, name: nameOf(e).replace(/\s*battery( level)?$/i, ''), percent: Math.round(Number(e.state)) }));
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
-  return { lights: lights.slice(0, 40), lightsOn: lights.filter((l) => l.on).length, locks, garages, climate, cameras: cameras.slice(0, 8) };
+  return {
+    lights: lights.slice(0, 40), lightsOn: lights.filter((l) => l.on).length, fans: fans.slice(0, 12), locks, garages, climate, cameras: cameras.slice(0, 8),
+    links: links('homeassistant'), doors: doors.slice(0, 20), doorsOpen: doors.filter((d) => d.open).length, safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length, lowBatteries: lowBatteries.slice(0, 20),
+  };
 });
 
 /** What the dashboard buttons may do, and the Home Assistant service each one calls. */
@@ -71,6 +85,14 @@ export async function act(b) {
       const pct = Math.round(num(b.value, -1));
       if (!(pct >= 1 && pct <= 100)) throw new UpstreamError('Brightness is 1 to 100', 400);
       [domain, service, data] = ['light', 'turn_on', { entity_id: entity, brightness_pct: pct }];
+      break;
+    }
+    case 'fan.toggle': find(o.fans); [domain, service, data] = ['fan', 'toggle', { entity_id: entity }]; break;
+    case 'climate.mode': {
+      const c = find(o.climate);
+      const m = String(b.value || '');
+      if (!c.modes.includes(m)) throw new UpstreamError('That thermostat doesn\'t have that mode', 400);
+      [domain, service, data] = ['climate', 'set_hvac_mode', { entity_id: entity, hvac_mode: m }];
       break;
     }
     case 'lights.off': {
@@ -102,3 +124,18 @@ export async function image(query) {
   if (!o.cameras.some((c) => c.id === entity)) throw new UpstreamError('Unknown image', 404);
   return call(`/camera_proxy/${entity}`, { raw: true, timeout: 10000 });
 }
+
+/** What happened in the last 24 hours to the things on the card (newest first, at most 8) */
+export const activity = remember(10000, async () => {
+  const o = await overview();
+  const ids = new Set([...o.lights, ...o.fans, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate].map((x) => x.id));
+  if (!ids.size) return { items: [] };
+  const since = new Date(Date.now() - 24 * 3600000).toISOString();
+  const list = (await call(`/logbook/${encodeURIComponent(since)}`, { timeout: 10000 }).catch(() => [])) || [];
+  const items = (Array.isArray(list) ? list : [])
+    .filter((x) => x && ids.has(x.entity_id) && x.when)
+    .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || x.state || '').slice(0, 80)}`.trim() }))
+    .filter((x) => Number.isFinite(x.at))
+    .sort((a, b) => b.at - a.at).slice(0, 8);
+  return { items };
+});

@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.32.0 (subtitles on the web and Roku, fast-forward previews on the TV; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
+**v0.34.0 (the Roku app finds SignalBox on your network by itself, plus colour themes, subtitles and previews from 0.33; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
 
 New here? Start with the docs: [install](https://signalbox.site/docs/install/), [first setup](https://signalbox.site/docs/first-setup/) and [every service](https://signalbox.site/docs/services/).
 

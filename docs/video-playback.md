@@ -52,9 +52,11 @@ Subtitles inside a file get converted once and kept in the config folder (`cache
 
 ## Fast-forward previews on the TV
 
-When something plays on the Roku, SignalBox makes a strip of small pictures (one every 10 seconds) so you can see where you are while fast-forwarding or rewinding. It's done in the background the first time a title plays, from the file's keyframes, which usually takes under a minute for a movie. So the very first time you play something, the previews may not be there yet; after that they always are. Playing something in the browser starts them too.
+When something plays on the Roku, SignalBox shows a strip of small pictures (one every 10 seconds) so you can see where you are while fast-forwarding or rewinding. They're made from the file's keyframes, which usually takes under a minute for a movie.
 
-They're kept in `cache/bif` in the config folder. That's around 5 to 10 MB per movie, capped at 2 GB (oldest cleared first). Change the cap with `SB_BIF_CACHE_MB`.
+SignalBox works through your whole library in the background to make them ahead of time: newest first, one file at a time, and only when nothing else needs them (anything you actually press play on jumps the line). The first pass starts a few minutes after SignalBox starts and it checks again every six hours for new things. You can see how far it's got, or turn it off, under **Settings → Video playback → Make fast-forward previews ahead of time**. With it off, previews get made the first time something plays instead.
+
+They're kept in `cache/bif` in the config folder. That's around 5 to 10 MB per movie, capped at 2 GB (oldest cleared first). If you have a big library and want previews for all of it, raise the cap with `SB_BIF_CACHE_MB`, otherwise the pass ahead of time ends up clearing its own oldest ones.
 
 ## Using your graphics chip (Intel Quick Sync, AMD)
 

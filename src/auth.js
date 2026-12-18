@@ -186,6 +186,24 @@ export function setDashboard(actor, body) {
   return dashboardOf(u.id);
 }
 
+/* ---------- Their colour theme (web and TV both follow it) ---------- */
+
+export const THEMES = ['cyan', 'amber', 'green', 'violet', 'pink'];
+
+export function themeOf(id) {
+  const t = (userById(id) || {}).theme;
+  return THEMES.includes(t) ? t : 'cyan';
+}
+
+export function setTheme(actor, theme) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (!THEMES.includes(theme)) throw new UpstreamError('That theme isn\'t one of the choices', 400);
+  u.theme = theme;
+  store.save();
+  return { theme };
+}
+
 export async function changeOwnPassword(actor, { current, password }) {
   const u = userById(actor.id);
   if (!(await checkPassword(String(current || ''), u.pass))) throw new UpstreamError('Your current password isn\'t right', 403);

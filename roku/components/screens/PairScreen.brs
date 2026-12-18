@@ -94,6 +94,8 @@ sub handleApi(id as string, r as object)
     else
       st = m.top.FindNode("status")
       st.text = errorText(r)
+      ' A server from before 0.31 doesn't know this sign-in and answers as if you weren't signed in
+      if r.status = 401 and r.data <> invalid and r.data.error = "Please sign in" then st.text = "Your SignalBox server is older than this app and can't do this yet. Update SignalBox on the server, or use the code above."
       if r.status = 410 then startPair()
     end if
   end if

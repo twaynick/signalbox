@@ -145,7 +145,7 @@ export const recentlyAdded = remember(60000, async () => {
   const items = [];
   const jobs = [];
   if (plex) {
-    jobs.push(plexCall('/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=30').then((d) => {
+    jobs.push(plexCall('/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=60').then((d) => {
       for (const m of (d && d.MediaContainer && d.MediaContainer.Metadata) || []) {
         if (!['movie', 'episode', 'season'].includes(m.type)) continue;
         const show = m.type === 'season' ? m.parentTitle : m.type === 'episode' ? m.grandparentTitle : null;
@@ -159,7 +159,7 @@ export const recentlyAdded = remember(60000, async () => {
     }));
   }
   if (jf) {
-    jobs.push(jfCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=30&Fields=DateCreated').then((d) => {
+    jobs.push(jfCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=60&Fields=DateCreated').then((d) => {
       for (const it of (d && d.Items) || []) {
         const isEp = it.Type === 'Episode';
         items.push({
@@ -171,7 +171,7 @@ export const recentlyAdded = remember(60000, async () => {
     }));
   }
   if (emby) {
-    jobs.push(embyCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=30&Fields=DateCreated').then((d) => {
+    jobs.push(embyCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=60&Fields=DateCreated').then((d) => {
       for (const it of (d && d.Items) || []) {
         const isEp = it.Type === 'Episode';
         items.push({
@@ -194,7 +194,7 @@ export const recentlyAdded = remember(60000, async () => {
   return {
     configured: true,
     errors: parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message),
-    items: [...groups.values()].slice(0, 14).map((g) => {
+    items: [...groups.values()].slice(0, 20).map((g) => {
       const seasons = [...g.seasons].sort((x, y) => x - y);
       return {
         kind: g.kind, title: g.title, year: g.year || null, addedAt: g.addedAt, poster: g.poster,

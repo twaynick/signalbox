@@ -1,4 +1,5 @@
 sub init()
+  paintAccent(m.top)
   m.top.FindNode("name").font = fnt("semibold", 22)
   m.top.FindNode("role").font = fnt("regular", 20)
   m.top.FindNode("initials").font = fnt("mono", 40)

@@ -154,8 +154,9 @@ const id = (m) => Number(m[1]);
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
+  ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
   ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
@@ -255,6 +256,7 @@ const routes = [
   ['POST', /^\/api\/containers\/([a-z0-9-]+)\/([0-9a-f]+)\/(start|stop|restart)$/, ADMIN, (m) => containers.act(m[1], m[2], m[3])],
   ['GET', /^\/api\/home$/, ADMIN, () => section(homeassistant.overview)],
   ['POST', /^\/api\/home\/action$/, ADMIN, (_m, b) => homeassistant.act(b)],
+  ['GET', /^\/api\/home\/activity$/, ADMIN, () => section(homeassistant.activity)],
   ['GET', /^\/api\/documents$/, ADMIN, () => section(paperless.overview)],
   ['GET', /^\/api\/speed$/, ADMIN, () => section(speedtest.overview)],
   ['POST', /^\/api\/speed\/run$/, ADMIN, () => speedtest.run()],
@@ -353,8 +355,9 @@ const routes = [
   }],
 
   // Settings → Video playback
-  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions() })],
-  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => ({ settings: transcode.saveSettings(b) })],
+  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: bif.aheadStatus() })],
+  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const st = transcode.saveSettings(b); previewsAhead(); return { settings: st }; }],
+  ['GET', /^\/api\/library\/(movie|show|episode)\/(\d+)\/subtitles$/, ANY, (m) => subtitlesOf(m[1], m[2])],
   ['POST', /^\/api\/settings\/convert\/test$/, ADMIN, (_m, b) => transcode.testMethod(b.method)],
   ['GET', /^\/api\/settings\/playback$/, ADMIN, () => library.playbackSettings()],
   ['POST', /^\/api\/settings\/playback$/, ADMIN, (_m, b) => library.savePlayback(b)],
@@ -481,7 +484,10 @@ const tvRoutes = [
     tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, role: u.role } : null,
     profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
     downloads: !!u && u.role === 'admin' && !t.shared,
+    theme: u ? auth.themeOf(u.id) : null,
   })],
+  // The colour theme, picked on the TV: the person's own, so the web app follows it too
+  ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u) => {
@@ -503,6 +509,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
   // Same list as the web: their requests plus their Plex / Jellyfin watchlist
   ['GET', /^\/api\/tv\/list$/, true, async (_m, _b, _q, u) => {
@@ -542,6 +549,55 @@ const tvRoutes = [
     return { ...base, mode: 'hls', height: d.height, url: `/api/play/${m[1]}/${m[2]}/hls/index.m3u8?${qs}`, streamFormat: 'hls' };
   }],
 ];
+
+/** Which subtitles a movie, episode or show has (a show: its first episode with a file), for the pages' Subtitles list */
+async function subtitlesOf(kind, id) {
+  let fileKind = kind;
+  let fileId = id;
+  let from = null;
+  if (kind === 'show') {
+    const e = await library.firstEpisode(id).catch(() => null);
+    if (!e) return { tracks: [], from: null, note: 'No episodes on disk yet' };
+    fileKind = 'episode';
+    fileId = e.id;
+    from = `S${e.season} · E${e.number}`;
+  }
+  try {
+    const file = await library.fileFor(fileKind, fileId);
+    if (!(await transcode.tools()).ffmpeg) return { tracks: [], from, note: 'Subtitles need ffmpeg, which this install doesn\'t have' };
+    const tracks = (await subs.tracks(file)).map((t) => ({ language: t.language, label: t.label, forced: !!t.forced, sdh: !!t.sdh }));
+    return { tracks, from, note: tracks.length ? null : 'None in the file or next to it' };
+  } catch (err) {
+    return { tracks: [], from, note: err.message };
+  }
+}
+
+/** Fast-forward previews for the whole library, made one at a time when nothing else needs them.
+ *  Runs 3 minutes after start, then every 6 hours, and again when the setting is turned on. */
+let aheadTimer = null;
+async function previewsAhead() {
+  clearTimeout(aheadTimer);
+  aheadTimer = setTimeout(previewsAhead, 6 * 3600 * 1000);
+  aheadTimer.unref?.();
+  if (!transcode.settings().previewsAhead) return bif.stopAhead();
+  if (bif.aheadStatus().on) return;
+  if (!(await transcode.tools()).ffmpeg) return;
+  try { bif.makeAhead(await library.everyFile()); } catch { /* Radarr/Sonarr not reachable: try next time */ }
+}
+export function startPreviewsAhead(delay = 180000) {
+  clearTimeout(aheadTimer);
+  aheadTimer = setTimeout(previewsAhead, delay);
+  aheadTimer.unref?.();
+}
+
+/** Everything the TV gets: TMDB pictures at the size a TV tile needs (w342 instead of w500, so rows fill
+ *  in faster), and no characters the TV's fonts lack (an arrow shows as an empty box on a Roku). */
+export function forTv(v) {
+  if (typeof v === 'string') return v.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w500\//, '$1w342/').replace(/→/g, '>').replace(/✓/g, '');
+  if (Array.isArray(v)) return v.map(forTv);
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forTv(x)]));
+  return v;
+}
 
 function adminTv(u, t) {
   if (!u || u.role !== 'admin') throw new UpstreamError('Downloads are only for admins', 403);
@@ -626,7 +682,7 @@ async function api(req, res, url) {
       if (!m || req.method !== method) continue;
       if (needsUser && !t.user) return send(res, 409, { error: 'Pick a profile first' });
       const body = method === 'POST' ? tv.tvBody(await readJson(req)) : {};
-      return send(res, 200, await fn(m, body, url.searchParams, t.user, t.tv));
+      return send(res, 200, forTv(await fn(m, body, url.searchParams, t.user, t.tv)));
     }
     return send(res, 404, { error: 'Not found' });
   }
@@ -860,7 +916,8 @@ export function createServer() {
     } catch {
       return send(res, 400, { error: 'Bad address' });
     }
-    if (url.pathname === '/healthz') return send(res, 200, { ok: true, version: VERSION });
+    // Also how a TV finds SignalBox on the network: it asks every address nearby and looks for app: 'signalbox'
+    if (url.pathname === '/healthz') return send(res, 200, { ok: true, app: 'signalbox', version: VERSION });
     try {
       if (url.pathname.startsWith('/api/')) return await api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });
@@ -868,7 +925,7 @@ export function createServer() {
     } catch (err) {
       const status = err instanceof UpstreamError ? err.status : 500;
       console.error(`[signalbox] ${req.method} ${url.pathname}: ${err.message}${err.detail ? ` | ${err.detail}` : ''}`);
-      if (!res.headersSent) send(res, status, { error: err instanceof UpstreamError ? err.message : 'Something went wrong in SignalBox' });
+      if (!res.headersSent) send(res, status, { error: err instanceof UpstreamError ? err.message : 'Something went wrong in SignalBox', ...(err instanceof UpstreamError && err.extra ? err.extra : {}) });
       else res.destroy();
     }
   });
@@ -890,6 +947,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   server.listen(PORT, () => {
     console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
     alerts.start();
+    startPreviewsAhead();
     const code = auth.setupCode();
     if (code) {
       console.log('');

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Looks for SignalBox on this TV's own network: asks every address on it for /healthz on port 1111 -->
+<component name="ScanTask" extends="Task">
+  <interface>
+    <field id="port" type="string" value="1111" />
+    <field id="found" type="array" />
+    <field id="done" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="ScanTask.brs" />
+</component>

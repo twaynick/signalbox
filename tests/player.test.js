@@ -351,3 +351,41 @@ test('conversion settings are for admins, and the test encode really runs', { sk
   assert.equal(me.data.canConvert, true);
   assert.ok(!('sessionHash' in me.data.user));
 });
+
+test('the pages list which subtitles a title has; a show uses its first episode on disk', { skip }, async () => {
+  const pad = (await kid.call('/api/library/movie/2/subtitles')).data;
+  assert.deepEqual(pad.tracks.map((t) => [t.language, t.label, t.forced]), [['eng', 'English', false], ['spa', 'Spanish · Forced', true]]);
+  assert.equal(pad.from, null);
+  const wicked = (await kid.call('/api/library/movie/6/subtitles')).data;
+  assert.deepEqual(wicked.tracks.map((t) => [t.language, t.sdh]), [['eng', true], ['ger', false]]);
+  const none = (await kid.call('/api/library/movie/7/subtitles')).data;
+  assert.deepEqual(none.tracks, []);
+  assert.ok(none.note, 'says why there are none');
+  const show = (await kid.call('/api/library/show/10/subtitles')).data;
+  assert.match(show.from, /^S\d+ · E\d+$/);
+  assert.ok(Array.isArray(show.tracks));
+  assert.equal((await client().call('/api/library/movie/2/subtitles')).status, 401);
+});
+
+test('fast-forward previews can be made ahead for the whole library, one file at a time, and the setting turns it off', { skip }, async () => {
+  const bif = await import('../src/bif.js');
+  const library = await import('../src/library.js');
+  const s = (await admin.call('/api/settings/convert')).data;
+  assert.equal(s.settings.previewsAhead, true, 'on unless turned off');
+  assert.ok(s.previews && typeof s.previews.checked === 'number');
+  const all = await library.everyFile();
+  assert.ok(all.total >= 2);
+  bif.makeAhead(all);
+  for (let i = 0; i < 300 && bif.aheadStatus().on; i++) await new Promise((r) => setTimeout(r, 100));
+  const st = bif.aheadStatus();
+  assert.equal(st.on, false, 'finished');
+  assert.ok(st.checked > 0 && st.checked === st.total, `checked every file (${st.checked} of ${st.total})`);
+  // Everything that can be read now has its previews
+  const res = await kid.call('/api/play/movie/6/bif');
+  assert.equal(res.status, 200);
+  assert.equal((await kid.call('/api/settings/convert', { method: 'POST', body: { previewsAhead: false } })).status, 403);
+  const off = await admin.call('/api/settings/convert', { method: 'POST', body: { previewsAhead: false } });
+  assert.equal(off.data.settings.previewsAhead, false);
+  assert.equal((await admin.call('/api/settings/convert', { method: 'POST', body: { previewsAhead: true } })).data.settings.previewsAhead, true);
+  bif.stopAhead();
+});

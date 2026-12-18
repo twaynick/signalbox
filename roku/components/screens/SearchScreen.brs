@@ -9,15 +9,15 @@ sub init()
   t = theme()
   m.keyboard.keyColor = t.text
   m.keyboard.focusedKeyColor = t.bg
-  m.keyboard.keyboardBitmapUri = "pkg:/images/card.9.png"
-  m.keyboard.focusBitmapUri = "pkg:/images/btn_focus.9.png"
+  m.keyboard.focusBitmapUri = accentImg("btn_focus")
+  ' No picture behind the keys: a 9-patch there was drawn at its own small size, a stray box in the middle
+  m.keyboard.keyboardBitmapUri = "pkg:/images/clear.png"
+  if m.keyboard.HasField("showTextEditBox") then m.keyboard.showTextEditBox = false
   box_ = m.keyboard.textEditBox
-  if box_ <> invalid then
-    box_.textColor = t.white
-    box_.hintTextColor = t.muted
-    box_.hintText = "Movie or show"
-    box_.backgroundUri = "pkg:/images/btn.9.png"
-  end if
+  if box_ <> invalid then box_.visible = false
+  m.fieldText = m.top.FindNode("fieldText")
+  m.fieldText.font = fnt("semibold", 36)
+  showField()
   m.grid = m.top.FindNode("grid")
   m.grid.ObserveField("itemSelected", "onSelect")
   m.wait = m.top.FindNode("wait")
@@ -37,7 +37,19 @@ sub onLeaving()
   m.wait.control = "stop"
 end sub
 
+sub showField()
+  t = theme()
+  if m.keyboard.text = "" then
+    m.fieldText.text = "Movie or show"
+    m.fieldText.color = t.muted
+  else
+    m.fieldText.text = m.keyboard.text + "_"
+    m.fieldText.color = t.white
+  end if
+end sub
+
 sub onText()
+  showField()
   m.wait.control = "stop"
   m.wait.control = "start"
 end sub
@@ -82,7 +94,7 @@ sub handleApi(id as string, r as object)
     end for
     m.grid.content = root
     if root.GetChildCount() = 0 then
-      status.text = "Nothing found for “" + m.term + "”."
+      status.text = "Nothing found for " + Chr(34) + m.term + Chr(34) + "."
     else
       status.text = ""
     end if
@@ -109,23 +121,31 @@ sub onSelect()
     return
   end if
   m.pick = x
-  d = CreateObject("roSGNode", "StandardMessageDialog")
+  d = m.top.CreateChild("SbDialog")
+  paintAccent(d)
   d.title = x.title
-  d.message = ["Add it to your list? SignalBox will find it and download it, and you'll see its progress in My list."]
+  d.message = "SignalBox will find it and download it, and you'll see how it's going in My list."
   d.buttons = ["Add to my list", "Cancel"]
   d.ObserveField("buttonSelected", "onDialog")
-  d.ObserveField("wasClosed", "onDialogClosed")
+  d.ObserveField("closed", "onDialogClosed")
   m.dialog = d
-  m.top.GetScene().dialog = d
+  d.SetFocus(true)
 end sub
 
 sub onDialog()
   choice = m.dialog.buttonSelected
-  m.dialog.close = true
+  closeDialog()
   if choice = 0 then apiCall("add", "POST", "/api/tv/list", keepCase(["type", m.pick.mkind, "extId", m.pick.ext.ToInt()]))
 end sub
 
 sub onDialogClosed()
+  closeDialog()
+end sub
+
+sub closeDialog()
+  if m.dialog = invalid then return
+  m.top.RemoveChild(m.dialog)
+  m.dialog = invalid
   m.grid.SetFocus(true)
 end sub
 

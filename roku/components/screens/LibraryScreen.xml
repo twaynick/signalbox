@@ -15,7 +15,8 @@
     <Label id="title" text="Library" translation="[140,60]" color="0xFFFFFFFF" />
     <Group id="tabs" translation="[140,166]" />
     <Label id="count" translation="[1100,186]" width="690" horizAlign="right" color="0x8798ADFF" />
-    <MarkupGrid id="grid" translation="[132,270]" itemComponentName="PosterItem" itemSize="[236,436]" itemSpacing="[6,12]" numColumns="7" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <!-- Rows of 7 in a RowList rather than a MarkupGrid: a grid keeps the Up key on its top row, so you could never get back to the tabs -->
+    <RowList id="grid" translation="[132,270]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" />
     <Label id="status" translation="[140,300]" width="1400" color="0x8798ADFF" />
   </children>
 </component>

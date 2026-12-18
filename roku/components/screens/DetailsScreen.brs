@@ -10,6 +10,10 @@ sub init()
   m.seasons = m.top.FindNode("seasons")
   m.seasons.ObserveField("rowItemSelected", "onSeason")
   m.cast = m.top.FindNode("cast")
+  m.similar = m.top.FindNode("similar")
+  m.similar.ObserveField("rowItemSelected", "onSimilar")
+  m.top.FindNode("moreLabel").font = fnt("mono", 26)
+  m.page = m.top.FindNode("page")
   m.btns = []
   m.actions = []
   m.btnIndex = 0
@@ -31,22 +35,36 @@ end sub
 
 sub load()
   apiCall("item", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id)
+  if m.subs = invalid then apiCall("subs", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/subtitles")
+  if m.similar.content = invalid then apiCall("similar", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/similar")
 end sub
+
+function hasItems(r as object) as boolean
+  return r.visible and r.content <> invalid and r.content.GetChildCount() > 0 and r.content.GetChild(0).GetChildCount() > 0
+end function
 
 function row() as object
   if m.top.args.kind = "show" then return m.seasons
   return m.cast
 end function
 
-' Where the focus is: the buttons, or the row along the bottom
+' Where the focus is: the buttons, the row along the bottom, or More like this (the page slides up for it)
 sub focusZone(z as string)
   r = row()
-  if z = "row" and r.visible and r.content <> invalid and r.content.GetChildCount() > 0 and r.content.GetChild(0).GetChildCount() > 0 then
-    m.zone = "row"
+  if z = "similar" and not hasItems(m.similar) then z = "row"
+  if z = "row" and not hasItems(r) then
+    if hasItems(m.similar) and m.zone <> "similar" then z = "similar" else z = "buttons"
+  end if
+  m.zone = z
+  if z = "similar" then
+    m.page.translation = [0, -m.similar.translation[1] + 640]
+    m.similar.SetFocus(true)
+  else if z = "row" then
+    m.page.translation = [0, 0]
     r.SetFocus(true)
   else
-    m.zone = "buttons"
-    m.top.SetFocus(true)
+    m.page.translation = [0, 0]
+    m.buttonBox.SetFocus(true) ' a sibling, so the row gives up the arrow keys
   end if
   paintButtons()
 end sub
@@ -57,7 +75,11 @@ sub paintButtons()
   end for
 end sub
 
-sub setButtons(list as object)
+sub setButtons(given as object)
+  m.lastButtons = given
+  list = []
+  list.Append(given)
+  if given.Count() > 0 then list.Push({ text: subsText(), action: { subs: true } })
   m.buttonBox.RemoveChildrenIndex(m.buttonBox.GetChildCount(), 0)
   m.btns = []
   m.actions = []
@@ -86,7 +108,7 @@ sub chips(list as object)
       g.translation = [x, 0]
       bg = g.CreateChild("Poster")
       bg.uri = "pkg:/images/pill.9.png"
-      bg.blendColor = "0x00E5FF26"
+      bg.blendColor = accent().hex + "26"
       tx = g.CreateChild("Label")
       tx.font = fnt("mono", 22)
       tx.color = theme().cyan
@@ -101,6 +123,16 @@ sub chips(list as object)
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "similar" then
+    showSimilar(r)
+    return
+  end if
+  if id = "subs" then
+    m.subs = { tracks: [], note: errorText(r) }
+    if r.ok and r.data <> invalid then m.subs = r.data
+    if m.lastButtons <> invalid then setButtons(m.lastButtons)
+    return
+  end if
   if id <> "item" then return
   status = m.top.FindNode("status")
   if not r.ok then
@@ -199,7 +231,41 @@ sub handleApi(id as string, r as object)
     m.top.FindNode("rowLabel").text = "SEASONS"
   end if
   setButtons(buttons)
+  placeSimilar()
   if m.top.visible then focusZone(m.zone)
+end sub
+
+sub showSimilar(r as object)
+  if not r.ok or r.data = invalid or r.data.items = invalid then return
+  root = CreateObject("roSGNode", "ContentNode")
+  line = root.CreateChild("ContentNode")
+  for each x in r.data.items
+    sub_ = ""
+    if x.year <> invalid then sub_ = x.year.ToStr()
+    if x.kind = "show" and x.episodes <> invalid then sub_ = sub_ + " · Show"
+    pct = 0
+    if x.progress <> invalid and x.progress.done <> true and x.progress.pct <> invalid then pct = x.progress.pct
+    item(line, { title: x.title, ShortDescriptionLine1: sub_, HDPosterUrl: mediaUrl(x.poster), mkind: x.kind, sid: x.id.ToStr(), pct: pct })
+  end for
+  m.similar.content = root
+  on = line.GetChildCount() > 0
+  m.similar.visible = on
+  m.top.FindNode("moreLabel").visible = on
+  placeSimilar()
+end sub
+
+' More like this sits just under whichever row the page has (cast is shorter than seasons)
+sub placeSimilar()
+  r = row()
+  y = 1110
+  if r.visible then y = r.translation[1] + r.itemSize[1] + 24 else y = 640
+  m.top.FindNode("moreLabel").translation = [140, y]
+  m.similar.translation = [132, y + 34]
+end sub
+
+sub onSimilar()
+  x = m.similar.content.GetChild(0).GetChild(m.similar.rowItemSelected[1])
+  go("DetailsScreen", { kind: x.mkind, id: x.sid })
 end sub
 
 function plural(n as integer) as string
@@ -216,7 +282,9 @@ sub showProgress(pct as integer, text as string)
 end sub
 
 sub runAction(a as object)
-  if a.season <> invalid then
+  if a.subs = true then
+    pickSubs()
+  else if a.season <> invalid then
     go("SeasonScreen", { showId: m.top.args.id, season: a.season })
   else
     go("PlayerScreen", { kind: a.kind, id: a.id, from: a.from })
@@ -249,8 +317,93 @@ function onKeyEvent(key as string, press as boolean) as boolean
     return key = "up" or key = "left" or key = "right"
   end if
   if key = "up" then
-    focusZone("buttons")
+    if m.zone = "similar" and hasItems(row()) then focusZone("row") else focusZone("buttons")
+    return true
+  else if key = "down" and m.zone = "row" and hasItems(m.similar) then
+    focusZone("similar")
     return true
   end if
   return false
 end function
+
+' ---------- Subtitles: which the file has, and which this TV turns on ----------
+
+' The languages to offer (each once, forced-only tracks left out)
+function subLangs() as object
+  out = []
+  seen = {}
+  if m.subs = invalid or m.subs.tracks = invalid then return out
+  for each t in m.subs.tracks
+    if t.forced <> true and not seen.DoesExist(t.language) then
+      seen[t.language] = true
+      name = t.label
+      ' "English · SDH" and the like: the language name is enough here
+      cut = Instr(1, name, " ·")
+      if cut > 0 then name = Left(name, cut - 1)
+      out.Push({ lang: t.language, name: name })
+    end if
+  end for
+  return out
+end function
+
+function subsText() as string
+  if m.subs = invalid then return "Subtitles"
+  langs = subLangs()
+  if langs.Count() = 0 then return "No subtitles"
+  p = subsPref()
+  if p = "off" then return "Subtitles off"
+  for each l in langs
+    if l.lang = p then return "Subtitles: " + l.name
+  end for
+  if langs.Count() = 1 then return "Subtitles: " + langs[0].name
+  return "Subtitles: " + langs.Count().ToStr()
+end function
+
+sub pickSubs()
+  langs = subLangs()
+  if m.subs = invalid then return
+  if langs.Count() = 0 then
+    note = "This file has no text subtitles, inside it or next to it."
+    if m.subs.note <> invalid and m.subs.note <> "" then note = m.subs.note
+    showToast("No subtitles", note)
+    return
+  end if
+  m.subChoices = ["", "off"]
+  names = ["Use the TV's caption setting", "Off"]
+  for each l in langs
+    if m.subChoices.Count() < 8 then
+      m.subChoices.Push(l.lang)
+      names.Push(l.name)
+    end if
+  end for
+  cur = 0
+  for i = 0 to m.subChoices.Count() - 1
+    if m.subChoices[i] = subsPref() then cur = i
+  end for
+  d = m.top.CreateChild("SbDialog")
+  paintAccent(d)
+  d.kicker = "SUBTITLES"
+  title = m.data.title
+  if m.subs.from <> invalid then title = title + " (" + m.subs.from + ")"
+  d.title = title
+  d.stacked = true
+  d.current = cur
+  d.buttons = names
+  d.ObserveField("buttonSelected", "onSubsPicked")
+  d.ObserveField("closed", "closeSubs")
+  m.dialog = d
+  d.SetFocus(true)
+end sub
+
+sub onSubsPicked()
+  regSet("subs", m.subChoices[m.dialog.buttonSelected])
+  closeSubs()
+  setButtons(m.lastButtons)
+end sub
+
+sub closeSubs()
+  if m.dialog = invalid then return
+  m.top.RemoveChild(m.dialog)
+  m.dialog = invalid
+  focusZone("buttons")
+end sub

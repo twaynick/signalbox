@@ -1,4 +1,5 @@
 sub init()
+  paintAccent(m.top)
   m.top.FindNode("num").font = fnt("mono", 44)
   m.top.FindNode("title").font = fnt("semibold", 32)
   m.top.FindNode("meta").font = fnt("mono", 22)
@@ -27,7 +28,7 @@ sub show()
   m.top.FindNode("track").visible = partly
   fill = m.top.FindNode("fill")
   fill.visible = partly
-  fill.width = Int(320 * pct / 100)
+  fill.width = Int(284 * pct / 100)
   m.top.FindNode("done").visible = c.done = true
 end sub
 

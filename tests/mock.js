@@ -841,7 +841,19 @@ function proxmoxHandler(state) {
     const p = url.pathname;
     if (p === '/api2/json/access/ticket' && req.method === 'POST') {
       const f = new URLSearchParams(await body(req));
-      if (f.get('username') !== PVE_LOGIN.user || f.get('password') !== PVE_LOGIN.password) return json(res, 401, { data: null });
+      const full = 'PVE:root@pam:6750AB12::sig+/=';
+      const half = 'PVE:root@pam:6750AB00:!tfa!%7B%22totp%22%3Atrue%7D::half';
+      if (f.get('username') !== PVE_LOGIN.user) return json(res, 401, { data: null });
+      // Renewing: a valid ticket stands in for the password
+      if (f.get('password') === full) { state.pveRenewals = (state.pveRenewals || 0) + 1; return json(res, 200, { data: { username: PVE_LOGIN.user, ticket: full, CSRFPreventionToken: '6750AB12:csrf' } }); }
+      // Two-factor, second step: the half ticket plus "totp:<code>"
+      if (f.get('tfa-challenge')) {
+        if (f.get('tfa-challenge') !== half || f.get('password') !== 'totp:123456') return json(res, 401, { data: null });
+        state.pveLogins++;
+        return json(res, 200, { data: { username: PVE_LOGIN.user, ticket: full, CSRFPreventionToken: '6750AB12:csrf' } });
+      }
+      if (f.get('password') !== PVE_LOGIN.password) return json(res, 401, { data: null });
+      if (state.pveTfa) return json(res, 200, { data: { username: PVE_LOGIN.user, ticket: half, CSRFPreventionToken: '6750AB00:csrf' } });
       state.pveLogins++;
       return json(res, 200, { data: { username: PVE_LOGIN.user, ticket: 'PVE:root@pam:6750AB12::sig+/=', CSRFPreventionToken: '6750AB12:csrf' } });
     }
@@ -979,12 +991,23 @@ function homeAssistantHandler(state) {
     'climate.hallway': { state: 'heat', attributes: { friendly_name: 'Thermostat', hvac_action: 'heating', current_temperature: 68, temperature: 70, min_temp: 50, max_temp: 90, target_temp_step: 1 } },
     'camera.driveway': { state: 'idle', attributes: { friendly_name: 'Driveway' } },
     'sensor.junk': { state: '3', attributes: {} },
+    'fan.living_room': { state: 'on', attributes: { friendly_name: 'Living Room Fan', percentage: 50 } },
+    'binary_sensor.back_door': { state: 'on', attributes: { friendly_name: 'Back door', device_class: 'door' } },
+    'binary_sensor.office_window': { state: 'off', attributes: { friendly_name: 'Office window', device_class: 'window' } },
+    'binary_sensor.smoke_hall': { state: 'off', attributes: { friendly_name: 'Hall smoke', device_class: 'smoke' } },
+    'sensor.porch_sensor_battery': { state: '12', attributes: { friendly_name: 'Porch sensor battery', device_class: 'battery' } },
   };
+  ents['climate.hallway'].attributes.hvac_modes = ['off', 'heat', 'cool', 'heat_cool'];
   return async (req, res, url) => {
     if (req.headers.authorization !== `Bearer ${KEYS.homeassistant}`) return json(res, 401, { message: 'Unauthorized' });
     const p = url.pathname;
     if (p === '/api/config') return json(res, 200, { version: '2026.12.2', location_name: 'Home' });
     if (p === '/api/states') return json(res, 200, Object.entries(ents).map(([entity_id, e]) => ({ entity_id, ...e })));
+    if (p.startsWith('/api/logbook/')) return json(res, 200, [
+      { when: new Date(Date.now() - 3600000).toISOString(), name: 'Front door', message: 'was locked', entity_id: 'lock.front_door' },
+      { when: new Date(Date.now() - 600000).toISOString(), name: 'Back door', message: 'was opened', entity_id: 'binary_sensor.back_door' },
+      { when: new Date(Date.now() - 300000).toISOString(), name: 'Not on the card', message: 'changed', entity_id: 'sensor.junk' },
+    ]);
     const cam = /^\/api\/camera_proxy\/(camera\.\w+)$/.exec(p);
     if (cam) return png(res, cam[1], true);
     const sv = /^\/api\/services\/(\w+)\/(\w+)$/.exec(p);
@@ -1002,6 +1025,7 @@ function homeAssistantHandler(state) {
         if (sv[2] === 'open_cover') e.state = 'open';
         if (sv[2] === 'close_cover') e.state = 'closed';
         if (sv[2] === 'set_temperature') e.attributes.temperature = b.temperature;
+        if (sv[2] === 'set_hvac_mode') e.state = b.hvac_mode;
       }
       return json(res, 200, []);
     }

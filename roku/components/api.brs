@@ -26,7 +26,8 @@ sub go(dest as string, args = {} as object, replace = false as boolean)
 end sub
 
 function errorText(r as object) as string
-  if r.data <> invalid and r.data.error <> invalid then return r.data.error
+  ' The TV's fonts have no arrow, so "Settings → TVs" from the server reads "Settings > TVs"
+  if r.data <> invalid and r.data.error <> invalid then return r.data.error.Replace("→", ">")
   if r.error <> "" then return r.error
   return "Something went wrong (" + r.status.ToStr() + ")"
 end function

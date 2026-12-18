@@ -1,4 +1,5 @@
 sub init()
+  paintAccent(m.top)
   m.title = m.top.FindNode("title")
   m.title.font = fnt("semibold", 26)
   m.sub = m.top.FindNode("sub")

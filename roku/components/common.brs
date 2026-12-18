@@ -1,11 +1,92 @@
 ' Shared helpers for SignalBox screens: colors, API calls, media addresses and small UI bits.
 
 function theme() as object
+  a = accent()
   return {
     bg: "0x0A0C10FF", card: "0x111318FF", card2: "0x161A21FF", line: "0x1F2733FF",
     text: "0xC8D6E5FF", muted: "0x8798ADFF", bright: "0xE6EDF5FF", white: "0xFFFFFFFF",
-    cyan: "0x00E5FFFF", cyanDim: "0x00E5FF33", amber: "0xFFC230FF", green: "0x00FF9DFF", red: "0xFF5470FF", violet: "0xA78BFAFF"
+    cyan: a.hex + "FF", cyanDim: a.hex + "33", amber: "0xFFC230FF", green: "0x00FF9DFF", red: "0xFF5470FF", violet: "0xA78BFAFF"
   }
+end function
+
+' Colour themes, the same five as the web app. "cyan" below means "the accent" everywhere in the app.
+function themes() as object
+  return [
+    { id: "cyan", name: "Cyan", hex: "0x00E5FF" }, { id: "amber", name: "Amber", hex: "0xFFB020" },
+    { id: "green", name: "Green", hex: "0x00FF9D" }, { id: "violet", name: "Violet", hex: "0xA78BFA" }, { id: "pink", name: "Pink", hex: "0xFF4FD8" }
+  ]
+end function
+
+function accent() as object
+  t = invalid
+  if m.global <> invalid then t = m.global.theme
+  for each x in themes()
+    if t <> invalid and x.id = t then return x
+  end for
+  return themes()[0]
+end function
+
+' The picture for a focused button or card in the theme's colour (made per theme, because a
+' ButtonGroup or LabelList can't tint its focus picture)
+function accentImg(name as string) as string
+  a = accent()
+  if a.id = "cyan" then return "pkg:/images/" + name + ".9.png"
+  return "pkg:/images/" + name + "_" + a.id + ".9.png"
+end function
+
+' Screens and tiles are drawn in cyan in their XML; this repaints a node and everything in it
+' in the chosen theme. Colours keep their own transparency.
+sub paintAccent(node as object)
+  a = accent()
+  if a.id = "cyan" or node = invalid then return
+  for each f in ["color", "blendColor", "textColor", "rowLabelColor", "focusedColor"]
+    if node.HasField(f) then
+      v = colorHex(node.GetField(f))
+      if Left(v, 8) = "0x00E5FF" then
+        nv = a.hex + Mid(v, 9, 2)
+        ' The field keeps its own type: a number stays a number (SetField won't convert)
+        cur = node.GetField(f)
+        if type(cur) = "roString" or type(cur) = "String" then node.SetField(f, nv) else node.SetField(f, hexInt(nv))
+      end if
+    end if
+  end for
+  for each f in ["uri", "focusBitmapUri"]
+    if node.HasField(f) then
+      u = node.GetField(f)
+      if type(u) = "roString" or type(u) = "String" then
+        if u = "pkg:/images/btn_focus.9.png" then node.SetField(f, accentImg("btn_focus"))
+        if u = "pkg:/images/card_focus.9.png" then node.SetField(f, accentImg("card_focus"))
+      end if
+    end if
+  end for
+  for i = 0 to node.GetChildCount() - 1
+    paintAccent(node.GetChild(i))
+  end for
+end sub
+
+' "0xRRGGBBAA" as the signed 32-bit number Roku keeps colours in
+function hexInt(s as string) as integer
+  n = 0#
+  for i = 3 to 10
+    n = n * 16 + Instr(1, "0123456789ABCDEF", UCase(Mid(s, i, 1))) - 1
+  end for
+  if n >= 2147483648# then n = n - 4294967296#
+  return Int(n)
+end function
+
+' A colour field as "0xRRGGBBAA" (Roku hands colours back as numbers)
+function colorHex(v as dynamic) as string
+  if v = invalid then return ""
+  if type(v) = "roString" or type(v) = "String" then return UCase(v)
+  n = v
+  if n < 0 then n = n + 4294967296#
+  s = ""
+  for i = 1 to 8
+    d = Int(n - Int(n / 16) * 16)
+    s = Mid("0123456789ABCDEF", d + 1, 1) + s
+    n = Int(n / 16)
+  end for
+  return "0x" + s
 end function
 
 ' State → color, matching the web app's My list
@@ -120,4 +201,22 @@ function keepCase(pairs as object) as object
     aa.AddReplace(pairs[i], pairs[i + 1])
   end for
   return aa
+end function
+
+' Small settings kept on this TV (the subtitle choice)
+function regGet(key as string) as string
+  r = CreateObject("roRegistrySection", "signalbox")
+  if r.Exists(key) then return r.Read(key)
+  return ""
+end function
+
+sub regSet(key as string, value as string)
+  r = CreateObject("roRegistrySection", "signalbox")
+  r.Write(key, value)
+  r.Flush()
+end sub
+
+' The subtitle choice: "" = follow the TV's caption setting, "off", or a language (eng, spa…)
+function subsPref() as string
+  return regGet("subs")
 end function

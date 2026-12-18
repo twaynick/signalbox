@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.34.0 · 2026-12-18
+The Roku app finds SignalBox by itself.
+
+- **No more typing an IP on first run** (most of the time). The setup screen looks for SignalBox on the TV's own network for up to about 20 seconds and offers **Use 192.168.x.x:1111** for each one it finds. **Enter the address** is still there for anything it can't see.
+- It only checks port 1111 on the TV's own subnet. A server on another port, VLAN or behind a reverse proxy only still needs the address typed in.
+- `/healthz` now says it's SignalBox (and which version), so the TV can tell it apart from anything else answering on that port.
+
+## 0.33.0 · 2026-12-18
+Fixes and polish from trying 0.32.0 on a real Roku, plus a round of dashboard changes.
+
+On the TV:
+- **Colour themes.** Pick cyan, amber, green, violet or pink in Settings. It's per person, so the web app follows (Account → Theme on the web).
+- **Settings** is laid out properly now: this TV's details in one card, the theme in another, buttons underneath.
+- **Subtitles button** on every movie and show page. It says whether there are any, and lets you pick a language, turn them off, or follow the TV's caption setting. The choice sticks on that TV.
+- **Fast-forward previews are made ahead of time** for the whole library, newest first, one at a time in quiet moments. Settings → Video playback shows how far it's got and can turn it off.
+- **More like this** row on movie and show pages.
+- **Library**: Up from the posters goes back to the All / Movies / Shows tabs, which now carry the Radarr and Sonarr logos. Posters load smaller (and faster).
+- **Search**: a proper tall search field, and the stray little box in the middle of the keyboard is gone.
+- **"Add to my list"** pops up in the app's own look instead of Roku's stock box.
+- The last episode in a season list isn't cut off any more, and the connect screen no longer shows an empty box where an arrow was (the TV's font has no arrow).
+- "Sign in on the TV" now says plainly when the server is too old for it, instead of "Please sign in".
+
+On the web:
+- **Requests card** has Pending / Approved / Denied tabs.
+- **Recently added** fills the whole row, however wide the card is.
+- **Proxmox**: server tiles fill the card's width and shrink to fit more servers; names no longer run into the uptime. **Two-factor sign-in** works for the console user: the first terminal asks for the code, and SignalBox keeps the sign-in alive after that.
+- **Home Assistant card** laid out like twaynick-dashboard: Security (locks, garage, door and window sensors, smoke and leak sensors, low batteries), Lights & fans with switches and dimmers, Climate with modes, recent activity, and cameras with name tags. Status chips and Open HA up top.
+- Movie and show pages show which subtitles a title has even without Bazarr.
+- Roku app version 0.33.0.
+
 ## 0.32.0 · 2026-12-18
 Captions and fast-forward previews, the two things Roku's store review needs.
 - **Subtitles everywhere.** SignalBox finds text subtitles inside a file (SRT, ASS, MP4 text, WebVTT) and subtitle files next to it named the way Bazarr saves them (`Movie.en.srt`, `Movie.en.forced.srt`, `.sdh`, `.ass`). They come out as clean WebVTT, with styling and odd tags stripped and old Windows-encoded files read correctly. Picture subtitles (PGS, VobSub) are skipped, since they'd need OCR.

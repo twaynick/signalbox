@@ -98,12 +98,33 @@ async function make(file, out) {
   }
 }
 
+// Made ahead of time: when nobody is waiting on one, the library is worked through, newest first
+let feed = null;
+const sweep = { on: false, checked: 0, made: 0, failed: 0, total: 0, at: 0 };
+
+async function fromFeed() {
+  while (feed && !queue.length) {
+    let file;
+    try { file = await feed.next(); } catch { file = undefined; } // one that can't be read is skipped
+    if (file === null) { feed = null; Object.assign(sweep, { on: false, at: Date.now(), total: sweep.checked }); return null; }
+    sweep.checked++;
+    if (!file) continue;
+    const out = pathFor(file);
+    if (existsSync(out) || building.has(out)) continue;
+    return { file, out, done: () => {}, ahead: true };
+  }
+  return null;
+}
+
 async function next() {
   if (busy) return;
-  const job = queue.shift();
-  if (!job) return;
   busy = true;
-  try { await make(job.file, job.out); job.done(); } catch (err) {
+  // Someone waiting (a play) always goes first; the library pass only fills quiet time
+  const job = queue.shift() || await fromFeed().catch(() => null);
+  if (!job) { busy = false; if (queue.length) next(); return; }
+  if (job.ahead) building.set(job.out, Promise.resolve(job.out));
+  try { await make(job.file, job.out); if (job.ahead) sweep.made++; job.done(); } catch (err) {
+    if (job.ahead) sweep.failed++;
     console.error(`[signalbox] fast-forward previews for ${job.file.path.split('/').pop()} failed: ${err.message}`);
     job.done(err);
   } finally { busy = false; building.delete(job.out); next(); }
@@ -135,3 +156,15 @@ export function start(file) {
   }
   return building.get(out);
 }
+
+/** Works through { total, next() } in the background (next() gives a file, undefined to skip one, or null at the end). */
+export function makeAhead(source) {
+  feed = source;
+  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, total: source.total || 0 });
+  next();
+}
+
+export function stopAhead() { feed = null; sweep.on = false; }
+
+/** How the made-ahead pass is going, for Settings → Video playback */
+export const aheadStatus = () => ({ ...sweep, building: busy });

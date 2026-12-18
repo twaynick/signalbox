@@ -3,15 +3,17 @@ sub init()
   m.top.FindNode("count").font = fnt("mono", 26)
   m.top.FindNode("status").font = fnt("regular", 30)
   m.grid = m.top.FindNode("grid")
-  m.grid.ObserveField("itemSelected", "onSelect")
-  m.grid.ObserveField("itemFocused", "onScroll")
+  m.grid.ObserveField("rowItemSelected", "onSelect")
+  m.grid.ObserveField("rowItemFocused", "onScroll")
+  m.perRow = 7
   ' All (when both are connected), Movies, Shows
-  m.tabDefs = [{ id: "all", name: "All" }, { id: "movies", name: "Movies" }, { id: "shows", name: "Shows" }]
+  m.tabDefs = [{ id: "all", name: "All", logo: "radarr,sonarr" }, { id: "movies", name: "Movies", logo: "radarr" }, { id: "shows", name: "Shows", logo: "sonarr" }]
   m.tabNodes = []
   box_ = m.top.FindNode("tabs")
   x = 0
   for each t in m.tabDefs
     n = box_.CreateChild("SbButton")
+    if t.logo <> invalid then n.logo = t.logo
     n.text = t.name
     n.translation = [x, 0]
     x = x + n.width + 16
@@ -33,12 +35,14 @@ sub onLeaving()
 end sub
 
 sub focusZone(z as string)
-  if z = "grid" and m.grid.content <> invalid and m.grid.content.GetChildCount() > 0 then
+  if z = "grid" and m.grid.content <> invalid and m.grid.content.GetChildCount() > 0 and m.grid.content.GetChild(0).GetChildCount() > 0 then
     m.zone = "grid"
     m.grid.SetFocus(true)
   else
     m.zone = "tabs"
-    m.top.SetFocus(true)
+    ' Focus a sibling of the grid (not this screen, its parent): a parent asking for the focus
+    ' back from a child it already contains doesn't always get it, and the grid kept the arrows
+    m.top.FindNode("tabs").SetFocus(true)
   end if
   paintTabs()
 end sub
@@ -92,7 +96,11 @@ sub handleApi(id as string, r as object)
     if x.progress <> invalid and x.progress.done <> true then pct = x.progress.pct
     kind = "movie"
     if m.tab = "shows" or x.kind = "show" then kind = "show"
-    item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, sid: x.id.ToStr(), pct: pct, mkind: kind })
+    ' Fill the last row up to 7, then start a new one
+    last = invalid
+    if root.GetChildCount() > 0 then last = root.GetChild(root.GetChildCount() - 1)
+    if last = invalid or last.GetChildCount() >= m.perRow then last = root.CreateChild("ContentNode")
+    item(last, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, sid: x.id.ToStr(), pct: pct, mkind: kind })
   end for
   m.offset = m.offset + r.data.items.Count()
   m.total = r.data.total
@@ -104,7 +112,7 @@ sub handleApi(id as string, r as object)
   else
     count.text = m.total.ToStr() + " MOVIES"
   end if
-  if root.GetChildCount() = 0 then
+  if m.offset = 0 then
     status.text = "Nothing here yet."
   else
     status.text = ""
@@ -113,11 +121,15 @@ end sub
 
 ' Load the next page when they get near the end
 sub onScroll()
-  if m.total > 0 and m.offset < m.total and m.grid.itemFocused > m.offset - 15 then load(false)
+  f = m.grid.rowItemFocused
+  if f = invalid or f.Count() < 2 then return
+  at = f[0] * m.perRow + f[1]
+  if m.total > 0 and m.offset < m.total and at > m.offset - 15 then load(false)
 end sub
 
 sub onSelect()
-  x = m.grid.content.GetChild(m.grid.itemSelected)
+  f = m.grid.rowItemSelected
+  x = m.grid.content.GetChild(f[0]).GetChild(f[1])
   go("DetailsScreen", { kind: x.mkind, id: x.sid })
 end sub
 

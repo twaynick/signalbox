@@ -1,45 +1,152 @@
 sub init()
   m.top.FindNode("title").font = fnt("bold", 64)
-  m.top.FindNode("info").font = fnt("regular", 32)
-  m.buttons = m.top.FindNode("buttons")
-  m.buttons.textFont = fnt("mono", 26)
-  m.buttons.focusedTextFont = fnt("mono", 26)
-  m.choices = []
-  labels = []
-  if m.global.shared then
-    labels.Push("SWITCH PROFILE")
-    m.choices.Push("profiles")
-  end if
-  labels.Push("UNLINK THIS TV")
-  m.choices.Push("unlink")
-  labels.Push("CHANGE SERVER")
-  m.choices.Push("changeServer")
-  m.buttons.buttons = labels
-  m.buttons.ObserveField("buttonSelected", "onButton")
-  kind = "Personal (" + orEmpty(m.global.profileName) + ")"
-  if m.global.shared then kind = "Shared (watching as " + orEmpty(m.global.profileName) + ")"
+  m.top.FindNode("tvHead").font = fnt("mono", 26)
+  m.top.FindNode("themeHead").font = fnt("mono", 26)
+  m.top.FindNode("themeHint").font = fnt("regular", 28)
+  m.top.FindNode("foot").font = fnt("regular", 24)
+  t = theme()
+
+  ' This TV, as label / value rows
+  kind = "Personal"
+  if m.global.shared then kind = "Shared"
   ai = CreateObject("roAppInfo")
-  m.top.FindNode("info").text = "Server:  " + m.global.server + Chr(10) + "This TV:  " + m.global.deviceName + Chr(10) + "Linked as:  " + kind + Chr(10) + "App version:  " + ai.GetVersion() + Chr(10) + Chr(10) + "To remove this TV from SignalBox, use Settings → TVs on the web, or Unlink here." + Chr(10) + "Privacy policy and terms: signalbox.site"
+  rows = m.top.FindNode("rows")
+  y = 0
+  for each r in [["Server", m.global.server], ["This TV", m.global.deviceName], ["Linked as", kind], ["Watching as", orEmpty(m.global.profileName)], ["App version", ai.GetVersion()]]
+    lbl(rows, UCase(r[0]), "mono", 22, t.muted, 0, y + 8, 240)
+    lbl(rows, r[1], "semibold", 32, t.bright, 250, y, 560)
+    y = y + 84
+  end for
+
+  ' Theme swatches: a ring round the one in use, a filled box round the one with the focus
+  m.themes = themes()
+  m.swatches = []
+  box_ = m.top.FindNode("swatches")
+  for i = 0 to m.themes.Count() - 1
+    x = m.themes[i]
+    g = box_.CreateChild("Group")
+    g.translation = [(i Mod 3) * 200, Int(i / 3) * 170]
+    bg = g.CreateChild("Poster")
+    bg.uri = "pkg:/images/btn.9.png"
+    bg.width = 184
+    bg.height = 150
+    dot = g.CreateChild("Poster")
+    dot.uri = "pkg:/images/pill.9.png"
+    dot.width = 56
+    dot.height = 56
+    dot.translation = [64, 22]
+    dot.blendColor = x.hex + "FF"
+    name = lbl(g, x.name, "semibold", 28, t.text, 0, 92, 184)
+    name.horizAlign = "center"
+    m.swatches.Push({ g: g, bg: bg, name: name })
+  end for
+  m.themeIndex = 0
+  for i = 0 to m.themes.Count() - 1
+    if m.themes[i].id = accent().id then m.themeIndex = i
+  end for
+
+  ' What you can do
+  m.choices = []
+  m.btns = []
+  list = []
+  if m.global.shared then list.Push({ text: "Switch profile", id: "profiles" })
+  list.Push({ text: "Unlink this TV", id: "unlink" })
+  list.Push({ text: "Change server", id: "changeServer" })
+  x = 0
+  for each b in list
+    n = m.top.FindNode("actions").CreateChild("SbButton")
+    n.text = b.text
+    n.translation = [x, 0]
+    x = x + n.width + 20
+    m.btns.Push(n)
+    m.choices.Push(b.id)
+  end for
+  m.btnIndex = 0
+  m.zone = "themes"
+  paint()
+end sub
+
+sub paint()
+  t = theme()
+  for i = 0 to m.swatches.Count() - 1
+    s = m.swatches[i]
+    focused = (m.zone = "themes" and i = m.themeIndex)
+    current = (m.themes[i].id = accent().id)
+    if focused then
+      s.bg.uri = "pkg:/images/btn_white.9.png"
+      s.bg.blendColor = m.themes[i].hex + "FF"
+      s.name.color = t.bg
+    else
+      s.bg.uri = "pkg:/images/btn.9.png"
+      s.bg.blendColor = "0xFFFFFFFF"
+      s.name.color = t.text
+      if current then s.name.color = t.cyan
+    end if
+    if current then s.name.text = m.themes[i].name + " *" else s.name.text = m.themes[i].name
+  end for
+  for i = 0 to m.btns.Count() - 1
+    m.btns[i].focused = (m.zone = "actions" and i = m.btnIndex)
+  end for
 end sub
 
 sub onTakeFocus()
-  m.buttons.SetFocus(true)
+  m.top.SetFocus(true)
 end sub
 sub onResumed()
 end sub
 sub onLeaving()
 end sub
 
-sub onButton()
-  choice = m.choices[m.buttons.buttonSelected]
-  if choice = "unlink" then
-    ' Tell SignalBox first, so this TV's keys stop working there too
-    apiCall("unlink", "POST", "/api/tv/unlink")
+function onKeyEvent(key as string, press as boolean) as boolean
+  if not press then return false
+  if m.zone = "themes" then
+    col = m.themeIndex Mod 3
+    if key = "left" and col > 0 then
+      m.themeIndex = m.themeIndex - 1
+    else if key = "right" and col < 2 and m.themeIndex < m.themes.Count() - 1 then
+      m.themeIndex = m.themeIndex + 1
+    else if key = "down" and m.themeIndex + 3 < m.themes.Count() then
+      m.themeIndex = m.themeIndex + 3
+    else if key = "down" then
+      m.zone = "actions"
+    else if key = "up" and m.themeIndex >= 3 then
+      m.themeIndex = m.themeIndex - 3
+    else if key = "OK" then
+      pick = m.themes[m.themeIndex].id
+      if pick <> accent().id then apiCall("theme", "POST", "/api/tv/theme", { theme: pick })
+    else
+      return false
+    end if
   else
-    go(choice)
+    if key = "left" and m.btnIndex > 0 then
+      m.btnIndex = m.btnIndex - 1
+    else if key = "right" and m.btnIndex < m.btns.Count() - 1 then
+      m.btnIndex = m.btnIndex + 1
+    else if key = "up" then
+      m.zone = "themes"
+    else if key = "OK" then
+      choice = m.choices[m.btnIndex]
+      if choice = "unlink" then
+        ' Tell SignalBox first, so this TV's keys stop working there too
+        apiCall("unlink", "POST", "/api/tv/unlink")
+      else
+        go(choice)
+      end if
+    else
+      return false
+    end if
   end if
-end sub
+  paint()
+  return true
+end function
 
 sub handleApi(id as string, r as object)
   if id = "unlink" then go("unlink")
+  if id = "theme" then
+    if r.ok then
+      go("theme", { theme: r.data.theme })
+    else
+      showToast("Couldn't change the theme", errorText(r))
+    end if
+  end if
 end sub

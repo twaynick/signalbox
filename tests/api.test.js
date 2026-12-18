@@ -736,3 +736,12 @@ test('each person keeps their own dashboard layout, and the guide ticks off what
   assert.equal((await admin.call('/api/guide')).data.layout, false);
   assert.equal((await client().call('/api/guide')).status, 401);
 });
+
+test('everyone picks their own colour theme, kept on the server for the web and the TV', async () => {
+  assert.equal((await admin.call('/api/me')).data.theme, 'cyan', 'cyan until picked');
+  assert.equal((await admin.call('/api/me/theme', { method: 'POST', body: { theme: 'amber' } })).data.theme, 'amber');
+  assert.equal((await admin.call('/api/me')).data.theme, 'amber');
+  assert.equal((await admin.call('/api/me/theme', { method: 'POST', body: { theme: 'plaid' } })).status, 400);
+  assert.equal((await admin.call('/api/me')).data.theme, 'amber');
+  assert.equal((await admin.call('/api/me/theme', { method: 'POST', body: { theme: 'cyan' } })).status, 200);
+});

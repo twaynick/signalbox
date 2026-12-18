@@ -23,7 +23,9 @@ Press **Shell** on a node, or **Terminal** on a running container, and you get a
 
 If the terminal won't connect, it's usually one of these:
 - **"Proxmox said no"** means the token is missing Sys.Console (for node shells) or VM.Console (for containers).
-- **"This Proxmox doesn't let API tokens open terminals"** means your Proxmox version won't accept tokens for this. Add a **Console sign-in** in SignalBox's Proxmox settings, using a Proxmox user (with its realm, like `root@pam`) and its password. It's only used for terminals, and it gets checked when you save. Users with two-factor sign-in won't work here.
+- **"This Proxmox doesn't let API tokens open terminals"** means your Proxmox version won't accept tokens for this. Add a **Console sign-in** in SignalBox's Proxmox settings, using a Proxmox user (with its realm, like `root@pam`) and its password. It's only used for terminals, and it gets checked when you save.
+
+If that user has two-factor sign-in (a TOTP app, or a recovery key), that's fine. The first time you open a terminal SignalBox asks for the code. It never keeps the code or your secret, only the signed-in ticket Proxmox hands back, and it renews that ticket every 45 minutes the same way Proxmox's own web page does. So you're asked again only after SignalBox restarts or after a day without opening a terminal.
 - **It works at home but never connects through your domain**, which means your reverse proxy isn't passing WebSockets. [Remote access](/docs/remote-access/) shows how to fix that.
 
 A terminal closes itself after 30 minutes without any typing, after 12 hours no matter what, or when you sign out. Each admin can have 4 open at a time, and SignalBox logs who opened which.

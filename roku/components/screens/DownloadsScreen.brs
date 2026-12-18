@@ -97,7 +97,7 @@ sub paint(d as object)
     m.buttons.visible = false
     m.top.FindNode("speed").text = ""
     m.top.FindNode("sum").text = ""
-    empty.text = "No download client is connected yet. Connect SABnzbd, qBittorrent or another one in Settings → Services on the web."
+    empty.text = "No download client is connected yet. Connect SABnzbd, qBittorrent or another one in Settings > Services on the web."
     m.list.content = CreateObject("roSGNode", "ContentNode")
     focusBest()
     return

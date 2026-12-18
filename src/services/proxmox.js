@@ -42,8 +42,13 @@ export async function test(conn) {
   if (!data || !data.version) throw new UpstreamError('That doesn\'t look like Proxmox VE', 400);
   const notes = pin ? [`Trusted its certificate (SHA-256 ${pin.fingerprint.slice(0, 23)}…)`] : [];
   if (conn.consoleUser) {
-    await signIn({ ...conn, pin: pin || conn.pin || null }, true);
-    notes.push(`Console sign-in works for ${conn.consoleUser}`);
+    try {
+      await signIn({ ...conn, pin: pin || conn.pin || null }, { fresh: true });
+      notes.push(`Console sign-in works for ${conn.consoleUser}`);
+    } catch (err) {
+      if (!(err.extra && err.extra.needTfa)) throw err;
+      notes.push(`Console sign-in works for ${conn.consoleUser}. It has two-factor sign-in, so the first terminal asks for a code`);
+    }
   }
   return { version: String(data.version), ...(pin ? { pin } : {}), ...(notes.length ? { note: notes.join('. ') } : {}) };
 }
@@ -95,21 +100,77 @@ export async function act(node, type, vmid, action) {
 const SAFE = /^[^\r\n;]{1,4096}$/;
 let session = null; // { key, at, ticket, csrf }
 
-async function signIn(s, fresh = false) {
-  const key = `${s.url}|${s.consoleUser}|${s.consolePassword}`;
-  if (!fresh && session && session.key === key && Date.now() - session.at < 3600000) return session;
-  const body = new URLSearchParams({ username: s.consoleUser, password: s.consolePassword || '' }).toString();
-  let r;
+// Two-factor (TOTP or a recovery key): Proxmox answers the password with a half ticket ("…!tfa!…"); the
+// code goes back with it as "totp:123456". SignalBox never keeps the code or the secret, only the ticket,
+// and renews that ticket every 45 minutes (Proxmox lets a valid ticket stand in for the password, with no
+// second code) so one code lasts until SignalBox restarts or the console sign-in isn't used for a day.
+const RENEW = 45 * 60000;
+const IDLE = 24 * 3600000;
+let renewTimer = null;
+
+function tfaNeeded(message) {
+  return Object.assign(new UpstreamError(message, 428), { extra: { needTfa: true } });
+}
+
+async function ticketCall(s, fields) {
+  const body = new URLSearchParams(fields).toString();
   try {
-    r = await pinnedRequest(`${base(s)}/api2/json/access/ticket`, { method: 'POST', body, timeout: 8000, service: 'Proxmox', pin: s.pin || null, headers: {} });
+    const r = await pinnedRequest(`${base(s)}/api2/json/access/ticket`, { method: 'POST', body, timeout: 8000, service: 'Proxmox', pin: s.pin || null, headers: {} });
+    return (r && r.data) || {};
   } catch (err) {
-    if (/answered 40[13]/.test(err.message)) throw new UpstreamError(`Proxmox refused the console sign-in for ${s.consoleUser}. Check the user (with its realm, like root@pam) and password. Two-factor sign-in isn't supported here.`, 400);
+    if (/answered 40[13]/.test(err.message)) return null;
     throw err;
   }
-  const d = (r && r.data) || {};
-  if (!SAFE.test(d.ticket || '') || !SAFE.test(d.CSRFPreventionToken || '')) throw new UpstreamError(d.NeedTFA ? 'That Proxmox user has two-factor sign-in, which SignalBox can\'t do. Use a separate user without it, or leave console sign-in empty.' : 'Proxmox didn\'t sign the console user in', 400);
-  session = { key, at: Date.now(), ticket: d.ticket, csrf: d.CSRFPreventionToken };
+}
+
+async function signIn(s, { fresh = false, tfa = '' } = {}) {
+  const key = `${s.url}|${s.consoleUser}|${s.consolePassword}`;
+  if (session && session.key !== key) session = null;
+  if (!fresh && session && session.full) {
+    if (Date.now() - session.at < RENEW) { session.used = Date.now(); return session; }
+    await renew().catch(() => {});
+    if (session && session.full) { session.used = Date.now(); return session; }
+  }
+  let d;
+  if (tfa && session && session.half && Date.now() - session.at < 5 * 60000) {
+    // Second step: the half ticket plus the code
+    const code = String(tfa).replace(/\s+/g, '');
+    if (!/^[A-Za-z0-9-]{4,64}$/.test(code)) throw tfaNeeded('That code doesn\'t look right. Type the 6 digits from your authenticator app.');
+    const kind = /^\d{6,8}$/.test(code) ? 'totp' : 'recovery';
+    d = await ticketCall(s, { username: s.consoleUser, password: `${kind}:${code}`, 'tfa-challenge': session.half, 'new-format': '1' });
+    if (!d) { session = null; throw tfaNeeded('Proxmox didn\'t accept that code. Try the next one from your authenticator app.'); }
+  } else {
+    d = await ticketCall(s, { username: s.consoleUser, password: s.consolePassword || '', 'new-format': '1' });
+    if (!d) throw new UpstreamError(`Proxmox refused the console sign-in for ${s.consoleUser}. Check the user (with its realm, like root@pam) and password.`, 400);
+    if (/!tfa!/.test(d.ticket || '') || d.NeedTFA) {
+      if (!SAFE.test(d.ticket || '')) throw new UpstreamError('Proxmox didn\'t sign the console user in', 400);
+      session = { key, at: Date.now(), half: d.ticket };
+      if (tfa) return signIn(s, { tfa });
+      throw tfaNeeded(`${s.consoleUser} has two-factor sign-in. Enter the code from your authenticator app.`);
+    }
+  }
+  if (!SAFE.test(d.ticket || '') || !SAFE.test(d.CSRFPreventionToken || '') || /!tfa!/.test(d.ticket)) throw new UpstreamError('Proxmox didn\'t sign the console user in', 400);
+  session = { key, at: Date.now(), used: Date.now(), full: true, ticket: d.ticket, csrf: d.CSRFPreventionToken, s };
+  clearInterval(renewTimer);
+  renewTimer = setInterval(() => renew().catch(() => {}), RENEW);
+  renewTimer.unref?.();
   return session;
+}
+
+// A signed-in ticket buys a new one (Proxmox's own web page does the same)
+async function renew() {
+  if (!session || !session.full) return;
+  if (Date.now() - session.used > IDLE) { session = null; clearInterval(renewTimer); return; }
+  const d = await ticketCall(session.s, { username: session.s.consoleUser, password: session.ticket });
+  if (d && SAFE.test(d.ticket || '') && SAFE.test(d.CSRFPreventionToken || '')) Object.assign(session, { at: Date.now(), ticket: d.ticket, csrf: d.CSRFPreventionToken });
+  else if (Date.now() - session.at > 2 * 3600000) session = null; // it ran out: the next terminal asks for a code
+}
+
+/** Before a terminal opens: signs the console user in (with the two-factor code if it needs one). Nothing to do without a console sign-in. */
+export async function consoleReady(tfa) {
+  const s = need('proxmox');
+  if (!(s.consoleUser && s.consolePassword)) return;
+  await signIn(s, { tfa: tfa ? String(tfa).slice(0, 80) : '' });
 }
 
 /** Is this a terminal SignalBox can open? Returns a description of it. */

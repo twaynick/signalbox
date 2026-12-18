@@ -2,6 +2,7 @@ sub init()
   m.bg = m.top.FindNode("bg")
   m.ic = m.top.FindNode("ic")
   m.label = m.top.FindNode("label")
+  m.logos = m.top.FindNode("logos")
   m.label.font = fnt("mono", 28)
 end sub
 
@@ -14,10 +15,24 @@ sub layout()
   else
     m.ic.visible = false
   end if
+  ' Service logos keep their own colours, so they're never tinted
+  m.logos.RemoveChildrenIndex(m.logos.GetChildCount(), 0)
+  if m.top.logo <> "" then
+    lx = 0
+    for each name in m.top.logo.Split(",")
+      p = m.logos.CreateChild("Poster")
+      p.uri = "pkg:/images/logo_" + name + ".png"
+      p.width = 34
+      p.height = 34
+      p.translation = [lx, 0]
+      lx = lx + 40
+    end for
+    x = 26 + lx + 14
+  end if
   m.label.text = UCase(m.top.text)
   m.label.translation = [x, 0]
   w = x + Len(m.top.text) * 16 + 38
-  if w < 220 then w = 220
+  if w < m.top.minWidth then w = m.top.minWidth
   m.label.width = w - x - 20
   m.bg.width = w
   m.top.width = w
@@ -27,7 +42,7 @@ end sub
 sub paint()
   t = theme()
   if m.top.focused then
-    m.bg.uri = "pkg:/images/btn_focus.9.png"
+    m.bg.uri = accentImg("btn_focus")
     m.label.color = t.bg
     m.ic.blendColor = t.bg
   else

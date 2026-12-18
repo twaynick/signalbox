@@ -70,6 +70,14 @@ after(async () => {
 let personal; // { token, mediaKey }
 const tvGet = (path, token, profile) => call(path, { headers: { Authorization: `Bearer ${token}`, ...(profile ? { 'X-SignalBox-Profile': String(profile) } : {}) } });
 
+test('a TV scanning the network can tell SignalBox apart from anything else', { skip }, async () => {
+  const res = await fetch(`${base}/healthz`);
+  assert.equal(res.status, 200);
+  const d = await res.json();
+  assert.equal(d.app, 'signalbox');
+  assert.match(d.version, /^\d+\.\d+\.\d+/);
+});
+
 test('a TV links with a code typed in by someone signed in', { skip }, async () => {
   const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Living Room TV', model: 'Roku TV 7000X' } });
   assert.equal(start.status, 200);
@@ -112,6 +120,12 @@ test('a TV can also sign in on the TV itself with a username and password', { sk
   assert.equal(ok.data.status, 'linked');
   assert.equal(ok.data.shared, false, 'always a personal TV');
   assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.user.name, 'Mom');
+  // The colour theme is the person's own: picked on the TV, the web follows (and the other way round)
+  assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.theme, 'cyan');
+  const pick = await call('/api/tv/theme', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: { theme: 'violet' } });
+  assert.equal(pick.status, 200);
+  assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.theme, 'violet');
+  assert.equal((await call('/api/tv/theme', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: { theme: 'neon' } })).status, 400);
   // TVs always get plain (not gzipped) answers, even big ones
   const home = await call('/api/tv/home', { headers: { Authorization: `Bearer ${ok.data.token}`, 'Accept-Encoding': 'gzip' } });
   assert.equal(home.status, 200);

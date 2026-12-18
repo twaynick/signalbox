@@ -37,6 +37,7 @@ function prune() {
 export async function start(body, user) {
   if ((open.get(user.id) || 0) >= MAX_PER_USER) throw new UpstreamError(`You already have ${MAX_PER_USER} terminals open. Close one first.`, 429);
   const target = await proxmox.consoleTarget(body);
+  await proxmox.consoleReady(body && body.tfa);
   prune();
   if (tickets.size > 100) throw new UpstreamError('Too many terminals starting at once', 429);
   const ticket = randomBytes(24).toString('base64url');

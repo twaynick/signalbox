@@ -49,6 +49,7 @@ export function settings() {
     method: METHODS.includes(c.method) ? c.method : 'software',
     maxHeight: HEIGHTS.includes(c.maxHeight) ? c.maxHeight : 1080,
     maxSessions: Math.max(1, Math.min(8, Math.floor(num(c.maxSessions, 2)) || 2)),
+    previewsAhead: c.previewsAhead !== false, // make the TV's fast-forward pictures for the whole library in quiet time
   };
 }
 
@@ -59,6 +60,7 @@ export function saveSettings(body) {
     method: METHODS.includes(body.method) ? body.method : cur.method,
     maxHeight: HEIGHTS.includes(Number(body.maxHeight)) ? Number(body.maxHeight) : cur.maxHeight,
     maxSessions: body.maxSessions === undefined ? cur.maxSessions : Math.max(1, Math.min(8, Math.floor(num(body.maxSessions, 2)) || 2)),
+    previewsAhead: body.previewsAhead === undefined ? cur.previewsAhead : !!body.previewsAhead,
   };
   store.get().playback.convert = next;
   store.saveNow();

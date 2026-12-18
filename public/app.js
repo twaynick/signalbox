@@ -46,7 +46,7 @@ async function api(path, { method = 'GET', body } = {}) {
     renderLogin('You were signed out. Please sign in again.');
     throw new Error('Signed out');
   }
-  if (!res.ok) throw new Error(data.error || `Something went wrong (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `Something went wrong (${res.status})`), { data });
   return data;
 }
 
@@ -150,7 +150,17 @@ async function loadMe() {
   S.canConvert = !!d.canConvert;
   S.logos = !!d.logos;
   S.dash = d.dashboard || { order: [], hidden: [], guide: 'open' };
+  setTheme(d.theme);
 }
+
+// The colour theme is the person's own (their TV follows it too); kept locally as well so the page doesn't flash cyan first
+const THEMES = [['cyan', 'Cyan', '#00e5ff'], ['amber', 'Amber', '#ffb020'], ['green', 'Green', '#00ff9d'], ['violet', 'Violet', '#a78bfa'], ['pink', 'Pink', '#ff4fd8']];
+function setTheme(t) {
+  const name = THEMES.some((x) => x[0] === t) ? t : 'cyan';
+  if (name === 'cyan') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = name;
+  try { localStorage.setItem('sb.theme', name); } catch { /* private mode */ }
+}
+try { setTheme(localStorage.getItem('sb.theme')); } catch { /* private mode */ }
 
 window.addEventListener('hashchange', () => { if (S.me) route(); });
 
@@ -603,11 +613,28 @@ function renderDashboard() {
     grid.append(sec);
   }
 
-  // Waiting for OK (admin)
+  // Requests (admin): waiting for an OK, approved, denied
   let waitBody;
+  const reqTabs = segTabs([['pending', 'Pending'], ['approved', 'Approved'], ['denied', 'Denied']], 'pending', () => paintRequests());
+  let reqItems = null;
+  const paintRequests = () => {
+    if (!reqItems) return;
+    const tab = reqTabs.value();
+    const by = { pending: [], approved: [], denied: [] };
+    reqItems.forEach((x) => { if (by[x.status]) by[x.status].push(x); });
+    reqTabs.count('pending', by.pending.length);
+    const list = by[tab];
+    if (tab !== 'pending') list.sort((a, b) => (b.decidedAt || b.createdAt) - (a.decidedAt || a.createdAt));
+    if (!list.length) {
+      const EMPTY = { pending: ['All caught up', 'New requests from your people show up here.'], approved: ['None yet', 'Requests you approve show up here.'], denied: ['None', 'Requests you turn down show up here.'] };
+      return clear(waitBody, h('div', { class: 'empty' }, h('b', { text: EMPTY[tab][0] }), EMPTY[tab][1]));
+    }
+    clear(waitBody, list.slice(0, 4).map((it) => (tab === 'pending' ? pendingRow(it, () => {}) : decidedRow(it))));
+  };
   if (admin && (c.radarr || c.sonarr)) {
     waitBody = h('div', { class: 'divided' });
-    const sec = card('Waiting for your OK', h('a', { class: 'lbl', href: '#/requests', style: 'color:var(--cyan)', text: 'All requests →' }), waitBody);
+    const sec = card('Requests', h('a', { class: 'lbl', href: '#/requests', style: 'color:var(--cyan)', text: 'All requests →' }), reqTabs.el, waitBody);
+    sec.dataset.card = 'waiting-for-your-ok'; // its key from before it had tabs, so saved layouts keep it
     sec.classList.add('s5');
     grid.append(sec);
   }
@@ -615,7 +642,7 @@ function renderDashboard() {
   // Recently added (everyone, if a media server is connected)
   let recentBody;
   if (c.plex || c.jellyfin || c.emby) {
-    recentBody = h('div', { class: 'shelf' });
+    recentBody = h('div', { class: 'shelf one-row' });
     const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, null, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
@@ -840,16 +867,17 @@ function renderDashboard() {
     every(5000, async () => {
       let d;
       try { d = await api('/requests'); } catch (err) { clear(waitBody, h('p', { class: 'err-line', text: err.message })); return; }
-      const pending = d.items.filter((x) => x.status === 'pending');
-      if (!pending.length) { clear(waitBody, h('div', { class: 'empty' }, h('b', { text: 'All caught up' }), 'New requests from your people show up here.')); return; }
-      clear(waitBody, pending.slice(0, 4).map((it) => pendingRow(it, () => {})));
+      // Don't redraw under someone typing a reason for denying
+      if (waitBody.contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return;
+      reqItems = d.items;
+      paintRequests();
     });
   }
   if (shown(recentBody)) {
     api('/recent').then((d) => {
       if (d.error) return clear(recentBody, h('p', { class: 'err-line', text: d.error }));
       if (!d.items || !d.items.length) return clear(recentBody, h('p', { class: 'muted', text: 'Nothing new yet.' }));
-      clear(recentBody, d.items.slice(0, 7).map((it) => maybeLink(it.link, { title: it.link ? `Open ${it.title}` : null }, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
+      clear(recentBody, d.items.slice(0, 20).map((it) => maybeLink(it.link, { title: it.link ? `Open ${it.title}` : null }, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
     }).catch(() => {});
   }
   if (shown(calBody)) {
@@ -1039,7 +1067,13 @@ const TERM_KEYS = [['Esc', '\x1b'], ['Tab', '\t'], ['Ctrl', null], ['↑', '\x1b
 async function openTerminal(target, label, btn) {
   let ticket;
   if (btn) busy(btn, true, '…');
-  try { ticket = await api('/term/open', { method: 'POST', body: target }); } catch (err) { toast('Couldn\'t open the terminal', err.message, 'err'); return; } finally { if (btn) busy(btn, false, label); }
+  try { ticket = await api('/term/open', { method: 'POST', body: target }); } catch (err) {
+    if (btn) busy(btn, false, label);
+    // The console user has two-factor sign-in: ask for the code, then try again with it
+    if (err.data && err.data.needTfa) { const code = await askTfa(err.message); if (code) openTerminal({ ...target, tfa: code }, label, btn); return; }
+    toast('Couldn\'t open the terminal', err.message, 'err');
+    return;
+  } finally { if (btn) busy(btn, false, label); }
   const status = h('span', { class: 'pill term-state', text: 'Connecting…' });
   const sub = h('span', { class: 'meta ellipsis term-title' });
   const screen = h('div', { class: 'term-box' });
@@ -1111,6 +1145,30 @@ async function openTerminal(target, label, btn) {
   dlg.addEventListener('close', () => { ro.disconnect(); if (vv) vv.removeEventListener('resize', fitKeyboard); if (sock) sock.close(); dlg.remove(); });
   connect(ticket.ticket);
 }
+/** A small sheet asking for the Proxmox two-factor code. Resolves with the code, or '' if cancelled. */
+function askTfa(why) {
+  return new Promise((resolve) => {
+    const input = h('input', { class: 'input mono', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 64, placeholder: '123456', 'aria-label': 'Two-factor code', style: 'font-size:22px;letter-spacing:.2em;text-align:center' });
+    const ok = h('button', { class: 'btn primary', type: 'submit', text: 'Sign in' });
+    const cancel = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    const form = h('form', { class: 'stack' },
+      h('div', { class: 'row' }, svcLogo('proxmox', 'Proxmox', 26), h('h2', { text: 'Proxmox two-factor code' })),
+      h('p', { class: 'muted', text: why }),
+      input,
+      h('p', { class: 'hint', text: 'A recovery key works too. SignalBox keeps the sign-in (not the code) and renews it, so you\'re asked again only after a restart or a day without terminals.' }),
+      h('div', { class: 'btns' }, ok, cancel));
+    const dlg = h('dialog', { class: 'sheet', style: 'max-width:440px' }, form);
+    form.addEventListener('submit', (e) => { e.preventDefault(); finish(input.value.trim()); });
+    cancel.addEventListener('click', () => finish(''));
+    dlg.addEventListener('close', () => finish(''));
+    document.body.append(dlg);
+    dlg.showModal();
+    input.focus();
+  });
+}
+
 function termButton(label, target, title) {
   const b = h('button', { class: 'btn small', type: 'button', text: label, title });
   b.addEventListener('click', () => openTerminal(target, label, b));
@@ -1129,7 +1187,9 @@ async function paintServers(body) {
     if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
     clear(body,
       h('div', { class: 'node-grid' }, d.nodes.map((n) => h('div', { class: 'node' },
-        h('div', { class: 'row' }, h('span', { class: `dot${n.online ? '' : ' down'}` }), h('b', { class: 'grow', text: n.name }), h('span', { class: 'meta', text: n.online ? fmtUp(n.uptime) : 'offline' }), n.online ? [termButton('Shell', { node: n.name, type: 'node' }, `Open ${n.name}'s shell here`), consoleLink(d.web, n.name)] : null),
+        h('div', { class: 'node-head' }, h('span', { class: `dot${n.online ? '' : ' down'}` }),
+          h('div', { class: 'grow node-name' }, h('b', { class: 'ellipsis', text: n.name, title: n.name }), h('span', { class: 'meta mono', text: n.online ? fmtUp(n.uptime) : 'offline' })),
+          n.online ? h('span', { class: 'btns' }, termButton('Shell', { node: n.name, type: 'node' }, `Open ${n.name}'s shell here`), consoleLink(d.web, n.name)) : null),
         n.online ? [meter('CPU', n.cpuPct, `${n.cpuPct}% of ${n.cores}`), meter('Memory', n.memPct, `${fmtBytes(n.memBytes)} / ${fmtBytes(n.memTotal)}`), meter('Root disk', n.diskPct)] : null))),
       h('p', { class: 'lbl', style: 'margin-top:14px', text: `VMs and containers · ${d.running} of ${d.total} running` }),
       h('div', { class: 'divided guests' }, d.guests.map((g) => {
@@ -1222,25 +1282,39 @@ async function paintPhotos(body) {
 }
 
 /* Home Assistant: lights, locks, garage, thermostat, cameras */
+/* Home Assistant, laid out like twaynick-dashboard: Security | Lights & fans | Climate + recent activity, cameras
+   underneath, and status chips (doors, alarms, batteries) plus "Open HA" in the card's header. */
 async function paintHome(body) {
   let dimming = false;
   let pendingTemp = null;
   let tempTimer = null;
+  const head = body.closest('.card') && body.closest('.card').querySelector('.card-head');
+  const chips = h('div', { class: 'ha-chips' });
+  if (head) head.append(chips);
   const doAct = async (payload, el) => {
     if (el) el.disabled = true;
     try { await api('/home/action', { method: 'POST', body: payload }); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
     if (el) el.disabled = false;
     load();
   };
-  function lightTile(l) {
-    const t = h('button', { class: `ha-light${l.on ? ' on' : ''}`, type: 'button', 'aria-pressed': l.on ? 'true' : 'false' },
-      h('b', { class: 'ellipsis', text: l.name }), h('small', { text: l.on ? (l.percent != null ? `On · ${l.percent}%` : 'On') : 'Off' }));
-    t.addEventListener('click', () => doAct({ action: 'light.toggle', entity: l.id }, t));
-    if (!l.dimmable) return h('div', { class: 'ha-lwrap' }, t);
-    const r = h('input', { type: 'range', class: 'ha-dim', min: '1', max: '100', step: '1', value: String(l.on ? l.percent || 100 : 1), 'aria-label': `${l.name} brightness` });
-    r.addEventListener('input', () => { dimming = true; t.querySelector('small').textContent = `On · ${r.value}%`; });
+  const chip = (text, kind) => h('span', { class: `ha-chip ${kind}` }, h('span', { class: `dot${kind === 'ok' ? '' : kind === 'warn' ? ' warn' : ' down'}` }), text);
+  const sub = (text, color) => h('small', { style: color ? `color:${color}` : null, text });
+  // A light or fan: name, state and a switch; a slider underneath when it dims
+  function toggleTile(l) {
+    const t = h('button', { class: `ha-toggle${l.on ? ' on' : ''}`, type: 'button', 'aria-pressed': l.on ? 'true' : 'false' },
+      h('span', { class: 'ha-tt' }, h('b', { class: 'ellipsis', text: l.name }), h('small', { text: l.on ? (l.percent != null ? `On · ${l.percent}%` : 'On') : 'Off' })),
+      h('span', { class: 'ha-switch', 'aria-hidden': 'true' }, h('span')));
+    t.addEventListener('click', () => doAct({ action: l.fan ? 'fan.toggle' : 'light.toggle', entity: l.id }, t));
+    if (!l.dimmable) return h('div', { class: `ha-tile${l.on ? ' on' : ''}` }, t);
+    const start = l.on ? l.percent || 100 : 0;
+    const r = h('input', { type: 'range', class: 'ha-dim', min: '1', max: '100', step: '1', value: String(start || 1), 'aria-label': `${l.name} brightness` });
+    r.style.setProperty('--pct', `${start}%`);
+    r.addEventListener('input', () => { dimming = true; t.querySelector('small').textContent = `On · ${r.value}%`; r.style.setProperty('--pct', `${r.value}%`); });
     r.addEventListener('change', () => { dimming = false; doAct({ action: 'light.dim', entity: l.id, value: Number(r.value) }, r); });
-    return h('div', { class: 'ha-lwrap' }, t, r);
+    return h('div', { class: `ha-tile${l.on ? ' on' : ''}` }, t, r);
+  }
+  function row(title, state, color, btn) {
+    return h('div', { class: 'ha-row' }, h('span', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: title }), sub(state, color)), btn);
   }
   function thermostat(c) {
     const shown = h('span', { class: 'ha-temp', text: c.target != null ? `${Math.round(c.target)}°` : '–' });
@@ -1252,39 +1326,72 @@ async function paintHome(body) {
       clearTimeout(tempTimer);
       tempTimer = setTimeout(() => { const v = pendingTemp; pendingTemp = null; doAct({ action: 'climate.temp', entity: c.id, value: v }); }, 900);
     };
-    const minus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Cooler', text: '−' });
-    const plus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Warmer', text: '+' });
-    minus.addEventListener('click', nudge(-1));
-    plus.addEventListener('click', nudge(1));
+    const minus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Cooler', text: '−', onclick: nudge(-1) });
+    const plus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Warmer', text: '+', onclick: nudge(1) });
     const doing = c.action === 'heating' ? 'Heating' : c.action === 'cooling' ? 'Cooling' : c.mode === 'off' ? 'Off' : 'Idle';
-    return h('div', { class: 'ha-box' }, h('div', { class: 'row' }, h('b', { class: 'grow', text: c.name }), h('span', { class: 'meta', style: c.action === 'heating' ? 'color:var(--amber)' : c.action === 'cooling' ? 'color:var(--cyan)' : '', text: `${doing}${c.current != null ? ` · inside ${Math.round(c.current)}°` : ''}` })),
-      h('div', { class: 'row', style: 'margin-top:8px;justify-content:center;gap:16px' }, minus, shown, plus));
+    const color = c.action === 'heating' ? 'var(--amber)' : c.action === 'cooling' ? 'var(--cyan)' : 'var(--muted)';
+    const modes = c.modes.map((m) => {
+      const b = h('button', { class: `btn small${c.mode === m ? ' on' : ''}`, type: 'button', 'aria-pressed': String(c.mode === m), text: m.replace(/_/g, ' ') });
+      b.addEventListener('click', () => doAct({ action: 'climate.mode', entity: c.id, value: m }, b));
+      return b;
+    });
+    return h('div', { class: 'ha-box' },
+      h('div', { class: 'ha-line' }, h('span', { class: 'grow' }, h('b', { text: c.name }), sub(`${doing}${c.current != null ? ` · inside ${Math.round(c.current)}°` : ''}`, color)),
+        h('span', { class: 'ha-line' }, minus, shown, plus)),
+      modes.length ? h('div', { class: 'ha-split' }, modes) : null);
+  }
+  const activity = h('div', { class: 'ha-activity' }, h('span', { class: 'meta', text: '…' }));
+  let actAt = 0;
+  function loadActivity() {
+    if (Date.now() - actAt < 30000 && activity.dataset.done) return;
+    actAt = Date.now();
+    api('/home/activity').then((d) => {
+      activity.dataset.done = '1';
+      const items = (d && d.items) || [];
+      clear(activity, items.length ? items.map((x) => h('div', { class: 'ha-line' }, h('span', { class: 'grow ellipsis', text: x.text }), h('span', { class: 'meta', text: ago(x.at) })))
+        : h('span', { class: 'meta', text: 'Quiet in the last 24 hours.' }));
+    }).catch(() => {});
   }
   function load() {
     if (dimming || pendingTemp != null) return;
+    if (body.querySelector('button.warn')) return; // don't redraw under an armed "Unlock?"
     api('/home').then((d) => {
       if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+      const open = d.links ? pickUrl(d.links.local, d.links.remote) : null;
+      clear(chips,
+        d.doors.length ? chip(d.doorsOpen ? `${plural(d.doorsOpen, 'door')} open` : 'Doors closed', d.doorsOpen ? 'warn' : 'ok') : null,
+        d.safety.length ? chip(d.alerts ? `${plural(d.alerts, 'alarm')}` : 'All systems normal', d.alerts ? 'bad' : 'ok') : null,
+        chip(d.lowBatteries.length ? `${d.lowBatteries.length} low batter${d.lowBatteries.length === 1 ? 'y' : 'ies'}` : 'Batteries fine', d.lowBatteries.length ? 'warn' : 'ok'),
+        open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
-      const secure = [...d.locks.map((l) => {
-        const locked = l.state === 'locked';
-        const b = locked ? twoStep('Unlock', `Unlock ${l.name}?`, () => doAct({ action: 'lock.unlock', entity: l.id })) : h('button', { class: 'btn small', type: 'button', text: 'Lock' });
-        if (!locked) b.addEventListener('click', () => doAct({ action: 'lock.lock', entity: l.id }, b));
-        return h('div', { class: 'li', style: 'padding:8px 0' }, h('b', { class: 'grow', text: l.name }), h('span', { class: 'meta', style: `color:${locked ? 'var(--green)' : 'var(--amber)'}`, text: locked ? 'Locked' : l.state === 'unlocked' ? 'Unlocked' : l.state }), b);
-      }), ...d.garages.map((g) => {
-        const closed = g.state === 'closed';
-        const b = twoStep(closed ? 'Open' : 'Close', `${closed ? 'Open' : 'Close'} ${g.name}?`, () => doAct({ action: closed ? 'cover.open' : 'cover.close', entity: g.id }));
-        return h('div', { class: 'li', style: 'padding:8px 0' }, h('b', { class: 'grow', text: g.name }), h('span', { class: 'meta', style: `color:${closed ? 'var(--green)' : 'var(--amber)'}`, text: g.state.charAt(0).toUpperCase() + g.state.slice(1) }), b);
-      })];
+      const security = [
+        ...d.locks.map((l) => {
+          const locked = l.state === 'locked';
+          const b = locked ? twoStep('Unlock', `Unlock ${l.name}?`, () => doAct({ action: 'lock.unlock', entity: l.id })) : h('button', { class: 'btn small', type: 'button', text: 'Lock' });
+          if (!locked) b.addEventListener('click', () => doAct({ action: 'lock.lock', entity: l.id }, b));
+          return row(l.name, locked ? 'Locked' : l.state === 'unlocked' ? 'Unlocked' : l.state, locked ? 'var(--green)' : 'var(--red)', b);
+        }),
+        ...d.garages.map((g) => {
+          const closed = g.state === 'closed';
+          const b = twoStep(closed ? 'Open' : 'Close', `${closed ? 'Open' : 'Close'} ${g.name}?`, () => doAct({ action: closed ? 'cover.open' : 'cover.close', entity: g.id }));
+          return row(g.name, g.state.charAt(0).toUpperCase() + g.state.slice(1), closed ? 'var(--green)' : 'var(--amber)', b);
+        }),
+        d.doors.length ? h('div', { class: 'ha-doors' }, d.doors.map((x) => h('div', { class: 'ha-door' }, h('b', { class: 'ellipsis', text: x.name }), h('span', { style: `color:${x.open ? 'var(--amber)' : 'var(--green)'}`, text: x.open ? 'Open' : 'Closed' })))) : null,
+        d.safety.length ? h('div', { class: 'ha-chiprow' }, d.safety.map((x) => chip(`${x.name}${x.alert ? ' · ALERT' : ''}`, x.alert ? 'bad' : 'ok'))) : null,
+        d.lowBatteries.length ? h('p', { class: 'meta', text: `Low: ${d.lowBatteries.map((x) => `${x.name} ${x.percent}%`).join(', ')}` }) : null,
+      ].filter(Boolean);
+      const toggles = [...d.lights, ...d.fans];
       clear(body,
         h('div', { class: 'ha-grid' },
-          h('div', {}, h('div', { class: 'row' }, h('p', { class: 'lbl grow', text: `Lights · ${d.lightsOn} on` }), d.lightsOn ? allOff : null),
-            d.lights.length ? h('div', { class: 'ha-lights' }, d.lights.map(lightTile)) : h('p', { class: 'meta', text: 'No lights.' })),
-          h('div', {},
-            secure.length ? [h('p', { class: 'lbl', text: 'Locks & doors' }), h('div', { class: 'divided' }, secure)] : null,
-            d.climate.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Climate' }), d.climate.map(thermostat)] : null)),
-        d.cameras.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Cameras' }),
-          h('div', { class: 'ha-cams' }, d.cameras.map((cam) => h('figure', { class: 'ha-cam' }, h('img', { src: `${cam.image}&t=${Math.floor(Date.now() / 10000)}`, alt: cam.name, loading: 'lazy' }), h('figcaption', { text: cam.name }))))] : null);
+          security.length ? h('div', { class: 'ha-col' }, h('p', { class: 'lbl', text: 'Security' }), security) : null,
+          h('div', { class: 'ha-col' }, h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
+            toggles.length ? h('div', { class: 'ha-toggles' }, toggles.map(toggleTile)) : h('p', { class: 'meta', text: 'No lights.' })),
+          h('div', { class: 'ha-col' }, d.climate.length ? [h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)] : null,
+            h('p', { class: 'lbl', style: d.climate.length ? 'margin-top:8px' : null, text: 'Recent activity' }), activity)),
+        d.cameras.length ? [h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Cameras' }),
+          h('div', { class: 'ha-cams' }, d.cameras.map((cam) => h('figure', { class: 'ha-cam' }, h('div', { class: 'ha-cam-img' }, h('img', { src: `${cam.image}&t=${Math.floor(Date.now() / 10000)}`, alt: cam.name, loading: 'lazy' }), h('span', { class: 'ha-cam-tag', text: cam.name.toUpperCase() })), h('figcaption', { text: cam.name }))))] : null);
+      loadActivity();
     }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
   }
   load();
@@ -1881,7 +1988,16 @@ async function paintSubtitles(body) {
 /** Subtitle chips for a movie page (from Bazarr): what it has, and what's missing. */
 function subtitleChips(kind, id) {
   const box = h('div', { class: 'chips subs-chips', hidden: true });
-  if (!S.connected.bazarr) return box;
+  if (!S.connected.bazarr) {
+    // No Bazarr: what SignalBox itself finds in the file and next to it (a show: its first episode)
+    api(`/library/${kind}/${id}/subtitles`).then((d) => {
+      const langs = [...new Set((d.tracks || []).filter((t) => !t.forced).map((t) => t.label.replace(/ \(.*\)$/, '')))];
+      add(box, langs.length ? h('span', { class: 'chip ok', title: d.from ? `Subtitles in ${d.from}` : 'Subtitles in the file or next to it', text: `Subtitles: ${langs.slice(0, 4).join(', ')}${langs.length > 4 ? ` +${langs.length - 4}` : ''}` })
+        : h('span', { class: 'chip', title: d.note || '', text: 'No subtitles' }));
+      box.hidden = false;
+    }).catch(() => {});
+    return box;
+  }
   api(`/subtitles/${kind}/${id}`).then((d) => {
     if (!d || !d.connected || d.error || d.unknown) return;
     if (kind === 'movie') {
@@ -2368,6 +2484,37 @@ function renderList() {
 
 /* ================= Requests (admin) ================= */
 
+/** An approved or denied request: who asked, when it was decided, and the reason if there was one */
+function decidedRow(it) {
+  const ok = it.status === 'approved';
+  return h('div', { class: 'li' }, poster(it.poster, it.title),
+    h('div', { class: 'grow' },
+      h('b', { class: 'ellipsis', style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
+      h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20) : null,
+        h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ok ? 'approved' : 'denied'} ${ago(it.decidedAt || it.createdAt)}` })),
+      it.note ? h('div', { class: 'meta', style: 'margin-top:4px', text: it.note }) : null),
+    ok && it.progress ? h('span', { class: 'chip', style: `color:${STATE_COLOR[it.progress.state] || 'var(--muted)'}`, text: it.progress.label }) : null);
+}
+
+/** Small tabs in a card's header area: [[value, label]], with an optional count on each */
+function segTabs(tabs, first, onChange) {
+  let cur = first;
+  const counts = {};
+  const btns = tabs.map(([v, label]) => {
+    counts[v] = h('span', { class: 'n' });
+    return h('button', { type: 'button', 'aria-pressed': String(v === cur), 'data-v': v, onclick: () => {
+      cur = v;
+      btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === cur)));
+      onChange(cur);
+    } }, h('span', { text: label }), counts[v]);
+  });
+  return {
+    el: h('div', { class: 'seg small counts', role: 'group', 'aria-label': 'Show', style: 'margin-bottom:12px' }, btns),
+    value: () => cur,
+    count: (v, n) => { counts[v].textContent = n ? String(n) : ''; },
+  };
+}
+
 function pendingRow(it, after) {
   const out = h('div');
   const approve = h('button', { class: 'btn small good', type: 'button', text: 'Approve' });
@@ -2506,7 +2653,7 @@ async function settingsServices(body, q) {
   try { d = await api('/settings/services'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
   const welcome = q.get('welcome') === '1';
   const intro = welcome
-    ? h('section', { class: 'card', style: 'margin-bottom:20px;border-color:rgba(0,229,255,.4)' }, h('h2', { text: `You're in, ${S.me.displayName}.` }),
+    ? h('section', { class: 'card', style: 'margin-bottom:20px;border-color:rgba(var(--acc),.4)' }, h('h2', { text: `You're in, ${S.me.displayName}.` }),
       h('p', { class: 'muted', style: 'margin-top:8px' }, 'Connect your services below. Each one is tested before it\'s saved. Radarr and Sonarr are the ones that make requests work; the rest light up the dashboard. Tap ⓘ next to a service to see what it needs, or read the ',
         h('a', { href: 'https://signalbox.site/docs/services/', target: '_blank', rel: 'noopener', text: 'setup guides ↗' }), '.'))
     : null;
@@ -2805,7 +2952,22 @@ function settingsAccount(body) {
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'li' }, avatar(S.me.displayName, S.me.color, 46),
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
+    themeCard(),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form));
+}
+
+function themeCard() {
+  const out = h('div');
+  const cur = () => document.documentElement.dataset.theme || 'cyan';
+  const picks = THEMES.map(([id, name, color]) => h('button', { class: 'theme-pick', type: 'button', 'aria-pressed': String(cur() === id), 'data-theme-id': id,
+    onclick: async () => {
+      const before = cur();
+      setTheme(id);
+      picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeId === id)));
+      try { await api('/me/theme', { method: 'POST', body: { theme: id } }); out.textContent = ''; } catch (err) { setTheme(before); picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeId === before))); msg(out, err.message); }
+    } }, h('span', { class: 'theme-dot', style: `color:${color}` }), h('span', { text: name })));
+  return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Theme' })),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Pick the colour SignalBox uses for you. Your TVs follow it too.' }), h('div', { class: 'themes' }, picks), out);
 }
 
 /* ================= Stage 2: shared bits ================= */
@@ -4122,6 +4284,10 @@ async function settingsConvert(box) {
   const method = h('select', { class: 'input', 'aria-label': 'How to convert video' }, d.methods.map((m) => h('option', { value: m, selected: m === s.method, text: `${NAME[m]}${t.encoders[m] ? '' : ' · not in this ffmpeg'}${m === 'vaapi' && t.encoders.vaapi && !t.dri ? ' · no GPU passed in' : ''}` })));
   const maxH = h('select', { class: 'input', 'aria-label': 'Highest quality when converting' }, d.heights.map((x) => h('option', { value: x, selected: x === s.maxHeight, text: `${x}p` })));
   const maxS = h('select', { class: 'input', 'aria-label': 'Conversions at once' }, [1, 2, 3, 4, 6, 8].map((x) => h('option', { value: x, selected: x === s.maxSessions, text: String(x) })));
+  const ahead = h('input', { type: 'checkbox', checked: s.previewsAhead !== false });
+  const pv = d.previews || {};
+  const pvText = pv.on ? `Working through your library: ${pv.checked} of ${pv.total} checked, ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.`
+    : pv.at ? `Last pass finished ${ago(pv.at)}: ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.` : 'The first pass starts a few minutes after SignalBox starts.';
   const out = h('div');
   const testBtn = h('button', { class: 'btn', type: 'button', text: 'Test this method' });
   const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
@@ -4138,13 +4304,15 @@ async function settingsConvert(box) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Convert the picture with' }), method, h('p', { class: 'hint', text: 'If the chosen one fails, SignalBox falls back to software.' })),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Highest quality when converting' }), maxH),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Conversions at the same time' }), maxS, h('p', { class: 'hint', text: 'Each person gets one at a time. Software converting of 1080p takes about one CPU core per stream.' }))),
+    h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Make fast-forward previews ahead of time' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Without this they're made the first time something plays, so the first watch has none. One file at a time, only while nothing else is being made. ${pvText}` })), ahead),
     d.active.length ? h('div', { style: 'margin-top:14px' }, h('div', { class: 'lbl', style: 'margin-bottom:6px', text: 'Converting right now' }), d.active.map((a) => h('div', { class: 'meta', text: `${a.title || 'Video'} · ${a.mode === 'full' ? `picture + sound (${a.method})` : 'sound only'} · ${ago(a.startedAt)}` }))) : null,
     h('div', { style: 'margin-top:14px' }, out),
     h('div', { class: 'btns', style: 'margin-top:10px' }, save, testBtn));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     busy(save, true, 'Saving…');
-    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value) } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
+    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value), previewsAhead: ahead.checked } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
     busy(save, false, 'Save');
   });
   clear(box, form);

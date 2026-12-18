@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pop-up question in the app's own look (Roku's stock dialogs can only be recoloured, not restyled).
+     The screen adds it on top of itself, focuses it, and watches buttonSelected / closed. -->
+<component name="SbDialog" extends="Group">
+  <interface>
+    <field id="title" type="string" onChange="layout" />
+    <field id="message" type="string" onChange="layout" />
+    <field id="buttons" type="array" onChange="layout" />
+    <field id="kicker" type="string" value="ADD TO MY LIST" onChange="layout" />
+    <field id="stacked" type="boolean" onChange="layout" />
+    <field id="current" type="integer" value="-1" onChange="layout" />
+    <field id="buttonSelected" type="integer" value="-1" alwaysNotify="true" />
+    <field id="closed" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/widgets/SbDialog.brs" />
+  <children>
+    <Rectangle id="shade" width="1920" height="1080" color="0x05060ACC" />
+    <Group id="box">
+      <Poster id="card" uri="pkg:/images/card.9.png" width="900" height="400" />
+      <Poster id="ring" uri="pkg:/images/ring.9.png" width="900" height="400" blendColor="0x00E5FF66" />
+      <Label id="kickerLabel" translation="[56,48]" color="0x00E5FFFF" />
+      <Label id="titleLabel" translation="[56,88]" width="790" color="0xFFFFFFFF" />
+      <Label id="messageLabel" translation="[56,160]" width="790" wrap="true" lineSpacing="8" color="0xC8D6E5FF" />
+      <Group id="btnRow" />
+    </Group>
+  </children>
+</component>

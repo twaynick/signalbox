@@ -61,6 +61,13 @@ sub handleApi(id as string, r as object)
       end for
       c.SubtitleTracks = tracks
     end if
+    m.subPick = ""
+    pref = subsPref()
+    if pref <> "" and pref <> "off" and m.plan.subtitles <> invalid then
+      for each t in m.plan.subtitles
+        if m.subPick = "" and t.language = pref and t.forced <> true then m.subPick = mediaUrl(t.url)
+      end for
+    end if
     ' Pictures while fast-forwarding and rewinding (made on the server the first time something plays)
     if m.plan.previews <> invalid and m.plan.previews <> "" then
       bifUrl = mediaUrl(m.plan.previews)
@@ -69,6 +76,13 @@ sub handleApi(id as string, r as object)
       c.SDBifUrl = bifUrl
     end if
     m.video.content = c
+    ' The choice from the movie or show page; with none, the TV's own caption setting decides
+    if m.subPick <> "" then
+      m.video.globalCaptionMode = "On"
+      m.video.subtitleTrack = m.subPick
+    else if pref = "off" then
+      m.video.globalCaptionMode = "Off"
+    end if
     m.video.control = "play"
     m.video.SetFocus(true)
   end if

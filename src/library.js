@@ -455,6 +455,36 @@ export async function fileFor(kind, id) {
   return { path: real, size: st.size, ext: extname(real).toLowerCase(), mtime: st.mtimeMs };
 }
 
+/** Every movie and episode with a file, newest first, as { total, next() } giving one real file at a time
+ *  (undefined for one that can't be found, null at the end). Used to make fast-forward previews ahead. */
+export async function everyFile() {
+  const ids = [];
+  if (svc('radarr')) for (const m of [...await allMovies().catch(() => [])].filter((x) => x.hasFile).sort((a, b) => b.added - a.added)) ids.push(['movie', m.id]);
+  const shows = svc('sonarr') ? [...await allShows().catch(() => [])].filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added) : [];
+  const total = ids.length + shows.reduce((a, x) => a + x.episodesOnDisk, 0);
+  let i = 0;
+  let s = 0;
+  const eps = [];
+  return {
+    total,
+    async next() {
+      while (i >= ids.length && !eps.length && s < shows.length) {
+        const list = await episodesOf(shows[s++].id).catch(() => []);
+        eps.push(...list.filter((e) => e.hasFile).map((e) => ['episode', e.id]));
+      }
+      const pick = i < ids.length ? ids[i++] : eps.shift();
+      if (!pick) return null;
+      return fileFor(pick[0], pick[1]).catch(() => undefined);
+    },
+  };
+}
+
+/** The first episode of a show that has a file (its subtitles stand for the show's) */
+export async function firstEpisode(showId) {
+  const e = (await episodesOf(showId)).find((x) => x.hasFile && x.file && x.season > 0) || (await episodesOf(showId)).find((x) => x.hasFile && x.file);
+  return e || null;
+}
+
 /* ---------- Settings → Video playback ---------- */
 
 export async function playbackSettings() {

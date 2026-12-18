@@ -11,7 +11,7 @@
   <children>
     <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1560" height="136" />
     <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1560" height="136" opacity="0" />
-    <Poster id="art" width="76" height="114" translation="[22,11]" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+    <Poster id="art" width="76" height="114" loadWidth="76" loadHeight="114" translation="[22,11]" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
     <Label id="title" translation="[124,18]" width="1000" color="0xFFFFFFFF" />
     <Label id="state" translation="[1130,24]" width="400" horizAlign="right" />
     <Rectangle id="track" translation="[124,70]" width="1410" height="10" color="0x1F2733FF" />
