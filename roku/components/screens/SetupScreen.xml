@@ -16,7 +16,7 @@
     <Group id="word" translation="[0,340]" />
     <Label id="title" text="Connect to your SignalBox" width="1920" horizAlign="center" translation="[0,430]" color="0xFFFFFFFF" />
     <Label id="body" width="1100" wrap="true" horizAlign="center" translation="[410,520]" color="0xC8D6E5FF" text="Looking for SignalBox on your network. If it doesn't show up, enter the address you use in a browser, like 192.168.1.130:1111." />
-    <ButtonGroup id="buttons" translation="[730,720]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" buttonHeight="84" minWidth="460" iconUri="" focusedIconUri="" itemSpacings="[16]" />
+    <ButtonGroup id="buttons" textHorizAlign="center" translation="[730,720]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" buttonHeight="84" minWidth="460" iconUri="" focusedIconUri="" itemSpacings="[16]" />
     <Label id="status" width="1920" horizAlign="center" translation="[0,640]" color="0x8798ADFF" />
   </children>
 </component>

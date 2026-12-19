@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canMusic: false, canPhotos: false, theme: "cyan", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -119,6 +119,7 @@ sub handleApi(id as string, r as object)
       m.global.canMusic = r.data.music = true
       m.global.canPhotos = r.data.photos = true
       m.global.canReleases = r.data.releases = true
+      m.global.releasesWhy = releasesWhy(r.data)
       useTheme(r.data.theme)
       if welcomeOrHome(r.data) then return
     end if
@@ -137,6 +138,8 @@ sub handleApi(id as string, r as object)
     m.global.shared = r.data.tv.shared
     m.global.canDownloads = r.data.downloads = true
     m.global.canReleases = r.data.releases = true
+    m.global.serverVersion = orEmpty(r.data.version)
+    m.global.releasesWhy = releasesWhy(r.data)
     m.global.canMusic = r.data.music = true
     m.global.canPhotos = r.data.photos = true
     sayHello()
@@ -152,6 +155,14 @@ sub handleApi(id as string, r as object)
     end if
   end if
 end sub
+
+' Why an admin doesn't get Find releases ("" when they do, or for members)
+function releasesWhy(d as object) as string
+  if d.releases = true or d.user = invalid or d.user.role <> "admin" then return ""
+  if d.releasesWhy <> invalid then return d.releasesWhy
+  ' A server from before Find releases on the TV says nothing about it
+  return "Find releases on the TV needs SignalBox 0.52 or newer on the server. Yours runs " + orEmpty(d.version) + "."
+end function
 
 sub push(name as string, args as object)
   node = CreateObject("roSGNode", name)

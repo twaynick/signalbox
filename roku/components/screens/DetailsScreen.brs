@@ -291,7 +291,7 @@ sub handleApi(id as string, r as object)
     m.seasons.content = root
     m.seasons.visible = line.GetChildCount() > 0
     m.cast.visible = false
-    m.top.FindNode("rowLabel").text = "SEASONS"
+    if m.seasons.visible then m.top.FindNode("rowLabel").text = "SEASONS" else m.top.FindNode("rowLabel").text = ""
   end if
   setButtons(buttons)
   placeSimilar()
@@ -397,6 +397,16 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
+  ' * : Find releases, like on My list (or why it isn't there)
+  if key = "options" and m.data <> invalid then
+    if m.global.canReleases = true then
+      go("ReleasesScreen", { kind: m.top.args.kind, id: m.top.args.id })
+      return true
+    else if m.global.releasesWhy <> invalid and m.global.releasesWhy <> "" then
+      showToast("Find releases isn't available here", m.global.releasesWhy)
+      return true
+    end if
+  end if
   if m.zone = "buttons" then
     if key = "left" and m.btnIndex > 0 then
       m.btnIndex = m.btnIndex - 1

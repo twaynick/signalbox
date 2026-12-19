@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.54.3 · 2026-12-19
+More fixes from Tanner's TV.
+- **Live download numbers on My list.** The progress now comes straight from SABnzbd, qBittorrent or your other download client, instead of Radarr/Sonarr's copy, which can be up to a minute old. It also shows the download speed, like "50.8 MB/s · About 6 min left". The Roku checks every 2 seconds, the other TV apps every 3, and the web every 3.
+- **Find releases on Shared TVs without a PIN** is now a setting. Turn on **Allow on Shared TVs without a PIN** under **Settings → TVs** on the web. It's off by default.
+- The **\*** hint at the bottom of the Roku's My list is easier to read, and the list can't run over it anymore.
+- Button text is centred on the Roku and on the other TV apps' pop-ups.
+- Roku app version 0.54.3.
+
+## 0.54.2 · 2026-12-19
+Roku fixes from Tanner's TV.
+- **My list** shows 5 rows at a time, so the last one isn't cut off at the bottom of the screen.
+- A show with nothing downloaded yet no longer shows the SEASONS label on top of More like this.
+- **\*** on a movie or show page opens Find releases too.
+- When Find releases isn't available, pressing **\*** says why: the server is older than 0.52, it's a Shared TV and your profile has no PIN, or Radarr/Sonarr isn't connected.
+- Roku **Settings** shows the server's version next to the app's.
+- Roku app version 0.54.2.
+
 ## 0.54.1 · 2026-12-19
 - **Find releases on Shared TVs** for admin profiles that have a PIN. The TV only acts as you after the PIN is typed, so it stays safe. Profiles with no PIN still don't get it, and neither do members. Downloads stays on admins' own TVs.
 - Roku app version 0.54.1.

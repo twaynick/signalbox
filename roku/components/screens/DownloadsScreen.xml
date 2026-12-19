@@ -16,7 +16,7 @@
     <Label id="live" translation="[1100,96]" width="640" horizAlign="right" color="0x8798ADFF" />
     <Label id="speed" translation="[180,170]" color="0x00E5FFFF" />
     <Label id="sum" translation="[180,236]" width="1100" color="0xC8D6E5FF" />
-    <ButtonGroup id="buttons" translation="[1340,170]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" iconUri="" focusedIconUri="" buttonHeight="76" minWidth="400" />
+    <ButtonGroup id="buttons" textHorizAlign="center" translation="[1340,170]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" iconUri="" focusedIconUri="" buttonHeight="76" minWidth="400" />
     <MarkupList id="list" translation="[180,300]" itemComponentName="ListRowItem" itemSize="[1560,136]" itemSpacing="[0,18]" numRows="4" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
     <Label id="empty" translation="[180,330]" width="1400" wrap="true" color="0x8798ADFF" />
     <Label id="hint" translation="[180,1000]" width="1560" color="0x5B6B7FFF" />

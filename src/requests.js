@@ -6,7 +6,7 @@
 import * as store from './store.js';
 import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
-import { postStages } from './services/downloads.js';
+import { liveItems, postStages } from './services/downloads.js';
 import { userById } from './auth.js';
 import { limitAge, ratingOk } from './library.js';
 import { isInt, UpstreamError } from './util.js';
@@ -125,11 +125,11 @@ export function remove(user, id) {
 export const out = (state, label, pct, why, extra = {}) => ({ state, label, pct, why, ...extra });
 
 async function movieProgress(r) {
-  const [m, q, rss, post] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie'), postStages().catch(() => [])]);
+  const [m, q, rss, post, live] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie'), postStages().catch(() => []), liveItems().catch(() => [])]);
   if (!m) return out('missing', 'Removed', 0, 'This movie was removed from Radarr. Ask the admin if you still want it.');
   if (m.hasFile) return out('ready', 'Ready', 100, r.note === 'Already in the library' ? 'Already in the library' : 'Downloaded and ready to watch', { ready: true });
   const mine = q.filter((x) => x.libraryId === r.libraryId);
-  if (mine.length) return queueState(mine, 'Radarr', post);
+  if (mine.length) return queueState(mine, 'Radarr', post, live);
   if (!m.monitored) return out('paused', 'Not wanted', 0, 'Radarr isn\'t looking for this one right now. The admin can turn it back on.');
   if (!m.isAvailable) {
     const now = Date.now();
@@ -155,12 +155,13 @@ async function showProgress(r) {
   const next = s.nextAiring && Date.parse(s.nextAiring) > Date.now() ? s.nextAiring : null;
 
   if (mine.length) {
-    const base = queueState(mine, 'Sonarr', await postStages().catch(() => []));
+    const [post, live] = await Promise.all([postStages().catch(() => []), liveItems().catch(() => [])]);
+    const base = queueState(mine, 'Sonarr', post, live);
     if (have > 0 && base.state === 'downloading') {
       const eps = mine.filter((x) => x.episode).map((x) => x.episode).sort((a, b) => a.season - b.season || a.number - b.number);
       const now = eps.length === 1 ? `S${eps[0].season} E${eps[0].number} downloading now` : `${mine.length} more downloading now`;
       return out('partial', `${have} of ${want} ready`, want ? Math.round((have / want) * 100) : base.pct,
-        `${have} episode${have === 1 ? ' is' : 's are'} ready to watch · ${now}`, { have, want, secondsLeft: base.secondsLeft });
+        [`${have} episode${have === 1 ? ' is' : 's are'} ready to watch`, now, base.speed].filter(Boolean).join(' · '), { have, want, secondsLeft: base.secondsLeft, speedBps: base.speedBps, speed: base.speed, downloadPct: base.pct });
     }
     return { ...base, have, want };
   }
@@ -189,7 +190,15 @@ const DOING = {
 
 /** One or more queue entries for the same title, as a single state.
  *  post: what the download clients are doing with finished downloads (unpacking, moving), matched by download id or name. */
-function queueState(items, app, post = []) {
+function queueState(items, app, post = [], live = []) {
+  // The client's own numbers are live; Radarr/Sonarr's copy can be a minute old
+  const same = (x, l) => (l.id && x.downloadId && String(l.id).toLowerCase() === x.downloadId.toLowerCase()) || (l.name && l.name === x.title);
+  items = items.map((x) => {
+    const l = live.find((y) => same(x, y));
+    if (!l) return x;
+    return { ...x, sizeBytes: l.sizeBytes || x.sizeBytes, leftBytes: l.leftBytes != null ? l.leftBytes : x.leftBytes, secondsLeft: l.secondsLeft != null ? l.secondsLeft : x.secondsLeft, speedBps: l.speedBps || 0, live: true };
+  });
+  const speedBps = items.reduce((a, x) => a + (x.speedBps || 0), 0);
   const size = items.reduce((a, x) => a + x.sizeBytes, 0);
   const left = items.reduce((a, x) => a + x.leftBytes, 0);
   const pct = size > 0 ? Math.round(((size - left) / size) * 100) : 0;
@@ -217,8 +226,19 @@ function queueState(items, app, post = []) {
     return out('queued', 'In line', pct, items.some((x) => x.status === 'delay') ? 'Waiting a little in case a better copy shows up, then it starts' : 'In line to download, behind other downloads');
   }
   const what = items.length > 1 ? `${items.length} episodes downloading` : '';
-  const eta = minutesText(secondsLeft);
-  return out('downloading', `Downloading ${pct}%`, pct, [what, eta ? eta.charAt(0).toUpperCase() + eta.slice(1) : 'Working out the time left'].filter(Boolean).join(' · '), { secondsLeft });
+  // The client's own guess first (it knows the queue order), else the bytes left at the current speed
+  const eta0 = secondsLeft != null ? secondsLeft : speedBps > 0 ? Math.round(left / speedBps) : null;
+  const eta = minutesText(eta0);
+  const speed = speedBps > 0 ? speedText(speedBps) : '';
+  return out('downloading', `Downloading ${pct}%`, pct, [what, speed, eta ? eta.charAt(0).toUpperCase() + eta.slice(1) : 'Working out the time left'].filter(Boolean).join(' · '), { secondsLeft: eta0, speedBps, speed });
+}
+
+/** 12.4 MB/s */
+export function speedText(bps) {
+  const mb = bps / 1048576;
+  if (mb >= 100) return `${Math.round(mb)} MB/s`;
+  if (mb >= 1) return `${mb.toFixed(1)} MB/s`;
+  return `${Math.max(1, Math.round(bps / 1024))} KB/s`;
 }
 
 export async function progressOf(r) {

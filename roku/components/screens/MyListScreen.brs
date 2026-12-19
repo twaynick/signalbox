@@ -109,7 +109,12 @@ end function
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press or key <> "options" then return false
-  if m.global.canReleases <> true or m.list.content = invalid or m.list.content.GetChildCount() = 0 then return false
+  if m.global.canReleases <> true then
+    if m.global.releasesWhy = invalid or m.global.releasesWhy = "" then return false
+    showToast("Find releases isn't available here", m.global.releasesWhy)
+    return true
+  end if
+  if m.list.content = invalid or m.list.content.GetChildCount() = 0 then return false
   x = m.list.content.GetChild(m.list.itemFocused)
   if x = invalid then return false
   if x.lib <> "" then

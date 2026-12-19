@@ -15,6 +15,6 @@
     <Poster uri="pkg:/images/mark_96.png" width="96" height="96" translation="[150,150]" />
     <Label id="title" text="Can't reach SignalBox" translation="[150,290]" color="0xFFFFFFFF" />
     <Label id="text" translation="[150,390]" width="1400" wrap="true" color="0xC8D6E5FF" />
-    <ButtonGroup id="buttons" translation="[150,600]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" iconUri="" focusedIconUri="" itemSpacings="[16]" buttonHeight="76" minWidth="420" />
+    <ButtonGroup id="buttons" textHorizAlign="center" translation="[150,600]" textColor="0x00E5FFFF" focusedTextColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" iconUri="" focusedIconUri="" itemSpacings="[16]" buttonHeight="76" minWidth="420" />
   </children>
 </component>

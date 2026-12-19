@@ -443,7 +443,13 @@ const routes = [
   ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); tv.forgetUser(id(m)); store.saveNow(); return { ok: true }; }],
 
   // TVs linked to SignalBox
-  ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => tv.devices(u)],
+  ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => ({ ...tv.devices(u), ...(u.role === 'admin' ? { releasesNoPin: releasesNoPin() } : {}) })],
+  // Find releases on Shared TVs: only for admin profiles with a PIN (default), or for every admin profile
+  ['POST', /^\/api\/tvs\/releases-pin$/, ADMIN, (_m, b) => {
+    store.get().requestSettings.tvReleasesNoPin = b.noPin === true;
+    store.saveNow();
+    return { releasesNoPin: releasesNoPin() };
+  }],
   ['GET', /^\/api\/tvs\/pending$/, ANY, (_m, _b, q) => tv.waiting(q.get('code'))],
   ['POST', /^\/api\/tvs\/link$/, ANY, (_m, b, _q, u) => tv.link(u, b)],
   ['POST', /^\/api\/tvs\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => tv.remove(u, id(m))],
@@ -559,7 +565,12 @@ const tvRoutes = [
     profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
     downloads: !!u && u.role === 'admin' && !t.shared,
     // On a Shared TV only for an admin profile with a PIN (anyone in the room can pick a profile without one)
-    releases: !!u && u.role === 'admin' && (!t.shared || !!u.hasPin) && !!(services.connected().radarr || services.connected().sonarr),
+    releases: !!u && u.role === 'admin' && (!t.shared || sharedOk(u)) && !!(services.connected().radarr || services.connected().sonarr),
+    // For an admin who doesn't get it: why, so the TV can say so when they press * (members never hear about it)
+    releasesWhy: u && u.role === 'admin'
+      ? (!(services.connected().radarr || services.connected().sonarr) ? 'Connect Radarr or Sonarr in Settings > Services on the web first.'
+        : t.shared && !sharedOk(u) ? 'On a Shared TV it needs a PIN on your profile. Set one under Account > Profile PIN on the web, or allow it without a PIN under Settings > TVs.' : null)
+      : null,
     // Music (Navidrome) and Photos (folders) sections on the TV
     music: !!services.connected().navidrome, photos: u ? photos.enabled(u) : false,
     theme: u ? auth.themeOf(u.id) : null,
@@ -841,9 +852,11 @@ export function forTv(v) {
 function releaseTv(u, t) {
   if (!u || u.role !== 'admin') throw new UpstreamError('Finding releases is only for admins', 403);
   // A Shared TV is fine when the admin's profile has a PIN: the TV only acts as them after the PIN was typed
-  if (t.shared && !u.hasPin) throw new UpstreamError('On a Shared TV, finding releases needs a PIN on your profile. Set one under Account > Profile PIN on the web.', 403);
+  if (t.shared && !sharedOk(u)) throw new UpstreamError('On a Shared TV, finding releases needs a PIN on your profile. Set one under Account > Profile PIN on the web, or allow it without a PIN under Settings > TVs.', 403);
   return u;
 }
+const releasesNoPin = () => store.get().requestSettings.tvReleasesNoPin === true;
+const sharedOk = (u) => !!u.hasPin || releasesNoPin();
 
 function adminTv(u, t) {
   if (!u || u.role !== 'admin') throw new UpstreamError('Downloads are only for admins', 403);

@@ -847,23 +847,49 @@ function listSection(main, sec) {
   const grid = h('div', { class: 'grid', 'data-group': 'list' });
   const count = h('span', { class: 'count' });
   main.append(h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'My list' }), count), grid));
-  (async () => {
-    try {
-      const d = await api('/api/tv/list');
-      const items = d.items || [];
-      count.textContent = `${items.length} ${items.length === 1 ? 'title' : 'titles'}`;
-      grid.replaceChildren(...items.map((x) => card(x, {
-        sub: x.from || (x.type === 'movie' ? 'Movie' : 'Show'),
-        badge: { text: x.progress.label, color: STATE_COLOR[x.progress.state] || 'cyan' },
-        pct: x.progress.state === 'downloading' ? x.progress.pct : 0,
-        onclick: () => listOpen(x),
-      })));
-      // Admins on their own TV: the remote's menu key on a title opens Find releases
-      grid.querySelectorAll('.card').forEach((c, i) => { c._item = items[i]; });
-      if (!items.length) grid.replaceWith(h('p', { class: 'empty', text: 'Your list is empty. Use Search to add something.' }));
+  const subOf = (x) => (x.progress.speed && (x.progress.state === 'downloading' || x.progress.state === 'partial') ? x.progress.speed : '') || x.from || (x.type === 'movie' ? 'Movie' : 'Show');
+  const pctOf = (x) => (x.progress.state === 'downloading' ? x.progress.pct : x.progress.state === 'partial' && x.progress.downloadPct != null ? x.progress.downloadPct : 0);
+  let ids = '';
+  async function load(first) {
+    let d;
+    try { d = await api('/api/tv/list'); } catch (err) { if (first) grid.replaceWith(h('p', { class: 'empty', text: err.message })); return; }
+    const items = d.items || [];
+    const now = items.map((x) => x.id).join(',');
+    if (!first && now === ids) {
+      // Same titles: change the numbers in place so the highlight stays put
+      grid.querySelectorAll('.card').forEach((c, i) => {
+        const x = items[i];
+        c._item = x;
+        const b = c.querySelector('.badge');
+        if (b) { b.textContent = x.progress.label; b.className = `badge c-${STATE_COLOR[x.progress.state] || 'cyan'}`; }
+        c.querySelector('.d').textContent = subOf(x);
+        const pct = pctOf(x);
+        let bar = c.querySelector('.bar');
+        if (pct > 0 && !bar) { bar = h('div', { class: 'bar' }, h('i')); c.querySelector('.pic').append(bar); }
+        if (bar) { if (pct > 0) bar.firstChild.style.width = `${Math.min(100, pct)}%`; else bar.remove(); }
+      });
+      return;
+    }
+    const had = current && grid.contains(current) ? [...grid.children].indexOf(current) : -1;
+    ids = now;
+    count.textContent = `${items.length} ${items.length === 1 ? 'title' : 'titles'}`;
+    grid.replaceChildren(...items.map((x) => card(x, {
+      sub: subOf(x),
+      badge: { text: x.progress.label, color: STATE_COLOR[x.progress.state] || 'cyan' },
+      pct: pctOf(x),
+      onclick: () => listOpen(x),
+    })));
+    // Admins on their own TV: the remote's menu key on a title opens Find releases
+    grid.querySelectorAll('.card').forEach((c, i) => { c._item = items[i]; });
+    if (had >= 0 && grid.children.length) focus(grid.children[Math.min(had, grid.children.length - 1)]);
+    if (first) {
+      if (!items.length) grid.append(h('p', { class: 'empty', style: 'grid-column:1/-1', text: 'Your list is empty. Use Search to add something.' }));
       if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
-    } catch (err) { grid.replaceWith(h('p', { class: 'empty', text: err.message })); }
-  })();
+    }
+  }
+  load(true);
+  // Live numbers while this section is on screen
+  const tick = setInterval(() => { if (!document.contains(grid)) clearInterval(tick); else if (!document.hidden) load(false); }, 3000);
   sec.first = () => focusables(grid)[0];
   if (S.me.releases) {
     main.querySelector('.head').append(h('span', { class: 'count', text: 'Menu key on a title: find releases' }));

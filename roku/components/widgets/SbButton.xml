@@ -16,6 +16,6 @@
     <Poster id="bg" uri="pkg:/images/btn.9.png" height="80" />
     <Poster id="ic" width="34" height="34" translation="[30,23]" visible="false" />
     <Group id="logos" translation="[26,23]" />
-    <Label id="label" height="80" vertAlign="center" />
+    <Label id="label" height="80" vertAlign="center" horizAlign="center" />
   </children>
 </component>

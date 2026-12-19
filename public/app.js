@@ -936,7 +936,7 @@ function renderDashboard() {
   if (shown(lab.news)) paintNews(lab.news);
   for (const [key] of LAB_CARDS) if (shown(lab[key])) paintLab(lab[key], key);
   if (shown(listBody)) {
-    every(5000, async () => {
+    every(3000, async () => {
       let d;
       try { d = await api('/list'); } catch (err) { clear(listBody, h('p', { class: 'err-line', text: err.message })); return; }
       watchReady(d.items);
@@ -2764,7 +2764,7 @@ function renderList() {
     }
     clear(listBox, d.items.map((it) => listItem(it, { onRemove: loadList, onGet: loadList })));
   }
-  every(4000, loadList);
+  every(3000, loadList);
   if (matchMedia('(min-width: 641px)').matches) input.focus();
 }
 
@@ -6039,13 +6039,29 @@ async function settingsTvs(body, q = new URLSearchParams()) {
     } catch (err) { msg(out, err.message); }
     busy(go, false, 'Link TV');
   });
+  // Find releases on Shared TVs: anyone in the room can pick a profile that has no PIN, so that's off unless the admin allows it
+  const noPin = h('input', { type: 'checkbox' });
+  const pinOut = h('div');
+  noPin.addEventListener('change', async () => {
+    try {
+      const r = await api('/tvs/releases-pin', { method: 'POST', body: { noPin: noPin.checked } });
+      msg(pinOut, r.releasesNoPin ? 'Admin profiles can find releases on Shared TVs, PIN or not.' : 'On Shared TVs, only admin profiles with a PIN can find releases.', 'ok');
+    } catch (err) { msg(pinOut, err.message); noPin.checked = !noPin.checked; }
+  });
+  const pinBox = h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Find releases on TVs' })),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Admins can search for releases and grab one from the TV. On a TV that\'s just yours it always works. On a Shared TV anyone can pick a profile, so by default it only works for admin profiles with a PIN.' }),
+    h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Allow on Shared TVs without a PIN' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Anyone who picks an admin profile on a Shared TV can then grab releases.' })), noPin),
+    pinOut);
   clear(body,
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Link a TV' })),
       h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Open SignalBox on the TV. It shows a 6-letter code; type it here, or scan the TV\'s QR code with your phone. Codes last 10 minutes.' }), form),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: admin ? 'All TVs' : 'Your TVs' })), listBox));
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: admin ? 'All TVs' : 'Your TVs' })), listBox),
+    admin ? pinBox : null);
   async function load() {
     let d;
     try { d = await api('/tvs'); } catch (err) { return clear(listBox, h('p', { class: 'err-line', text: err.message })); }
+    if (admin) noPin.checked = d.releasesNoPin === true;
     if (!d.tvs.length) return clear(listBox, h('div', { class: 'empty' }, h('b', { text: 'No TVs yet' }), 'Linked TVs show up here.'));
     clear(listBox, d.tvs.map((t) => {
       const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove' });

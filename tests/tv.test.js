@@ -377,12 +377,25 @@ test('Find releases on the TV: an admin\'s own TV searches, filters and grabs; n
   const adminId = (await tvGet('/api/tv/me', shared.token)).data.profiles.find((x) => x.name === 'tanner').id;
   assert.equal((await tvGet('/api/tv/me', momTv.token)).data.releases, false);
   assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.releases, false);
+  assert.match((await tvGet('/api/tv/me', shared.token, adminId)).data.releasesWhy, /needs a PIN/, 'the TV can say why');
+  assert.equal((await tvGet('/api/tv/me', mine.token)).data.releasesWhy, null);
+  assert.equal((await tvGet('/api/tv/me', momTv.token)).data.releasesWhy, null, 'members never hear about it');
   const before = mocks.state.calls.filter((c) => c.includes('/release')).length;
   assert.equal((await tvPost('/api/tv/releases/search', { kind: 'season', id: 10, season: 4 }, momTv.token)).status, 403);
   assert.equal((await tvPost('/api/tv/releases/search', { kind: 'season', id: 10, season: 4 }, shared.token, adminId)).status, 403);
   assert.equal((await tvPost('/api/tv/releases/grab', { job: 'x', guid: 'y', indexerId: 1 }, momTv.token)).status, 403);
   assert.equal((await tvPost('/api/tv/list/pick', { type: 'show', extId: 403245 }, momTv.token)).status, 403);
   assert.equal(mocks.state.calls.filter((c) => c.includes('/release')).length, before);
+  // The admin can allow it on Shared TVs without a PIN (Settings > TVs); members still never get it
+  const call2 = (path, opts) => call(path, { ...opts, cookie: adminCookie });
+  assert.equal((await call('/api/tvs/releases-pin', { method: 'POST', body: { noPin: true }, cookie: momCookie })).status, 403);
+  assert.equal((await call2('/api/tvs/releases-pin', { method: 'POST', body: { noPin: true } })).data.releasesNoPin, true);
+  assert.equal((await call2('/api/tvs')).data.releasesNoPin, true);
+  assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.releases, true);
+  assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.downloads, false, 'Downloads stays off Shared TVs');
+  assert.equal((await tvGet('/api/tv/me', momTv.token)).data.releases, false);
+  await call2('/api/tvs/releases-pin', { method: 'POST', body: { noPin: false } });
+  assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.releases, false);
 
   // A season: opens on the packs, every row already in words
   const start = await tvPost('/api/tv/releases/search?eps=10', { kind: 'season', id: 10, season: 4, fresh: true }, mine.token);

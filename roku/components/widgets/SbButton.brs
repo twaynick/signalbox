@@ -33,7 +33,8 @@ sub layout()
   m.label.translation = [x, 0]
   w = x + Len(m.top.text) * 16 + 38
   if w < m.top.minWidth then w = m.top.minWidth
-  m.label.width = w - x - 20
+  ' Centred in the space after the icon or logos, with the same padding on the right as on the left
+  m.label.width = w - x - 34
   m.bg.width = w
   m.top.width = w
   paint()

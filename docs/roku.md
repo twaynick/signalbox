@@ -52,11 +52,11 @@ Admins on their own TV also get **Find releases**, the same hand-picked search a
 
 For a show it starts on the season that's missing the most, and on season packs when there are any. The buttons along the top change the season, search one episode instead of the whole season, switch between season packs, single episodes or everything, sort by size or age, and narrow it to one quality. Releases Radarr or Sonarr turned down are shown in amber with the reason. Press **OK** on a release and confirm to grab it. It goes to your download client through Radarr or Sonarr, just like a grab on the web, and shows up under Downloads a moment later.
 
-From **My list**, highlight a title and press **\*** on the remote to go straight to Find releases. If the title isn't in Radarr or Sonarr yet (say it's only on your Plex watchlist), it's added without searching first. On Android TV, Fire TV and the other TV apps, the remote's menu key does the same, if it has one.
+On a movie or show page, **\*** opens it too. From **My list**, highlight a title and press **\*** on the remote to go straight to Find releases. If the title isn't in Radarr or Sonarr yet (say it's only on your Plex watchlist), it's added without searching first. On Android TV, Fire TV and the other TV apps, the remote's menu key does the same, if it has one.
 
 You can also do it from **Search**. If a title isn't in your library yet, pick **Add and pick a release**. SignalBox adds it to Radarr or Sonarr without starting their own search, then opens Find releases for it straight away. A title that's already in your library but hasn't downloaded yet offers Find releases too.
 
-Members never get it. On a Shared TV it shows only on an admin's profile that has a PIN (set one under **Account → Profile PIN**), because anyone in the room can pick a profile that has no PIN.
+If **\*** does nothing or shows a message instead, the message says why, and **Settings** on the TV shows both the app's and the server's version. Members never get it. On a Shared TV it shows only on an admin's profile that has a PIN (set one under **Account → Profile PIN**), because anyone in the room can pick a profile that has no PIN. If you're fine with that, turn on **Allow on Shared TVs without a PIN** under **Settings → TVs** on the web.
 
 ## Renaming or unlinking a TV
 

@@ -12,10 +12,10 @@ sub init()
   ai = CreateObject("roAppInfo")
   rows = m.top.FindNode("rows")
   y = 0
-  for each r in [["Server", m.global.server], ["This TV", m.global.deviceName], ["Linked as", kind], ["Watching as", orEmpty(m.global.profileName)], ["App version", ai.GetVersion()]]
+  for each r in [["Server", m.global.server], ["This TV", m.global.deviceName], ["Linked as", kind], ["Watching as", orEmpty(m.global.profileName)], ["App version", ai.GetVersion()], ["Server version", orEmpty(m.global.serverVersion)]]
     lbl(rows, UCase(r[0]), "mono", 22, t.muted, 0, y + 8, 240)
     lbl(rows, r[1], "semibold", 32, t.bright, 250, y, 560)
-    y = y + 84
+    y = y + 72
   end for
 
   ' Theme swatches: a ring round the one in use, a filled box round the one with the focus

@@ -14,9 +14,12 @@
   <children>
     <Label id="title" text="My list" translation="[180,70]" color="0xFFFFFFFF" />
     <Label id="live" translation="[1100,96]" width="640" horizAlign="right" color="0x8798ADFF" />
-    <MarkupList id="list" translation="[180,190]" itemComponentName="ListRowItem" itemSize="[1560,136]" itemSpacing="[0,18]" numRows="6" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <!-- Clipped to 5 rows so the next row never peeks out over the hint at the bottom -->
+    <Group id="clip" clippingRect="[-12,-12,1584,778]" translation="[180,190]">
+      <MarkupList id="list" itemComponentName="ListRowItem" itemSize="[1560,136]" itemSpacing="[0,18]" numRows="5" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    </Group>
     <Label id="empty" translation="[180,220]" width="1400" wrap="true" color="0x8798ADFF" />
-    <Label id="hint" translation="[180,1010]" width="1560" color="0x5B6B7FFF" />
-    <Timer id="refresh" duration="5" repeat="true" />
+    <Label id="hint" translation="[180,986]" width="1560" color="0xB4C2D4FF" />
+    <Timer id="refresh" duration="2" repeat="true" />
   </children>
 </component>

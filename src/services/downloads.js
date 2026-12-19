@@ -227,6 +227,21 @@ export async function postStages() {
   return parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value);
 }
 
+/** What every client is downloading right now, with its own speed, so My list can show live numbers
+ *  instead of Radarr/Sonarr's copy (they only ask the clients about once a minute).
+ *  Usenet clients only give one speed for everything, so it goes to the item that's downloading. */
+export async function liveItems() {
+  const jobs = [];
+  if (svc('sabnzbd')) jobs.push(sabQueue());
+  if (svc('qbittorrent')) jobs.push(qbQueue());
+  for (const id of MORE) if (svc(id)) jobs.push(more.QUEUES[id]());
+  const parts = await Promise.allSettled(jobs);
+  return parts.filter((p) => p.status === 'fulfilled').flatMap(({ value: c }) => {
+    const active = c.items.find((x) => /^(downloading|grabbing|fetching)/.test(String(x.state || '').toLowerCase())) || (USENET.has(c.client) ? c.items[0] : null);
+    return c.items.map((x) => ({ ...x, speedBps: x.speedBps != null ? x.speedBps : (x === active && !c.paused ? c.speedBps : 0) }));
+  });
+}
+
 export async function all() {
   const jobs = [];
   if (svc('sabnzbd')) jobs.push(sabQueue());

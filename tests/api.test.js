@@ -211,6 +211,15 @@ test('My list explains every state in plain words', async () => {
   assert.equal(st('Conclave').state, 'downloading');
   assert.equal(st('Conclave').pct, 64);
   assert.match(st('Conclave').why, /About 6 min left/);
+  // Live numbers come from SABnzbd itself, with its speed; Radarr's copy can be a minute behind
+  assert.match(st('Conclave').why, /^50\.8 MB\/s · About 6 min left$/);
+  assert.equal(st('Conclave').speedBps, 52000 * 1024);
+  const before = mocks.state.movieQueue[0];
+  mocks.state.movieQueue[0] = { ...before, sizeleft: 6e9 };
+  await new Promise((r) => setTimeout(r, 2100)); // past Radarr's queue cache
+  const stale = await mom.call('/api/list');
+  assert.equal(byTitle(stale.data.items, 'Conclave').progress.pct, 64, 'SABnzbd\'s numbers win over Radarr\'s older ones');
+  mocks.state.movieQueue[0] = before;
   assert.equal(st('Paddington in Peru').state, 'ready');
   assert.equal(st('Nosferatu').state, 'searching');
   assert.equal(st('Starfall Harbor').state, 'unreleased');
