@@ -17,6 +17,7 @@ let mocks, server, base, store, auth;
 before(async () => {
   mocks = await startMocks();
   process.env.SB_LOGO_SOURCE = mocks.urls.logos;
+  process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
   store = await import('../src/store.js');
   auth = await import('../src/auth.js');
   const { createServer } = await import('../src/server.js');

@@ -10,6 +10,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - `SB_LOCKED_USERS` is a comma-separated list of usernames whose password can't be changed from the app. It's meant for a public demo server where many people share one test account.
 - `SB_PUBLIC_URL` is the address phones should open when they scan a TV's QR code, like `https://signalbox.example.com`.
 - `SB_BIF_CACHE_MB=2048` sets how much room the TV's fast-forward previews may use in the config folder, in megabytes. The oldest are cleared past it.
+- `SB_UPDATE_URL=off` stops SignalBox checking GitHub for a newer version. Normally it looks at the list of releases every 6 hours and shows **SignalBox x.y is out** under the bell when there's one. Nothing about your server is sent.
 - `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy.
 - `SB_FFMPEG` and `SB_FFPROBE` let you use a different ffmpeg or ffprobe from the one in the image.
 - `SB_DRI_DEVICE` is the graphics device used for converting, if yours isn't `/dev/dri/renderD128`.

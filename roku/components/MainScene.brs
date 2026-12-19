@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, theme: "cyan", caps: "", deviceName: "", toast: {}, launched: false, launchToPlayer: false })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, theme: "cyan", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -133,7 +133,27 @@ sub push(name as string, args as object)
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
   m.screens.AppendChild(node)
   m.stack.Push(node)
+  fadeIn(node)
   node.takeFocus = true
+end sub
+
+' A new screen fades in quickly instead of snapping on
+sub fadeIn(node as object)
+  if m.screenFade = invalid then
+    m.screenFade = m.top.CreateChild("Animation")
+    m.screenFade.duration = 0.2
+    m.screenFade.easeFunction = "outQuad"
+    m.screenFadeIn = m.screenFade.CreateChild("FloatFieldInterpolator")
+    m.screenFadeIn.key = [0.0, 1.0]
+    m.screenFadeIn.keyValue = [0.0, 1.0]
+    m.screenCount = 0
+  end if
+  m.screenCount = m.screenCount + 1
+  node.id = "screen" + m.screenCount.ToStr()
+  m.screenFade.control = "stop"
+  node.opacity = 0
+  m.screenFadeIn.fieldToInterp = node.id + ".opacity"
+  m.screenFade.control = "start"
 end sub
 
 sub pop()
@@ -143,6 +163,7 @@ sub pop()
   m.screens.RemoveChild(node)
   top = m.stack.Peek()
   top.visible = true
+  fadeIn(top)
   top.resumed = true
   top.takeFocus = true
 end sub
@@ -218,9 +239,39 @@ sub onToast()
   if t = invalid or t.text = invalid then return
   m.top.FindNode("toastText").text = t.text
   m.top.FindNode("toastSub").text = t.sub
+  ' An alert (something needs the admin) is amber or red with a bell and stays up longer; anything else is the green tick
+  tbox = m.top.FindNode("toastBox")
+  ring = m.top.FindNode("toastRing")
+  ic = m.top.FindNode("toastIcon")
+  if t.alert = "bad" or t.alert = "warn" then
+    col = &hFFC230FF
+    if t.alert = "bad" then col = &hFF5470FF
+    ring.blendColor = col - &h55
+    ic.blendColor = col
+    ic.uri = "pkg:/images/nav_bell.png"
+    tbox.blendColor = &h1A1410FF
+    m.toastTimer.duration = 9
+    toastSize(880)
+  else
+    ring.blendColor = &h00FF9DAA
+    ic.blendColor = &h00FF9DFF
+    ic.uri = "pkg:/images/nav_check.png"
+    tbox.blendColor = &h0E1A16FF
+    m.toastTimer.duration = 5
+    toastSize(580)
+  end if
   m.toast.visible = true
   m.toastTimer.control = "stop"
   m.toastTimer.control = "start"
+end sub
+
+' Alerts get a wider toast, so a disk path or a service name fits; it stays anchored to the right edge
+sub toastSize(w as integer)
+  m.toast.translation = [1870 - w, 930]
+  m.top.FindNode("toastBox").width = w
+  m.top.FindNode("toastRing").width = w
+  m.top.FindNode("toastText").width = w - 110
+  m.top.FindNode("toastSub").width = w - 110
 end sub
 
 sub hideToast()

@@ -243,7 +243,13 @@ function arrHandler(state, kind) {
     state.calls.push(`${kind}:${req.method} ${p}`);
     if (p === '/system/status') return json(res, 200, { appName: kind === 'movie' ? 'Radarr' : 'Sonarr', version: kind === 'movie' ? '5.14.0.9383' : '4.0.11.2680' });
     if (p === '/qualityprofile') return json(res, 200, [{ id: 4, name: 'HD-1080p' }, { id: 5, name: 'Ultra-HD' }]);
-    if (p === '/rootfolder') return json(res, 200, [{ path: kind === 'movie' ? '/data/movies' : '/data/tv', freeSpace: 2.4e12 }]);
+    if (p === '/rootfolder') return json(res, 200, [{ path: kind === 'movie' ? '/data/movies' : '/data/tv', freeSpace: (state.disk && state.disk.free) ?? 2.4e12 }]);
+    // Every mount the app can see, like the real thing (Docker adds /config, /etc/hosts and so on)
+    if (p === '/diskspace') return json(res, 200, [
+      { path: '/', label: '', freeSpace: 40e9, totalSpace: 64e9 },
+      { path: '/config', label: '', freeSpace: 40e9, totalSpace: 64e9 },
+      { path: '/data', label: '', freeSpace: (state.disk && state.disk.free) ?? 2.4e12, totalSpace: (state.disk && state.disk.total) ?? 8e12 },
+    ]);
     if (p === '/config/indexer') return json(res, 200, { rssSyncInterval: 15 });
     if (p === '/calendar') return json(res, 200, []);
     // Manual search: what the indexers have for a movie, a season or an episode (after a pretend wait)
@@ -1831,6 +1837,8 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     // Stands in for the dashboard-icons site: a square PNG for every name, except "missing" and names
     // that site doesn't use (it has home-assistant.png, not homeassistant.png)
     ...handlers2(state.v2),
+    // Stands in for GitHub's list of SignalBox's tags, for "a new version is out"
+    github: (req, res, url) => (url.pathname === '/tags' ? json(res, 200, state.tags || [{ name: 'v0.1.0' }]) : json(res, 404, {})),
     logos: (req, res, url) => (/^\/(?!missing|homeassistant\.png)[a-z0-9-]+\.png$/.test(url.pathname) ? png(res, url.pathname, true) : json(res, 404, {})),
   };
   const servers = {};

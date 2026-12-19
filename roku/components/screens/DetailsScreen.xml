@@ -15,7 +15,7 @@
   <script type="text/brightscript" uri="pkg:/components/screens/DetailsScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
-    <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
+    <Backdrop id="backdrop" />
     <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
     <Group id="page">
     <Group id="info" translation="[140,96]">

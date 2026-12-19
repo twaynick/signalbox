@@ -84,14 +84,20 @@ const TYPES = {
 
 const CSP = [
   "default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "connect-src 'self'",
-  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com", "media-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
+// The LG and Samsung TV apps show the TV page (/tv/) inside their own start page, which is a local file on the TV.
+// Only those local pages may frame it; no website can.
+const CSP_TV = CSP.replace("frame-ancestors 'none'", "frame-ancestors 'self' file:");
 
+/** Security headers for every answer; pass null for a header to leave it out */
 function headers(extra = {}) {
-  return {
+  const h = {
     'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY',
     'Permissions-Policy': 'camera=(), microphone=(), geolocation=()', 'Content-Security-Policy': CSP, ...extra,
   };
+  for (const k of Object.keys(h)) if (h[k] == null) delete h[k];
+  return h;
 }
 
 const gzipOk = (req) => !!req && /\bgzip\b/.test(String(req.headers['accept-encoding'] || ''));
@@ -180,6 +186,9 @@ const routes = [
     return { at: Date.now(), downloads: dl, playing: play, pending };
   }],
   ['GET', /^\/api\/health$/, ADMIN, () => services.health()],
+  // The bell: things that need an admin (a service down, a disk almost full, a stuck download, a new version)
+  ['GET', /^\/api\/alerts$/, ADMIN, (_m, _b, _q, u) => alerts.forUser(u)],
+  ['POST', /^\/api\/alerts\/seen$/, ADMIN, (_m, b, _q, u) => alerts.markSeen(u, b.keys)],
   ['GET', /^\/api\/recent$/, ANY, async () => {
     const d = await section(media.recentlyAdded);
     if (!d.items) return d;
@@ -491,7 +500,7 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
-  ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u) => {
+  ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
     const [cont, list, movies, shows] = await Promise.all([
       section(() => progress.continueWatching(u)),
@@ -504,6 +513,8 @@ const tvRoutes = [
       myList: (list.items || []).slice(0, 20).map((r) => ({ id: String(r.id), type: r.type, title: r.title, year: r.year, poster: r.poster, state: r.progress.state, label: r.progress.label, pct: r.progress.pct, why: r.progress.why, from: tvFrom(r) })),
       movies: movies.filter((x) => x.hasFile).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'movie')),
       shows: shows.filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
+      // What needs an admin's attention, shown as a toast on their own TV (never on a shared one)
+      alerts: u.role === 'admin' && !t.shared ? await alerts.forTv() : [],
     };
   }],
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
@@ -885,6 +896,9 @@ async function staticEntry(file) {
 async function staticFile(req, res, url) {
   let rel;
   try { rel = decodeURIComponent(url.pathname); } catch { return send(res, 400, { error: 'Bad address' }); }
+  // The TV app (/tv/) is its own page; everything else without a file extension is the web app's
+  if (rel === '/tv') { res.writeHead(301, headers({ Location: '/tv/', 'Cache-Control': 'no-cache' })); return res.end(); }
+  if (rel.startsWith('/tv/') && !extname(rel)) rel = '/tv/index.html';
   if (rel === '/' || !extname(rel)) rel = '/index.html'; // the app handles its own pages
   const file = normalize(join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC) || rel.includes('\0')) return send(res, 404, { error: 'Not found' });
@@ -898,6 +912,7 @@ async function staticFile(req, res, url) {
     'Cache-Control': e.ext === '.woff2' ? 'public, max-age=31536000, immutable' : 'no-cache',
     ETag: e.etag, Vary: 'Accept-Encoding',
   };
+  if (rel.startsWith('/tv/')) Object.assign(h, { 'Content-Security-Policy': CSP_TV, 'X-Frame-Options': null });
   if (String(req.headers['if-none-match'] || '').split(/\s*,\s*/).includes(e.etag)) {
     res.writeHead(304, headers(h));
     return res.end();
@@ -918,7 +933,8 @@ export function createServer() {
       return send(res, 400, { error: 'Bad address' });
     }
     // Also how a TV finds SignalBox on the network: it asks every address nearby and looks for app: 'signalbox'
-    if (url.pathname === '/healthz') return send(res, 200, { ok: true, app: 'signalbox', version: VERSION });
+    // Any page may ask (the TV apps' setup screens look for SignalBox on the network); it only says what this is
+    if (url.pathname === '/healthz') return send(res, 200, { ok: true, app: 'signalbox', version: VERSION }, { 'Access-Control-Allow-Origin': '*' });
     try {
       if (url.pathname.startsWith('/api/')) return await api(req, res, url);
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'Method not allowed' });

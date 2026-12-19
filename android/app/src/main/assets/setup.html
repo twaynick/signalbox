@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>SignalBox</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0c10; }
+  body { color: #c8d6e5; font-family: system-ui, sans-serif; font-size: 30px; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; padding: 120px 160px; }
+  .word { font-family: monospace; font-size: 46px; letter-spacing: .18em; color: #c8d6e5; margin-bottom: 60px; }
+  .word b { color: #00e5ff; font-weight: 400; }
+  h1 { font-size: 68px; color: #fff; margin: 0 0 20px; }
+  p { margin: 0 0 16px; }
+  .muted { color: #8798ad; }
+  .msg { color: #ffc230; min-height: 40px; }
+  .found { display: flex; flex-direction: column; gap: 16px; margin: 30px 0; min-height: 90px; }
+  .f { display: inline-flex; align-items: center; height: 80px; padding: 0 36px; border-radius: 14px; border: 2px solid #1f2733; background: #161a21; color: #e6edf5; font-family: monospace; font-size: 28px; letter-spacing: .1em; text-transform: uppercase; outline: none; width: fit-content; }
+  .f.on { background: #00e5ff; border-color: #00e5ff; color: #04141a; box-shadow: 0 0 30px rgba(0,229,255,.5); }
+  input.f { width: 900px; text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; font-size: 34px; background: #161a21; color: #fff; }
+  input.f.on { background: #161a21; color: #fff; box-shadow: 0 0 0 3px #00e5ff, 0 0 26px rgba(0,229,255,.45); }
+  .row { display: flex; gap: 20px; align-items: center; margin-top: 20px; }
+  .spin { display: inline-block; width: 28px; height: 28px; border-radius: 50%; border: 4px solid rgba(0,229,255,.2); border-top-color: #00e5ff; animation: spin 1s linear infinite; vertical-align: middle; margin-right: 14px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="word">SIGNAL<b>BOX</b></div>
+  <h1>Find your SignalBox</h1>
+  <p class="msg" id="msg">__MESSAGE__</p>
+  <p class="muted" id="status"><span class="spin"></span>Looking on your network…</p>
+  <div class="found" id="found"></div>
+  <p class="muted">Not listed? Type its address, like 192.168.1.20:1111 or https://signalbox.example.com</p>
+  <div class="row">
+    <input class="f" id="addr" type="url" value="__LAST__" placeholder="192.168.1.20:1111" autocomplete="off" spellcheck="false">
+    <button class="f" id="go" type="button">Connect</button>
+  </div>
+</div>
+<script>
+(function () {
+  var app = window.SignalBoxApp || null;
+  var stage = document.getElementById('stage');
+  function fit() {
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.transform = 'translate(' + (window.innerWidth - 1920 * s) / 2 + 'px,' + (window.innerHeight - 1080 * s) / 2 + 'px) scale(' + s + ')';
+  }
+  window.addEventListener('resize', fit); fit();
+
+  var found = document.getElementById('found'), status = document.getElementById('status'), msg = document.getElementById('msg');
+  var addr = document.getElementById('addr'), go = document.getElementById('go');
+  var current = null, seen = {};
+
+  function items() { return Array.prototype.slice.call(document.querySelectorAll('.f')); }
+  function focus(el) {
+    if (!el) return;
+    if (current) current.classList.remove('on');
+    current = el; el.classList.add('on');
+    if (el.tagName === 'INPUT') el.focus(); else if (document.activeElement) document.activeElement.blur();
+  }
+  function use(url) {
+    msg.textContent = '';
+    if (app && app.useServer) { if (!app.useServer(url)) msg.textContent = 'That doesn\'t look like an address.'; }
+    else location.href = url.replace(/\/+$/, '') + '/tv/';
+  }
+
+  // The app looks on the network (a page isn't allowed to) and calls these back
+  window.sbFound = function (base, version) {
+    if (seen[base]) return;
+    seen[base] = true;
+    var b = document.createElement('button');
+    b.className = 'f';
+    b.type = 'button';
+    b.textContent = 'Use ' + base.replace(/^https?:\/\//, '') + (version ? '  ·  SignalBox ' + version : '');
+    b.addEventListener('click', function () { use(base); });
+    found.appendChild(b);
+    if (!current || (current === addr && !addr.value)) focus(b);
+  };
+  window.sbScanDone = function (subnet) {
+    var n = found.children.length;
+    if (n) status.textContent = n === 1 ? 'Found it. Press OK to connect.' : 'Pick your server.';
+    else status.textContent = subnet ? 'Nothing answered on ' + subnet + '.x port 1111. Type the address below.' : 'Couldn\'t tell which network this TV is on. Type the address below.';
+  };
+  function scan() {
+    if (app && app.scan) { app.scan(); return; }
+    window.sbScanDone('');
+  }
+
+  go.addEventListener('click', function () { if (addr.value.trim()) use(addr.value.trim()); else msg.textContent = 'Type the address first.'; });
+  document.addEventListener('keydown', function (e) {
+    var k = e.key, list = items(), i = list.indexOf(current);
+    if (current && current.tagName === 'INPUT' && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+      if (k === 'ArrowRight' && current.selectionEnd >= current.value.length) { focus(go); e.preventDefault(); }
+      return;
+    }
+    if (k === 'ArrowDown' || k === 'ArrowRight') { focus(list[Math.min(list.length - 1, i + 1)]); e.preventDefault(); }
+    else if (k === 'ArrowUp' || k === 'ArrowLeft') { focus(list[Math.max(0, i - 1)]); e.preventDefault(); }
+    else if (k === 'Enter') { if (current === addr) go.click(); else if (current) current.click(); e.preventDefault(); }
+  });
+  if (addr.value.indexOf('__') === 0) addr.value = '';
+  focus(addr.value ? go : addr);
+  scan();
+})();
+</script>
+</body>
+</html>

@@ -13,7 +13,7 @@
   <script type="text/brightscript" uri="pkg:/components/screens/SeasonScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
-    <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" opacity="0.35" />
+    <Backdrop id="backdrop" opacity="0.35" />
     <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
     <Label id="show" translation="[140,70]" width="1500" color="0x00E5FFFF" />
     <Label id="title" translation="[140,108]" width="1500" color="0xFFFFFFFF" />

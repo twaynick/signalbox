@@ -1,5 +1,54 @@
 # Changelog
 
+## 0.40.1 · 2026-12-18
+Getting ready for the app stores.
+- GitHub now also builds `signalbox-tv-v….aab` (the app bundle Google Play asks for) next to the Android `.apk` on every release.
+- LG app: Back on the first screen now goes straight to the TV's Home screen without asking "Leave SignalBox?", as LG's store rules require. Other TVs still ask.
+- Roku app version 0.40.1.
+
+## 0.40.0 · 2026-12-18
+- **Downloads on the TV page** (Android TV, Fire TV, LG, Samsung and TV browsers), like the Roku app has: an admin's own TV gets a Downloads item in the menu with the total speed, time and space left, each download's progress, then anything being unpacked or imported. It updates every few seconds. **Pause all** / **Resume all**, or the remote's Play/Pause button, pauses or resumes every download client at once. Shared TVs and members don't see it.
+- Roku app version 0.40.0.
+
+## 0.39.1 · 2026-12-18
+- The TV page (and so the LG and Samsung apps) now works on 2020 TVs, whose built-in browsers are a few years behind: spacing that relied on newer CSS falls back to margins, and a newer page call is filled in. Same look as on newer TVs.
+- Roku app version 0.39.1.
+
+## 0.39.0 · 2026-12-18
+LG and Samsung TV apps.
+
+- **LG (webOS) and Samsung (Tizen) apps.** Like the Android TV app, they find SignalBox on your network (or you type its address) and then show the TV page full screen. The remote's Back, play and pause buttons work, and **Change server** and leaving the app work too. Each release now has `signalbox-lg-v….ipk` and `signalbox-samsung-v….zip`. Installing them takes a few steps because they aren't in LG's or Samsung's stores yet: see [Android TV and other TVs](https://signalbox.site/docs/other-tvs/).
+- The TV page also works on older TV browsers that don't know the CSS `inset` shorthand.
+- Roku app version 0.39.0.
+
+## 0.38.0 · 2026-12-18
+SignalBox on more TVs.
+
+- **TV page** at `/tv` that you drive with a remote: Home, My list, Search, the Library, movie and show pages, seasons and episodes, and a player with captions, up next and resume. It links like the Roku app (setup code, QR code or Sign in on the TV), knows Shared TVs and profiles, and shows an admin's alerts. Any TV with a browser can open it at `http://<your-server>:1111/tv`.
+- **Android TV, Google TV and Fire TV app.** A small app that opens the TV page full screen, finds SignalBox on your network by itself, and makes the remote's Back button work. Each release on GitHub now has a `signalbox-tv-v….apk` next to the Roku zip. How to install it: [Android TV and other TVs](https://signalbox.site/docs/other-tvs/).
+- Roku: on Home the background picture now waits a quarter second (it was 0.2) after you stop on a poster before it loads. Holding an arrow then never loads the pictures you scroll past, on any Roku.
+- Roku app version 0.38.0.
+
+## 0.37.2 · 2026-12-18
+Smoother Roku app.
+- **Background pictures fade** from one to the next instead of popping in, on Home, movie and show pages and seasons. On Home it waits until you stop on a poster for a moment, so scrolling along a row no longer flickers through every picture (and doesn't make the TV load each one).
+- **Screens fade in** when you open them or go back, instead of snapping.
+- **The menu slides** open and shut.
+- Roku app version 0.37.2.
+
+## 0.37.1 · 2026-12-18
+- Restarting Radarr or Sonarr no longer pops up "… is ready" for everything on your list. That message now only shows for something that was actually downloading or being imported, once per title on each device, and as a single message when several finish at once (so no more doubles like Point Break twice).
+- The Plex this week (Tautulli) card no longer runs off the side on phones when a title is long.
+
+## 0.37.0 · 2026-12-18
+A bell for the things that need you.
+
+- **Alerts bell** in the top bar for admins (it's in the top corner on phones too). It lists what needs fixing, worst first: a service that's down, a library disk almost full (under 10% free, or under 3% and it turns red), SABnzbd's download folder running out of room, a download Radarr, Sonarr or Lidarr couldn't move into the library, a download that failed, and a new SignalBox version. The number counts what's new since you last opened it; each line goes away once it's fixed. Tap a line to go where you fix it.
+- **On the TV**, an admin's own TV shows the same alerts as a toast on Home (amber or red, with a bell), once for each new set. Shared TVs and members never see them.
+- If you've set up ntfy or Gotify alerts, a disk almost full and a new version now go there too, once each.
+- SignalBox checks GitHub for a new version every 6 hours. `SB_UPDATE_URL=off` turns that off.
+- Roku app version 0.37.0.
+
 ## 0.36.0 · 2026-12-18
 Getting the Roku app through Roku's certification tests, plus a public demo server for their reviewers.
 

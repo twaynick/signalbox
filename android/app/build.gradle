@@ -1,0 +1,47 @@
+plugins {
+    id 'com.android.application'
+}
+
+// The version comes from the release tag (v0.38.0 → 0.38.0, version code 3800), so it always matches SignalBox's
+def tag = (System.getenv('SB_VERSION') ?: '0.0.1').replaceFirst('^v', '')
+def parts = (tag.tokenize('.') + ['0', '0', '0']).take(3).collect { it.isInteger() ? it.toInteger() : 0 }
+def code = Math.max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
+def keystore = System.getenv('SB_KEYSTORE')
+
+android {
+    namespace 'site.signalbox.tv'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'site.signalbox.tv'
+        minSdk 22
+        targetSdk 35
+        versionCode code
+        versionName tag
+    }
+
+    signingConfigs {
+        release {
+            if (keystore) {
+                storeFile file(keystore)
+                storePassword System.getenv('SB_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('SB_KEY_ALIAS') ?: 'signalbox'
+                keyPassword System.getenv('SB_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            // Without the signing key (a GitHub secret) the build still works, signed with a throwaway key:
+            // fine for trying it, but updates then need the old app removed first.
+            signingConfig keystore ? signingConfigs.release : signingConfigs.debug
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

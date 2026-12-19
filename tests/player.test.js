@@ -40,6 +40,7 @@ before(async () => {
   if (skip) return;
   media = makeMediaRoot();
   mocks = await startMocks({ media, hostile: true });
+  process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
   const store = await import('../src/store.js');
   const auth = await import('../src/auth.js');
   const { createServer } = await import('../src/server.js');

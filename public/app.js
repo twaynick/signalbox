@@ -281,7 +281,8 @@ function shell(active, ...content) {
     h('span', { class: 'me' }, avatar(S.me.displayName, S.me.color),
       h('button', { class: 'btn small ghost', type: 'button', text: 'Sign out', onclick: signOut })));
   const tabCount = h('span', { class: 'count', hidden: true });
-  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), nav),
+  const bell = admin ? alertBell() : null;
+  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), bell ? bell.el : null, nav),
     h('main', { class: 'page', id: 'main' }, content),
     tabBar(links, active, tabCount));
   if (admin) {
@@ -301,8 +302,68 @@ function shell(active, ...content) {
         clear(healthPill, h('span', { class: `dot${down ? ' down' : ''}` }), `${hlt.up} / ${hlt.total} up`);
       } catch { /* ignore */ }
     });
+    every(30000, bell.refresh);
   }
   return document.getElementById('main');
+}
+
+/* The bell: what needs an admin's attention (a service down, a disk almost full, a stuck download, a new version).
+   The number counts what's new since the bell was last opened; opening it marks those as seen. */
+function alertBell() {
+  const count = h('span', { class: 'count', hidden: true });
+  const btn = h('button', { type: 'button', class: 'bell', 'aria-label': 'Alerts', 'aria-expanded': 'false', 'aria-controls': 'alert-panel', title: 'Alerts' }, icon('bell'), count);
+  const panel = h('div', { class: 'alert-panel', id: 'alert-panel', role: 'region', 'aria-label': 'Alerts', hidden: true });
+  const el = h('div', { class: 'bell-wrap' }, btn, panel);
+  let last = { alerts: [], unseen: 0 };
+  const paint = () => {
+    const d = last;
+    count.hidden = !d.unseen;
+    count.textContent = d.unseen > 9 ? '9+' : String(d.unseen);
+    btn.classList.toggle('bad', d.alerts.some((a) => a.level === 'bad'));
+    btn.setAttribute('aria-label', d.alerts.length ? `Alerts: ${d.alerts.length}${d.unseen ? `, ${d.unseen} new` : ''}` : 'Alerts: nothing needs you');
+    const row = (a) => {
+      const outside = /^https:/.test(a.href);
+      return h(a.href ? 'a' : 'div', { class: `alert-row ${a.level}${a.new ? ' new' : ''}`, href: a.href || null, target: outside ? '_blank' : null, rel: outside ? 'noopener' : null },
+        a.svc ? svcLogo(a.svc, a.svcName || a.svc, 22) : h('span', { class: `adot ${a.level}`, 'aria-hidden': 'true' }),
+        h('span', { class: 'at' }, h('b', { text: a.title }), a.detail ? h('span', { text: a.detail }) : null));
+    };
+    clear(panel, h('div', { class: 'alert-head' }, h('span', { class: 'lbl', text: 'Needs attention' }), h('span', { class: 'muted', text: d.alerts.length ? String(d.alerts.length) : '' })),
+      d.alerts.length ? h('div', { class: 'alert-list' }, d.alerts.map(row)) : h('p', { class: 'alert-none', text: 'All good. Nothing needs you right now.' }));
+  };
+  // What was new when the panel opened keeps its NEW tag until the panel closes
+  const fresh = new Set();
+  const refresh = async () => {
+    try { last = await api('/alerts'); } catch { return; }
+    if (!panel.hidden) {
+      markSeen();
+      last = { ...last, alerts: last.alerts.map((a) => ({ ...a, new: a.new || fresh.has(a.key) })) };
+    }
+    paint();
+  };
+  const markSeen = () => {
+    for (const a of last.alerts) if (a.new) fresh.add(a.key);
+    if (!last.unseen) return;
+    api('/alerts/seen', { method: 'POST', body: { keys: last.alerts.map((a) => a.key) } }).catch(() => {});
+    last = { ...last, unseen: 0 };
+  };
+  const close = () => { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); fresh.clear(); last = { ...last, alerts: last.alerts.map((a) => ({ ...a, new: false })) }; paint(); };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!panel.hidden) { close(); return; }
+    panel.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    markSeen();
+    paint();
+    refresh();
+  });
+  panel.addEventListener('click', (e) => { if (e.target.closest('a')) close(); e.stopPropagation(); });
+  const away = () => { if (!panel.hidden) close(); };
+  const esc = (e) => { if (e.key === 'Escape' && !panel.hidden) { close(); btn.focus(); } };
+  document.addEventListener('click', away);
+  document.addEventListener('keydown', esc);
+  onLeave(() => { document.removeEventListener('click', away); document.removeEventListener('keydown', esc); });
+  paint();
+  return { el, refresh };
 }
 
 /* On phones the menu moves to a bar along the bottom; anything past four goes under More. */
@@ -2315,14 +2376,24 @@ function libraryCard() {
 const maybeLink = (href, attrs, ...kids) => (href ? h('a', { ...attrs, class: `${attrs.class || ''} linky`.trim(), href }, ...kids) : h('div', attrs, ...kids));
 const listHref = (it) => (it.libraryId ? `#/${it.type === 'movie' ? 'movie' : 'show'}/${it.libraryId}` : '#/list');
 
-/* Tell people when something on their list becomes ready */
+/* Tell people when something on their list becomes ready: only after it was actually on its way (not when Radarr or
+   Sonarr were just restarting and came back), once per title on this device, and as one toast when several land at once */
+const ON_THE_WAY = new Set(['downloading', 'partial', 'unpacking', 'importing', 'queued', 'searching', 'stuck', 'paused']);
 function watchReady(items) {
   const first = S.lastStates.size === 0;
+  let told = [];
+  try { told = JSON.parse(localStorage.getItem('sb.readyTold') || '[]'); } catch { /* start fresh */ }
+  const fresh = [];
   for (const it of items) {
     const prev = S.lastStates.get(it.id);
-    if (!first && prev && prev !== 'ready' && it.progress.state === 'ready') toast(`${it.title} is ready`, 'Enjoy the show.');
+    const key = `${it.type}:${String(it.title).toLowerCase()}:${it.year || ''}`;
+    if (!first && ON_THE_WAY.has(prev) && it.progress.state === 'ready' && !told.includes(key) && !fresh.some((x) => x.key === key)) fresh.push({ key, title: it.title });
     S.lastStates.set(it.id, it.progress.state);
   }
+  if (!fresh.length) return;
+  localStorage.setItem('sb.readyTold', JSON.stringify([...fresh.map((x) => x.key), ...told].slice(0, 200)));
+  if (fresh.length === 1) toast(`${fresh[0].title} is ready`, 'Enjoy the show.');
+  else toast(`${fresh.length} things on your list are ready`, fresh.slice(0, 3).map((x) => x.title).join(', ') + (fresh.length > 3 ? '…' : ''));
 }
 
 /* ================= My list ================= */
@@ -2974,6 +3045,7 @@ function themeCard() {
 
 const SVG = 'http://www.w3.org/2000/svg';
 const ICON = {
+  bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z',
   play: 'M8 5.5v13l11-6.5z', pause: 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z',
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   vol: 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z',

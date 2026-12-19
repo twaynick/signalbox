@@ -98,5 +98,85 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "SignalBox $GITHUB_REF_NAME" --generate-notes
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "SignalBox $GITHUB_REF_NAME" --generate-notes || sleep 5  # another job may have just made it
           gh release upload "$GITHUB_REF_NAME" "dist/signalbox-roku-${GITHUB_REF_NAME}.zip" --clobber
+
+  # The Android TV / Google TV / Fire TV app, as an .apk attached to the GitHub release.
+  # Optional secrets ANDROID_KEYSTORE_B64 (the signing key, base64) and ANDROID_KEYSTORE_PASSWORD keep the
+  # app signed with the same key every release, so TVs can update it in place. Without them it still builds,
+  # signed with a throwaway key.
+  android:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: 8.14.3
+      - name: Build the APK
+        env:
+          KEY_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          SB_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export SB_VERSION="$(node -p "require('./package.json').version")"
+          if [ -n "$KEY_B64" ]; then
+            echo "$KEY_B64" | base64 -d > "$RUNNER_TEMP/signalbox.jks"
+            export SB_KEYSTORE="$RUNNER_TEMP/signalbox.jks"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_B64 secret, so this APK is signed with a throwaway key. TVs will need the old app removed before installing it."
+          fi
+          cd android
+          gradle --no-daemon assembleRelease bundleRelease
+          mkdir -p ../dist
+          cp app/build/outputs/apk/release/app-release.apk "../dist/signalbox-tv-v${SB_VERSION}.apk"
+          # Google Play takes the app bundle (.aab), Amazon and sideloading take the .apk
+          cp app/build/outputs/bundle/release/app-release.aab "../dist/signalbox-tv-v${SB_VERSION}.aab"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signalbox-tv-apk
+          path: |
+            dist/*.apk
+            dist/*.aab
+      - name: Attach it to the release (making the release if there isn't one yet)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "SignalBox $GITHUB_REF_NAME" --generate-notes || sleep 5  # another job may have just made it
+          gh release upload "$GITHUB_REF_NAME" "dist/signalbox-tv-${GITHUB_REF_NAME}.apk" "dist/signalbox-tv-${GITHUB_REF_NAME}.aab" --clobber
+
+  # The LG (webOS) app as an .ipk, and the Samsung (Tizen) app's files as a zip for Tizen Studio to sign
+  tvapps:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Build them
+        run: |
+          bash tvapps/build.sh
+          ver="v$(node -p "require('./package.json').version")"
+          (cd dist && zip -qr "signalbox-samsung-$ver.zip" "signalbox-samsung-$ver")
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signalbox-lg-samsung
+          path: |
+            dist/*.ipk
+            dist/signalbox-samsung-*.zip
+      - name: Attach them to the release (making the release if there isn't one yet)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "SignalBox $GITHUB_REF_NAME" --generate-notes || sleep 5  # another job may have just made it
+          gh release upload "$GITHUB_REF_NAME" "dist/signalbox-lg-${GITHUB_REF_NAME}.ipk" "dist/signalbox-samsung-${GITHUB_REF_NAME}.zip" --clobber

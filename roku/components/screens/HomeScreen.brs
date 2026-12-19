@@ -114,6 +114,7 @@ sub handleApi(id as string, r as object)
     return
   end if
   d = r.data
+  showAlerts(d.alerts)
   ' Nothing changed since the last look: leave the rows (and the focus) exactly as they are
   sig = FormatJson(d)
   if sig = m.lastSig then return
@@ -161,6 +162,24 @@ sub handleApi(id as string, r as object)
       end if
     end if
   end if
+end sub
+
+'  Things that need an admin (only sent to an admin's own TV): a toast, once for each new set of alerts
+sub showAlerts(list as dynamic)
+  if list = invalid or Type(list) <> "roArray" then return
+  k = ""
+  for each a in list
+    k = k + orEmpty(a.key) + "|"
+  end for
+  if k = m.global.alertsSeen then return
+  m.global.alertsSeen = k
+  if list.Count() = 0 then return
+  first = list[0]
+  text = orEmpty(first.title)
+  if list.Count() > 1 then text = text + " (+" + (list.Count() - 1).ToStr() + " more)"
+  level = "warn"
+  if Left(orEmpty(first.key), 5) = "down:" then level = "bad"
+  showToast(text, orEmpty(first.detail), level)
 end sub
 
 sub addRow(root as object, title as string, list as object, kind as string)
@@ -214,12 +233,15 @@ end sub
 sub paintRail()
   t = theme()
   open = inRail()
-  if open then
-    m.top.FindNode("railBg").width = 420
-    m.top.FindNode("railEdge").translation = [420, 0]
-  else
-    m.top.FindNode("railBg").width = 128
-    m.top.FindNode("railEdge").translation = [128, 0]
+  w = 128.0
+  if open then w = 420.0
+  bg = m.top.FindNode("railBg")
+  if bg.width <> w then
+    anim = m.top.FindNode("railAnim")
+    anim.control = "stop"
+    m.top.FindNode("railBgW").keyValue = [bg.width, w]
+    m.top.FindNode("railEdgeX").keyValue = [m.top.FindNode("railEdge").translation, [w, 0.0]]
+    anim.control = "start"
   end if
   for i = 0 to m.railNodes.Count() - 1
     n = m.railNodes[i]

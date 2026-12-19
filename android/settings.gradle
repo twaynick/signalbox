@@ -1,0 +1,10 @@
+// SignalBox for Android TV, Google TV and Fire TV: a small app that opens SignalBox's TV page (/tv/) full screen.
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = 'SignalBoxTV'
+include ':app'

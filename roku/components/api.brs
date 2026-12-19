@@ -17,8 +17,8 @@ sub onApiResponse(event as object)
   handleApi(r.id, r)
 end sub
 
-sub showToast(text as string, sub_ = "" as string)
-  m.global.toast = { text: text, sub: sub_, at: CreateObject("roDateTime").AsSeconds() }
+sub showToast(text as string, sub_ = "" as string, alert = "" as string)
+  m.global.toast = { text: text, sub: sub_, alert: alert, at: CreateObject("roDateTime").AsSeconds() }
 end sub
 
 sub go(dest as string, args = {} as object, replace = false as boolean)

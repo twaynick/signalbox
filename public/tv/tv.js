@@ -1,0 +1,1184 @@
+// SignalBox on a TV (Android TV / Google TV, Fire TV, and any TV with a modern browser).
+// The same server API as the Roku app (/api/tv/…, a TV token instead of a sign-in cookie), drawn as a
+// 1920 × 1080 page and driven entirely by the remote's arrows, OK and Back. Served by SignalBox at /tv/.
+
+const SVG = 'http://www.w3.org/2000/svg';
+
+/* ---------- Older TVs ----------
+ * LG and Samsung TVs from 2019–2020 run Chromium 68–79. That's fine for this page except for a few newer things,
+ * filled in here: replaceChildren() (Chromium 86) and gap in flex rows (84; tv.css spaces them with margins instead
+ * under .nofgap). ?oldtv=1 forces the fallbacks, to check how they look. */
+if (!Element.prototype.replaceChildren) {
+  Element.prototype.replaceChildren = function replaceChildren(...nodes) { this.textContent = ''; this.append(...nodes); };
+}
+function flatten(list) { return list.reduce((all, k) => all.concat(Array.isArray(k) ? flatten(k) : [k]), []); }
+const NOFGAP = (function flexGap() {
+  const forced = /[?&]oldtv=1\b/.test(location.search);
+  const t = document.createElement('div');
+  t.style.cssText = 'display:flex;flex-direction:column;row-gap:1px;position:absolute;visibility:hidden';
+  t.append(document.createElement('div'), document.createElement('div'));
+  document.documentElement.append(t);
+  const ok = t.scrollHeight === 1;
+  t.remove();
+  if (forced || !ok) document.documentElement.classList.add('nofgap');
+  return forced || !ok;
+})();
+const ICON = {
+  home: 'M12 3 2 11.5h3V20h5.5v-5.5h3V20H19v-8.5h3z',
+  search: 'M10 3a7 7 0 0 1 5.6 11.2l5 5-1.4 1.4-5-5A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+  list: 'M4 5h2.5v2.5H4zM9 5h11v2.5H9zM4 10.75h2.5v2.5H4zM9 10.75h11v2.5H9zM4 16.5h2.5V19H4zM9 16.5h11V19H9z',
+  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
+  gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
+  play: 'M8 5.5v13l11-6.5z',
+  download: 'M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4 3.3 3.3zM4 18h16v2.5H4z',
+  pause: 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z',
+  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z',
+  plus: 'M10.75 4h2.5v6.75H20v2.5h-6.75V20h-2.5v-6.75H4v-2.5h6.75z',
+  check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
+  bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z',
+  cc: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z',
+};
+const VERSION_KEY = 'sbtv';
+
+/* ---------- Little helpers ---------- */
+
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'style') el.style.cssText = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  // On older TVs a button's icon is spaced from its words by a margin, which needs the words in an element
+  const wrap = NOFGAP && / ?btn\b/.test(el.className);
+  for (const k of flatten(kids)) if (k != null && k !== false) el.append(k instanceof Node ? k : wrap ? h('span', { text: String(k) }) : document.createTextNode(String(k)));
+  return el;
+}
+function icon(name) {
+  const s = document.createElementNS(SVG, 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS(SVG, 'path');
+  p.setAttribute('d', ICON[name]);
+  s.append(p);
+  return s;
+}
+const clock = (sec) => {
+  sec = Math.max(0, Math.floor(sec || 0));
+  const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+};
+const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/* ---------- This TV: its token, the server, the person watching ---------- */
+
+const saved = () => { try { return JSON.parse(localStorage.getItem(VERSION_KEY) || '{}'); } catch { return {}; } };
+const S = { ...saved(), me: null, profile: sessionStorage.getItem('sbtv.profile') || '' };
+function keep(patch) {
+  Object.assign(S, patch);
+  const { token, mediaKey, shared, name } = S;
+  localStorage.setItem(VERSION_KEY, JSON.stringify({ token, mediaKey, shared, name }));
+}
+function forget() {
+  localStorage.removeItem(VERSION_KEY);
+  sessionStorage.removeItem('sbtv.profile');
+  Object.assign(S, { token: '', mediaKey: '', shared: false, name: '', me: null, profile: '' });
+}
+
+/**
+ * The app this page runs in, when it's one of the SignalBox TV apps rather than a plain browser.
+ * Android TV / Fire TV hand us window.SignalBoxApp. The LG and Samsung apps show this page in a frame of their own
+ * start page (with ?app=lg|samsung) and do what we ask through postMessage.
+ */
+const shell = window.SignalBoxApp || framedShell();
+function framedShell() {
+  const q = new URLSearchParams(location.search);
+  const app = q.get('app');
+  if (window.parent === window || !/^(lg|samsung)$/.test(app || '')) return null;
+  const tell = (what) => window.parent.postMessage({ sb: what }, '*');
+  return {
+    platform: app,
+    deviceName: () => q.get('name') || (app === 'lg' ? 'LG TV' : 'Samsung TV'),
+    model: () => q.get('model') || (app === 'lg' ? 'LG webOS TV' : 'Samsung Tizen TV'),
+    changeServer: () => tell('changeServer'),
+    exit: () => tell('exit'),
+  };
+}
+function deviceName() {
+  try { if (shell && shell.deviceName) return String(shell.deviceName()).slice(0, 40); } catch { /* ignore */ }
+  const ua = navigator.userAgent;
+  if (/AFT\w+|Fire TV/i.test(ua)) return 'Fire TV';
+  if (/Web0S|webOS/i.test(ua)) return 'LG TV';
+  if (/Tizen/i.test(ua)) return 'Samsung TV';
+  if (/Android/i.test(ua)) return 'Android TV';
+  return 'TV browser';
+}
+function modelName() {
+  try { if (shell && shell.model) return String(shell.model()).slice(0, 60); } catch { /* ignore */ }
+  const ua = navigator.userAgent;
+  const m = /Android [\d.]+; ([^;)]+)/.exec(ua);
+  return m ? m[1].trim() : deviceName();
+}
+
+class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+
+async function api(path, { method = 'GET', body } = {}) {
+  const headers = {};
+  if (S.token) headers.Authorization = `Bearer ${S.token}`;
+  if (S.profile) headers['X-SignalBox-Profile'] = S.profile;
+  if (method !== 'GET') { headers['Content-Type'] = 'application/json'; headers['X-SignalBox'] = '1'; }
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+  } catch {
+    throw new ApiError('Can\'t reach SignalBox. Check that the server is on and this TV is on the same network.', 0);
+  }
+  let data = {};
+  try { data = await res.json(); } catch { /* empty */ }
+  if (res.status === 401 && S.token && path.startsWith('/api/tv/') && !path.startsWith('/api/tv/pair/')) {
+    // Unlinked on the server (Settings → TVs): back to the link screen
+    forget();
+    boot();
+    throw new ApiError(data.error || 'This TV isn\'t linked anymore', 401);
+  }
+  if (!res.ok) throw new ApiError(data.error || `Something went wrong (${res.status})`, res.status);
+  return data;
+}
+
+/** Pictures and video from SignalBox itself carry this TV's media key; TMDB pictures are used as they are */
+function media(url) {
+  if (!url) return '';
+  if (/^https?:/.test(url)) return url;
+  const q = new URLSearchParams({ k: S.mediaKey || '' });
+  if (S.profile) q.set('p', S.profile);
+  return `${url}${url.includes('?') ? '&' : '?'}${q}`;
+}
+
+/* ---------- Fitting the 1920 × 1080 stage on the screen ---------- */
+
+const stage = document.getElementById('stage');
+function fit() {
+  const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+  const x = (window.innerWidth - 1920 * s) / 2, y = (window.innerHeight - 1080 * s) / 2;
+  stage.style.transform = `translate(${x}px, ${y}px) scale(${s})`;
+}
+window.addEventListener('resize', fit);
+fit();
+
+/* ---------- Focus: the remote moves a single highlight between .f elements ---------- */
+
+let current = null;
+const layers = []; // dialogs on top of the screen: focus stays inside the top one
+
+function scope() { return layers.length ? layers[layers.length - 1] : screens.length ? screens[screens.length - 1].el : stage; }
+function focusables(root = scope()) {
+  return [...root.querySelectorAll('.f')].filter((el) => !el.closest('[hidden]') && !el.disabled && el.offsetParent !== null);
+}
+function focus(el, { scroll = true } = {}) {
+  if (!el) return;
+  if (current && current !== el) {
+    current.classList.remove('on');
+    const g = current.closest('[data-group]');
+    if (g) g._last = current;
+  }
+  current = el;
+  el.classList.add('on');
+  if (el.tagName === 'INPUT') el.focus(); else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
+  if (scroll) reveal(el);
+  el.dispatchEvent(new CustomEvent('focused'));
+}
+/** Scrolls the rows and the page so the highlighted thing is on screen, with some room around it */
+function reveal(el) {
+  const hs = el.closest('.hs, .seasons');
+  if (hs) {
+    const r = el.getBoundingClientRect(), c = hs.getBoundingClientRect(), s = scale();
+    const pad = 64 * s;
+    if (r.right > c.right - pad) hs.scrollLeft += (r.right - c.right + pad) / s;
+    else if (r.left < c.left + pad) hs.scrollLeft -= (c.left + pad - r.left) / s;
+  }
+  const vs = el.closest('.vs');
+  if (vs) {
+    const r = el.getBoundingClientRect(), c = vs.getBoundingClientRect(), s = scale();
+    const row = el.closest('.row, .ep, .section, .panel, .grid-cell') || el;
+    const rr = row.getBoundingClientRect();
+    const top = el.closest('[data-top]');
+    if (top) vs.scrollTop = 0;
+    else if (rr.bottom > c.bottom - 40 * s) vs.scrollTop += (rr.bottom - c.bottom + 60 * s) / s;
+    else if (rr.top < c.top + 40 * s) vs.scrollTop -= (c.top + 60 * s - rr.top) / s;
+    void r;
+  }
+}
+const scale = () => stage.getBoundingClientRect().width / 1920;
+
+function move(dir) {
+  const list = focusables();
+  if (!current || !list.includes(current)) { focus(list[0]); return true; }
+  const a = current.getBoundingClientRect();
+  const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
+  let best = null, bestScore = Infinity;
+  for (const el of list) {
+    if (el === current) continue;
+    const b = el.getBoundingClientRect();
+    const bx = b.left + b.width / 2, by = b.top + b.height / 2;
+    let main, side;
+    if (dir === 'right') { if (b.left < a.right - 6 && bx <= ax + 2) continue; main = b.left - a.right; side = Math.abs(by - ay); if (bx <= ax) continue; }
+    else if (dir === 'left') { if (b.right > a.left + 6 && bx >= ax - 2) continue; main = a.left - b.right; side = Math.abs(by - ay); if (bx >= ax) continue; }
+    else if (dir === 'down') { if (by <= ay + 2) continue; main = b.top - a.bottom; side = Math.abs(bx - ax); }
+    else { if (by >= ay - 2) continue; main = a.top - b.bottom; side = Math.abs(bx - ax); }
+    // Things in the same row or column win over nearer things that are off to the side
+    const score = Math.max(0, main) + side * (dir === 'up' || dir === 'down' ? 0.6 : 3);
+    if (score < bestScore) { bestScore = score; best = el; }
+  }
+  if (!best) return false;
+  // Coming back into a row: the item that had the focus last time
+  const g = best.closest('[data-group]');
+  if (g && g !== current.closest('[data-group]')) {
+    const here = g.querySelector('.here.f'); // the menu opens on the section you're in
+    if (here && list.includes(here)) best = here;
+    else if (g._last && g._last.isConnected && list.includes(g._last)) best = g._last;
+  }
+  focus(best);
+  return true;
+}
+
+/* ---------- Screens ---------- */
+
+const screens = []; // { el, back, key, resume }
+
+function show(make, ...args) {
+  const prev = screens[screens.length - 1];
+  if (prev) { prev.focusWas = current; prev.el.hidden = true; if (prev.pause) prev.pause(); }
+  const sc = { el: h('div', { class: 'screen' }) };
+  screens.push(sc);
+  stage.append(sc.el);
+  current = null;
+  make(sc, ...args);
+  return sc;
+}
+function replace(make, ...args) {
+  const top = screens.pop();
+  if (top) { if (top.close) top.close(); top.el.remove(); }
+  return show(make, ...args);
+}
+function back() {
+  if (layers.length) { closeLayer(); return; }
+  const top = screens[screens.length - 1];
+  if (top && top.back && top.back() === true) return;
+  if (screens.length <= 1) { exitApp(); return; }
+  screens.pop();
+  if (top.close) top.close();
+  top.el.remove();
+  const prev = screens[screens.length - 1];
+  prev.el.hidden = false;
+  current = null;
+  if (prev.focusWas && prev.focusWas.isConnected) focus(prev.focusWas); else focus(focusables()[0]);
+  if (prev.resume) prev.resume();
+}
+function clearScreens() {
+  stage.querySelectorAll(':scope > .boot').forEach((b) => b.remove());
+  while (layers.length) closeLayer();
+  for (const s of screens) { if (s.close) s.close(); s.el.remove(); }
+  screens.length = 0;
+  current = null;
+}
+
+/** A pop-up with a title, a message and buttons; resolves with the index picked, or -1 for Back */
+function ask({ kicker = '', title, text = '', buttons, danger = -1 }) {
+  return new Promise((resolve) => {
+    const was = current;
+    const done = (i) => { closeLayer(); resolve(i); };
+    const box = h('div', { class: 'box' },
+      kicker ? h('div', { class: 'kicker', text: kicker }) : null,
+      h('h2', { text: title }), text ? h('p', { text }) : null,
+      h('div', { class: 'list' }, buttons.map((b, i) => h('button', { class: `btn f${i === danger ? ' danger' : ''}`, type: 'button', text: b, onclick: () => done(i) }))));
+    const el = h('div', { class: 'dialog', role: 'dialog' }, box);
+    el._resolve = () => resolve(-1);
+    el._was = was;
+    stage.append(el);
+    layers.push(el);
+    current = null;
+    focus(focusables(el)[0]);
+  });
+}
+function closeLayer() {
+  const el = layers.pop();
+  if (!el) return;
+  el.remove();
+  if (el._resolve) { const r = el._resolve; el._resolve = null; setTimeout(() => r(), 0); }
+  current = null;
+  if (el._was && el._was.isConnected) focus(el._was, { scroll: false });
+}
+
+let toastTimer = 0;
+function toast(title, sub = '', level = 'ok') {
+  stage.querySelectorAll('.toast').forEach((t) => t.remove());
+  const t = h('div', { class: `toast ${level === 'ok' ? '' : level}`, role: 'status' }, icon(level === 'ok' ? 'check' : 'bell'), h('div', {}, h('b', { text: title }), sub ? h('span', { text: sub }) : null));
+  stage.append(t);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.remove(), level === 'ok' ? 4000 : 9000);
+}
+
+async function exitApp() {
+  // LG's rules: Back on the first page goes straight to the TV's Home screen, no "are you sure?"
+  if (!(shell && shell.platform === 'lg')) {
+    const i = await ask({ title: 'Leave SignalBox?', buttons: ['Stay', 'Leave'] });
+    if (i !== 1) return;
+  }
+  try { if (shell && shell.exit) { shell.exit(); return; } } catch { /* ignore */ }
+  window.close();
+}
+
+/* ---------- The remote ---------- */
+
+const KEYS = {
+  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', Up: 'up', Down: 'down', Left: 'left', Right: 'right',
+  Enter: 'ok', ' ': 'ok', Escape: 'back', Backspace: 'back', GoBack: 'back', BrowserBack: 'back', XF86Back: 'back',
+  MediaPlayPause: 'play', MediaPlay: 'play', MediaPause: 'play', MediaFastForward: 'ff', MediaRewind: 'rew', MediaTrackNext: 'ff', MediaTrackPrevious: 'rew',
+};
+const CODES = { 461: 'back', 10009: 'back', 4: 'back', 415: 'play', 19: 'play', 179: 'play', 10252: 'play', 417: 'ff', 412: 'rew', 228: 'ff', 227: 'rew' };
+
+document.addEventListener('keydown', (e) => {
+  let k = KEYS[e.key] || CODES[e.keyCode];
+  if (!k) return;
+  const inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
+  if (inInput) {
+    const inp = document.activeElement;
+    // Typing: Backspace deletes, and the caret moves until it reaches either end
+    if (k === 'back' && e.key === 'Backspace') return;
+    if (k === 'ok' && e.key === ' ') return;
+    if (k === 'left' && inp.selectionStart > 0) return;
+    if (k === 'right' && inp.selectionEnd < inp.value.length) return;
+    if (k === 'ok') { inp.dispatchEvent(new CustomEvent('done')); e.preventDefault(); return; }
+  }
+  e.preventDefault();
+  document.body.classList.remove('mouse');
+  const top = layers.length ? null : screens[screens.length - 1];
+  if (top && top.key && top.key(k, e) === true) return;
+  if (k === 'back') { back(); return; }
+  if (k === 'ok') { if (current) current.click(); return; }
+  if (['up', 'down', 'left', 'right'].includes(k)) {
+    if (!move(k) && top && top.edge) top.edge(k);
+  }
+});
+// A mouse (or the Fire TV's pointer mode) works too
+document.addEventListener('mousemove', () => document.body.classList.add('mouse'));
+document.addEventListener('mouseover', (e) => { const f = e.target.closest && e.target.closest('.f'); if (f && document.body.classList.contains('mouse')) focus(f, { scroll: false }); });
+// The Android app passes the remote's Back button in here
+window.sbBack = () => back();
+
+/* ---------- Starting up ---------- */
+
+async function boot() {
+  clearScreens();
+  if (!S.token) { show(pairScreen); return; }
+  let me;
+  try {
+    me = await api('/api/tv/me');
+  } catch (err) {
+    if (err.status === 401) return;
+    show(errorScreen, err.message, boot);
+    return;
+  }
+  S.me = me;
+  keep({ shared: me.tv.shared, name: me.tv.name });
+  if (me.theme) document.documentElement.dataset.theme = me.theme;
+  if (me.tv.shared && !me.user) { show(profileScreen); return; }
+  show(mainScreen, 'home');
+}
+
+function errorScreen(sc, message, retry) {
+  sc.el.append(h('div', { class: 'signin' },
+    h('h1', { text: 'Something\'s not right' }), h('p', { class: 'note', text: message }),
+    h('button', { class: 'btn primary f', type: 'button', text: 'Try again', onclick: retry })));
+  focus(focusables()[0]);
+}
+
+/* ---------- Linking this TV ---------- */
+
+function pairScreen(sc) {
+  let pair = null, timer = 0, stopped = false;
+  const codeEl = h('div', { class: 'code', text: '···-···' });
+  const qr = h('img', { alt: 'QR code to link this TV', width: 376, height: 376 });
+  const err = h('div', { class: 'err' });
+  const signIn = h('button', { class: 'btn f', type: 'button', text: 'Sign in on the TV', onclick: () => show(signInScreen, pair, () => { stopped = true; }) });
+  const other = shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null;
+  sc.el.append(h('div', { class: 'pair' },
+    h('div', {},
+      h('div', { class: 'logo' }, h('img', { src: '../logo.svg', alt: '' }), h('span', { class: 'word' }, 'SIGNAL', h('span', { class: 'b', text: 'BOX' }))),
+      h('h1', { text: 'Link this TV' }),
+      h('ol', {},
+        h('li', {}, 'Scan the code with your phone, ', h('b', { text: 'or' })),
+        h('li', {}, 'open SignalBox, go to ', h('b', { text: 'Settings → TVs' }), ' and type the code below.')),
+      codeEl, err,
+      h('div', { class: 'actions' }, signIn, other)),
+    h('div', { class: 'side' }, h('div', { class: 'qr' }, qr), h('div', { class: 'note', text: `This TV: ${deviceName()} · ${location.host}` }))));
+  focus(signIn);
+  const start = async () => {
+    try {
+      pair = await api('/api/tv/pair/start', { method: 'POST', body: { deviceName: deviceName(), model: modelName() } });
+      codeEl.textContent = pair.code;
+      qr.src = `/api/tv/pair/qr.png?${new URLSearchParams({ pairId: pair.pairId, poll: pair.poll, scale: '8' })}`;
+      err.textContent = '';
+      poll();
+    } catch (e) {
+      err.textContent = e.message;
+      timer = setTimeout(start, 5000);
+    }
+  };
+  const poll = async () => {
+    if (stopped) return;
+    try {
+      const r = await api('/api/tv/pair/poll', { method: 'POST', body: { pairId: pair.pairId, poll: pair.poll } });
+      if (r.status === 'linked') { linked(r); return; }
+      if (r.status === 'expired') { start(); return; }
+    } catch (e) { err.textContent = e.message; }
+    timer = setTimeout(poll, 3000);
+  };
+  sc.close = () => { stopped = true; clearTimeout(timer); };
+  sc.resume = () => { if (stopped) { stopped = false; start(); } };
+  start();
+}
+
+function linked(r) {
+  keep({ token: r.token, mediaKey: r.mediaKey, shared: !!r.shared, name: r.name || '' });
+  toast('This TV is linked', r.name || '');
+  boot();
+}
+
+function signInScreen(sc, pair, pausePairing) {
+  if (pausePairing) pausePairing();
+  const user = h('input', { class: 'f', id: 'tv-user', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' });
+  const pw = h('input', { class: 'f', id: 'tv-pw', type: 'password', autocomplete: 'current-password' });
+  const err = h('div', { class: 'err' });
+  const go = h('button', { class: 'btn primary f', type: 'button', text: 'Sign in', onclick: () => submit() });
+  user.addEventListener('done', () => focus(pw));
+  pw.addEventListener('done', () => submit());
+  let busy = false;
+  const submit = async () => {
+    if (busy) return;
+    if (!user.value.trim() || !pw.value) { err.textContent = 'Type your username and password.'; return; }
+    busy = true;
+    go.textContent = 'Signing in…';
+    try {
+      // A fresh code each time, so this works even after the link screen's code ran out
+      const p = await api('/api/tv/pair/start', { method: 'POST', body: { deviceName: deviceName(), model: modelName() } });
+      const r = await api('/api/tv/pair/password', { method: 'POST', body: { pairId: p.pairId, poll: p.poll, username: user.value.trim(), password: pw.value } });
+      if (r.status === 'linked') { linked(r); return; }
+      err.textContent = 'That didn\'t work. Try again.';
+    } catch (e) {
+      err.textContent = e.status === 404 ? 'This SignalBox is too old for signing in on the TV. Update it, or link with the code.' : e.message;
+    }
+    busy = false;
+    go.textContent = 'Sign in';
+  };
+  sc.el.append(h('div', { class: 'signin' },
+    h('h1', { text: 'Sign in on the TV' }),
+    h('p', { class: 'note', text: 'Use the username and password you use for SignalBox. This links the TV to you.' }),
+    h('div', { class: 'field' }, h('label', { for: 'tv-user', text: 'Username' }), user),
+    h('div', { class: 'field' }, h('label', { for: 'tv-pw', text: 'Password' }), pw),
+    err, h('div', { class: 'actions' }, go, h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() }))));
+  focus(user);
+  void pair;
+}
+
+/* ---------- Who's watching (shared TVs) ---------- */
+
+function profileScreen(sc) {
+  const faces = (S.me.profiles || []).map((p) => h('button', { class: 'face-pick f', type: 'button', onclick: () => pick(p) },
+    h('div', { class: 'av', style: `background:${/^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#00e5ff'}`, text: (p.name || '?').slice(0, 1).toUpperCase() }),
+    h('div', { class: 'nm', text: p.name })));
+  const pick = (p) => {
+    S.profile = String(p.id);
+    sessionStorage.setItem('sbtv.profile', S.profile);
+    boot();
+  };
+  sc.el.append(h('div', { class: 'profiles' }, h('h1', { text: 'Who\'s watching?' }), h('div', { class: 'faces', 'data-group': 'faces' }, faces)));
+  focus(faces[0]);
+}
+
+/* ---------- The main screen: menu on the left, a section on the right ---------- */
+
+const SECTIONS = [['home', 'home', 'Home'], ['search', 'search', 'Search'], ['list', 'list', 'My list'], ['library', 'grid', 'Library']];
+
+function mainScreen(sc, section) {
+  const rail = h('nav', { class: 'rail', 'data-group': 'rail', 'aria-label': 'Menu' });
+  const main = h('div', { class: 'main' });
+  sc.el.append(main, rail);
+  const items = [...SECTIONS, ...(S.me.downloads ? [['downloads', 'download', 'Downloads']] : []), ...(S.me.tv.shared ? [['profiles', 'person', 'Who\'s watching']] : []), ['settings', 'gear', 'Settings']];
+  rail.append(h('img', { class: 'mark', src: '../logo.svg', alt: '' }));
+  const btns = items.map(([id, ic, label]) => {
+    const b = h('button', { class: 'ri f', type: 'button', 'data-id': id }, icon(ic), h('span', { text: label }));
+    b.addEventListener('click', () => {
+      if (id === 'profiles') { S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); return; }
+      open(id, true);
+    });
+    return b;
+  });
+  rail.append(...btns, h('div', { class: 'who', text: (S.me.user && S.me.user.name) || '' }));
+  let section$ = null;
+  const open = (id, fromRail = false) => {
+    if (section$ && section$.close) section$.close();
+    btns.forEach((b) => b.classList.toggle('here', b.dataset.id === id));
+    main.replaceChildren();
+    section$ = { id };
+    sc.section = section$;
+    ({ home: homeSection, search: searchSection, list: listSection, library: librarySection, settings: settingsSection, downloads: downloadsSection })[id](main, section$);
+    // From the menu: the highlight moves into the section as soon as it has something to land on
+    section$.wantFocus = true;
+    if (fromRail) { const first = section$.first ? section$.first() : focusables(main)[0]; if (first) { section$.wantFocus = false; focus(first); } }
+  };
+  const railOpen = () => rail.contains(current);
+  const paintRail = () => rail.classList.toggle('open', railOpen());
+  stage.addEventListener('focused', paintRail, true);
+  sc.close = () => { stage.removeEventListener('focused', paintRail, true); if (section$ && section$.close) section$.close(); };
+  sc.pause = () => { if (section$ && section$.pause) section$.pause(); };
+  sc.key = (k) => !!(section$ && section$.key && section$.key(k));
+  sc.resume = () => { if (section$ && section$.resume) section$.resume(); paintRail(); };
+  sc.back = () => {
+    if (railOpen()) {
+      if (section$.id !== 'home') { open('home', true); return true; }
+      return false; // Back on the menu at Home: leave the app
+    }
+    focus(btns.find((b) => b.dataset.id === section$.id) || btns[0]);
+    return true;
+  };
+  sc.edge = (dir) => { if (dir === 'left' && !railOpen()) focus(btns.find((b) => b.dataset.id === section$.id)); };
+  open(section, false);
+  sc.ready = () => {
+    if (current && !section$.wantFocus) return;
+    if (current && !rail.contains(current)) return;
+    const first = section$.first ? section$.first() : focusables(main)[0];
+    if (first) { section$.wantFocus = false; focus(first); } else if (!current) focus(btns.find((b) => b.dataset.id === section$.id) || btns[0]);
+  };
+}
+
+/* A poster card. `sub` is the grey line under the title. */
+function card(x, { sub = '', badge = null, pct = 0, onclick, onfocus } = {}) {
+  const img = x.poster ? h('img', { src: media(x.poster), alt: '', loading: 'lazy', decoding: 'async' }) : null;
+  const pic = h('div', { class: 'pic' }, img || h('div', { class: 'ph', text: x.title || '' }),
+    badge ? h('div', { class: `badge c-${badge.color || 'cyan'}`, text: badge.text }) : null,
+    pct > 0 ? h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(100, pct)}%` })) : null);
+  if (img) img.addEventListener('error', () => img.replaceWith(h('div', { class: 'ph', text: x.title || '' })), { once: true });
+  const el = h('button', { class: 'card f', type: 'button', onclick }, pic, h('div', { class: 't', text: x.title || '' }), h('div', { class: 'd', text: sub || (x.year ? String(x.year) : '') }));
+  if (onfocus) el.addEventListener('focused', onfocus);
+  return el;
+}
+function row(title, cards) {
+  if (!cards.length) return null;
+  return h('section', { class: 'row' }, h('h2', { text: title }), h('div', { class: 'hs', 'data-group': title }, cards));
+}
+const STATE_COLOR = { ready: 'green', downloading: 'cyan', partial: 'amber', unpacking: 'violet', importing: 'violet', queued: 'cyan', waiting: 'amber', searching: 'amber', unreleased: 'muted', stuck: 'red', denied: 'red', missing: 'red', paused: 'muted' };
+
+function openItem(x) {
+  if (x.kind === 'movie' || x.kind === 'show') show(detailsScreen, x.kind, x.id);
+}
+function play(kind, id, opts = {}) { show(playerScreen, kind, id, opts); }
+
+/* ---------- Home ---------- */
+
+function homeSection(main, sec) {
+  const bd = h('div', { class: 'backdrop' });
+  const kicker = h('div', { class: 'kicker' }), title = h('h1'), facts = h('div', { class: 'facts' }), text = h('div', { class: 'text' });
+  const rows = h('div', { class: 'rows' });
+  const vs = h('div', { class: 'vs below' }, rows);
+  main.append(bd, h('div', { class: 'shade' }), h('div', { class: 'hero' }, kicker, title, facts, text), vs);
+  let lastSig = '', timer = 0, bdTimer = 0;
+  const hero = (x, kick) => {
+    kicker.textContent = kick; title.textContent = x.title || ''; facts.textContent = x.facts || ''; text.textContent = x.text || '';
+    clearTimeout(bdTimer);
+    bdTimer = setTimeout(() => {
+      if (!x.fanart) { bd.classList.remove('show'); return; }
+      const url = media(x.fanart);
+      const im = new Image();
+      im.onload = () => { bd.style.backgroundImage = `url("${url}")`; bd.classList.add('show'); };
+      im.src = url;
+    }, 250);
+  };
+  const paint = (d) => {
+    const was = current && rows.contains(current) ? { row: current.closest('.row') && current.closest('.row').querySelector('h2').textContent, i: [...current.parentNode.children].indexOf(current) } : null;
+    const list = [];
+    list.push(row('Continue watching', (d.continue || []).map((x) => card(x, {
+      sub: x.detail, pct: x.pct,
+      onclick: () => play(x.kind, x.id),
+      onfocus: () => hero({ title: x.title, facts: x.up ? `Up next · ${x.detail}` : x.detail, fanart: x.fanart, text: x.overview }, x.up ? 'Up next' : 'Continue watching'),
+    }))));
+    list.push(row('My list', (d.myList || []).map((x) => card(x, {
+      sub: x.label, badge: { text: x.label, color: STATE_COLOR[x.state] || 'cyan' }, pct: x.state === 'downloading' ? x.pct : 0,
+      onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
+      onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your list'),
+    }))));
+    for (const [t, items] of [['Recently added movies', d.movies], ['Recently added shows', d.shows]]) {
+      list.push(row(t, (items || []).map((x) => card(x, {
+        onclick: () => openItem(x),
+        onfocus: () => hero({ title: x.title, facts: x.year ? String(x.year) : '', fanart: x.fanart, text: x.overview }, t),
+      }))));
+    }
+    rows.replaceChildren(...list.filter(Boolean));
+    if (!rows.children.length) rows.append(h('p', { class: 'empty', text: 'Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back.' }));
+    // Keep the highlight where it was when only the numbers changed
+    if (was) {
+      const r = [...rows.querySelectorAll('.row')].find((x) => x.querySelector('h2').textContent === was.row);
+      const cards = r ? r.querySelectorAll('.card') : [];
+      focus(cards[Math.min(was.i, cards.length - 1)] || focusables(rows)[0], { scroll: false });
+    }
+    alerts(d.alerts);
+  };
+  const load = async () => {
+    try {
+      const d = await api('/api/tv/home');
+      const sig = JSON.stringify(d);
+      if (sig !== lastSig) { lastSig = sig; paint(d); }
+      if (screens.length && screens[screens.length - 1].ready) screens[screens.length - 1].ready();
+    } catch (err) {
+      if (!lastSig) rows.replaceChildren(h('p', { class: 'empty', text: err.message }));
+    }
+    clearTimeout(timer);
+    timer = setTimeout(load, 60000);
+  };
+  sec.first = () => focusables(rows)[0];
+  sec.close = () => { clearTimeout(timer); clearTimeout(bdTimer); };
+  sec.pause = () => clearTimeout(timer);
+  sec.resume = () => load();
+  load();
+}
+
+/** Things that need an admin, on their own TV: a toast, once for each new set */
+function alerts(list) {
+  if (!Array.isArray(list)) return;
+  const key = list.map((a) => a.key).join('|');
+  if (key === (sessionStorage.getItem('sbtv.alerts') || '')) return;
+  sessionStorage.setItem('sbtv.alerts', key);
+  if (!list.length) return;
+  const more = list.length > 1 ? ` (+${list.length - 1} more)` : '';
+  toast(`${list[0].title}${more}`, list[0].detail || '', String(list[0].key).startsWith('down:') ? 'bad' : 'warn');
+}
+
+function listOpen(x) {
+  if (x.libraryId && (x.type === 'movie' || x.type === 'show')) show(detailsScreen, x.type, x.libraryId);
+}
+
+/* ---------- Search ---------- */
+
+function searchSection(main, sec) {
+  const input = h('input', { class: 'f', type: 'search', placeholder: 'A movie or show', id: 'tv-search', autocomplete: 'off', spellcheck: 'false', 'data-top': '' });
+  const out = h('div', { class: 'rows' });
+  const note = h('p', { class: 'empty', text: 'Type a title. Things you don\'t have yet can go on your list.' });
+  main.append(h('div', { class: 'vs' },
+    h('div', { class: 'head' }, h('h1', { text: 'Search' })),
+    h('div', { class: 'field', style: 'margin:0 64px 40px;width:1100px' }, input), note, out));
+  let timer = 0, n = 0;
+  const run = async () => {
+    const term = input.value.trim();
+    const mine = ++n;
+    if (term.length < 2) { out.replaceChildren(); note.hidden = false; return; }
+    note.hidden = true;
+    try {
+      const d = await api(`/api/tv/search?term=${encodeURIComponent(term)}`);
+      if (mine !== n) return;
+      const have = [], add = [];
+      for (const x of d.results || []) {
+        const kind = x.type === 'movie' ? 'movie' : 'show';
+        const c = card({ ...x, kind }, {
+          sub: [x.year, x.libraryId ? (x.hasFile === false ? 'In the library' : 'In your library') : ''].filter(Boolean).join(' · '),
+          onclick: () => (x.libraryId ? show(detailsScreen, kind, x.libraryId) : addToList(x, kind)),
+        });
+        (x.libraryId ? have : add).push(c);
+      }
+      out.replaceChildren(...[row('In your library', have), row('Add to your list', add)].filter(Boolean));
+      if (!have.length && !add.length) out.append(h('p', { class: 'empty', text: `Nothing called “${term}”.` }));
+    } catch (err) { out.replaceChildren(h('p', { class: 'empty', text: err.message })); }
+  };
+  input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 600); });
+  input.addEventListener('done', () => { clearTimeout(timer); run(); const f = focusables(out)[0]; if (f) focus(f); });
+  sec.first = () => input;
+  sec.close = () => clearTimeout(timer);
+}
+
+async function addToList(x, kind) {
+  const i = await ask({ kicker: kind === 'movie' ? 'Movie' : 'Show', title: `${x.title}${x.year ? ` (${x.year})` : ''}`, text: x.overview ? x.overview.slice(0, 260) : '', buttons: ['Add to my list', 'Cancel'] });
+  if (i !== 0) return;
+  try {
+    const r = await api('/api/tv/list', { method: 'POST', body: { type: x.type, extId: x.extId } });
+    toast('Added to your list', r && r.request && r.request.status === 'pending' ? 'Waiting for the admin\'s OK' : 'It\'ll download when it\'s out');
+  } catch (err) { toast('Couldn\'t add it', err.message, 'bad'); }
+}
+
+/* ---------- My list ---------- */
+
+function listSection(main, sec) {
+  const grid = h('div', { class: 'grid', 'data-group': 'list' });
+  const count = h('span', { class: 'count' });
+  main.append(h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'My list' }), count), grid));
+  (async () => {
+    try {
+      const d = await api('/api/tv/list');
+      const items = d.items || [];
+      count.textContent = `${items.length} ${items.length === 1 ? 'title' : 'titles'}`;
+      grid.replaceChildren(...items.map((x) => card(x, {
+        sub: x.from || (x.type === 'movie' ? 'Movie' : 'Show'),
+        badge: { text: x.progress.label, color: STATE_COLOR[x.progress.state] || 'cyan' },
+        pct: x.progress.state === 'downloading' ? x.progress.pct : 0,
+        onclick: () => listOpen(x),
+      })));
+      if (!items.length) grid.replaceWith(h('p', { class: 'empty', text: 'Your list is empty. Use Search to add something.' }));
+      if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
+    } catch (err) { grid.replaceWith(h('p', { class: 'empty', text: err.message })); }
+  })();
+  sec.first = () => focusables(grid)[0];
+}
+
+/* ---------- Downloads (an admin's own TV; the server checks that too) ---------- */
+
+const dlSize = (b) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let n = Number(b) || 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${u[i]}`; };
+const dlRate = (bps) => `${dlSize(bps)}/s`;
+function dlTime(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min`;
+  return `${Math.floor(s / 86400)} d ${Math.round((s % 86400) / 3600)} h`;
+}
+
+function downloadsSection(main, sec) {
+  const speed = h('div', { class: 'dl-speed' }), sum = h('div', { class: 'dl-sum' });
+  const toggle = h('button', { class: 'btn f', type: 'button', 'data-top': '', hidden: true, onclick: () => setPaused(!paused) });
+  const list = h('div', { class: 'eps dl-list', 'data-group': 'downloads' });
+  const empty = h('p', { class: 'empty', hidden: true });
+  main.append(h('div', { class: 'vs' },
+    h('div', { class: 'head' }, h('h1', { text: 'Downloads' }), h('span', { class: 'count', text: 'Updates live' })),
+    h('div', { class: 'dl-top' }, h('div', {}, speed, sum), toggle),
+    empty, list,
+    h('p', { class: 'dl-hint', text: 'Play/Pause on the remote pauses or resumes everything' })));
+  let paused = false, busy = false, timer = 0, ok = false;
+
+  const rowEl = (x, after) => {
+    const bits = [];
+    if (!after && x.state === 'downloading') {
+      if (x.speedBps > 0) bits.push(dlRate(x.speedBps));
+      if (x.secondsLeft != null) bits.push(`${dlTime(x.secondsLeft)} left`);
+      if (x.leftBytes > 0) bits.push(`${dlSize(x.leftBytes)} to go`);
+    }
+    const why = after ? (x.why || '') : bits.join('  ·  ');
+    return h('button', { class: 'ep dl f', type: 'button', 'data-rid': after ? `after:${x.title}` : x.id },
+      h('div', { class: 'dl-body' },
+        h('div', { class: 'dl-line' }, h('h3', { text: x.title }), h('span', { class: `dl-label c-${STATE_COLOR[x.state] || 'cyan'}`, text: x.label })),
+        h('div', { class: 'dl-bar' }, h('i', { class: `bg-${STATE_COLOR[x.state] || 'cyan'}`, style: `width:${Math.max(0, Math.min(100, x.pct || 0))}%` })),
+        why ? h('div', { class: 'meta', text: why }) : null));
+  };
+
+  const paint = (d) => {
+    ok = true;
+    if (!d.configured) {
+      toggle.hidden = true; speed.textContent = ''; sum.textContent = '';
+      empty.hidden = false; empty.textContent = 'No download client is connected yet. Connect SABnzbd, qBittorrent or another one in Settings → Services on the web.';
+      list.replaceChildren();
+      return;
+    }
+    paused = !!d.paused;
+    toggle.hidden = false;
+    toggle.replaceChildren(icon(paused ? 'play' : 'pause'), h('span', { text: paused ? 'Resume all' : 'Pause all' }));
+    speed.textContent = paused ? 'Paused' : dlRate(d.speedBps);
+    speed.className = `dl-speed ${paused ? 'c-amber' : 'c-cyan'}`;
+    const parts = [];
+    if (d.items.length) parts.push(`${d.items.length} in the queue`);
+    if (d.secondsLeft != null && !paused) parts.push(`${dlTime(d.secondsLeft)} left`);
+    if (d.leftBytes > 0) parts.push(`${dlSize(d.leftBytes)} to go`);
+    if (d.freeBytes != null) parts.push(`${dlSize(d.freeBytes)} free`);
+    if (d.clients.length) parts.push(d.clients.map((c) => c.name).join(', '));
+    sum.textContent = parts.join('  ·  ');
+    // Keep the highlight on the same download when the list is redrawn
+    const was = current && list.contains(current) ? current.dataset.rid : null;
+    const rows = [...d.items.map((x) => rowEl(x, false)), ...d.after.map((x) => rowEl(x, true))];
+    list.replaceChildren(...rows);
+    empty.hidden = rows.length > 0;
+    empty.textContent = rows.length ? '' : 'Nothing is downloading right now.';
+    if (was) { const again = rows.find((r) => r.dataset.rid === was); focus(again || rows[0] || toggle, { scroll: false }); }
+    const top = screens[screens.length - 1];
+    if (top && top.ready) top.ready();
+  };
+
+  const load = async () => {
+    clearTimeout(timer);
+    try { paint(await api('/api/tv/downloads')); } catch (err) {
+      if (!ok) { empty.hidden = false; empty.textContent = err.message; }
+    }
+    if (!sec.closed) timer = setTimeout(load, 4000);
+  };
+  async function setPaused(want) {
+    if (busy || toggle.hidden) return;
+    busy = true;
+    try {
+      const d = await api(`/api/tv/downloads/${want ? 'pause' : 'resume'}`, { method: 'POST', body: {} });
+      toast(d.paused ? 'Downloads paused' : 'Downloads resumed', d.paused ? 'Press Play/Pause again to resume' : '');
+      paint(d);
+    } catch (err) { toast('Couldn\'t do that', err.message, 'bad'); }
+    busy = false;
+  }
+  sec.first = () => (list.firstChild || (toggle.hidden ? null : toggle));
+  sec.key = (k) => { if (k === 'play') { setPaused(!paused); return true; } return false; };
+  sec.close = () => { sec.closed = true; clearTimeout(timer); };
+  sec.pause = () => clearTimeout(timer);
+  sec.resume = () => { if (!sec.closed) load(); };
+  load();
+}
+
+/* ---------- Library ---------- */
+
+function librarySection(main, sec) {
+  const tabs = [['all', 'All'], ['movies', 'Movies'], ['shows', 'Shows']].map(([id, label]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', text: label, onclick: () => load(id) }));
+  const grid = h('div', { class: 'grid', 'data-group': 'library' });
+  const count = h('span', { class: 'count' });
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Library' }), h('div', { class: 'tabs', 'data-group': 'tabs' }, tabs), count), grid);
+  main.append(vs);
+  let tab = 'all', offset = 0, total = 0, loading = false;
+  const more = async () => {
+    if (loading || offset >= total) return;
+    loading = true;
+    try {
+      const d = await api(`/api/tv/library/${tab}?sort=added&limit=60&offset=${offset}`);
+      total = d.total || 0;
+      offset += (d.items || []).length;
+      count.textContent = `${total} ${total === 1 ? 'title' : 'titles'}`;
+      grid.append(...(d.items || []).map((x) => card(x, {
+        sub: [x.year, x.kind === 'show' ? `${x.episodes} ep` : ''].filter(Boolean).join(' · '),
+        onclick: () => openItem(x),
+        onfocus: (e) => { const cards = grid.children; const i = [...cards].indexOf(e.target); if (i > cards.length - 13) more(); },
+      })));
+    } catch (err) { grid.append(h('p', { class: 'empty', text: err.message })); }
+    loading = false;
+  };
+  const load = async (id) => {
+    tab = id; offset = 0; total = 1;
+    tabs.forEach((b) => b.classList.toggle('sel', b.dataset.tab === id));
+    grid.replaceChildren();
+    vs.scrollTop = 0;
+    await more();
+    if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
+  };
+  sec.first = () => focusables(grid)[0] || (offset >= total && total === 0 ? tabs[0] : null);
+  load('all');
+}
+
+/* ---------- Settings ---------- */
+
+function settingsSection(main) {
+  const me = S.me;
+  const themes = ['cyan', 'amber', 'green', 'violet', 'pink'];
+  const colours = { cyan: '#00e5ff', amber: '#ffb020', green: '#00ff9d', violet: '#a78bfa', pink: '#ff4fd8' };
+  const themeBtns = themes.map((t) => h('button', { class: `btn f${(me.theme || 'cyan') === t ? ' sel' : ''}`, type: 'button', 'data-top': '', onclick: () => setTheme(t) },
+    h('span', { class: 'dot', style: `color:${colours[t]}` }), t));
+  const setTheme = async (t) => {
+    try {
+      await api('/api/tv/theme', { method: 'POST', body: { theme: t } });
+      me.theme = t;
+      document.documentElement.dataset.theme = t;
+      themeBtns.forEach((b, i) => b.classList.toggle('sel', themes[i] === t));
+    } catch (err) { toast('Couldn\'t change it', err.message, 'bad'); }
+  };
+  const unlink = async () => {
+    const i = await ask({ title: 'Unlink this TV?', text: 'It stops working with SignalBox until someone links it again.', buttons: ['Cancel', 'Unlink'], danger: 1 });
+    if (i !== 1) return;
+    try { await api('/api/tv/unlink', { method: 'POST', body: {} }); } catch { /* it's being forgotten anyway */ }
+    forget();
+    boot();
+  };
+  main.append(h('div', { class: 'vs' },
+    h('div', { class: 'head' }, h('h1', { text: 'Settings' })),
+    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Colour' }), h('div', { class: 'themes', 'data-group': 'themes' }, themeBtns)) : null,
+    h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'This TV' }),
+      h('dl', { class: 'kv' },
+        h('dt', { text: 'Name' }), h('dd', { text: me.tv.name }),
+        h('dt', { text: 'Linked to' }), h('dd', { text: me.tv.shared ? 'Everyone (shared TV)' : (me.user && me.user.name) || '' }),
+        h('dt', { text: 'Server' }), h('dd', { text: `${location.host} · SignalBox ${me.version}` }))),
+    h('div', { class: 'actions', style: 'margin:0 64px' },
+      shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null,
+      h('button', { class: 'btn danger f', type: 'button', text: 'Unlink this TV', onclick: unlink }))));
+}
+
+/* ---------- Movie and show pages ---------- */
+
+function detailsScreen(sc, kind, id) {
+  const bd = h('div', { class: 'backdrop' });
+  const vs = h('div', { class: 'vs' });
+  sc.el.append(h('div', { class: 'screen details' }, bd, h('div', { class: 'shade' }), vs));
+  vs.append(h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  let info = null;
+  const load = async () => {
+    try {
+      info = await api(`/api/tv/${kind}/${id}`);
+    } catch (err) {
+      vs.replaceChildren(h('div', { class: 'hero' }, h('h1', { text: 'Couldn\'t open this' }), h('p', { class: 'facts', text: err.message }),
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: 'Try again', onclick: load }))));
+      focus(focusables()[0]);
+      return;
+    }
+    if (info.fanart) { const u = media(info.fanart); const im = new Image(); im.onload = () => { bd.style.backgroundImage = `url("${u}")`; bd.classList.add('show'); }; im.src = u; }
+    paint();
+  };
+  const paint = () => {
+    const keepFocus = current && vs.contains(current) ? current.dataset.key : null;
+    const facts = [info.year, kind === 'movie' && info.runtime ? mins(info.runtime) : info.network, ...(info.genres || []).slice(0, 3)].filter(Boolean).join(' · ');
+    const actions = h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' });
+    let progress = null;
+    if (kind === 'movie') {
+      const p = info.progress;
+      const resume = p && !p.done && p.pos > 30;
+      if (info.file) {
+        actions.append(h('button', { class: 'btn primary f', type: 'button', 'data-key': 'play', onclick: () => play('movie', info.id, { start: resume ? null : 0 }) }, icon('play'), resume ? `Resume ${clock(p.pos)}` : 'Play'));
+        if (resume) actions.append(h('button', { class: 'btn f', type: 'button', 'data-key': 'over', text: 'Start over', onclick: () => play('movie', info.id, { start: 0 }) }));
+        if (resume && p.dur) progress = h('div', { class: 'progress' }, h('i', { style: `width:${Math.min(100, (p.pos / p.dur) * 100)}%` }));
+      } else actions.append(h('span', { class: 'chip', text: 'Not downloaded yet' }));
+    } else {
+      const next = (info.episodes || []).find((e) => e.id === info.next);
+      if (next) {
+        const p = next.progress;
+        const resume = p && !p.done && p.pos > 30;
+        actions.append(h('button', { class: 'btn primary f', type: 'button', 'data-key': 'play', onclick: () => play('episode', next.id) }, icon('play'), `${resume ? 'Resume' : 'Play'} S${next.season} · E${next.number}`));
+      }
+    }
+    let chips = null;
+    if (info.file) {
+      const pl = info.file.play || {};
+      chips = h('div', { class: 'chips' }, [info.file.resolution ? info.file.resolution.replace(/^\d+x/, '') + 'p' : null, pl.label, info.file.subtitles ? `Subtitles: ${info.file.subtitles}` : null].filter(Boolean).map((t) => h('span', { class: 'chip', text: t })));
+    }
+    const parts = [h('div', { class: 'hero' },
+      h('div', { class: 'kicker', text: kind === 'movie' ? 'Movie' : 'Show' }),
+      h('h1', { text: info.title }), h('div', { class: 'facts', text: facts }),
+      info.overview ? h('div', { class: 'text', text: info.overview }) : null,
+      chips, progress, actions)];
+    if (kind === 'show') parts.push(seasonsPart());
+    if ((info.cast || []).length) {
+      parts.push(h('section', { class: 'row section' }, h('h2', { text: 'Cast' }), h('div', { class: 'hs', 'data-group': 'cast' },
+        info.cast.map((c) => h('div', { class: 'person f', tabindex: '-1' },
+          h('div', { class: 'face' }, c.photo ? h('img', { src: media(c.photo), alt: '', loading: 'lazy' }) : (c.name || '?').slice(0, 1)),
+          h('div', { class: 't', text: c.name }), h('div', { class: 'd', text: c.role || '' }))))));
+    }
+    const similar = h('div');
+    parts.push(similar);
+    vs.replaceChildren(...parts);
+    const again = keepFocus && vs.querySelector(`[data-key="${keepFocus}"]`);
+    focus(again || focusables(vs)[0]);
+    api(`/api/tv/${kind}/${id}/similar`).then((d) => {
+      const r = row('More like this', (d.items || []).map((x) => card(x, { onclick: () => replace(detailsScreen, x.kind, x.id) })));
+      if (r) { r.classList.add('section'); similar.replaceWith(r); }
+    }).catch(() => {});
+  };
+  let season = null;
+  const seasonsPart = () => {
+    const eps = info.episodes || [];
+    const seasons = [...new Set(eps.map((e) => e.season))].sort((a, b) => a - b);
+    if (!seasons.length) return h('p', { class: 'empty', text: 'No episodes downloaded yet.' });
+    const nextEp = eps.find((e) => e.id === info.next);
+    if (season == null || !seasons.includes(season)) season = nextEp ? nextEp.season : seasons[0];
+    const list = h('div', { class: 'eps', 'data-group': 'eps' });
+    const fill = () => {
+      list.replaceChildren(...eps.filter((e) => e.season === season).map((e) => {
+        const p = e.progress;
+        const pct = p && p.dur ? (p.done ? 100 : (p.pos / p.dur) * 100) : 0;
+        return h('button', { class: 'ep f', type: 'button', 'data-key': `ep${e.id}`, onclick: () => play('episode', e.id) },
+          h('div', { class: 'still' }, e.still ? h('img', { src: media(e.still), alt: '', loading: 'lazy' }) : null, pct > 0 && !(p && p.done) ? h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null),
+          h('div', {},
+            h('div', { class: 'n', text: `Episode ${e.number}` }),
+            h('h3', { text: e.title || `Episode ${e.number}` }),
+            h('div', { class: 'meta', text: [e.runtime ? mins(e.runtime) : '', e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(' · ') }),
+            p && p.done ? h('div', { class: 'done', text: 'WATCHED' }) : null,
+            e.overview ? h('div', { class: 'ov', text: e.overview }) : null));
+      }));
+    };
+    const tabs = seasons.map((n) => h('button', { class: `btn f${n === season ? ' sel' : ''}`, type: 'button', 'data-key': `s${n}`, text: `Season ${n}` }));
+    tabs.forEach((b, i) => b.addEventListener('focused', () => {
+      if (seasons[i] === season) return;
+      season = seasons[i];
+      tabs.forEach((t, j) => t.classList.toggle('sel', j === i));
+      fill();
+    }));
+    fill();
+    return h('section', { class: 'section' }, h('div', { class: 'seasons', 'data-group': 'seasons' }, tabs), list);
+  };
+  sc.resume = () => load(); // back from the player: fresh progress
+  load();
+}
+
+/* ---------- The player ---------- */
+
+function caps() {
+  const ms = window.MediaSource;
+  const ok = (t) => { try { return (ms && ms.isTypeSupported(t)) || document.createElement('video').canPlayType(t) === 'probably'; } catch { return false; } };
+  const q = new URLSearchParams();
+  if (ok('video/mp4; codecs="hvc1.1.6.L120.90"') || ok('video/mp4; codecs="hev1.1.6.L120.90"')) q.set('hevc', '1');
+  if (ok('video/mp4; codecs="hvc1.2.4.L120.90"')) q.set('hevc10', '1');
+  if (ok('video/webm; codecs="vp9"')) q.set('vp9', '1');
+  if (ok('video/mp4; codecs="av01.0.05M.08"')) q.set('av1', '1');
+  if (ok('audio/mp4; codecs="ac-3"')) q.set('ac3', '1');
+  if (ok('audio/mp4; codecs="ec-3"')) q.set('eac3', '1');
+  q.set('maxHeight', window.screen && window.screen.height * (window.devicePixelRatio || 1) >= 2000 ? '2160' : '1080');
+  return q;
+}
+
+function parseVtt(text) {
+  const cues = [];
+  const t = (s) => { const p = s.trim().split(':').map(Number); return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1]; };
+  for (const block of text.replace(/\r/g, '').split(/\n\n+/)) {
+    const lines = block.split('\n');
+    const i = lines.findIndex((l) => l.includes('-->'));
+    if (i < 0) continue;
+    const [a, b] = lines[i].split('-->');
+    const words = lines.slice(i + 1).join('\n').replace(/<[^>]+>/g, '').trim();
+    if (words) cues.push({ start: t(a), end: t(b.trim().split(/\s/)[0]), text: words });
+  }
+  return cues;
+}
+
+function playerScreen(sc, kind, id, opts = {}) {
+  const video = h('video', { playsinline: true, preload: 'auto' });
+  const title = h('h1'), sub = h('div', { class: 'mono' });
+  const buf = h('div', { class: 'buf' }), pos = h('div', { class: 'pos' }), knob = h('div', { class: 'knob' });
+  const tNow = h('span', { text: '0:00' }), tEnd = h('span', { text: '' });
+  const hint = h('div', { class: 'hint', text: 'OK pause · ◀ ▶ skip · ▲ subtitles · Back to leave' });
+  const state = h('div', { class: 'state', hidden: true });
+  const osd = h('div', { class: 'osd' }, h('div', { class: 'top' }, title, sub), state,
+    h('div', { class: 'bottom' }, h('div', { class: 'track' }, buf, pos, knob), h('div', { class: 'times' }, tNow, tEnd), hint));
+  const capLine = h('span'), cap = h('div', { class: 'cap', hidden: true }, capLine);
+  const waitEl = h('div', { class: 'wait' }, h('span', { class: 'spin' }));
+  sc.el.append(h('div', { class: 'player' }, video, osd, cap, waitEl));
+  let hls = null, plan = null, duration = 0, osdTimer = 0, saveTimer = 0, tried = false, seekTo = null, seekTimer = 0, cues = [], upNext = null, ended = false;
+  const key = `${kind}:${id}`;
+  const dur = () => duration || (Number.isFinite(video.duration) ? video.duration : 0);
+
+  const showOsd = (stay = false) => {
+    osd.classList.remove('off');
+    clearTimeout(osdTimer);
+    if (!stay && !video.paused) osdTimer = setTimeout(() => osd.classList.add('off'), 4000);
+  };
+  const paint = () => {
+    const d = dur(), at = seekTo != null ? seekTo : video.currentTime;
+    const pct = d ? (at / d) * 100 : 0;
+    pos.style.width = `${pct}%`;
+    knob.style.left = `${pct}%`;
+    try { if (video.buffered.length && d) buf.style.width = `${(video.buffered.end(video.buffered.length - 1) / d) * 100}%`; } catch { /* ignore */ }
+    tNow.textContent = clock(at);
+    tEnd.textContent = d ? `-${clock(d - at)}` : '';
+    if (cues.length) {
+      const c = cues.find((x) => video.currentTime >= x.start && video.currentTime <= x.end);
+      cap.hidden = !c;
+      if (c && capLine.textContent !== c.text) capLine.textContent = c.text;
+    }
+  };
+  const save = (extra = {}) => {
+    const d = dur();
+    if (!d || ended) return Promise.resolve();
+    return api('/api/tv/progress', { method: 'POST', body: { key, pos: Math.floor(video.currentTime), dur: Math.floor(d), mode: plan ? plan.mode : 'direct', paused: video.paused, ...extra } }).catch(() => {});
+  };
+  const fail = (msg) => {
+    waitEl.hidden = true;
+    ask({ title: 'This won\'t play', text: msg, buttons: ['Back'] }).then(() => back());
+  };
+  const loadSubs = async () => {
+    const want = localStorage.getItem('sbtv.subs') || '';
+    const tracks = plan.subtitles || [];
+    const t = want === 'off' ? null : tracks.find((x) => x.language === want) || (want === '' ? tracks.find((x) => x.forced) : null);
+    cues = [];
+    cap.hidden = true;
+    if (!t) return;
+    try { cues = parseVtt(await (await fetch(media(t.url))).text()); } catch { cues = []; }
+  };
+  const pickSubs = async () => {
+    const tracks = plan ? plan.subtitles || [] : [];
+    const names = ['Off', ...tracks.map((t) => t.label)];
+    const was = !video.paused;
+    const i = await ask({ kicker: 'Subtitles', title: tracks.length ? 'Pick subtitles' : 'No subtitles for this one', buttons: tracks.length ? names : ['OK'] });
+    if (tracks.length && i >= 0) {
+      localStorage.setItem('sbtv.subs', i === 0 ? 'off' : tracks[i - 1].language);
+      await loadSubs();
+    }
+    if (was) video.play().catch(() => {});
+  };
+  const start = async (force = false) => {
+    waitEl.hidden = false;
+    let p;
+    try {
+      const q = caps();
+      if (force) q.set('force', '1');
+      p = await api(`/api/tv/play/${kind}/${id}?${q}`);
+    } catch (err) { fail(err.message); return; }
+    plan = p;
+    duration = p.duration || 0;
+    title.textContent = kind === 'movie' ? p.title : String(p.title).split(' · ')[0];
+    sub.textContent = kind === 'movie' ? (p.mode === 'hls' ? 'CONVERTING' : '') : String(p.title).split(' · ').slice(1).join(' · ') + (p.mode === 'hls' ? ' · CONVERTING' : '');
+    const at = opts.start != null ? opts.start : p.resume || 0;
+    const url = media(p.url);
+    if (hls) { hls.destroy(); hls = null; }
+    if (p.mode === 'hls' && !video.canPlayType('application/vnd.apple.mpegurl') && window.Hls && window.Hls.isSupported()) {
+      hls = new window.Hls({ enableWorker: false, startPosition: at, maxBufferLength: 30, backBufferLength: 30 });
+      hls.on(window.Hls.Events.ERROR, (_e, d) => { if (d.fatal) fail('The converted video stopped loading. Try again in a moment.'); });
+      hls.loadSource(url);
+      hls.attachMedia(video);
+    } else {
+      video.src = url;
+      if (at) video.addEventListener('loadedmetadata', () => { video.currentTime = at; }, { once: true });
+    }
+    video.play().catch(() => {});
+    loadSubs();
+  };
+  video.addEventListener('error', () => {
+    // The TV said it could play the file as it is, then couldn't: ask SignalBox to convert it
+    if (plan && plan.mode === 'direct' && !tried) { tried = true; opts = { ...opts, start: video.currentTime || opts.start }; start(true); return; }
+    fail('This TV couldn\'t play the video.');
+  });
+  video.addEventListener('waiting', () => { waitEl.hidden = false; });
+  video.addEventListener('playing', () => { waitEl.hidden = true; state.hidden = true; showOsd(); });
+  video.addEventListener('pause', () => { state.replaceChildren(icon('pause')); state.hidden = false; showOsd(true); save(); });
+  video.addEventListener('timeupdate', paint);
+  video.addEventListener('progress', paint);
+  video.addEventListener('ended', async () => {
+    await save({ pos: Math.floor(dur()), done: true });
+    ended = true;
+    const next = plan && plan.next;
+    if (!next) { back(); return; }
+    upNext = h('div', { class: 'upnext' }, h('div', { class: 'kicker', text: 'Up next' }), h('h3', { text: `S${next.season} · E${next.number} · ${next.title || ''}` }),
+      h('div', { class: 'actions', style: 'margin:0' }, h('button', { class: 'btn primary f', type: 'button', text: 'Play now', onclick: () => replace(playerScreen, 'episode', next.id) }),
+        h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() })));
+    sc.el.querySelector('.player').append(upNext);
+    focus(upNext.querySelector('.btn'));
+    setTimeout(() => { if (upNext && upNext.isConnected && screens[screens.length - 1] === sc) replace(playerScreen, 'episode', next.id); }, 10000);
+  });
+  const skip = (by) => {
+    const d = dur();
+    if (!d) return;
+    seekTo = Math.max(0, Math.min(d - 2, (seekTo != null ? seekTo : video.currentTime) + by));
+    paint();
+    showOsd();
+    clearTimeout(seekTimer);
+    seekTimer = setTimeout(() => { video.currentTime = seekTo; seekTo = null; }, 600);
+  };
+  sc.key = (k) => {
+    if (upNext && upNext.isConnected) {
+      if (k === 'left' || k === 'right') { move(k); return true; }
+      return false;
+    }
+    if (k === 'ok' || k === 'play') { if (video.paused) video.play().catch(() => {}); else video.pause(); showOsd(); return true; }
+    if (k === 'left' || k === 'rew') { skip(-10); return true; }
+    if (k === 'right' || k === 'ff') { skip(30); return true; }
+    if (k === 'up') { pickSubs(); return true; }
+    if (k === 'down') { showOsd(); return true; }
+    return false;
+  };
+  sc.back = () => { save(); return false; };
+  sc.close = () => {
+    clearInterval(saveTimer); clearTimeout(osdTimer); clearTimeout(seekTimer);
+    if (!ended) save();
+    if (hls) hls.destroy();
+    video.removeAttribute('src');
+    try { video.load(); } catch { /* ignore */ }
+  };
+  saveTimer = setInterval(() => { if (!video.paused) save(); }, 10000);
+  showOsd(true);
+  start();
+}
+
+boot();

@@ -18,6 +18,7 @@ let mocks, server, base, auth;
 before(async () => {
   mocks = await startMocks();
   process.env.SB_LOGO_SOURCE = mocks.urls.logos;
+  process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
   const store = await import('../src/store.js');
   auth = await import('../src/auth.js');
   const { createServer } = await import('../src/server.js');
@@ -1056,4 +1057,70 @@ test('Alerts to ntfy: a test alert on save, a service down twice in a row, back 
   const down = mocks.state.ntfySent.find((m) => m.title === 'Vaultwarden is down');
   assert.deepEqual([down.priority, down.click], [4, 'http://127.0.0.1:1'], 'links to the service');
   assert.equal((await admin('/api/settings/services')).data.services.find((x) => x.id === 'ntfy').alertTopic, 'signalbox');
+});
+
+test('The bell: a service down, a disk almost full, a new version, only for admins, and "seen" clears the count', async () => {
+  const store = await import('../src/store.js');
+  const alerts = await import('../src/alerts.js');
+  const services = await import('../src/services/index.js');
+  assert.equal(alerts.newer('0.36.0', '0.37.0'), true);
+  assert.equal(alerts.newer('0.36.0', '0.36.0'), false);
+  assert.equal(alerts.newer('0.36.1', '0.36.0'), false);
+  assert.equal(alerts.newer('0.9.0', '0.10.0'), true, 'numbers, not text');
+  const vw = store.get().services.vaultwarden;
+  const url = vw.url;
+  const fresh = () => { services.clearAllCaches(); alerts.reset(); };
+  try {
+    fresh();
+    let r = (await admin('/api/alerts')).data;
+    assert.deepEqual(r.alerts.map((a) => a.key), [], 'all fine to start with');
+    // A service down, a full disk and a newer tag on GitHub
+    vw.url = 'http://127.0.0.1:1';
+    mocks.state.tags = [{ name: 'v0.36.0' }, { name: 'v99.2.0' }, { name: 'nightly' }, { name: 'v99.0.4' }];
+    mocks.state.disk = { free: 60e9, total: 8e12 };
+    fresh();
+    r = (await admin('/api/alerts')).data;
+    const keys = r.alerts.map((a) => a.key);
+    for (const k of ['down:vaultwarden', 'disk:/data/movies', 'disk:/data/tv', 'update:99.2.0']) assert.ok(keys.includes(k), k);
+    assert.equal(r.alerts[0].level, 'bad', 'worst first');
+    const disk = r.alerts.find((a) => a.key === 'disk:/data/movies');
+    assert.equal(disk.level, 'bad');
+    assert.match(disk.detail, /60 GB free of 8\.0 TB \(from Radarr\)/);
+    assert.match(r.alerts.find((a) => a.kind === 'update').title, /SignalBox 99\.2\.0 is out/);
+    assert.equal(r.unseen, r.alerts.length);
+    assert.ok(r.alerts.every((a) => a.new));
+    assert.equal((await mom('/api/alerts')).status, 403);
+    assert.equal((await mom('/api/alerts/seen', { keys: keys })).status, 403);
+    assert.equal((await admin('/api/alerts/seen', { keys })).status, 200);
+    r = (await admin('/api/alerts')).data;
+    assert.equal(r.unseen, 0, 'seen clears the count');
+    assert.equal(r.alerts.length, keys.length, 'but the list stays until each is fixed');
+    // Something new shows up again
+    vw.url = url;
+    mocks.state.disk = { free: 2e12, total: 8e12 };
+    fresh();
+    r = (await admin('/api/alerts')).data;
+    assert.ok(!r.alerts.some((a) => a.key.startsWith('disk:') || a.key === 'down:vaultwarden'), 'fixed things drop off');
+    // Under ten percent free is a warning
+    mocks.state.disk = { free: 500e9, total: 8e12 };
+    fresh();
+    assert.equal((await admin('/api/alerts')).data.alerts.find((a) => a.key === 'disk:/data/movies').level, 'warn');
+    // The ntfy alerts carry the disk and the new version too, once each
+    fresh();
+    const tick = async () => { services.clearAllCaches(); return alerts.check(); };
+    mocks.state.ntfySent.length = 0;
+    assert.deepEqual(await tick(), []);
+    const sent = await tick();
+    assert.ok(sent.includes('Disk almost full: /data/movies') && sent.includes('SignalBox 99.2.0 is out'), sent.join(', '));
+    assert.ok(!(await tick()).some((t) => /Disk|SignalBox/.test(t)), 'said once');
+    process.env.SB_UPDATE_URL = 'off';
+    fresh();
+    assert.ok(!(await admin('/api/alerts')).data.alerts.some((a) => a.kind === 'update'), 'SB_UPDATE_URL=off');
+  } finally {
+    vw.url = url;
+    delete mocks.state.disk;
+    delete mocks.state.tags;
+    process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
+    alerts.reset();
+  }
 });

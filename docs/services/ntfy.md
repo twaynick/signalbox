@@ -22,6 +22,10 @@ With an alert topic set, SignalBox checks your services every minute and tells y
 - a service stops answering (after two checks in a row, so a quick restart doesn't wake you up), with a tap-through to that service
 - that service is back
 - someone makes a new request that's waiting for your approval
+- a library disk is almost full (once, and again only if it had room in between)
+- a new version of SignalBox is out
+
+The same things show under the bell in SignalBox's top bar, whether or not ntfy is set up.
 
 ## Good to know
 

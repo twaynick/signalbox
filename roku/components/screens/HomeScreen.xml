@@ -13,7 +13,7 @@
   <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
-    <Poster id="backdrop" width="1920" height="1080" loadWidth="1280" loadHeight="720" loadDisplayMode="scaleToZoom" />
+    <Backdrop id="backdrop" delay="0.25" />
     <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
     <Group id="hero" translation="[180,96]">
       <Label id="heroKicker" color="0x00E5FFFF" />
@@ -32,5 +32,10 @@
       <Label id="who" width="128" horizAlign="center" translation="[0,1000]" color="0x8798ADFF" />
     </Group>
     <Timer id="refresh" duration="30" repeat="true" />
+    <!-- The menu slides open and shut -->
+    <Animation id="railAnim" duration="0.16" easeFunction="outQuad">
+      <FloatFieldInterpolator id="railBgW" key="[0.0, 1.0]" keyValue="[128.0, 420.0]" fieldToInterp="railBg.width" />
+      <Vector2DFieldInterpolator id="railEdgeX" key="[0.0, 1.0]" keyValue="[[128.0, 0.0], [420.0, 0.0]]" fieldToInterp="railEdge.translation" />
+    </Animation>
   </children>
 </component>

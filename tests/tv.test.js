@@ -44,6 +44,7 @@ before(async () => {
   if (skip) return;
   media = makeMediaRoot();
   mocks = await startMocks({ media });
+  process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
   const store = await import('../src/store.js');
   const auth = await import('../src/auth.js');
   const { createServer } = await import('../src/server.js');
@@ -76,6 +77,33 @@ test('a TV scanning the network can tell SignalBox apart from anything else', { 
   const d = await res.json();
   assert.equal(d.app, 'signalbox');
   assert.match(d.version, /^\d+\.\d+\.\d+/);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*', 'the Android TV app\'s setup page can ask too');
+});
+
+test('the TV web app is its own page at /tv/, and its video can play through the browser\'s own player', async () => {
+  const r = await fetch(`${base}/tv`, { redirect: 'manual' });
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get('location'), '/tv/');
+  for (const p of ['/tv/', '/tv/anything']) {
+    const page = await fetch(`${base}${p}`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.match(html, /<script type="module" src="tv\.js"><\/script>/, p);
+    assert.match(page.headers.get('content-security-policy'), /media-src 'self' blob:/, 'hls.js plays through a blob: address');
+  }
+  for (const f of ['tv.js', 'tv.css', 'hls.light.min.js']) assert.equal((await fetch(`${base}/tv/${f}`)).status, 200, f);
+  assert.doesNotMatch(await (await fetch(`${base}/`)).text(), /tv\.js/, 'the web app is still the web app');
+});
+
+test('only the LG and Samsung apps (local files on the TV) may show the TV page in a frame; no website can frame anything', async () => {
+  const tv = await fetch(`${base}/tv/`);
+  assert.match(tv.headers.get('content-security-policy'), /frame-ancestors 'self' file:(;|$)/);
+  assert.equal(tv.headers.get('x-frame-options'), null, 'X-Frame-Options would block the apps on older TVs');
+  for (const p of ['/', '/index.html', '/api/me']) {
+    const r = await fetch(`${base}${p}`);
+    assert.match(r.headers.get('content-security-policy'), /frame-ancestors 'none'/, p);
+    assert.equal(r.headers.get('x-frame-options'), 'DENY', p);
+  }
 });
 
 test('a TV links with a code typed in by someone signed in', { skip }, async () => {
@@ -285,6 +313,18 @@ test('Downloads on the TV: an admin\'s own TV only, with pause and resume', { sk
   const adminId = (await tvGet('/api/tv/me', shared.token)).data.profiles.find((x) => x.name === 'tanner').id;
   assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.downloads, false);
   assert.equal((await tvGet('/api/tv/downloads', shared.token, adminId)).status, 403);
+  // Alerts: a toast on the admin's own TV, never on a member's or a shared one
+  mocks.state.disk = { free: 50e9, total: 8e12 };
+  try {
+    const alerts = await import('../src/alerts.js');
+    alerts.reset();
+    await alerts.current();
+    const a = (await tvGet('/api/tv/home', mine.token)).data.alerts;
+    assert.deepEqual(a.map((x) => x.key).sort(), ['disk:/data/movies', 'disk:/data/tv']);
+    assert.deepEqual(Object.keys(a[0]).sort(), ['detail', 'key', 'title']);
+    assert.deepEqual((await tvGet('/api/tv/home', momTv.token)).data.alerts, []);
+    assert.deepEqual((await tvGet('/api/tv/home', shared.token, adminId)).data.alerts, []);
+  } finally { delete mocks.state.disk; }
   await call('/api/settings/services/sabnzbd/remove', { method: 'POST', cookie: adminCookie });
 });
 

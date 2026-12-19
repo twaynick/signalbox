@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.36.0 (the Roku app finds SignalBox on your network by itself and TVs can be renamed, plus colour themes, subtitles and previews from 0.33; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
+**v0.40.1 (apps for Android TV, Google TV, Fire TV, LG and Samsung plus a TV page for any TV browser, an alerts bell for admins, and the Roku app finds SignalBox on your network by itself; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
 
 New here? Start with the docs: [install](https://signalbox.site/docs/install/), [first setup](https://signalbox.site/docs/first-setup/) and [every service](https://signalbox.site/docs/services/).
 
@@ -52,6 +52,7 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
 - **Subtitles:** text subtitles inside your files and the ones Bazarr saves next to them, in the browser and on the TV.
 
 - **Roku app:** your list, library and player on the TV, with captions, fast-forward previews and shared family TVs. See [roku/README.md](roku/README.md).
+- **Android TV, Google TV, Fire TV, LG and Samsung apps,** plus a TV page at `/tv` for any TV with a browser. See [docs/other-tvs.md](docs/other-tvs.md); the apps' code is in `android/` and `tvapps/`.
 
 Not in this version yet: audiobooks on the TV.
 

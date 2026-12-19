@@ -2,7 +2,7 @@
 // Used by the browser tests; handy for trying the UI too:  node tests/dev.js [--blank]
 // Prints one JSON line with the address when it's ready.
 
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMocks, KEYS, QB, LOGINS } from './mock.js';
@@ -16,6 +16,13 @@ const port = Number(process.env.PORT) || 0;
 const media = hasFfmpeg() ? makeMediaRoot() : null;
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
+process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
+// Something for the alerts bell: a newer version on "GitHub" and a library disk that's getting full
+{
+  const v = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version.split('.').map(Number);
+  mocks.state.tags = [{ name: `v${v[0]}.${v[1] + 1}.0` }, { name: `v${v.join('.')}` }];
+  mocks.state.disk = { free: 500e9, total: 8e12 };
+}
 process.env.SB_PLEX_DISCOVER ||= mocks.urls.plexDiscover;
 const store = await import('../src/store.js');
 const auth = await import('../src/auth.js');

@@ -1,0 +1,16 @@
+{
+  "id": "site.signalbox.tv",
+  "version": "0.40.1",
+  "vendor": "SignalBox",
+  "type": "web",
+  "main": "index.html",
+  "title": "SignalBox",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "bgColor": "#0a0c10",
+  "iconColor": "#0a0c10",
+  "splashBackground": "splash.png",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "appDescription": "Your SignalBox library, list and player on an LG TV"
+}

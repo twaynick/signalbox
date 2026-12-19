@@ -10,7 +10,7 @@ Gotify is a self-hosted push notification server. SignalBox can send its own ale
 
 ## What you get
 
-SignalBox's alerts in Gotify: a service that stops answering (after two checks in a row), the same service coming back, and new requests waiting for approval. Tapping a down alert opens that service.
+SignalBox's alerts in Gotify: a service that stops answering (after two checks in a row), the same service coming back, new requests waiting for approval, a library disk almost full and a new SignalBox version. Tapping a down alert opens that service.
 
 ## Good to know
 

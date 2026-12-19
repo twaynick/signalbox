@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>SignalBox</title>
+<link rel="stylesheet" href="start.css">
+</head>
+<body>
+<div id="stage">
+  <div class="word">SIGNAL<b>BOX</b></div>
+  <div id="setup" hidden>
+    <h1>Find your SignalBox</h1>
+    <p class="msg" id="msg"></p>
+    <p class="muted" id="status"></p>
+    <div class="found" id="found"></div>
+    <p class="muted">Not listed? Type its address, like 192.168.1.20:1111 or https://signalbox.example.com</p>
+    <div class="row">
+      <input class="f" id="addr" type="text" placeholder="192.168.1.20:1111" autocomplete="off" spellcheck="false">
+      <button class="f" id="go" type="button">Connect</button>
+    </div>
+  </div>
+  <div id="wait" hidden><p class="muted"><span class="spin"></span><span id="waitText">Connecting…</span></p></div>
+</div>
+<iframe id="tv" title="SignalBox" allow="autoplay; fullscreen" hidden></iframe>
+<script src="start.js"></script>
+</body>
+</html>
