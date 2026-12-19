@@ -25,6 +25,7 @@ export const GUIDES = [
   ['first-setup', 'First setup'],
   ['people-and-requests', 'People and requests'],
   ['video-playback', 'Video playback'],
+  ['photos', 'Photos'],
   ['roku', 'Roku app'],
   ['other-tvs', 'Android TV and other TVs'],
   ['remote-access', 'Remote access'],

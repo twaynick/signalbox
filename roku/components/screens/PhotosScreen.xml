@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Photos: the timeline (newest first) and albums from the photo folders; also one album when args.album is set.
+     Rows of 7 in a RowList (like Library), so Up from the top row reaches the tabs. -->
+<component name="PhotosScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PhotosScreen.brs" />
+  <children>
+    <Label id="title" text="Photos" translation="[140,60]" color="0xFFFFFFFF" />
+    <Group id="tabs" translation="[140,166]" />
+    <Label id="count" translation="[1000,186]" width="790" horizAlign="right" color="0x8798ADFF" />
+    <RowList id="grid" translation="[132,270]" itemComponentName="SquareItem" numRows="3" itemSize="[1760,236]" itemSpacing="[0,6]" rowItemSize="[[236,236]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" />
+    <Label id="status" translation="[140,300]" width="1500" wrap="true" color="0x8798ADFF" />
+    <Label id="hint" translation="[140,1010]" width="1640" color="0x5B6B7FFF" />
+  </children>
+</component>

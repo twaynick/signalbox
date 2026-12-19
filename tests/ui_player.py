@@ -65,6 +65,58 @@ def sign_in(page, base, user, pw):
     expect(page.get_by_role("link", name="Library", exact=True)).to_be_visible()
 
 
+# A pretend Google Cast library: enough of cast.framework and chrome.cast for SignalBox's player,
+# with a pretend "Living Room TV" whose state the test sets through window.__cast
+FAKE_CAST = """
+(() => {
+  const L = {}; const on = (t, f) => { (L[t] = L[t] || []).push(f); }; const off = (t, f) => { L[t] = (L[t] || []).filter((x) => x !== f); };
+  const fire = (t, e) => (L[t] || []).slice().forEach((f) => f(e));
+  const st = window.__cast = { loads: [], session: null, players: [], ended: 0 };
+  const media = { session: null };
+  const session = {
+    getCastDevice: () => ({ friendlyName: 'Living Room TV' }),
+    getMediaSession: () => media.session,
+    loadMedia: (req) => { st.loads.push(req); media.session = { media: req.media, editTracksInfo: (r, ok) => { st.tracks = r.activeTrackIds; ok(); } }; return Promise.resolve(); },
+  };
+  const ctx = {
+    setOptions: (o) => { st.options = o; },
+    getCastState: () => (st.session ? 'CONNECTED' : 'NOT_CONNECTED'),
+    getCurrentSession: () => st.session,
+    addEventListener: on, removeEventListener: off,
+    requestSession: () => { st.session = session; fire('caststatechanged', {}); fire('sessionstatechanged', { sessionState: 'SESSION_STARTED' }); return Promise.resolve(); },
+    endCurrentSession: () => { st.session = null; media.session = null; st.ended += 1; fire('caststatechanged', {}); fire('sessionstatechanged', { sessionState: 'SESSION_ENDED' }); },
+  };
+  function RemotePlayer() { this.currentTime = 0; this.duration = 0; this.isPaused = false; this.playerState = null; st.players.push(this); }
+  function RemotePlayerController(p) { this.p = p; this.l = []; st.ctl = this; }
+  RemotePlayerController.prototype.addEventListener = function (t, f) { this.l.push(f); };
+  RemotePlayerController.prototype.removeEventListener = function (t, f) { this.l = this.l.filter((x) => x !== f); };
+  RemotePlayerController.prototype.playOrPause = function () { this.p.isPaused = !this.p.isPaused; this.l.forEach((f) => f({})); };
+  RemotePlayerController.prototype.seek = function () { st.seeks = (st.seeks || 0) + 1; this.l.forEach((f) => f({})); };
+  st.tick = (fields) => { const p = st.players[st.players.length - 1]; Object.assign(p, fields); st.ctl.l.forEach((f) => f({})); };
+  window.cast = { framework: {
+    CastContext: { getInstance: () => ctx },
+    CastState: { NO_DEVICES_AVAILABLE: 'NO_DEVICES_AVAILABLE', NOT_CONNECTED: 'NOT_CONNECTED', CONNECTED: 'CONNECTED' },
+    SessionState: { SESSION_STARTED: 'SESSION_STARTED', SESSION_RESUMED: 'SESSION_RESUMED', SESSION_ENDED: 'SESSION_ENDED' },
+    CastContextEventType: { CAST_STATE_CHANGED: 'caststatechanged', SESSION_STATE_CHANGED: 'sessionstatechanged' },
+    RemotePlayer, RemotePlayerController, RemotePlayerEventType: { ANY_CHANGE: 'anyChanged' },
+  } };
+  function MediaInfo(id, type) { this.contentId = id; this.contentType = type; }
+  function Track(id, type) { this.trackId = id; this.type = type; }
+  function LoadRequest(m) { this.media = m; }
+  function GenericMediaMetadata() {}
+  function Image(u) { this.url = u; }
+  function EditTracksInfoRequest(ids) { this.activeTrackIds = ids; }
+  window.chrome = window.chrome || {};
+  window.chrome.cast = { Image, AutoJoinPolicy: { ORIGIN_SCOPED: 'origin_scoped' }, media: {
+    DEFAULT_MEDIA_RECEIVER_APP_ID: 'CC1AD845', MediaInfo, Track, LoadRequest, GenericMediaMetadata, EditTracksInfoRequest,
+    TrackType: { TEXT: 'TEXT' }, TextTrackType: { SUBTITLES: 'SUBTITLES' }, StreamType: { BUFFERED: 'BUFFERED' },
+    HlsSegmentFormat: { TS: 'ts' }, HlsVideoSegmentFormat: { MPEG2_TS: 'mpeg2_ts' },
+  } };
+  setTimeout(() => window.__onGCastApiAvailable(true), 50);
+})();
+"""
+
+
 proc = subprocess.Popen(["node", "tests/dev.js"], cwd=ROOT, stdout=subprocess.PIPE, text=True)
 info = json.loads(proc.stdout.readline())
 base = info["base"]
@@ -81,6 +133,10 @@ try:
         cw = page.locator("section").filter(has=page.get_by_role("heading", name="Continue watching"))
         expect(cw.locator(".pcard")).to_have_count(2)
         expect(cw).to_contain_text("Up next")
+        # Like Plex: the card opens the page, the round play button on the poster plays
+        hrefs = cw.locator("a.pcard").evaluate_all("els => els.map(e => e.getAttribute('href'))")
+        check(all(h.startswith("#/movie/") or h.startswith("#/show/") for h in hrefs), f"Continue watching cards open the movie or show page ({hrefs})")
+        check(cw.locator("a.pplay").count() == 2 and cw.locator("a.pplay").first.get_attribute("href").startswith("#/watch/"), "each card has a play button that plays")
         page.wait_for_timeout(600)
         page.screenshot(path=str(OUT / "20-dashboard-continue.png"), full_page=True)
 
@@ -166,6 +222,43 @@ try:
         expect(page.locator(".upnext")).to_contain_text("S4 · E3")
         page.screenshot(path=str(OUT / "25-up-next.png"))
         page.get_by_role("link", name="Back").click()
+
+        # Skip intro, Up next when the credits start, and "Are you still watching?" (markers made up for the short clip)
+        def with_markers(route):
+            r = route.fetch()
+            d = r.json()
+            d["markers"] = {"intro": {"start": 1, "end": 8}, "credits": {"start": 14, "end": 20}}
+            route.fulfill(response=r, json=d)
+        page.route("**/api/play/episode/302?*", with_markers)
+        page.goto(base + "/#/watch/episode/302")
+        expect(page.locator(".vskip")).to_have_text("Skip intro", timeout=15000)
+        page.screenshot(path=str(OUT / "25a-skip-intro.png"))
+        page.locator(".vskip").click()
+        wait_js(page, "document.querySelector('video').currentTime >= 7.5", 8000)
+        check(True, "Skip intro jumps past the intro")
+        expect(page.locator(".vskip")).to_be_hidden()
+        page.evaluate("const v=document.querySelector('video'); v.currentTime = 14.5")
+        expect(page.locator(".upnext")).to_contain_text("Up next in", timeout=8000)
+        expect(page.locator(".upnext")).to_contain_text("Watch credits")
+        page.screenshot(path=str(OUT / "25b-up-next-credits.png"))
+        page.get_by_role("button", name="Watch credits").click()
+        expect(page.locator(".upnext")).to_have_count(0)
+        # Three in a row with nobody touching anything: ask first
+        page.evaluate("sessionStorage.setItem('sb.chain', '3')")
+        page.goto(base + "/#/library")
+        page.goto(base + "/#/watch/episode/302")
+        wait_js(page, "document.querySelector('video') && document.querySelector('video').readyState >= 1", 15000)
+        page.evaluate("const v=document.querySelector('video'); v.currentTime = 14.5")
+        page.wait_for_timeout(1200)
+        check(page.locator(".upnext").count() == 0, "no countdown when it's time to ask")
+        page.evaluate("const v=document.querySelector('video'); v.currentTime = v.duration - 1")
+        expect(page.locator(".upnext.still")).to_contain_text("Are you still watching?", timeout=8000)
+        page.screenshot(path=str(OUT / "25c-still-watching.png"))
+        page.get_by_role("button", name="Keep watching").click()
+        expect(page).to_have_url(re.compile(r"#/watch/episode/303"))
+        check(page.evaluate("sessionStorage.getItem('sb.chain')") == "0", "answering resets the count")
+        page.unroute("**/api/play/episode/302?*")
+        page.goto(base + "/#/show/10")
 
         # Converting: Dolby Digital Plus audio (Chrome can't), then an old XviD .avi
         page.goto(base + "/#/movie/6")
@@ -277,6 +370,21 @@ try:
         # The admin's ⋯ menu talks to Radarr
         page.goto(base + "/#/movie/2")
         expect(page.get_by_role("region", name="More like this").locator(".pcard").filter(has_text="Back to the Future")).to_have_attribute("href", "#/movie/5")
+        # Trailers and extras from the movie's folder: a Trailer button and a row
+        extras = page.get_by_role("region", name="Trailers and extras")
+        expect(extras.locator(".xcard")).to_have_count(2)
+        expect(extras.locator(".xcard").first).to_contain_text("Official Trailer")
+        trailer = page.locator(".dbtns").get_by_role("link", name="Trailer")
+        expect(trailer).to_be_visible()
+        page.screenshot(path=str(OUT / "45-extras.png"), full_page=True)
+        trailer.click()
+        expect(page).to_have_url(re.compile(r"#/watch/extra/m2-[0-9a-f]{12}$"))
+        expect(page.locator(".vtop h1")).to_have_text("Paddington in Peru")
+        expect(page.locator(".vtop .sub")).to_have_text("Trailer · Official Trailer")
+        wait_js(page, "(() => { const v = document.querySelector('video'); return v && v.currentTime > 0.5; })()")
+        page.screenshot(path=str(OUT / "45-trailer-playing.png"))
+        page.go_back()
+        expect(page.locator(".dhero h1")).to_have_text("Paddington in Peru")
         page.get_by_role("button", name="More actions").click()
         expect(page.get_by_role("menuitem", name="Open in Radarr ↗")).to_have_attribute("href", re.compile(r"/movie/516729$"))
         page.get_by_role("menuitem", name="Search automatically").click()
@@ -357,6 +465,311 @@ try:
         expect(page.locator(".li").filter(has_text="Den TV")).to_contain_text("Personal")
         page.screenshot(path=str(OUT / "34-settings-tvs.png"), full_page=True)
         check(not errs, f"admin: no errors {errs}")
+        ctx.close()
+
+        # ---------- Casting to a Chromecast (with a pretend Cast library) ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 800}))
+        ctx.add_init_script("window.chrome = window.chrome || {}")  # the headless test browser leaves it out; real Chrome has it
+        ctx.route("https://www.gstatic.com/cv/js/sender/**", lambda r: r.fulfill(status=200, content_type="text/javascript", body=FAKE_CAST))
+        page = ctx.new_page()
+        errs = watch(page, "cast")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.goto(base + "/#/watch/movie/2?from=0")
+        cast_btn = page.get_by_role("button", name="Cast to a TV")
+        expect(cast_btn).to_be_visible()
+        wait_js(page, "(() => { const v = document.querySelector('video'); return v && v.currentTime > 0.5; })()")
+        cast_btn.click()
+        panel = page.get_by_role("region", name="Casting")
+        expect(panel).to_contain_text("Playing on Living Room TV")
+        check(page.evaluate("document.querySelector('video').paused"), "the video here pauses when it goes to the TV")
+        load = page.evaluate("(() => { const r = window.__cast.loads[0]; return { url: r.media.contentId, type: r.media.contentType, at: r.currentTime, tracks: r.media.tracks.map((t) => t.trackContentId) }; })()")
+        check("/api/stream/movie/2?k=c" in load["url"] and load["type"] == "video/mp4", f"the TV gets the MP4 with a key ({load['url']})")
+        check(load["at"] > 0.3, f"the TV starts where this screen was ({load['at']})")
+        got = page.evaluate("(async (u) => { const r = await fetch(u, { credentials: 'omit', headers: { Range: 'bytes=0-9' } }); return r.status; })", load["url"])
+        check(got == 206, f"the TV can fetch it without signing in ({got})")
+        sub_status = page.evaluate("(async (u) => (await fetch(u, { credentials: 'omit' })).status)", load["tracks"][0]) if load["tracks"] else 0
+        check(sub_status == 200, f"subtitles go along ({len(load['tracks'])} tracks, {sub_status})")
+        page.evaluate("window.__cast.tick({ currentTime: 6, duration: 20, playerState: 'PLAYING' })")
+        expect(panel.locator(".casttime")).to_contain_text("0:06")
+        page.screenshot(path=str(OUT / "46-casting.png"))
+        page.get_by_role("button", name="Play or pause on the TV").click()
+        check(page.evaluate("window.__cast.players.at(-1).isPaused"), "Pause here pauses the TV")
+        page.keyboard.press("ArrowRight")
+        check(page.evaluate("window.__cast.players.at(-1).currentTime") == 16, "arrow keys skip on the TV")
+        page.get_by_role("button", name="Stop casting").click()
+        expect(panel).to_be_hidden()
+        wait_js(page, "Math.abs(document.querySelector('video').currentTime - 16) < 1.5")
+        check(True, "stopping picks up here where the TV was")
+
+        # An episode that ends on the TV: the next one goes to the TV too
+        page.goto(base + "/#/watch/episode/301?from=0")
+        expect(cast_btn).to_be_visible()
+        cast_btn.click()
+        expect(panel).to_contain_text("Playing on Living Room TV")
+        dur = page.evaluate("(() => { const v = document.querySelector('video'); return v.duration || 20; })()")
+        page.evaluate(f"window.__cast.tick({{ currentTime: {dur} - 1, playerState: 'PLAYING' }})")
+        page.evaluate("window.__cast.tick({ playerState: 'IDLE' })")
+        expect(page).to_have_url(re.compile(r"#/watch/episode/302"))
+        wait_js(page, "window.__cast.loads.length === 3")
+        url3 = page.evaluate("window.__cast.loads[2].media.contentId")
+        check("/episode/302" in url3, f"the next episode loads on the TV by itself ({url3})")
+        check("hls/master.m3u8" in url3 and "k=c" in url3, "an MKV episode goes to the TV converted, as HLS")
+        check(not errs, f"cast: no errors {errs}")
+        ctx.close()
+
+        # ---------- AirPlay (Safari): the video address carries a key, so an Apple TV can fetch it ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 800}))
+        ctx.add_init_script("window.WebKitPlaybackTargetAvailabilityEvent = function () {}; HTMLVideoElement.prototype.webkitShowPlaybackTargetPicker = function () { window.__picker = (window.__picker || 0) + 1; };")
+        page = ctx.new_page()
+        errs = watch(page, "airplay")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.goto(base + "/#/watch/movie/2?from=0")
+        wait_js(page, "(() => { const v = document.querySelector('video'); return v && v.currentTime > 0.5; })()")
+        vsrc = page.evaluate("document.querySelector('video').src")
+        check("k=c" in vsrc, f"Safari's video address has a cast key ({vsrc})")
+        air = page.get_by_role("button", name="AirPlay")
+        check(air.is_hidden(), "no AirPlay button until an Apple TV is around")
+        page.evaluate("(() => { const e = new Event('webkitplaybacktargetavailabilitychanged'); e.availability = 'available'; document.querySelector('video').dispatchEvent(e); })()")
+        expect(air).to_be_visible()
+        air.click()
+        check(page.evaluate("window.__picker") == 1, "AirPlay opens the system's device picker")
+        check(not errs, f"airplay: no errors {errs}")
+        ctx.close()
+
+        # ---------- Play on a Roku: pick a TV from the player ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 800}))
+        ctx.route("**/api/cast/tvs", lambda r: r.fulfill(status=200, content_type="application/json", body='{"tvs":[{"id":9,"name":"Den TV","model":"Roku Ultra","shared":false}]}'))
+        sent = []
+        ctx.route("**/api/cast/tvs/9/play", lambda r: (sent.append(r.request.post_data), r.fulfill(status=200, content_type="application/json", body='{"ok":true,"name":"Den TV"}')))
+        page = ctx.new_page()
+        errs = watch(page, "roku")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.goto(base + "/#/watch/movie/2?from=0")
+        wait_js(page, "(() => { const v = document.querySelector('video'); return v && v.currentTime > 0.5; })()")
+        page.get_by_role("button", name="Play on a TV").click()
+        page.get_by_role("menuitem", name="Den TV").click()
+        expect(page.locator(".toast").filter(has_text="Playing on Den TV")).to_be_visible()
+        check(sent and '"kind":"movie"' in sent[0] and '"id":2' in sent[0], f"the movie goes to the Roku ({sent})")
+        check(page.evaluate("document.querySelector('video').paused"), "and stops playing here")
+        check(not errs, f"roku: no errors {errs}")
+        ctx.close()
+
+
+        # ---------- Music (Navidrome) ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
+        page = ctx.new_page()
+        errs = watch(page, "music")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.get_by_role("link", name="Music", exact=True).first.click()
+        recent = page.get_by_role("region", name="Recently added")
+        expect(recent.locator(".pcard").first).to_contain_text("In Rainbows")
+        page.screenshot(path=str(OUT / "48-music-home.png"), full_page=True)
+        page.goto(base + "/#/music/album/al-2")
+        expect(page.locator(".mhero h1")).to_have_text("OK Computer")
+        expect(page.locator(".song")).to_have_count(3)
+        page.get_by_role("button", name="▶ Play").click()
+        bar = page.get_by_role("region", name="Music player")
+        expect(bar).to_contain_text("OK Computer song 1")
+        wait_js(page, "(() => { const s = document.querySelector('.song.on'); return s && s.dataset.song === 'so-al-2-1'; })()")
+        page.screenshot(path=str(OUT / "48-music-album.png"), full_page=True)
+        bar.get_by_role("button", name="Next song").click()
+        expect(bar).to_contain_text("OK Computer song 2")
+        page.locator(".song").nth(2).click()
+        expect(bar).to_contain_text("OK Computer song 3")
+        expect(bar).to_contain_text("3 of 3")
+        # Moving around keeps it playing; a video stops it
+        page.goto(base + "/#/music/artists")
+        expect(page.locator(".pcard")).to_have_count(2)
+        expect(bar).to_be_visible()
+        page.locator(".pcard").filter(has_text="Radiohead").click()
+        expect(page.locator(".mhero h1")).to_have_text("Radiohead")
+        page.get_by_role("button", name="⤮ Shuffle").click()
+        expect(bar).to_contain_text("1 of 6")
+        page.goto(base + "/#/music")
+        page.get_by_label("Search music").fill("punisher")
+        expect(page.get_by_role("region", name="Albums").locator(".pcard")).to_contain_text("Punisher")
+        check(not errs, f"music: no errors {errs}")
+        ctx.close()
+
+        # ---------- Search everything (one box, like Plex) ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
+        page = ctx.new_page()
+        errs = watch(page, "search")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.keyboard.press("/")
+        expect(page.get_by_role("searchbox", name="Search everything")).to_be_focused()
+        check(page.url.endswith("#/search"), "/ opens Search")
+        page.get_by_role("searchbox", name="Search everything").fill("radiohead")
+        expect(page.get_by_role("region", name="Artists").locator(".pcard")).to_contain_text("Radiohead")
+        expect(page.get_by_role("region", name="Albums").locator(".pcard")).to_have_count(2)
+        page.get_by_role("searchbox", name="Search everything").fill("paddington")
+        expect(page.get_by_role("region", name=re.compile("^Movies and shows")).locator(".pcard").first).to_contain_text("Paddington")
+        expect(page.locator(".search-out .muted").filter(has_text="Searching")).to_be_hidden()
+        page.screenshot(path=str(OUT / "71-search-everything.png"), full_page=True)
+        check("q=paddington" in page.url, "the words stay in the address")
+        page.get_by_role("region", name=re.compile("^Movies and shows")).locator(".pcard").first.click()
+        expect(page.locator("h1").first).to_contain_text("Paddington")
+        page.go_back()
+        expect(page.get_by_role("searchbox", name="Search everything")).to_have_value("paddington")
+        expect(page.get_by_role("region", name=re.compile("^Movies and shows")).locator(".pcard").first).to_contain_text("Paddington")
+        page.get_by_role("searchbox", name="Search everything").fill("dune")
+        add = page.get_by_role("region", name="Add to your list")
+        expect(add.locator(".res").first).to_contain_text("Dune")
+        page.get_by_role("searchbox", name="Search everything").fill("zzzqqq")
+        expect(page.get_by_text("Nothing matches “zzzqqq”.")).to_be_visible()
+        check(not errs, f"search: no errors {errs}")
+        ctx.close()
+
+        # ---------- Mark watched / unwatched (episode tick, season, whole show) ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
+        page = ctx.new_page()
+        errs = watch(page, "watched")
+        sign_in(page, base, "jake", "jake-password-1")
+        page.goto(base + "/#/show/10/season/4")
+        tick = page.get_by_role("button", name="Mark watched: episode 2")
+        tick.click()
+        expect(page.get_by_role("button", name="Mark unwatched: episode 2")).to_be_visible()
+        expect(page.locator('.erow[data-ep="2"] .chip.ok')).to_have_text("Watched")
+        page.screenshot(path=str(OUT / "72-episode-watched.png"), full_page=True)
+        page.get_by_role("button", name="Mark season watched").click()
+        expect(page.locator(".toast").filter(has_text="episodes watched")).to_be_visible()
+        expect(page.locator(".erow.done")).to_have_count(page.locator(".erow").count())
+        expect(page.get_by_role("button", name="Mark unwatched", exact=True)).to_be_visible()
+        page.goto(base + "/#/show/10")
+        page.get_by_role("button", name="Mark unwatched").click()
+        expect(page.get_by_role("button", name="Mark watched")).to_be_visible()
+        page.goto(base + "/#/show/10/season/4")
+        expect(page.locator(".erow.done")).to_have_count(0)
+        check(not errs, f"watched: no errors {errs}")
+        ctx.close()
+
+        # ---------- Photos (folders on disk) ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
+        page = ctx.new_page()
+        errs = watch(page, "photos")
+        sign_in(page, base, "mom", "mom-password-1")
+        page.get_by_role("link", name="Photos", exact=True).first.click()
+        expect(page.locator(".phmonth").first).to_have_text("May 2026")
+        expect(page.locator(".title-row .lbl")).to_contain_text("38 photos · 1 video")
+        wait_js(page, "[...document.querySelectorAll('.ph img')].slice(0, 12).every((i) => i.complete && i.naturalWidth > 0)")
+        page.screenshot(path=str(OUT / "49-photos-timeline.png"))
+        page.locator(".ph").first.click()
+        view = page.get_by_role("dialog", name="Photo viewer")
+        expect(view).to_be_visible()
+        wait_js(page, "(() => { const i = document.querySelector('.phstage img'); return i && i.complete && i.naturalWidth > 0; })()")
+        first = page.locator(".phtitle b").inner_text()
+        page.keyboard.press("ArrowRight")
+        expect(page.locator(".phtitle b")).not_to_have_text(first)
+        page.keyboard.press("i")
+        expect(page.locator(".phinfo")).to_contain_text("Camera")
+        wait_js(page, "(() => { const i = document.querySelector('.phstage img'); return i && i.complete && i.naturalWidth > 0; })()")
+        page.screenshot(path=str(OUT / "49-photos-viewer.png"))
+        page.keyboard.press("Escape")
+        expect(view).to_have_count(0)
+        check(page.url.endswith("#/photos"), f"closing the viewer stays on the page ({page.url})")
+        # The browser's Back button closes the viewer too
+        page.locator(".ph").nth(2).click()
+        expect(view).to_be_visible()
+        page.go_back()
+        expect(view).to_have_count(0)
+        check("#/photos" in page.url, "Back closed the viewer, not the page")
+        # Jump to a month
+        page.get_by_label("Jump to a month").select_option("2025-08")
+        expect(page.locator(".phmonth").first).to_have_text("August 2025")
+        # Albums: folders with folders inside
+        page.get_by_role("link", name="Albums", exact=True).click()
+        expect(page.locator(".phalb").filter(has_text="Trips")).to_contain_text("16 items")
+        page.screenshot(path=str(OUT / "49-photos-albums.png"))
+        page.locator(".phalb").filter(has_text="Birthdays").click()
+        page.locator(".phalb").filter(has_text="Ava 7").click()
+        expect(page.locator(".title-row h1")).to_have_text("Ava 7")
+        expect(page.locator(".ph")).to_have_count(9)
+        expect(page.locator(".ph.vid .phdur")).to_have_text("▶ 0:04")
+        expect(page.locator(".crumbs")).to_contain_text("Birthdays")
+        page.get_by_role("button", name="▶ Slideshow").click()
+        expect(view).to_have_class(re.compile("playing"))
+        name1 = page.locator(".phtitle b").inner_text()
+        page.wait_for_timeout(5600)
+        check(page.locator(".phtitle b").inner_text() != name1, "the slideshow moves on by itself")
+        page.keyboard.press(" ")
+        expect(view).not_to_have_class(re.compile("playing"))
+        page.keyboard.press("Escape")
+        # The video plays in the viewer
+        page.locator(".ph.vid").click()
+        wait_js(page, "(() => { const v = document.querySelector('.phstage video'); return v && v.readyState >= 2; })()")
+        page.keyboard.press("Escape")
+        check(not errs, f"photos: no errors {errs}")
+        # On a phone
+        ph = ctx.new_page()
+        ph.set_viewport_size({"width": 390, "height": 844})
+        ph.goto(base + "/#/photos")
+        expect(ph.locator(".ph").first).to_be_visible()
+        wait_js(ph, "[...document.querySelectorAll('.ph img')].slice(0, 12).every((i) => i.complete && i.naturalWidth > 0)")
+        check(ph.evaluate("document.documentElement.scrollWidth <= 390"), "phone: no sideways scroll")
+        ph.screenshot(path=str(OUT / "49-photos-phone.png"))
+        ctx.close()
+        # The admin's settings page
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
+        page = ctx.new_page()
+        sign_in(page, base, "tanner", "correct-horse-battery")
+        page.goto(base + "/#/settings/photos")
+        expect(page.get_by_label("Album name")).to_have_value("Family photos")
+        expect(page.locator(".phset .hint")).to_contain_text("39 photos and videos found")
+        page.screenshot(path=str(OUT / "49-photos-settings.png"))
+        ctx.close()
+
+        # ---------- Downloads for offline ----------
+        ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 800}))
+        page = ctx.new_page()
+        errs = watch(page, "offline")
+        sign_in(page, base, "mom", "mom-password-1")
+        wait_js(page, "!!navigator.serviceWorker && navigator.serviceWorker.getRegistration().then((r) => !!r)")
+        page.goto(base + "/#/movie/2")
+        page.get_by_role("button", name="Download").click()
+        dlg = page.get_by_role("dialog", name="Download for offline")
+        expect(dlg).to_contain_text("Good (720p)")
+        dlg.get_by_text("Small (480p)").click()
+        dlg.get_by_role("button", name="Download").click()
+        expect(page.locator(".toast").filter(has_text="ready to watch offline")).to_be_visible(timeout=30000)
+        expect(page.locator(".dbtns").get_by_text("Downloaded")).to_be_visible()
+        # An MKV episode is converted for the phone first
+        page.goto(base + "/#/show/10/season/4")
+        page.get_by_role("button", name="Download episode 2").click()
+        page.get_by_role("dialog", name="Download for offline").get_by_role("button", name="Download").click()
+        expect(page.locator(".toast").filter(has_text="S4 · E2 is ready to watch offline")).to_be_visible(timeout=60000)
+        page.goto(base + "/#/offline")
+        expect(page.locator(".offrow")).to_have_count(2)
+        page.screenshot(path=str(OUT / "47-offline-list.png"), full_page=True)
+        check(page.get_by_role("link", name="Offline", exact=True).count() >= 1, "Offline shows in the menu once something is downloaded")
+
+        # No connection: the page still opens, and the downloads play
+        ctx.set_offline(True)
+        page.reload()
+        expect(page.locator(".offbanner")).to_contain_text("You're offline")
+        expect(page.locator(".offrow")).to_have_count(2)
+        page.screenshot(path=str(OUT / "47-offline-no-connection.png"), full_page=True)
+        page.locator(".offrow").filter(has_text="Paddington").get_by_role("link").click()
+        wait_js(page, "(() => { const v = document.querySelector('video'); return v && v.currentTime > 1; })()", 20000)
+        check(page.evaluate("document.querySelectorAll('video track').length") >= 1, "subtitles came along")
+        page.evaluate("document.querySelector('video').currentTime = 6")
+        page.wait_for_timeout(500)
+        page.evaluate("document.querySelector('video').pause()")
+        page.wait_for_timeout(300)
+        check(page.evaluate("JSON.parse(localStorage.getItem('sb.offlinePos'))['movie:2'].pos") >= 5, "the place is kept while offline")
+        page.go_back()
+        page.locator(".offrow").filter(has_text="The Bear").get_by_role("link").click()
+        wait_js(page, "(() => { const v = document.querySelector('video'); return v && v.currentTime > 1; })()", 20000)
+        check(True, "the converted episode plays with no connection")
+
+        # Back online: the place goes to the server
+        ctx.set_offline(False)
+        page.goto(base + "/#/offline")
+        page.reload()
+        wait_js(page, "Object.keys(JSON.parse(localStorage.getItem('sb.offlinePos') || '{}')).length === 0", 15000)
+        check(True, "places from offline go to the server once it's back")
+        page.locator(".offrow").filter(has_text="Paddington").get_by_role("button", name=re.compile("Delete")).click()
+        expect(page.locator(".offrow")).to_have_count(1)
+        check(not errs or all("Failed to load resource" in e or "ERR_INTERNET_DISCONNECTED" in e for e in errs), f"offline: no errors {errs}")
         ctx.close()
         b.close()
 finally:

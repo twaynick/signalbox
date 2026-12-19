@@ -65,3 +65,6 @@ export function image(query) {
   const qs = new URLSearchParams({ ...auth(s), id, size: '300' });
   return request(`${s.url}/rest/getCoverArt?${qs}`, { raw: true, service: 'Navidrome', headers: { Accept: 'image/*' } });
 }
+
+// For the in-app music library (src/music.js)
+export { call as subsonic, auth as subsonicAuth };

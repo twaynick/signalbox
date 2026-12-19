@@ -11,7 +11,7 @@ If you're new, go through these in order:
 1. [Install](/docs/install/) it on Proxmox or any machine that runs Docker.
 2. Do the [first setup](/docs/first-setup/). You'll make your admin account and connect a couple of services.
 3. Add the rest of the household in [People and requests](/docs/people-and-requests/).
-4. Set up [video playback](/docs/video-playback/), then put the [Roku app](/docs/roku/) on your TVs.
+4. Set up [video playback](/docs/video-playback/), then put the [Roku app](/docs/roku/) on your TVs. Add your [photos](/docs/photos/) too if you like.
 5. Want it away from home too? Read [Remote access](/docs/remote-access/).
 
 ## Services

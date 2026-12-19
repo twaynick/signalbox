@@ -58,6 +58,16 @@ function every(ms, fn) {
 // One listener for the phone menu's More sheet: a tap anywhere else, or Escape, closes it
 document.addEventListener('click', (e) => { if (S.more && !S.more.sheet.hidden && !S.more.sheet.contains(e.target)) S.more.close(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.more && !S.more.sheet.hidden) S.more.close(); });
+// "/" anywhere (but in a text box or the player) opens Search, like Plex and most sites
+document.addEventListener('keydown', (e) => {
+  if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || !S.me) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  if (/^#\/(watch|offline\/|read)/.test(location.hash) || document.querySelector('.phview')) return;
+  e.preventDefault();
+  const box = document.getElementById('search-all');
+  if (box) { box.focus(); box.select(); } else location.hash = '#/search';
+});
 function stopTimers() { S.timers.forEach(clearInterval); S.timers = []; }
 
 function toast(text, sub, kind = 'ok') {
@@ -86,7 +96,7 @@ function atHome() {
 }
 /** The address to open a service at from here: the LAN one at home, the remote one away (falling back to whichever is set). */
 const pickUrl = (local, remote) => (atHome() ? local || remote : remote || local) || null;
-const SAFE_IMG = /^(\/api\/img\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/)/;
+const SAFE_IMG = /^(\/api\/img\/|\/api\/music\/cover\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/)/;
 
 function poster(src, title, cls = '', fallback = null) {
   const box = h('div', { class: `poster ${cls}`, 'aria-hidden': 'true' });
@@ -128,10 +138,13 @@ const STATE_COLOR = {
 /* ================= Start ================= */
 
 async function boot() {
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
   let st;
   try {
     st = await api('/state');
   } catch (err) {
+    // No connection: what's downloaded on this device still plays
+    if (offlineList().length) { S.offline = true; window.addEventListener('hashchange', offlineRoute); offlineRoute(); return; }
     clear(app, h('div', { class: 'gate' }, h('div', { class: 'card' }, h('h1', { text: 'Can\'t reach SignalBox' }), h('p', { class: 'sub', text: err.message }))));
     return;
   }
@@ -140,14 +153,17 @@ async function boot() {
   if (!st.user) return renderLogin(location.pathname === '/link' && !location.hash ? 'Sign in to link your TV.' : undefined);
   await loadMe();
   route();
+  offlineSync();
 }
 
 async function loadMe() {
   const d = await api('/me');
   S.me = d.user;
   S.connected = d.connected;
+  S.photos = !!d.photos;
   S.version = d.version;
   S.canConvert = !!d.canConvert;
+  S.play = d.play || null;
   S.logos = !!d.logos;
   S.dash = d.dashboard || { order: [], hidden: [], guide: 'open' };
   setTheme(d.theme);
@@ -173,13 +189,24 @@ function route() {
   const [path, query] = hash.split('?');
   const admin = S.me.role === 'admin';
   window.scrollTo(0, 0);
+  if (path === '/search') return renderSearch(new URLSearchParams(query || ''));
   if (path === '/list') return renderList();
   if (path === '/library') return renderLibrary(new URLSearchParams(query || ''));
   let mm;
   if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
   if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
   if ((mm = /^\/show\/(\d+)\/season\/(\d{1,3})$/.exec(path))) return renderSeason(mm[1], mm[2]);
-  if ((mm = /^\/watch\/(movie|episode)\/(\d+)$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
+  if ((mm = /^\/watch\/(movie|episode|extra)\/(\d+|[ms]\d+-[0-9a-f]{12})$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
+  if (path === '/music') return renderMusic();
+  if (path === '/music/albums') return renderMusicAlbums(new URLSearchParams(query || ''));
+  if (path === '/music/artists') return renderMusicArtists();
+  if ((mm = /^\/music\/album\/([\w-]{1,80})$/.exec(path))) return renderMusicAlbum(mm[1]);
+  if ((mm = /^\/music\/artist\/([\w-]{1,80})$/.exec(path))) return renderMusicArtist(mm[1]);
+  if (path === '/photos') return renderPhotos(new URLSearchParams(query || ''));
+  if (path === '/photos/albums') return renderPhotoAlbums();
+  if ((mm = /^\/photos\/album\/([0-9a-f]{8})$/.exec(path))) return renderPhotoAlbum(mm[1], new URLSearchParams(query || ''));
+  if (path === '/offline') return renderOffline();
+  if ((mm = /^\/offline\/(movie|episode)\/(\d+)$/.exec(path))) return renderOfflineWatch(mm[1], mm[2]);
   if (path === '/books') return renderBooks(new URLSearchParams(query || ''));
   if ((mm = /^\/book\/([\w-]{1,64})$/.exec(path))) return renderBook(mm[1]);
   if (admin && (mm = /^\/read\/(kavita|komga|calibreweb)\/([\w-]{1,44})$/.exec(path))) return renderRead(mm[1], mm[2]);
@@ -269,10 +296,11 @@ function renderLogin(note) {
 function shell(active, ...content) {
   const admin = S.me.role === 'admin';
   const c = S.connected;
-  const watchable = [c.radarr || c.sonarr ? ['/library', 'Library'] : null, c.audiobookshelf ? ['/books', 'Books'] : null].filter(Boolean);
+  const watchable = [c.radarr || c.sonarr ? ['/library', 'Library'] : null, c.navidrome ? ['/music', 'Music'] : null, S.photos ? ['/photos', 'Photos'] : null, c.audiobookshelf ? ['/books', 'Books'] : null].filter(Boolean);
+  const saved = offlineList().length || OFF.jobs.size ? [['/offline', 'Offline']] : [];
   const links = admin
-    ? [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ['/requests', 'Requests'], ['/downloads', 'Downloads'], ['/settings/services', 'Settings']]
-    : [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ['/account', 'Account']];
+    ? [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ...saved, ['/requests', 'Requests'], ['/downloads', 'Downloads'], ['/settings/services', 'Settings']]
+    : [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ...saved, ['/account', 'Account']];
   const pendingBadge = h('span', { class: 'count', hidden: true });
   const healthPill = h('a', { class: 'pill', href: '#/settings/services', hidden: true, 'aria-label': 'Services' });
   const nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
@@ -282,7 +310,9 @@ function shell(active, ...content) {
       h('button', { class: 'btn small ghost', type: 'button', text: 'Sign out', onclick: signOut })));
   const tabCount = h('span', { class: 'count', hidden: true });
   const bell = admin ? alertBell() : null;
-  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), bell ? bell.el : null, nav),
+  const find = h('a', { class: `find${active === '/search' ? ' on' : ''}`, href: '#/search', 'aria-label': 'Search everything', title: 'Search (press /)' },
+    icon('search'), h('span', { class: 'find-t', text: 'Search' }), h('kbd', { text: '/' }));
+  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), find, bell ? bell.el : null, nav),
     h('main', { class: 'page', id: 'main' }, content),
     tabBar(links, active, tabCount));
   if (admin) {
@@ -369,11 +399,11 @@ function alertBell() {
 /* On phones the menu moves to a bar along the bottom; anything past four goes under More. */
 const TAB = {
   '/': ['Home', 'home'], '/library': ['Library', 'grid'], '/books': ['Books', 'book'], '/list': ['My list', 'list'],
-  '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
+  '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/offline': ['Offline', 'saved'], '/music': ['Music', 'music'], '/photos': ['Photos', 'photo'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
 };
 function tabBar(links, active, count) {
   const hrefs = links.map(([href]) => href);
-  const order = ['/', '/library', '/list', '/requests', '/books', '/account', '/downloads', '/settings/services'].filter((x) => hrefs.includes(x));
+  const order = ['/', '/library', '/music', '/photos', '/list', '/requests', '/offline', '/books', '/account', '/downloads', '/settings/services'].filter((x) => hrefs.includes(x));
   const main = order.length <= 5 ? order : order.slice(0, 4);
   const extra = order.filter((x) => !main.includes(x));
   const tab = (href) => h('a', { class: `tab${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null },
@@ -1237,6 +1267,9 @@ function termButton(label, target, title) {
 }
 
 async function paintServers(body) {
+  // "+ New" in the card's head: a new container or VM
+  const head = body.closest('.card') && body.closest('.card').querySelector('.card-head');
+  if (head && !head.querySelector('.pve-new-btn')) head.append(h('button', { class: 'btn small pve-new-btn', type: 'button', text: '+ New', title: 'Make a new container or VM', onclick: () => openNewGuest(() => load()) }));
   async function act(g, action) {
     const [node, type, vmid] = g.id.split('/');
     try { const r = await api(`/servers/${encodeURIComponent(node)}/${type}/${vmid}/${action}`, { method: 'POST' }); toast(r.message, 'Proxmox is on it. This card catches up in a few seconds.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
@@ -1267,6 +1300,201 @@ async function paintServers(body) {
   }
   load();
   every(15000, load);
+}
+
+/* New container / New VM (Proxmox): a form built from what Proxmox lists, then the steps as Proxmox works */
+const PVE_MEM = [[512, '512 MB'], [1024, '1 GB'], [2048, '2 GB'], [4096, '4 GB'], [8192, '8 GB'], [12288, '12 GB'], [16384, '16 GB'], [32768, '32 GB'], [65536, '64 GB']];
+function openNewGuest(onMade, first = 'lxc') {
+  const F = { type: first, node: '', o: null, ipMode: 'dhcp', vmFrom: 'iso', poll: null, values: {} };
+  const title = h('h2', { text: 'New container' });
+  const body = h('div', { class: 'pve-new-body' });
+  const close = () => { clearInterval(F.poll); if (dlg.open) dlg.close(); };
+  const seg = (list, get, set, label) => {
+    const btns = list.map(([k, text]) => h('button', { type: 'button', 'aria-pressed': k === get() ? 'true' : 'false', text, onclick: () => { set(k); btns.forEach((b, i) => b.setAttribute('aria-pressed', list[i][0] === k ? 'true' : 'false')); } }));
+    return h('div', { class: 'seg small', role: 'group', 'aria-label': label }, btns);
+  };
+  const typeSeg = seg([['lxc', 'Container (LXC)'], ['qemu', 'Virtual machine']], () => F.type, (k) => { keep(); F.type = k; paint(); }, 'What to make');
+  const dlg = h('dialog', { class: 'sheet pve-new', 'aria-label': 'New container or VM' },
+    h('div', { class: 'sheet-head' },
+      svcLogo('proxmox', 'Proxmox', 26),
+      h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Proxmox VE' }), title),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })),
+    typeSeg, body);
+  dlg.addEventListener('close', () => { clearInterval(F.poll); dlg.remove(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  load('');
+
+  async function load(node) {
+    clear(body, h('p', { class: 'meta', style: 'margin-top:16px' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Asking Proxmox what it has…'));
+    try { F.o = await api(`/servers/new${node ? `?node=${encodeURIComponent(node)}` : ''}`); } catch (err) {
+      return clear(body, h('p', { class: 'err-line', style: 'margin-top:16px', text: err.message }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => load(node) }));
+    }
+    F.node = F.o.node;
+    paint();
+  }
+
+  // Inputs keep what was typed when switching between container and VM, or going back after an error
+  // Name, ID and network carry over between the two; sizes and the rest are kept per kind (a VM wants more than a container)
+  const SHARED = new Set(['name', 'vmid', 'node', 'bridge', 'vlan', 'start', 'onboot']);
+  const bag = (k) => (SHARED.has(k) ? F.values : (F.values[`_${F.type}`] = F.values[`_${F.type}`] || {}));
+  const val = (k, d) => (bag(k)[k] !== undefined ? bag(k)[k] : d);
+  function keep() { for (const el of body.querySelectorAll('[data-k]')) bag(el.dataset.k)[el.dataset.k] = el.type === 'checkbox' ? el.checked : el.value; }
+  const field = (label, input, hint) => h('label', { class: 'f' }, h('span', { class: 'lbl', text: label }), input, hint ? h('p', { class: 'hint', text: hint }) : null);
+  const input = (k, d, props = {}) => h('input', { class: 'input', 'data-k': k, value: val(k, d), ...props });
+  const select = (k, opts, d, props = {}) => {
+    const cur = String(val(k, d));
+    return h('select', { class: 'input', 'data-k': k, ...props }, opts.map((x) => (x.group
+      ? h('optgroup', { label: x.group }, x.items.map(([v, t]) => h('option', { value: v, text: t, selected: String(v) === cur })))
+      : h('option', { value: x[0], text: x[1], selected: String(x[0]) === cur }))));
+  };
+  const check = (k, d, text) => h('label', { class: 'mini-switch' }, h('input', { type: 'checkbox', 'data-k': k, checked: !!val(k, d) }), h('span', { text }));
+  const storeOpts = (list) => list.map((s) => [s.id, `${s.id} · ${s.free} GB free${s.type ? ` (${s.type})` : ''}`]);
+  const get = (k) => { const el = body.querySelector(`[data-k="${k}"]`); return el ? (el.type === 'checkbox' ? el.checked : el.value.trim()) : undefined; };
+
+  function paint() {
+    clearInterval(F.poll);
+    const o = F.o;
+    if (!o) return;
+    typeSeg.hidden = false;
+    const lxc = F.type === 'lxc';
+    title.textContent = lxc ? 'New container' : 'New VM';
+    const err = h('div', { class: 'pve-err' });
+    const nodePick = o.nodes.length > 1 ? field('Node', select('node', o.nodes.map((n) => [n, n]), o.node, { onchange: (e) => { keep(); load(e.target.value); } })) : null;
+    const used = new Set(o.used);
+    const idHint = h('p', { class: 'hint' });
+    const idIn = input('vmid', o.nextId, { type: 'number', min: 100, max: 999999999, inputmode: 'numeric', required: true });
+    const idCheck = () => { idHint.textContent = used.has(Number(idIn.value)) ? `${idIn.value} is taken. ${o.nextId} is free.` : ''; };
+    idIn.addEventListener('input', idCheck);
+    const top = h('div', { class: 'form-grid' },
+      field('Name', input('name', '', { placeholder: lxc ? 'media-box' : 'ubuntu-server', required: true, maxlength: 63, autocomplete: 'off', spellcheck: false, pattern: '[A-Za-z0-9]([A-Za-z0-9.\\-]*[A-Za-z0-9])?' })),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'ID' }), idIn, idHint));
+    const parts = [];
+    let disk = null;
+    const memOpts = PVE_MEM.filter(([m]) => lxc || m >= 512);
+    const cpuMem = h('div', { class: 'form-grid' },
+      field('CPU cores', input('cores', 2, { type: 'number', min: 1, max: 512, inputmode: 'numeric' })),
+      field('Memory', select('memory', memOpts, lxc ? 2048 : 4096)));
+    if (lxc) {
+      const tGroups = [];
+      if (o.templates.length) tGroups.push({ group: 'Downloaded', items: o.templates.map((t) => [`have:${t.volid}`, `${t.name}${o.storages.vztmpl.length > 1 ? ` (${t.storage})` : ''}`]) });
+      if (o.downloads.length && o.storages.vztmpl.length) tGroups.push({ group: 'Download from Proxmox first', items: o.downloads.map((d) => [`get:${d.template}`, d.name]) });
+      if (!tGroups.length) return clear(body, h('p', { class: 'err-line', style: 'margin-top:16px', text: 'Proxmox has no container templates, and no storage that can hold one. Turn on "Container template" for a storage in Proxmox (Datacenter → Storage), then try again.' }));
+      const firstDebian = (o.templates.find((t) => /debian/i.test(t.name)) || o.templates[0]);
+      const tPick = select('template', tGroups, firstDebian ? `have:${firstDebian.volid}` : `get:${(o.downloads.find((d) => /debian/i.test(d.name)) || o.downloads[0]).template}`);
+      const tStore = o.storages.vztmpl.length > 1 ? field('Save the template to', select('templateStorage', storeOpts(o.storages.vztmpl), o.storages.vztmpl[0].id)) : null;
+      const sync = () => { if (tStore) tStore.hidden = !tPick.value.startsWith('get:'); };
+      tPick.addEventListener('change', sync);
+      sync();
+      parts.push(field('Template', tPick, o.downloads.length ? 'Ones under "Download from Proxmox first" take a minute or two the first time.' : null), tStore);
+      if (!o.storages.rootdir.length) return clear(body, h('p', { class: 'err-line', style: 'margin-top:16px', text: 'No storage on this node can hold container disks. Turn on "Container" for one in Proxmox (Datacenter → Storage).' }));
+      disk = h('div', { class: 'form-grid' },
+        field('Disk on', select('storage', storeOpts(o.storages.rootdir), o.storages.rootdir[0].id)),
+        field('Disk size (GB)', input('disk', 8, { type: 'number', min: 1, max: 65536, inputmode: 'numeric' })));
+    } else {
+      if (!o.storages.images.length) return clear(body, h('p', { class: 'err-line', style: 'margin-top:16px', text: 'No storage on this node can hold VM disks. Turn on "Disk image" for one in Proxmox (Datacenter → Storage).' }));
+      const fromSeg = o.clones.length ? seg([['iso', 'Install from an ISO'], ['clone', 'Copy a template']], () => F.vmFrom, (k) => { keep(); F.vmFrom = k; paint(); }, 'Start from') : null;
+      parts.push(fromSeg);
+      if (F.vmFrom === 'clone' && o.clones.length) {
+        parts.push(field('Template', select('clone', o.clones.map((c) => [c.vmid, `${c.name} (${c.vmid})`]), o.clones[0].vmid), 'A full copy, so it doesn\'t depend on the template afterwards. It keeps the template\'s disk and settings; cores and memory below replace the template\'s.'));
+        disk = field('Copy its disk to', select('storage', storeOpts(o.storages.images), o.storages.images[0].id));
+      } else {
+        const osPick = select('os', [['linux', 'Linux'], ['windows', 'Windows 10 or 11'], ['other', 'Something else']], 'linux');
+        const winHint = h('p', { class: 'hint', text: 'Windows gets UEFI, a TPM and a SATA disk, so it installs without extra drivers.' });
+        const syncOs = () => { winHint.hidden = osPick.value !== 'windows'; };
+        osPick.addEventListener('change', syncOs);
+        syncOs();
+        const isoPick = select('iso', [['', 'No disc for now'], ...o.isos.map((i) => [i.volid, `${i.name}${o.storages.iso.length > 1 ? ` (${i.storage})` : ''}`])], (o.isos[0] || {}).volid || '');
+        parts.push(h('div', { class: 'form-grid' },
+          field('Install disc (ISO)', isoPick, o.isos.length ? null : 'No ISOs yet. Upload one in Proxmox (a storage → ISO Images) and it shows up here.'),
+          h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Operating system' }), osPick, winHint)));
+        disk = h('div', { class: 'form-grid' },
+          field('Disk on', select('storage', storeOpts(o.storages.images), o.storages.images[0].id)),
+          field('Disk size (GB)', input('disk', 32, { type: 'number', min: 1, max: 65536, inputmode: 'numeric' })));
+      }
+    }
+    // Network: a bridge, an optional VLAN, and (containers) DHCP or a fixed address
+    const bridge = o.bridgesKnown ? select('bridge', o.bridges.map((b) => [b, b]), o.bridges.includes('vmbr0') ? 'vmbr0' : o.bridges[0]) : input('bridge', 'vmbr0', { maxlength: 32, spellcheck: false });
+    const netRow = h('div', { class: 'form-grid' }, field('Network bridge', bridge), field('VLAN tag (optional)', input('vlan', '', { type: 'number', min: 1, max: 4094, inputmode: 'numeric', placeholder: 'none' })));
+    let ipBox = null;
+    if (lxc) {
+      const fixed = h('div', { class: 'form-grid', hidden: F.ipMode !== 'static' },
+        field('Address', input('ip', '', { placeholder: '192.168.1.50/24', spellcheck: false, inputmode: 'decimal' })),
+        field('Gateway', input('gw', '', { placeholder: '192.168.1.1', spellcheck: false, inputmode: 'decimal' })));
+      ipBox = h('div', { class: 'stack' }, h('div', { class: 'row' }, h('span', { class: 'lbl', text: 'IPv4' }), seg([['dhcp', 'DHCP'], ['static', 'Fixed address']], () => F.ipMode, (k) => { F.ipMode = k; fixed.hidden = k !== 'static'; }, 'IPv4 address')), fixed);
+    }
+    const sign = lxc ? h('div', { class: 'stack' },
+      field('Root password', input('password', '', { type: 'password', autocomplete: 'new-password', minlength: 5, maxlength: 128 }), 'Or leave it empty and add an SSH key below. You need one of the two to sign in.'),
+      field('SSH public keys (optional)', h('textarea', { class: 'input mono', 'data-k': 'sshKeys', rows: 2, spellcheck: false, placeholder: 'ssh-ed25519 AAAA… you@laptop', text: val('sshKeys', '') }))) : null;
+    const opts = h('div', { class: 'row pve-checks' },
+      lxc ? check('nesting', true, 'Nesting (for Docker inside)') : null,
+      lxc ? null : (F.vmFrom === 'clone' && o.clones.length ? null : check('agent', true, 'QEMU guest agent')),
+      check('start', true, 'Start it when it\'s made'),
+      check('onboot', false, 'Start when Proxmox boots'));
+    const more = lxc ? h('details', { class: 'pve-more' }, h('summary', { text: 'More options' }),
+      h('div', { class: 'form-grid' }, field('Swap', select('swap', [[0, 'None'], [512, '512 MB'], [1024, '1 GB'], [2048, '2 GB']], 512)), h('div')),
+      h('p', { class: 'hint', text: 'Containers are made unprivileged, which is safer and what Proxmox suggests.' })) : null;
+    const submit = h('button', { class: 'btn primary', type: 'submit', text: lxc ? 'Make the container' : 'Make the VM' });
+    const formEl = h('form', { class: 'stack', style: 'margin-top:16px' }, nodePick, top, parts, cpuMem, disk, netRow, ipBox, sign, more, opts,
+      o.notes.length ? o.notes.map((n) => h('p', { class: 'hint', text: n })) : null,
+      err, h('div', { class: 'btns' }, submit, h('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: close })));
+    formEl.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      keep();
+      const b = { type: F.type, node: F.node, vmid: Number(get('vmid')), name: get('name'), cores: Number(get('cores')), memory: Number(get('memory')), bridge: get('bridge'), vlan: get('vlan') || null, start: get('start'), onboot: get('onboot') };
+      if (lxc) {
+        const t = get('template');
+        Object.assign(b, { storage: get('storage'), disk: Number(get('disk')), swap: Number(get('swap')), password: get('password'), sshKeys: get('sshKeys'), nesting: get('nesting'), ip: F.ipMode === 'static' ? get('ip') : 'dhcp', gw: F.ipMode === 'static' ? get('gw') : '' });
+        if (t.startsWith('get:')) Object.assign(b, { download: t.slice(4), templateStorage: get('templateStorage') }); else b.template = t.slice(5);
+        if (!b.password && !b.sshKeys) return msg(err, 'Set a root password or add an SSH key, or you won\'t be able to sign in to it.');
+      } else if (F.vmFrom === 'clone' && o.clones.length) Object.assign(b, { clone: Number(get('clone')), storage: get('storage') });
+      else Object.assign(b, { storage: get('storage'), disk: Number(get('disk')), iso: get('iso'), os: get('os'), agent: get('agent') });
+      busy(submit, true, 'Sending…');
+      let j;
+      try { j = await api('/servers/new', { method: 'POST', body: b }); } catch (er) { busy(submit, false); return msg(err, er.message); }
+      if (F.values._lxc) delete F.values._lxc.password; // not kept around after it's sent
+      progress(j);
+    });
+    clear(body, formEl);
+    idCheck();
+  }
+
+  // The steps, as Proxmox works through them
+  function progress(j) {
+    typeSeg.hidden = true;
+    const MARK = { wait: '○', run: '', ok: '✓', fail: '✕' };
+    const list = h('ol', { class: 'pve-steps' });
+    const note = h('div');
+    const foot = h('div', { class: 'btns' });
+    clear(body, h('div', { class: 'stack', style: 'margin-top:8px' }, list, note, foot));
+    const show = (x) => {
+      clear(list, x.steps.map((s) => h('li', { class: `st-${s.state}` }, s.state === 'run' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: 'mk', 'aria-hidden': 'true', text: MARK[s.state] }), h('span', { text: s.text }))));
+      if (x.state === 'running') { clear(note, h('p', { class: 'meta', text: `Proxmox is working on it · ${x.elapsed} s` })); clear(foot, h('button', { class: 'btn', type: 'button', text: 'Close (it keeps going)', onclick: close })); return; }
+      clearInterval(F.poll);
+      onMade();
+      if (x.state === 'done') {
+        const what = x.type === 'lxc' ? 'Container' : 'VM';
+        const started = x.steps.some((s) => /^Start /.test(s.text));
+        clear(note, h('div', { class: 'msg ok', role: 'status', text: `${what} ${x.name} (${x.vmid}) is ready${started ? ' and running' : ''}.` }), (x.notes || []).map((n) => h('p', { class: 'hint warn-text', text: n })));
+        clear(foot,
+          x.type === 'lxc' && started ? termButton('Open its terminal', { node: x.node, type: 'lxc', vmid: x.vmid }, `Open a terminal in ${x.name}`) : null,
+          x.type === 'qemu' && F.o ? consoleLink(F.o.web || {}, x.node, { kind: 'VM', vmid: x.vmid, name: x.name }) : null,
+          h('button', { class: 'btn', type: 'button', text: 'Make another', onclick: () => { F.values = { ...F.values, name: '', vmid: undefined }; load(F.node); } }),
+          h('button', { class: 'btn primary', type: 'button', text: 'Done', onclick: close }));
+        toast(`${what} ${x.name} is ready`, `${x.vmid} on ${x.node}`);
+      } else {
+        clear(note, h('div', { class: 'msg err', role: 'alert', text: x.error }));
+        clear(foot, h('button', { class: 'btn primary', type: 'button', text: 'Back to the form', onclick: () => { typeSeg.hidden = false; load(F.node); } }), h('button', { class: 'btn', type: 'button', text: 'Close', onclick: close }));
+      }
+    };
+    show(j);
+    if (j.state === 'running') {
+      F.poll = setInterval(async () => {
+        try { show(await api(`/servers/jobs/${j.id}`)); } catch (er) { clearInterval(F.poll); clear(note, h('p', { class: 'err-line', text: er.message })); }
+      }, 1200);
+    }
+  }
 }
 
 /* Uptime Kuma: what's down first, then everything else */
@@ -1421,7 +1649,8 @@ async function paintHome(body) {
       const open = d.links ? pickUrl(d.links.local, d.links.remote) : null;
       clear(chips,
         d.doors.length ? chip(d.doorsOpen ? `${plural(d.doorsOpen, 'door')} open` : 'Doors closed', d.doorsOpen ? 'warn' : 'ok') : null,
-        d.safety.length ? chip(d.alerts ? `${plural(d.alerts, 'alarm')}` : 'All systems normal', d.alerts ? 'bad' : 'ok') : null,
+        // Like twaynick-dashboard: one chip for the house's health; alarms first, then sensors reporting trouble
+        d.safety.length || d.watched ? chip(d.alerts ? plural(d.alerts, 'alarm') : d.issueCount ? plural(d.issueCount, 'issue') : 'All systems normal', d.alerts || d.issueCount ? 'bad' : 'ok') : null,
         chip(d.lowBatteries.length ? `${d.lowBatteries.length} low batter${d.lowBatteries.length === 1 ? 'y' : 'ies'}` : 'Batteries fine', d.lowBatteries.length ? 'warn' : 'ok'),
         open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
@@ -1439,7 +1668,9 @@ async function paintHome(body) {
           return row(g.name, g.state.charAt(0).toUpperCase() + g.state.slice(1), closed ? 'var(--green)' : 'var(--amber)', b);
         }),
         d.doors.length ? h('div', { class: 'ha-doors' }, d.doors.map((x) => h('div', { class: 'ha-door' }, h('b', { class: 'ellipsis', text: x.name }), h('span', { style: `color:${x.open ? 'var(--amber)' : 'var(--green)'}`, text: x.open ? 'Open' : 'Closed' })))) : null,
-        d.safety.length ? h('div', { class: 'ha-chiprow' }, d.safety.map((x) => chip(`${x.name}${x.alert ? ' · ALERT' : ''}`, x.alert ? 'bad' : 'ok'))) : null,
+        d.safety.length ? h('div', { class: 'ha-chiprow' }, d.safety.map((x) => chip(`${x.name} ${x.alert ? 'ALERT' : 'OK'}`, x.alert ? 'bad' : 'ok'))) : null,
+        // Malfunction / trouble sensors show up only while they report a problem
+        d.issues && d.issues.length ? h('div', { class: 'ha-chiprow' }, d.issues.map((x) => chip(x.name, 'bad'))) : null,
         d.lowBatteries.length ? h('p', { class: 'meta', text: `Low: ${d.lowBatteries.map((x) => `${x.name} ${x.percent}%`).join(', ')}` }) : null,
       ].filter(Boolean);
       const toggles = [...d.lights, ...d.fans];
@@ -2349,23 +2580,7 @@ function libraryCard() {
       if (my !== seq) return;
       const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-top:12px', text: e }));
       if (!d.results.length) return clear(out, errs, h('p', { class: 'muted', style: 'margin-top:12px', text: `Nothing found for “${term}”.` }));
-      clear(out, errs, h('div', { class: 'row-scroll tight adds', style: 'margin-top:14px' }, d.results.map((r) => {
-        const open = r.libraryId ? `#/${r.type}/${r.libraryId}` : null;
-        const btn = open ? h('a', { class: 'btn small', href: open, text: 'Open' }) : h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
-        if (!open) {
-          btn.addEventListener('click', async () => {
-            busy(btn, true, 'Adding…');
-            try {
-              const r2 = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId } });
-              toast(r2.already ? `${r.title} is already on your list` : `Added ${r.title}`, r2.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Watch it on My list.');
-              busy(btn, false, 'On your list');
-              btn.disabled = true;
-            } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(btn, false, 'Add to my list'); }
-          });
-        }
-        return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title }),
-          h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }), btn);
-      })));
+      clear(out, errs, h('div', { class: 'row-scroll tight adds', style: 'margin-top:14px' }, d.results.map(addCard)));
     } catch (err) {
       if (my === seq) clear(out, h('p', { class: 'err-line', style: 'margin-top:12px', text: err.message }));
     }
@@ -2553,6 +2768,99 @@ function renderList() {
   if (matchMedia('(min-width: 641px)').matches) input.focus();
 }
 
+/* ================= Search everything ================= */
+
+/* One box for everything, like Plex: what you can watch, your music and books, and titles you could add.
+   Each part fills in as soon as its own answer comes back. The words stay in the address, so Back returns here. */
+function renderSearch(q) {
+  document.title = 'Search · SignalBox';
+  const c = S.connected;
+  const video = c.radarr || c.sonarr;
+  const what = [video ? 'movies, shows' : '', c.navidrome ? 'music' : '', c.audiobookshelf ? 'books' : ''].filter(Boolean);
+  const input = h('input', { class: 'input big-search', type: 'search', id: 'search-all', placeholder: `Search ${what.length ? what.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'everything'}`, 'aria-label': 'Search everything', autocomplete: 'off', value: q.get('q') || '' });
+  const out = h('div', { class: 'search-out', 'aria-live': 'polite' });
+  const main = shell('/search', h('form', { class: 'search-top', role: 'search', onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input), out);
+  if (!video && !c.navidrome && !c.audiobookshelf) {
+    add(main, h('section', { class: 'card empty' }, h('b', { text: 'Nothing to search yet' }), S.me.role === 'admin' ? h('span', null, 'Connect Radarr, Sonarr, Navidrome or Audiobookshelf in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.') : 'Ask your admin to connect a library.'));
+    return;
+  }
+  let seq = 0;
+  let deb;
+  const hint = () => clear(out, h('p', { class: 'muted', text: 'Type at least two letters. Press / on any page to come back here.' }));
+  const section = (title, ...kids) => h('section', { class: 'drow', 'aria-label': title }, h('h2', { class: 'lbl', text: title }), ...kids);
+  input.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(run, 300); });
+  input.focus();
+  if (input.value.trim().length >= 2) run(); else hint();
+
+  function run() {
+    const term = input.value.trim();
+    history.replaceState(null, '', term ? `#/search?${new URLSearchParams({ q: term })}` : '#/search');
+    if (term.length < 2) { seq++; hint(); return; }
+    const my = ++seq;
+    // Fixed slots keep the order steady while the answers arrive at different times
+    const slots = { lib: h('div'), music: h('div'), books: h('div'), add: h('div') };
+    const waiting = h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Searching…');
+    const none = h('p', { class: 'muted', hidden: true, text: `Nothing matches “${term}”.` });
+    clear(out, waiting, slots.lib, slots.music, slots.books, slots.add, none);
+    let left = 0;
+    let found = 0;
+    const part = (slot, p, paint) => {
+      left++;
+      p.then((d) => { if (my === seq) { const el = paint(d); if (el) { found++; clear(slot, el); } } })
+        .catch((err) => { if (my === seq) clear(slot, h('p', { class: 'err-line', text: err.message })); })
+        .finally(() => { if (my !== seq) return; left--; waiting.hidden = found > 0 || left === 0; none.hidden = left > 0 || found > 0; });
+    };
+    let libIds = new Set();
+    const libP = video ? api(`/library/all?${new URLSearchParams({ q: term, sort: 'title', limit: '24' })}`) : Promise.resolve({ items: [] });
+    const libDone = libP.then((d) => { libIds = new Set(d.items.map((it) => `${it.kind}:${it.id}`)); }).catch(() => {});
+    if (video) {
+      part(slots.lib, libP, (d) => (d.items.length ? section(`Movies and shows${d.total > d.items.length ? ` · ${d.total}` : ''}`,
+        h('div', { class: 'row-scroll' }, d.items.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title,
+          it.kind === 'show' ? plural(it.episodes || 0, 'episode') : (it.year ? String(it.year) : 'Movie'), { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })))) : null));
+    }
+    if (c.navidrome) {
+      part(slots.music, api(`/music/find?${new URLSearchParams({ q: term })}`), (r) => {
+        if (!r.artists.length && !r.albums.length && !r.songs.length) return null;
+        return h('div', null,
+          r.artists.length ? section('Artists', h('div', { class: 'row-scroll' }, r.artists.map((a) => pcard(`#/music/artist/${a.id}`, a.cover, a.name, plural(a.albums, 'album'), { book: true })))) : null,
+          musicShelf('Albums', r.albums),
+          r.songs.length ? section('Songs', songList(r.songs.slice(0, 8), { showAlbum: true })) : null);
+      });
+    }
+    if (c.audiobookshelf) {
+      part(slots.books, api(`/books/list?${new URLSearchParams({ q: term, sort: 'title', offset: '0', limit: '12' })}`), (d) => (d.items.length ? section('Books',
+        h('div', { class: 'row-scroll' }, d.items.map((b) => pcard(`#/book/${b.id}`, b.cover, b.title, b.author, { book: true, pct: b.progress ? b.progress.pct : 0, done: b.progress && b.progress.done })))) : null));
+    }
+    if (video) {
+      // Titles you don't have yet. Ones already in the library show up above instead.
+      part(slots.add, api(`/search?${new URLSearchParams({ term, type: 'all' })}`).then(async (d) => { await libDone; return d; }), (d) => {
+        const fresh = d.results.filter((r) => !r.libraryId || !libIds.has(`${r.type}:${r.libraryId}`)).slice(0, 18);
+        if (!fresh.length) return null;
+        return section('Add to your list', h('div', { class: 'row-scroll tight adds' }, fresh.map(addCard)));
+      });
+    }
+  }
+}
+
+/** A title from TMDB you could put on your list (or open, when it's already being tracked) */
+function addCard(r) {
+  const open = r.libraryId ? `#/${r.type}/${r.libraryId}` : null;
+  const btn = open ? h('a', { class: 'btn small', href: open, text: 'Open' }) : h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
+  if (!open) {
+    btn.addEventListener('click', async () => {
+      busy(btn, true, 'Adding…');
+      try {
+        const r2 = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId } });
+        toast(r2.already ? `${r.title} is already on your list` : `Added ${r.title}`, r2.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Watch it on My list.');
+        busy(btn, false, 'On your list');
+        btn.disabled = true;
+      } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(btn, false, 'Add to my list'); }
+    });
+  }
+  return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title }),
+    h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }), btn);
+}
+
 /* ================= Requests (admin) ================= */
 
 /** An approved or denied request: who asked, when it was decided, and the reason if there was one */
@@ -2700,7 +3008,7 @@ function svcLogo(id, name, size = 40, labelled = false) {
 
 function renderSettings(tab, q = new URLSearchParams()) {
   const admin = S.me.role === 'admin';
-  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['tvs', 'TVs'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
+  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['photos', 'Photos'], ['tvs', 'TVs'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
   if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
   document.title = `${tabs.find(([k]) => k === tab)[1]} · Settings · SignalBox`;
   const body = h('div');
@@ -2715,6 +3023,7 @@ function renderSettings(tab, q = new URLSearchParams()) {
   if (tab === 'people') return settingsPeople(body);
   if (tab === 'requests') return settingsRequests(body);
   if (tab === 'playback') return settingsPlayback(body);
+  if (tab === 'photos') return settingsPhotos(body);
   if (tab === 'tvs') return settingsTvs(body, q);
   return settingsAccount(body);
 }
@@ -2943,6 +3252,26 @@ function personRow(p, reload, links) {
     busy(setPw, false, 'Set');
   });
   const pwBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Reset password', onclick: () => { pwRow.hidden = !pwRow.hidden; if (!pwRow.hidden) newPw.focus(); } });
+  // Kids' limit: members only. Little kids G / TV-Y7, Kids PG / TV-PG, Teens PG-13 / TV-14. Unrated things are hidden too.
+  const limit = p.role === 'admin' ? null : h('select', { class: 'input', style: 'width:auto;min-height:34px', 'aria-label': `What ${p.displayName} can watch` },
+    [['', 'Can watch anything'], ['teens', 'Teens: up to PG-13 and TV-14'], ['kids', 'Kids: up to PG and TV-PG'], ['little', 'Little kids: G, TV-Y7 and TV-G']].map(([v, t]) => h('option', { value: v, text: t, selected: (p.limit || '') === v })));
+  if (limit) {
+    limit.addEventListener('change', async () => {
+      try { await api(`/people/${p.id}`, { method: 'POST', body: { limit: limit.value || null } }); toast(limit.value ? `${p.displayName} now sees only what fits that rating` : `${p.displayName} can watch anything now`); p.limit = limit.value || null; } catch (err) { msg(out, err.message); }
+    });
+  }
+  // A PIN for picking their profile on a shared TV; an admin can clear a forgotten one
+  const pinIn = h('input', { class: 'input', type: 'text', inputmode: 'numeric', maxlength: 4, placeholder: '4 numbers', autocomplete: 'off', style: 'min-height:34px;width:120px', 'aria-label': `New PIN for ${p.displayName}` });
+  const pinSet = h('button', { class: 'btn small', type: 'button', text: 'Set PIN' });
+  const pinRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, pinIn, pinSet);
+  pinSet.addEventListener('click', async () => {
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { pin: pinIn.value } }); msg(out, `${p.displayName}'s profile asks for that PIN on shared TVs now.`, 'ok'); pinRow.hidden = true; pinIn.value = ''; p.hasPin = true; reload(); } catch (err) { msg(out, err.message); }
+  });
+  const pinBtn = h('button', { class: 'btn small ghost', type: 'button', text: p.hasPin ? 'Clear PIN' : 'Set a PIN',
+    onclick: async () => {
+      if (!p.hasPin) { pinRow.hidden = !pinRow.hidden; if (!pinRow.hidden) pinIn.focus(); return; }
+      try { await api(`/people/${p.id}`, { method: 'POST', body: { pin: '' } }); toast(`${p.displayName}'s PIN is off`); reload(); } catch (err) { msg(out, err.message); }
+    } });
   const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove', hidden: self });
   rm.addEventListener('click', async () => {
     if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
@@ -2950,10 +3279,12 @@ function personRow(p, reload, links) {
   });
   return h('div', { class: 'li', style: 'align-items:flex-start;padding:16px 0' }, avatar(p.displayName, p.color, 38),
     h('div', { class: 'grow' },
-      h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null),
+      h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null,
+        p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null),
       h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
       watchlistPickers(p, links, out),
-      h('div', { class: 'btns', style: 'margin-top:10px' }, role, pwBtn, rm), pwRow, out));
+      limit ? h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:10px' }, h('span', { class: 'muted', text: 'Can watch' }), limit) : null,
+      h('div', { class: 'btns', style: 'margin-top:10px' }, role, pwBtn, pinBtn, rm), pwRow, pinRow, out));
 }
 
 async function settingsRequests(body) {
@@ -3024,7 +3355,58 @@ function settingsAccount(body) {
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
     themeCard(),
+    playCard(),
+    pinCard(),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form));
+}
+
+/** Their own PIN for picking their profile on a shared TV (so a kid can't watch as a grown-up). */
+function pinCard() {
+  const out = h('div');
+  const has = !!S.me.hasPin;
+  const pin = h('input', { class: 'input', type: 'password', inputmode: 'numeric', maxlength: 4, autocomplete: 'off', placeholder: '4 numbers', 'aria-label': 'New PIN' });
+  const pw = h('input', { class: 'input', type: 'password', autocomplete: 'current-password', 'aria-label': 'Your password' });
+  const save = h('button', { class: 'btn primary', type: 'submit', text: has ? 'Change PIN' : 'Set PIN' });
+  const off = has ? h('button', { class: 'btn ghost', type: 'button', text: 'Turn PIN off' }) : null;
+  const send = async (value) => {
+    try {
+      const r = await api('/me/pin', { method: 'POST', body: { pin: value, password: pw.value } });
+      S.me.hasPin = r.hasPin;
+      msg(out, r.hasPin ? 'Saved. Shared TVs ask for it when someone picks your profile.' : 'PIN is off.', 'ok');
+      setTimeout(() => location.reload(), 900);
+    } catch (err) { msg(out, err.message); }
+  };
+  if (off) off.addEventListener('click', () => send(''));
+  const form = h('form', { class: 'stack', style: 'max-width:420px' },
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: has ? 'New PIN' : 'PIN' }), pin),
+    has ? h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Your password' }), pw) : null,
+    out, h('div', { class: 'btns' }, save, off));
+  form.addEventListener('submit', (e) => { e.preventDefault(); send(pin.value); });
+  return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Profile PIN' }), h('span', { class: 'lbl', text: has ? 'On' : 'Off' })),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'On a shared TV, anyone can pick anyone\'s profile. A PIN stops that for yours.' }), form);
+}
+
+/** How this person likes playback: skipping intros and credits, the next episode, "Are you still watching?" */
+function playCard() {
+  const p = S.play || { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3 };
+  const out = h('div');
+  const skipOpts = (v) => [['button', 'Show a Skip button'], ['auto', 'Skip by itself'], ['off', 'Don\'t skip']].map(([k, t]) => h('option', { value: k, text: t, selected: k === v }));
+  const intro = h('select', { class: 'input', 'aria-label': 'Intros' }, skipOpts(p.skipIntro));
+  const credits = h('select', { class: 'input', 'aria-label': 'Credits' }, skipOpts(p.skipCredits));
+  const auto = h('input', { type: 'checkbox', checked: p.autoplay });
+  const ask = h('select', { class: 'input', 'aria-label': 'Ask if you are still watching' }, [[2, 'After 2 episodes'], [3, 'After 3 episodes'], [4, 'After 4 episodes'], [5, 'After 5 episodes'], [8, 'After 8 episodes'], [0, 'Never']].map(([k, t]) => h('option', { value: k, text: t, selected: k === p.askAfter })));
+  const saveIt = async () => {
+    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value) } })).play; msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
+  };
+  [intro, credits, auto, ask].forEach((el) => el.addEventListener('change', saveIt));
+  return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Playback' })),
+    h('div', { class: 'form-grid' },
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Intros' }), intro),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Credits' }), credits, h('p', { class: 'hint', text: 'For movies and the last episode there is. In a show, Up next appears when the credits start.' }))),
+    h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play the next episode by itself' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'A short countdown when the credits start, then the next one plays.' })), auto),
+    h('label', { class: 'f', style: 'margin-top:12px;max-width:320px' }, h('span', { class: 'lbl', text: 'Ask "Are you still watching?"' }), ask, h('p', { class: 'hint', text: 'Counts episodes that played one after another with no button pressed.' })),
+    out);
 }
 
 function themeCard() {
@@ -3059,6 +3441,13 @@ const ICON = {
   gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
   person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
   tv: 'M3 5h18v12H3zM5 7v8h14V7zM8 19h8v2H8z',
+  cast: 'M3 4h18v15h-7v-2h5V6H5v3H3zM3 11a10 10 0 0 1 10 10h-2a8 8 0 0 0-8-8zM3 15a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4zM3 19a2 2 0 0 1 2 2H3z',
+  airplay: 'M3 4h18v12h-3.5l-1.6-2H19V6H5v8h2.1l-1.6 2H3zM12 13l6 8H6z',
+  photo: 'M3 5h18v14H3zM5 7v10h14V7zM6.5 15.5l3.5-4.5 2.6 3.1 1.9-2.1 3 3.5zM15.5 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z',
+  music: 'M9 3h11v12.5a3.5 3.5 0 1 1-2-3.2V7h-7v10.5a3.5 3.5 0 1 1-2-3.2z',
+  saved: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v14h10V5zM11 7h2v5h2.5L12 15.5 8.5 12H11z',
+  search: 'M10.5 3a7.5 7.5 0 0 1 6 12l4.75 4.75-1.75 1.75-4.75-4.75A7.5 7.5 0 1 1 10.5 3zm0 2.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
+  check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6L20.5 8.8 18.7 7z',
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
 };
 function icon(name) {
@@ -3092,7 +3481,10 @@ function pcard(href, src, title, sub, opts = {}) {
   if (opts.pct > 0 && opts.pct < 100) wrap.append(h('div', { class: 'pbar' }, h('i', { style: `width:${opts.pct}%` })));
   if (opts.done) wrap.append(h('span', { class: 'seen', 'aria-label': 'Finished', text: '✓' }));
   if (opts.badge) wrap.append(h('span', { class: `ebadge${opts.badgeOk ? ' ok' : ''}`, title: opts.badgeLabel || null, text: opts.badge }));
-  return h('a', { class: 'pcard', href }, wrap, h('div', { class: 't', text: title }), sub ? h('div', { class: 'd', text: sub }) : null);
+  const a = h('a', { class: 'pcard', href }, wrap, h('div', { class: 't', text: title }), sub ? h('div', { class: 'd', text: sub }) : null);
+  // A round play button over the poster (opts.play = where it goes), next to the card so links don't nest
+  if (!opts.play) return a;
+  return h('div', { class: 'pcard-x' }, a, h('div', { class: 'pov' }, h('a', { class: 'pplay', href: opts.play, 'aria-label': `Play ${title}`, title: 'Play from where you left off', text: '▶' })));
 }
 
 /* ================= Library ================= */
@@ -3175,7 +3567,8 @@ async function paintContinue(section, onlyBooks = false) {
   section.hidden = false;
   clear(list, items.map((it) => (onlyBooks
     ? pcard(`#/book/${it.id}`, it.cover, it.title, `${it.pct}% · ${hoursMin(it.left)} left`, { pct: it.pct, book: true })
-    : pcard(`#/watch/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'episode' ? `${it.up ? 'Up next · ' : ''}${it.detail}` : `${hoursMin(it.left)} left`, { pct: it.pct }))));
+    // The card opens the movie or show's page (like Plex); the play button on the poster picks up where you left off
+    : pcard(it.kind === 'episode' ? (it.seriesId ? `#/show/${it.seriesId}` : `#/watch/episode/${it.id}`) : `#/movie/${it.id}`, it.poster, it.title, it.kind === 'episode' ? `${it.up ? 'Up next · ' : ''}${it.detail}` : `${hoursMin(it.left)} left`, { pct: it.pct, play: `#/watch/${it.kind}/${it.id}` }))));
 }
 
 /* ================= Movie, show and season pages (laid out like Plex, matching the TV app) ================= */
@@ -3322,6 +3715,7 @@ async function renderMovie(id) {
         h('a', { class: `btn play big${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null, text: resume ? `▶ Resume at ${clock(p.pos)}` : '▶ Play' }),
         resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
         h('button', { class: 'btn big', type: 'button', text: p && p.done ? 'Mark unwatched' : 'Mark watched', onclick: toggleWatched }),
+        m.file ? offlineButton(() => [{ kind: 'movie', id: m.id, title: m.title, sub: m.year ? String(m.year) : '', duration: (m.runtime || 0) * 60, back: `#/movie/${m.id}` }]) : null,
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', runtime: m.runtime }) },
           { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
@@ -3335,7 +3729,44 @@ async function renderMovie(id) {
         ])),
       p && !p.done && p.pos > 0 ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null),
     m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
+    extrasRow('movie', m.id, main.querySelector('.dbtns')),
     moreLikeThis('movie', m.id));
+}
+
+/** Trailers and extras: files next to the movie or show (Trailers/, Featurettes/, …-trailer.mkv), plus Radarr's
+ *  YouTube trailer when there's no trailer file. A Trailer button joins the page's buttons. Hidden when there's nothing. */
+function extrasRow(kind, id, btns) {
+  const row = h('div', { class: 'row-scroll extras' });
+  const sec = h('section', { class: 'drow', 'aria-label': 'Trailers and extras', hidden: true }, h('h2', { class: 'lbl', text: 'Trailers and extras' }), row);
+  api(`/library/${kind}/${id}/extras`).then((d) => {
+    if (!sec.isConnected) return;
+    const buttons = btns || document.querySelector('.dbtns');
+    const local = d.items.find((x) => x.type === 'trailer');
+    if (buttons && (local || d.youtube)) {
+      const tb = local ? h('a', { class: 'btn big', href: `#/watch/extra/${local.id}`, text: 'Trailer' }) : h('button', { class: 'btn big', type: 'button', text: 'Trailer', onclick: () => youtubeTrailer(d.youtube) });
+      const menu = buttons.querySelector('.more') ? buttons.querySelector('.more').closest('.dbtns > *') : null;
+      if (menu) buttons.insertBefore(tb, menu); else buttons.append(tb);
+    }
+    if (!d.items.length) return;
+    clear(row, d.items.map((x) => h('a', { class: 'xcard', href: `#/watch/extra/${x.id}`, 'aria-label': `Play ${x.label}: ${x.title}` },
+      h('div', { class: 'xthumb' }, h('img', { src: `/api/play/extra/${x.id}/thumb?t=20`, alt: '', loading: 'lazy', onerror: (e) => { e.currentTarget.remove(); } }), h('span', { class: 'go', text: '▶' })),
+      h('b', { class: 'ellipsis', text: x.title }), h('span', { class: 'muted', text: x.season != null ? `${x.label} · Season ${x.season}` : x.label }))));
+    sec.hidden = false;
+  }).catch(() => {});
+  return sec;
+}
+
+/** Radarr's trailer, from YouTube's privacy-friendly player, in a pop-up over the page. */
+function youtubeTrailer(ytId) {
+  if (!/^[\w-]{6,20}$/.test(ytId || '')) return;
+  const close = () => { box.remove(); document.removeEventListener('keydown', esc); };
+  const esc = (e) => { if (e.key === 'Escape') close(); };
+  const box = h('div', { class: 'ytbox', role: 'dialog', 'aria-label': 'Trailer', onclick: (e) => { if (e.target === box) close(); } },
+    h('div', { class: 'ytframe' },
+      h('iframe', { src: `https://www.youtube-nocookie.com/embed/${ytId}?autoplay=1&rel=0`, title: 'Trailer', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' }),
+      h('button', { class: 'vbtn ytclose', type: 'button', 'aria-label': 'Close trailer', onclick: close }, icon('back'))));
+  document.body.append(box);
+  document.addEventListener('keydown', esc);
 }
 
 /** "More like this": titles from your own library with the same genres, collection, studio or network. Hidden when there's nothing. */
@@ -3359,6 +3790,19 @@ function startEpisode(s) {
 }
 const epLabel = (e) => `S${e.season} · E${e.number}`;
 
+/** Mark watched / unwatched (a movie, an episode, a season or the whole show), then redraw the page in place */
+async function markWatched(body, btn, redraw) {
+  if (btn) busy(btn, true);
+  try {
+    const r = await api('/progress/mark', { method: 'POST', body });
+    if (r.count > 1) toast(r.watched ? `Marked ${plural(r.count, 'episode')} watched` : `Marked ${plural(r.count, 'episode')} unwatched`);
+    await redraw();
+  } catch (err) {
+    toast('Couldn\'t save that', err.message, 'err');
+    if (btn) busy(btn, false);
+  }
+}
+
 async function renderShow(id) {
   const main = loadingPage('/library');
   let s;
@@ -3380,6 +3824,12 @@ async function renderShow(id) {
       h('div', { class: 'dbtns' },
         start ? h('a', { class: 'btn play big', href: `#/watch/episode/${start.ep.id}`, text: `▶ ${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}` }) : null,
         start && !start.again ? h('a', { class: 'btn big', href: `#/show/${s.id}/season/${start.ep.season}`, text: `Season ${start.ep.season}` }) : null,
+        start ? (() => {
+          const all = seasons.every((x) => x.watched === x.episodes);
+          const b = h('button', { class: 'btn big', type: 'button', text: all ? 'Mark unwatched' : 'Mark watched', title: all ? 'Forget what you\'ve watched of this show' : 'Mark every episode watched' });
+          b.addEventListener('click', () => markWatched({ kind: 'show', id: s.id, watched: !all }, b, () => { const y = window.scrollY; return renderShow(id).then(() => window.scrollTo(0, y)); }));
+          return b;
+        })() : null,
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
@@ -3396,6 +3846,7 @@ async function renderShow(id) {
       h('div', { class: 'row-scroll seasons' }, seasons.map((x) => pcard(`#/show/${s.id}/season/${x.number}`, x.poster, `Season ${x.number}`,
         x.watched && x.watched < x.episodes ? `${x.watched} of ${x.episodes} watched` : plural(x.episodes, 'episode'),
         { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes, fallback: s.poster })))) : null,
+    extrasRow('show', s.id, main.querySelector('.dbtns')),
     moreLikeThis('show', s.id));
 }
 
@@ -3460,6 +3911,13 @@ async function renderSeason(id, n) {
       facts([plural(eps.length, 'episode'), watched ? `${watched} watched` : null]),
       h('div', { class: 'dbtns' },
         h('a', { class: 'btn play big', href: `#/watch/episode/${playFirst.id}`, text: `▶ ${fp && !fp.done && fp.pos > 30 ? 'Resume' : 'Play'} E${playFirst.number}` }),
+        (() => {
+          const all = watched === eps.length;
+          const b = h('button', { class: 'btn big', type: 'button', text: all ? 'Mark unwatched' : 'Mark season watched' });
+          b.addEventListener('click', () => markWatched({ kind: 'season', id: s.id, season: num, watched: !all }, b, () => reloadSeason(s.id, num, main)));
+          return b;
+        })(),
+        offlineButton(() => eps.filter((e) => e.file && !(e.progress && e.progress.done)).map((e) => epMeta(s, e)), 'Download season'),
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: num }) },
           { label: 'Search this season', post: `/library/show/${s.id}/season/${num}/search`, sub: 'Sonarr looks for the missing episodes, or a season pack.' },
@@ -3474,7 +3932,14 @@ async function renderSeason(id, n) {
       href: `#/show/${s.id}/season/${x}`, 'aria-current': x === num ? 'page' : null, text: `Season ${x}`,
       onclick: () => { S.seasonHop = { id: String(s.id), show: s, at: Date.now(), y: window.scrollY, left: main.querySelector('.seasonpick').scrollLeft }; },
     }))) : null,
-    h('section', { class: 'elist', 'aria-label': 'Episodes' }, eps.map((e) => episodeRow(e, e.id === s.next))));
+    h('section', { class: 'elist', 'aria-label': 'Episodes' }, eps.map((e) => {
+      const row = episodeRow(e, e.id === s.next);
+      const done = !!(e.progress && e.progress.done);
+      // Watched tick (and the offline download) at the top right of each episode, like Plex's
+      const tick = h('button', { class: `vbtn ewatch${done ? ' on' : ''}`, type: 'button', 'aria-pressed': done ? 'true' : 'false', 'aria-label': `${done ? 'Mark unwatched' : 'Mark watched'}: episode ${e.number}`, title: done ? 'Watched. Click to mark unwatched' : 'Mark watched' }, icon('check'));
+      tick.addEventListener('click', () => markWatched({ kind: 'episode', id: e.id, watched: !done }, tick, () => reloadSeason(s.id, num, main)));
+      return h('div', { class: 'ewrap' }, row, h('div', { class: 'eacts' }, tick, e.file ? offlineButton(() => [epMeta(s, e)], null, true, `Download episode ${e.number}`) : null));
+    })));
   // Bazarr: mark episodes that are still missing subtitles
   if (S.connected.bazarr) {
     api(`/subtitles/show/${s.id}`).then((d) => {
@@ -3494,6 +3959,14 @@ async function renderSeason(id, n) {
     if (l < pick.scrollLeft || l + cur.offsetWidth > pick.scrollLeft + pick.clientWidth) pick.scrollLeft = l - (pick.clientWidth - cur.offsetWidth) / 2;
   }
   if (keep) window.scrollTo(0, keep.y);
+}
+
+/** Draw the season page again with fresh numbers, keeping the scroll and the season picker where they were */
+async function reloadSeason(showId, num, main) {
+  const show = await api(`/library/show/${showId}`);
+  const pick = main.querySelector('.seasonpick');
+  S.seasonHop = { id: String(showId), show, at: Date.now(), y: window.scrollY, left: pick ? pick.scrollLeft : 0 };
+  await renderSeason(String(showId), num);
 }
 
 /* ================= Delete files (admin): free up disk space ================= */
@@ -3806,19 +4279,46 @@ function cueNodes(text) {
   return out;
 }
 
+/** Google's Cast library, loaded only in Chrome on a secure (https) page, the only place it works.
+ *  Resolves true once a Chromecast can be looked for. */
+let castLoading = null;
+function castSdk() {
+  if (castLoading) return castLoading;
+  castLoading = new Promise((resolve) => {
+    const ua = navigator.userAgent;
+    if (!window.chrome || !window.isSecureContext || /iPhone|iPad|iPod|CriOS|FxiOS|EdgiOS/.test(ua)) { resolve(false); return; }
+    const timer = setTimeout(() => resolve(false), 15000);
+    window.__onGCastApiAvailable = (ok) => {
+      clearTimeout(timer);
+      if (!ok || !window.cast || !window.cast.framework) { resolve(false); return; }
+      try {
+        cast.framework.CastContext.getInstance().setOptions({ receiverApplicationId: chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID, autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED });
+        resolve(true);
+      } catch { resolve(false); }
+    };
+    const s = document.createElement('script');
+    s.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+    s.onerror = () => { clearTimeout(timer); resolve(false); };
+    document.head.append(s);
+  });
+  return castLoading;
+}
+
 async function renderWatch(kind, id, q) {
   stopAudio(true);
   let info;
   try { info = await api(`/library/${kind}/${id}`); } catch (err) { shell('/library', h('p', { class: 'err-line', text: err.message })); return; }
   const isEp = kind === 'episode';
-  const title = isEp ? info.show : info.title;
-  const sub = isEp ? `S${info.season} · E${info.number} · ${info.title}` : (info.year ? String(info.year) : '');
+  const isExtra = kind === 'extra';
+  const title = isEp ? info.show : isExtra ? info.parent.title : info.title;
+  const sub = isEp ? `S${info.season} · E${info.number} · ${info.title}` : isExtra ? `${info.label} · ${info.title}` : (info.year ? String(info.year) : '');
   document.title = `${title} · SignalBox`;
-  const backHref = isEp ? `#/show/${info.seriesId}` : `#/movie/${info.id}`;
+  const backHref = isEp ? `#/show/${info.seriesId}` : isExtra ? `#/${info.parent.kind}/${info.parent.id}` : `#/movie/${info.id}`;
   const key = `${kind}:${info.id}`;
   const caps = browserCaps();
+  let remote = null; // while this video plays on a Chromecast: { player, ctl, at(), seek(), detach() }
 
-  const video = h('video', { playsinline: true, preload: 'metadata', 'aria-label': title });
+  const video = h('video', { playsinline: true, preload: 'metadata', 'aria-label': title, 'x-webkit-airplay': 'allow' });
   const playBtn = h('button', { class: 'vbtn main', type: 'button', 'aria-label': 'Play' }, icon('play'));
   const seek = h('input', { class: 'range', type: 'range', min: 0, max: 1000, value: 0, step: 1, 'aria-label': 'Position' });
   const time = h('span', { class: 'vtime', text: '0:00 / 0:00' });
@@ -3830,6 +4330,11 @@ async function renderWatch(kind, id, q) {
   const capSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:200px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Subtitles', hidden: true });
   const capBox = h('div', { class: 'vcap', 'aria-live': 'off' });
   const fullBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Full screen' }, icon('full'));
+  const castBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Cast to a TV', title: 'Cast to a TV', hidden: true }, icon('cast'));
+  const airBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'AirPlay', title: 'AirPlay', hidden: true }, icon('airplay'));
+  const tvBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Play on a TV', title: 'Play on a TV', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('tv'));
+  const tvMenu = h('div', { class: 'menu up', role: 'menu', 'aria-label': 'Play on a TV', hidden: true });
+  const tvWrap = h('div', { class: 'menu-wrap', hidden: true }, tvBtn, tvMenu);
   const nextBtn = info.next ? h('a', { class: 'vbtn', href: `#/watch/episode/${info.next.id}`, text: 'Next episode ›' }) : null;
   const modeChip = h('span', { class: 'chip', style: 'margin-left:auto' });
   const overlay = h('div');
@@ -3839,7 +4344,7 @@ async function renderWatch(kind, id, q) {
       h('div', { class: 'vrow' }, playBtn,
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds', text: '−10', onclick: () => seekTo(now() - 10) }),
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekTo(now() + 30) }),
-        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, qualSel, speed, nextBtn, fullBtn)),
+        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, qualSel, speed, nextBtn, castBtn, airBtn, tvWrap, fullBtn)),
     capBox, overlay);
   clear(app, root);
 
@@ -3861,6 +4366,12 @@ async function renderWatch(kind, id, q) {
   if (savedQ && plan.canConvert && plan.video && savedQ < plan.video.height - 8) {
     try { plan = await askPlan({ height: savedQ }); } catch { /* keep the first plan */ }
   }
+  // AirPlay: the Apple TV fetches the video itself, without this browser's sign-in, so Safari's
+  // addresses carry a key for this one video
+  const canAir = !!window.WebKitPlaybackTargetAvailabilityEvent;
+  let airKey = '';
+  if (canAir) { try { airKey = (await api(`/cast/${kind}/${info.id}`, { method: 'POST' })).key; } catch { /* plays here, just not on AirPlay */ } }
+  const withKey = (u) => (airKey ? `${u}${u.includes('?') ? '&' : '?'}k=${encodeURIComponent(airKey)}` : u);
   let mode = plan.mode;
   let audioN = plan.audio;
   let height = savedQ && plan.mode !== 'direct' && plan.video && savedQ < plan.video.height - 8 ? savedQ : null;
@@ -3873,7 +4384,7 @@ async function renderWatch(kind, id, q) {
   const now = () => (native() ? 0 : offset) + (video.currentTime || 0);
   const bufferedEnd = () => (video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0);
   const hlsHeight = () => height || Math.min(720, plan.height || 720); // Auto starts at 720p
-  const src = (start) => (mode === 'direct'
+  const src = (start) => withKey(mode === 'direct'
     ? `/api/stream/${kind}/${info.id}`
     : mode === 'hls'
       ? (height ? `/api/play/${kind}/${info.id}/hls/index.m3u8?${new URLSearchParams({ audio: String(audioN), height: String(height) })}` : `/api/play/${kind}/${info.id}/hls/master.m3u8?${new URLSearchParams({ audio: String(audioN) })}`)
@@ -3986,7 +4497,7 @@ async function renderWatch(kind, id, q) {
     showMsg('This video didn\'t play', mode === 'direct' ? 'Your browser couldn\'t play this file, and converting is turned off.' : 'Converting stopped. The server may be busy, or ffmpeg hit a problem with this file.', plan.why);
   });
   const paintPlay = () => { clear(playBtn, icon(video.paused ? 'play' : 'pause')); playBtn.setAttribute('aria-label', video.paused ? 'Play' : 'Pause'); };
-  const checkIn = (keepalive = false) => { if (started && total()) saveProgress(key, now(), total(), keepalive, { mode, paused: video.paused }); };
+  const checkIn = (keepalive = false) => { if (started && total() && !isExtra) saveProgress(key, now(), total(), keepalive, { mode, paused: video.paused }); };
   video.addEventListener('play', () => { started = true; paintPlay(); poke(); });
   video.addEventListener('pause', () => { paintPlay(); root.classList.remove('idle'); checkIn(); });
   playBtn.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
@@ -4058,7 +4569,7 @@ async function renderWatch(kind, id, q) {
     if (!dragging) { seek.value = String(Math.round((now() / d) * 1000)); time.textContent = `${clock(now())} / ${clock(d)}`; }
     const buf = (native() ? 0 : offset) + bufferedEnd();
     setRange(seek, dragging ? seek.value / 10 : (now() / d) * 100, (buf / d) * 100);
-    if (info.next && d - now() < 25 && !root.querySelector('.upnext')) upNext(false);
+    checkMarkers(d);
   });
   vol.addEventListener('input', () => { video.volume = vol.value / 100; video.muted = vol.value === '0'; setRange(vol, Number(vol.value)); });
   setRange(vol, 100);
@@ -4075,6 +4586,12 @@ async function renderWatch(kind, id, q) {
   root.addEventListener('touchstart', poke, { passive: true });
   const keys = (e) => {
     if (e.target.closest && e.target.closest('input,select,textarea')) return;
+    if (remote) { // on a Chromecast: the keys work the TV
+      if (e.key === ' ' || e.key === 'k') { e.preventDefault(); remote.ctl.playOrPause(); }
+      else if (e.key === 'ArrowLeft') remote.seek(-10);
+      else if (e.key === 'ArrowRight') remote.seek(10);
+      return;
+    }
     if (e.key === ' ' || e.key === 'k') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
     else if (e.key === 'ArrowLeft') seekTo(now() - 10);
     else if (e.key === 'ArrowRight') seekTo(now() + 10);
@@ -4086,32 +4603,291 @@ async function renderWatch(kind, id, q) {
   };
   document.addEventListener('keydown', keys);
 
+  // Skip intro / Skip credits, and Up next when the credits start (or 20 seconds before the end with no credits found)
+  const mk = plan.markers || {};
+  const prefs = plan.prefs || { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3 };
+  const skipBtn = h('button', { class: 'vskip', type: 'button', hidden: true });
+  root.append(skipBtn);
+  let skipTo = null;
+  let autoSkipped = false;
+  let upShown = false;
+  skipBtn.addEventListener('click', () => {
+    if (skipTo === 'end') { video.pause(); endOfVideo(); }
+    else if (skipTo != null) seekTo(skipTo);
+    skipBtn.hidden = true;
+  });
+  function checkMarkers(d) {
+    const t = now();
+    const intro = mk.intro && prefs.skipIntro !== 'off' && t >= mk.intro.start && t < mk.intro.end - 1 ? mk.intro : null;
+    const creditsAt = mk.credits ? mk.credits.start : null;
+    if (intro && prefs.skipIntro === 'auto' && !autoSkipped) {
+      autoSkipped = true;
+      seekTo(intro.end);
+      toast('Skipped the intro', '', 'ok');
+      return;
+    }
+    // Credits of a movie, or the last episode there is: a button that ends it
+    const credits = !info.next && creditsAt != null && prefs.skipCredits !== 'off' && t >= creditsAt && t < d - 3;
+    if (credits && prefs.skipCredits === 'auto' && !autoSkipped) { autoSkipped = true; video.pause(); endOfVideo(); return; }
+    skipTo = intro ? intro.end : credits ? 'end' : null;
+    if (skipTo != null) {
+      const label = intro ? 'Skip intro' : 'Skip credits';
+      if (skipBtn.textContent !== label) skipBtn.textContent = label;
+      skipBtn.hidden = false;
+    } else skipBtn.hidden = true;
+    if (info.next && !upShown && started && (creditsAt != null || d > 120) && t >= (creditsAt != null ? creditsAt : d - 20) && t < d - 1) { upShown = true; upNext(false); }
+  }
+
+  // In a row with no button pressed: after a few, ask "Are you still watching?" instead of carrying on
+  const chain = () => Number(sessionStorage.getItem('sb.chain')) || 0;
+  const touched = () => sessionStorage.setItem('sb.chain', '0');
+  root.addEventListener('pointerdown', touched);
+  root.addEventListener('keydown', touched);
+  const stillAsk = () => prefs.askAfter > 0 && chain() >= prefs.askAfter;
+  function goNext(auto) {
+    sessionStorage.setItem('sb.chain', String(auto ? chain() + 1 : 0));
+    location.hash = `#/watch/episode/${info.next.id}`;
+  }
   function upNext(ended) {
     if (!info.next) return;
-    let n = ended ? 10 : null;
-    const count = h('span');
+    root.querySelector('.upnext')?.remove();
+    const nx = info.next;
+    if (stillAsk()) {
+      // Only at the very end: it waits there, paused, until someone answers
+      if (!ended) return;
+      const card = h('div', { class: 'upnext still', role: 'dialog', 'aria-label': 'Are you still watching?' },
+        h('div', { class: 'lbl', text: 'Are you still watching?' }),
+        h('b', { class: 'upt', text: `Up next: ${info.show}, S${nx.season} · E${nx.number}` }),
+        h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Keep watching', onclick: () => goNext(false) }), h('a', { class: 'btn ghost', href: backHref, text: 'I\'m done' })));
+      root.append(card);
+      root.classList.remove('idle');
+      card.querySelector('button').focus();
+      return;
+    }
+    let n = prefs.autoplay ? (ended ? 5 : Math.max(5, Math.min(15, Math.round(total() - now())))) : null;
+    const count = h('span', { class: 'upcount' });
+    const ring = h('div', { class: 'upring', style: n != null ? `--n:${n}s` : '' });
     let tick;
     const card = h('div', { class: 'upnext', role: 'status' },
-      h('div', { class: 'lbl', text: 'Up next' }),
-      h('b', { style: 'display:block;color:var(--white);margin:6px 0 12px', text: `S${info.next.season} · E${info.next.number} · ${info.next.title}` }),
-      h('div', { class: 'btns' }, h('a', { class: 'btn primary', href: `#/watch/episode/${info.next.id}` }, 'Play now', count), h('button', { class: 'btn ghost', type: 'button', text: 'Dismiss', onclick: () => { clearInterval(tick); card.remove(); } })));
-    root.querySelector('.upnext')?.remove();
+      h('div', { class: 'upimg' }, nx.still ? h('img', { src: nx.still, alt: '', loading: 'lazy' }) : null, n != null ? ring : null),
+      h('div', { class: 'uptext' },
+        h('div', { class: 'lbl' }, 'Up next', count),
+        h('b', { class: 'upt', text: `S${nx.season} · E${nx.number} · ${nx.title}` }),
+        h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Play now', onclick: () => goNext(false) }),
+          h('button', { class: 'btn ghost', type: 'button', text: ended ? 'Cancel' : 'Watch credits', onclick: () => { clearInterval(tick); card.remove(); if (ended) location.hash = backHref; } }))));
     root.append(card);
     if (n != null) {
-      count.textContent = ` (${n})`;
-      tick = setInterval(() => { n -= 1; count.textContent = ` (${n})`; if (n <= 0) { clearInterval(tick); location.hash = `#/watch/episode/${info.next.id}`; } }, 1000);
+      count.textContent = ` in ${n}`;
+      ring.classList.add('go');
+      tick = setInterval(() => { n -= 1; count.textContent = ` in ${Math.max(0, n)}`; if (n <= 0) { clearInterval(tick); goNext(true); } }, 1000);
       S.timers.push(tick);
     }
   }
+  function endOfVideo() {
+    if (isExtra) { location.hash = backHref; return; }
+    saveProgress(key, total(), total());
+    if (info.next) upNext(true); else if (mk.credits && prefs.skipCredits !== 'off' && now() < total() - 3) location.hash = backHref; else root.classList.remove('idle');
+  }
   video.addEventListener('ended', () => {
     if (mode !== 'direct' && total() - now() > 5) return; // a converted stream that stopped early isn't the end
-    saveProgress(key, total(), total());
-    if (info.next) upNext(true); else root.classList.remove('idle');
+    endOfVideo();
   });
 
-  every(10000, () => { if (!video.paused) checkIn(); });
+  // ---------- AirPlay (Safari) ----------
+  if (canAir) {
+    video.addEventListener('webkitplaybacktargetavailabilitychanged', (e) => { airBtn.hidden = e.availability !== 'available'; });
+    airBtn.addEventListener('click', () => video.webkitShowPlaybackTargetPicker());
+    video.addEventListener('webkitcurrentplaybacktargetiswirelesschanged', () => {
+      const on = !!video.webkitCurrentPlaybackTargetIsWireless;
+      root.classList.toggle('airplaying', on);
+      airBtn.classList.toggle('on', on);
+    });
+  }
+
+  // ---------- Chromecast (Chrome, on a secure page) ----------
+  const castPanel = h('div', { class: 'castpanel', role: 'region', 'aria-label': 'Casting', hidden: true });
+  root.append(castPanel);
+  const castItem = (contentId) => String(contentId || '').includes(`/${kind}/${info.id}/`) || String(contentId || '').includes(`/${kind}/${info.id}?`);
+  async function startCast() {
+    const ctx = cast.framework.CastContext.getInstance();
+    const session = ctx.getCurrentSession();
+    if (!session || remote) return;
+    const at = now();
+    const name = (session.getCastDevice() && session.getCastDevice().friendlyName) || 'your TV';
+    video.pause();
+    root.classList.add('casting');
+    paintCast(name, null);
+    const playing = session.getMediaSession();
+    if (!playing || !castItem(playing.media && playing.media.contentId)) {
+      try {
+        const { key } = await api(`/cast/${kind}/${info.id}`, { method: 'POST' });
+        // A Chromecast plays H.264 + AAC in MP4, or what SignalBox converts to HLS
+        const cp = await api(`/play/${kind}/${info.id}?${new URLSearchParams({ hevc: '0', ac3: '0', eac3: '0', mkv: '0', hls: '1', audio: String(audioN) })}`);
+        if (cp.mode === 'none' || (cp.mode !== 'direct' && !cp.canConvert)) throw new Error('A Chromecast can\'t play this file as it is, and converting is turned off');
+        const kq = new URLSearchParams({ k: key });
+        const base = location.origin;
+        const url = cp.mode === 'direct' ? `${base}/api/stream/${kind}/${info.id}?${kq}` : `${base}/api/play/${kind}/${info.id}/hls/master.m3u8?${new URLSearchParams({ audio: String(cp.audio), k: key })}`;
+        const mi = new chrome.cast.media.MediaInfo(url, cp.mode === 'direct' ? 'video/mp4' : 'application/x-mpegurl');
+        if (cp.mode !== 'direct') {
+          mi.hlsSegmentFormat = chrome.cast.media.HlsSegmentFormat.TS;
+          mi.hlsVideoSegmentFormat = chrome.cast.media.HlsVideoSegmentFormat.MPEG2_TS;
+        }
+        mi.streamType = chrome.cast.media.StreamType.BUFFERED;
+        mi.duration = cp.duration || null;
+        const md = new chrome.cast.media.GenericMediaMetadata();
+        md.title = isEp ? `${info.show} · S${info.season} · E${info.number}` : title;
+        md.subtitle = isEp ? info.title : sub;
+        const art = info.still || info.fanart || info.poster;
+        if (/^https:/.test(art || '')) md.images = [new chrome.cast.Image(art)];
+        mi.metadata = md;
+        mi.tracks = tracks.map((t, i) => {
+          const tr = new chrome.cast.media.Track(i + 1, chrome.cast.media.TrackType.TEXT);
+          tr.trackContentId = `${base}/api/play/${kind}/${info.id}/subs/${t.id}.vtt?${kq}`;
+          tr.trackContentType = 'text/vtt';
+          tr.subtype = chrome.cast.media.TextTrackType.SUBTITLES;
+          tr.name = t.label;
+          tr.language = t.language;
+          return tr;
+        });
+        const req = new chrome.cast.media.LoadRequest(mi);
+        req.currentTime = at;
+        req.autoplay = true;
+        const on = tracks.findIndex((t) => t.id === capOn);
+        if (on >= 0) req.activeTrackIds = [on + 1];
+        await session.loadMedia(req);
+      } catch (err) {
+        root.classList.remove('casting');
+        castPanel.hidden = true;
+        toast('Couldn\'t cast this', (err && (err.message || err.description || err.code)) || 'The TV didn\'t answer', 'err');
+        return;
+      }
+    }
+    const player = new cast.framework.RemotePlayer();
+    const ctl = new cast.framework.RemotePlayerController(player);
+    let last = at;
+    let wasPlaying = false;
+    const paint = () => {
+      if (player.currentTime > 0) last = player.currentTime;
+      if (player.playerState && player.playerState !== 'IDLE') wasPlaying = true;
+      paintCast(name, player);
+      // It played to the end on the TV: the next episode goes to the TV too
+      if (wasPlaying && player.playerState === 'IDLE' && total() && last >= total() - 30) {
+        wasPlaying = false;
+        saveProgress(key, total(), total());
+        if (info.next && prefs.autoplay !== false && !isExtra) location.hash = `#/watch/episode/${info.next.id}?from=0`;
+        else location.hash = backHref;
+      }
+    };
+    ctl.addEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, paint);
+    remote = {
+      player, ctl, at: () => last,
+      seek: (d) => { player.currentTime = Math.max(0, Math.min((total() || player.duration || 1) - 1, (player.currentTime || last) + d)); ctl.seek(); },
+      detach: () => ctl.removeEventListener(cast.framework.RemotePlayerEventType.ANY_CHANGE, paint),
+    };
+    paint();
+  }
+  function stopCastHere() {
+    if (!remote) return;
+    const t = remote.at();
+    remote.detach();
+    remote = null;
+    root.classList.remove('casting');
+    castPanel.hidden = true;
+    castBtn.classList.remove('on');
+    load(t, false); // back on this screen, paused where the TV was
+  }
+  function paintCast(name, player) {
+    castPanel.hidden = false;
+    const t = player ? player.currentTime || 0 : 0;
+    const d = total() || (player && player.duration) || 0;
+    const paused = player ? player.isPaused : false;
+    if (!castPanel.firstChild) {
+      const range = h('input', { class: 'range', type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Position on the TV' });
+      range.addEventListener('change', () => { if (remote && d) { remote.player.currentTime = (Number(range.value) / 1000) * (total() || remote.player.duration); remote.ctl.seek(); } });
+      const subsSel = tracks.length ? h('select', { class: 'input vspeed', style: 'width:auto;max-width:220px;min-height:44px', 'aria-label': 'Subtitles on the TV' }, h('option', { value: '', text: 'Subtitles off' }), tracks.map((x, i) => h('option', { value: String(i + 1), text: x.label, selected: x.id === capOn }))) : null;
+      if (subsSel) subsSel.addEventListener('change', () => {
+        const ms = cast.framework.CastContext.getInstance().getCurrentSession()?.getMediaSession();
+        if (ms) ms.editTracksInfo(new chrome.cast.media.EditTracksInfoRequest(subsSel.value ? [Number(subsSel.value)] : []), () => {}, () => toast('Couldn\'t change subtitles on the TV', '', 'err'));
+      });
+      add(castPanel, h('div', { class: 'castcard' },
+        h('div', { class: 'lbl castto' }, icon('cast'), h('span', { class: 'castname' })),
+        h('b', { class: 'casttitle ellipsis', text: isEp ? `S${info.season} · E${info.number} · ${info.title}` : title }),
+        range,
+        h('div', { class: 'castrow' },
+          h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds on the TV', text: '−10', onclick: () => remote && remote.seek(-10) }),
+          h('button', { class: 'vbtn main castplay', type: 'button', 'aria-label': 'Play or pause on the TV', onclick: () => remote && remote.ctl.playOrPause() }, icon('pause')),
+          h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds on the TV', text: '+30', onclick: () => remote && remote.seek(30) }),
+          h('span', { class: 'vtime casttime' }), h('span', { class: 'grow' }), subsSel,
+          h('button', { class: 'btn', type: 'button', text: 'Stop casting', onclick: () => cast.framework.CastContext.getInstance().endCurrentSession(true) }))));
+    }
+    castPanel.querySelector('.castname').textContent = player ? `Playing on ${name}` : `Starting on ${name}…`;
+    castPanel.querySelector('.casttime').textContent = `${clock(t)} / ${clock(d)}`;
+    const range = castPanel.querySelector('input[type=range]');
+    if (d && document.activeElement !== range) range.value = String(Math.round((t / d) * 1000));
+    const pb = castPanel.querySelector('.castplay');
+    if (pb.dataset.paused !== String(paused)) { pb.dataset.paused = String(paused); clear(pb, icon(paused ? 'play' : 'pause')); }
+  }
+  castSdk().then((ok) => {
+    if (!ok || !root.isConnected) return;
+    const ctx = cast.framework.CastContext.getInstance();
+    const T = cast.framework;
+    const paintBtn = () => {
+      const st = ctx.getCastState();
+      castBtn.hidden = st === T.CastState.NO_DEVICES_AVAILABLE;
+      castBtn.classList.toggle('on', st === T.CastState.CONNECTED);
+    };
+    const onSession = (e) => {
+      if (e.sessionState === T.SessionState.SESSION_STARTED || e.sessionState === T.SessionState.SESSION_RESUMED) startCast();
+      else if (e.sessionState === T.SessionState.SESSION_ENDED) stopCastHere();
+    };
+    ctx.addEventListener(T.CastContextEventType.CAST_STATE_CHANGED, paintBtn);
+    ctx.addEventListener(T.CastContextEventType.SESSION_STATE_CHANGED, onSession);
+    castBtn.addEventListener('click', () => { if (ctx.getCurrentSession()) startCast(); else ctx.requestSession().catch(() => {}); });
+    paintBtn();
+    // Already casting (say, the next episode after one finished on the TV): this one goes to the TV too
+    if (ctx.getCurrentSession()) startCast();
+    onLeave(() => {
+      ctx.removeEventListener(T.CastContextEventType.CAST_STATE_CHANGED, paintBtn);
+      ctx.removeEventListener(T.CastContextEventType.SESSION_STATE_CHANGED, onSession);
+      if (remote) { saveProgress(key, remote.at(), total(), true); remote.detach(); remote = null; }
+    });
+  });
+
+  // ---------- Play on a Roku: SignalBox asks the TV to open it, and it picks up from here ----------
+  if (!isExtra) {
+    api('/cast/tvs').then((d) => {
+      if (!root.isConnected || !d.tvs.length) return;
+      tvWrap.hidden = false;
+      const close = () => { tvMenu.hidden = true; tvBtn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); };
+      const outside = (e) => { if (!tvWrap.contains(e.target)) close(); };
+      clear(tvMenu, h('div', { class: 'lbl', style: 'padding:6px 12px', text: 'Play on' }), d.tvs.map((t) => h('button', { role: 'menuitem', type: 'button', onclick: async (e) => {
+        const b = e.currentTarget;
+        busy(b, true);
+        const at = now();
+        video.pause();
+        try {
+          await saveProgress(key, at, total()); // the TV starts where this screen was
+          await api(`/cast/tvs/${t.id}/play`, { method: 'POST', body: { kind, id: info.id } });
+          close();
+          toast(`Playing on ${t.name}`, t.shared ? 'It plays on whichever profile is open on that TV.' : 'It carries on from where you were.');
+        } catch (err) { toast(`Couldn't play on ${t.name}`, err.message, 'err'); } finally { b.disabled = false; clear(b, icon('tv'), h('span', { text: t.name })); }
+      } }, icon('tv'), h('span', { text: t.name }))));
+      tvBtn.addEventListener('click', () => {
+        if (!tvMenu.hidden) return close();
+        tvMenu.hidden = false;
+        tvBtn.setAttribute('aria-expanded', 'true');
+        document.addEventListener('click', outside, true);
+      });
+      onLeave(close);
+    }).catch(() => {});
+  }
+
+  every(10000, () => {
+    if (remote) { if (!remote.player.isPaused && remote.at() > 0) saveProgress(key, remote.at(), total(), false, { mode: 'direct', paused: false }); return; }
+    if (!video.paused) checkIn();
+  });
   onLeave(() => {
-    if (!video.ended) checkIn(true);
+    if (!video.ended && !remote) checkIn(true);
     document.removeEventListener('keydown', keys);
     clearTimeout(idleT);
     video.pause();
@@ -4121,6 +4897,500 @@ async function renderWatch(kind, id, q) {
   });
   window.addEventListener('pagehide', () => checkIn(true), { once: true });
   playBtn.focus();
+}
+
+/* ================= Offline: downloads kept on this device ================= */
+
+// What's downloaded is listed in localStorage (sb.offline); the files themselves are in the
+// "sb-offline" cache, which the service worker (sw.js) plays from with no connection.
+const OFF_CACHE = 'sb-offline';
+const OFF = { jobs: new Map(), paint: null };
+const offlineCan = () => 'serviceWorker' in navigator && 'caches' in window && window.isSecureContext && typeof TransformStream === 'function';
+function offlineList() { try { return JSON.parse(localStorage.getItem('sb.offline')) || []; } catch { return []; } }
+function offlineSave(list) { try { localStorage.setItem('sb.offline', JSON.stringify(list)); } catch { /* private mode */ } }
+const offBase = (x) => `/offline/${x.kind}-${x.id}`;
+const offKey = (x) => `${x.kind}:${x.id}`;
+const offPaint = () => { if (OFF.paint) OFF.paint(); document.querySelectorAll('[data-offline]').forEach((b) => b._paint && b._paint()); };
+const epMeta = (s, e) => ({ kind: 'episode', id: e.id, title: s.title, sub: `S${e.season} · E${e.number} · ${e.title}`, duration: (e.runtime || 0) * 60, back: `#/show/${s.id}/season/${e.season}`, show: s.id, season: e.season, number: e.number });
+
+/** A Download button for one or more movies/episodes (`items()` gives them when pressed). */
+function offlineButton(items, label = 'Download', small = false, aria = null) {
+  if (!offlineCan()) return null;
+  const b = h('button', { class: small ? 'vbtn edl' : 'btn big', type: 'button', 'data-offline': '1', 'aria-label': aria || label });
+  const list = () => items();
+  b._paint = () => {
+    const xs = list();
+    const keys = xs.map(offKey);
+    const have = offlineList().filter((x) => keys.includes(offKey(x))).length;
+    const busyN = keys.filter((k) => OFF.jobs.has(k)).length;
+    const job = keys.length === 1 ? OFF.jobs.get(keys[0]) : null;
+    const text = !xs.length ? 'All downloaded' : busyN ? (job ? `${job.pct}%` : `Downloading ${busyN}…`) : have === xs.length ? 'Downloaded' : label;
+    if (small) { clear(b, icon('saved')); b.title = text; b.classList.toggle('on', have === xs.length && !!xs.length); b.dataset.pct = job ? `${job.pct}%` : ''; }
+    else clear(b, h('span', { text: text === label ? `⤓ ${label}` : text }));
+  };
+  b.addEventListener('click', (e) => {
+    e.preventDefault();
+    const xs = list();
+    const have = offlineList().map(offKey);
+    const todo = xs.filter((x) => !have.includes(offKey(x)) && !OFF.jobs.has(offKey(x)));
+    if (!todo.length) { location.hash = '#/offline'; return; }
+    offlineDialog(todo);
+  });
+  b._paint();
+  return b;
+}
+
+/** Pick a quality (sizes are estimates), then download one after another. */
+function offlineDialog(items) {
+  const want = Number(localStorage.getItem('sb.offlineQ')) || 720;
+  const secs = items.reduce((a, x) => a + (x.duration || 0), 0);
+  const est = (mbps) => (secs ? ` · about ${fmtBytes(((mbps * 1e6 + 160e3) / 8) * secs)}` : '');
+  const opts = [[1080, 'Best (1080p)', 8], [720, 'Good (720p)', 4], [480, 'Small (480p)', 2]];
+  const radios = opts.map(([v, t, mbps]) => h('label', null, h('input', { type: 'radio', name: 'offq', value: v, checked: v === want }), h('span', { text: `${t}${est(mbps)}` })));
+  const go = h('button', { class: 'btn primary', type: 'submit', text: items.length > 1 ? `Download ${items.length}` : 'Download' });
+  const form = h('form', { method: 'dialog' },
+    h('h2', { text: items.length > 1 ? `Download ${plural(items.length, 'episode')}` : `Download ${items[0].title}` }),
+    h('p', { class: 'muted', text: 'For watching with no connection, on this device. Files that don\'t play on phones as they are get converted first, which takes a while on the server.' }),
+    h('div', { class: 'offq' }, radios),
+    h('p', { class: 'hint', text: 'Keep this page open while it downloads. Phones stop downloads that are left in the background.' }),
+    h('div', { class: 'btns', style: 'margin-top:16px' }, go, h('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: () => dlg.close() })));
+  const dlg = h('dialog', { class: 'sheet', style: 'max-width:480px', 'aria-label': 'Download for offline' }, form);
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const q = Number(form.querySelector('input[name=offq]:checked').value) || 720;
+    localStorage.setItem('sb.offlineQ', String(q));
+    dlg.close();
+    for (const x of items) OFF.jobs.set(offKey(x), { item: x, height: q, state: 'waiting', pct: 0, note: 'Waiting', ctl: new AbortController() });
+    offPaint();
+    offlineRun();
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+}
+
+let offRunning = false;
+async function offlineRun() {
+  if (offRunning) return;
+  offRunning = true;
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { /* best effort */ }
+  try {
+    for (;;) {
+      const next = [...OFF.jobs.values()].find((j) => j.state === 'waiting');
+      if (!next) break;
+      await offlineOne(next);
+    }
+  } finally { offRunning = false; }
+}
+
+async function offlineOne(job) {
+  const x = job.item;
+  const key = offKey(x);
+  const set = (state, pct, note) => { job.state = state; job.pct = pct; job.note = note; offPaint(); };
+  const base = offBase(x);
+  const cache = await caches.open(OFF_CACHE);
+  try {
+    set('server', 0, 'Getting it ready');
+    let st = await api(`/offline/${x.kind}/${x.id}`, { method: 'POST', body: { height: job.height } });
+    while (st.state !== 'ready') {
+      if (job.ctl.signal.aborted) throw new Error('Stopped');
+      if (st.state === 'failed') throw new Error(st.error || 'Converting didn\'t work');
+      set('server', st.pct || 0, st.state === 'queued' ? 'Waiting its turn on the server' : `Making a phone copy · ${st.pct || 0}%`);
+      await new Promise((r) => setTimeout(r, 3000));
+      st = await api(`/offline/${x.kind}/${x.id}?height=${job.height}`);
+    }
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await navigator.storage.estimate();
+      if (e.quota && e.quota - e.usage < st.size * 1.05) throw new Error(`Not enough room on this device: it needs ${fmtBytes(st.size)} and there's ${fmtBytes(e.quota - e.usage)} free`);
+    }
+    // Subtitle tracks and a picture go along with it
+    let plan = null;
+    try { plan = await api(`/play/${x.kind}/${x.id}?${new URLSearchParams(browserCaps())}`); } catch { /* the video still downloads */ }
+    set('saving', 0, 'Saving to this device · 0%');
+    const res = await fetch(`/api/offline/${x.kind}/${x.id}/file?height=${job.height}`, { credentials: 'same-origin', signal: job.ctl.signal });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
+    const total = Number(res.headers.get('content-length')) || st.size || 1;
+    let got = 0;
+    const counted = res.body.pipeThrough(new TransformStream({
+      transform(chunk, c) {
+        got += chunk.byteLength;
+        const pct = Math.min(100, Math.floor((got / total) * 100));
+        if (pct !== job.pct) set('saving', pct, `Saving to this device · ${pct}%`);
+        c.enqueue(chunk);
+      },
+    }));
+    await cache.put(`${base}.mp4`, new Response(counted, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(total) } }));
+    const subs = [];
+    for (const t of (plan && plan.subtitles) || []) {
+      try {
+        const r = await fetch(`/api/play/${x.kind}/${x.id}/subs/${t.id}.vtt`, { credentials: 'same-origin' });
+        if (!r.ok) continue;
+        await cache.put(`${base}-${t.id}.vtt`, new Response(await r.text(), { headers: { 'Content-Type': 'text/vtt; charset=utf-8' } }));
+        subs.push({ id: t.id, label: t.label, language: t.language, forced: !!t.forced });
+      } catch { /* skip that one */ }
+    }
+    let picture = false;
+    try {
+      const at = Math.round(Math.min(300, (st.duration || 600) * 0.1) / 10) * 10;
+      const r = await fetch(`/api/play/${x.kind}/${x.id}/thumb?t=${at}`, { credentials: 'same-origin' });
+      if (r.ok) { await cache.put(`${base}.jpg`, new Response(await r.blob(), { headers: { 'Content-Type': 'image/jpeg' } })); picture = true; }
+    } catch { /* a title card instead */ }
+    const list = offlineList().filter((y) => offKey(y) !== key);
+    list.unshift({ ...x, height: job.height, size: got, duration: st.duration || x.duration, subs, picture, savedAt: Date.now() });
+    offlineSave(list);
+    OFF.jobs.delete(key);
+    toast('Downloaded', `${x.title}${x.kind === 'episode' ? ` · ${x.sub.split(' · ').slice(0, 2).join(' · ')}` : ''} is ready to watch offline.`);
+  } catch (err) {
+    OFF.jobs.delete(key);
+    for (const k of await cache.keys()) if (new URL(k.url).pathname.startsWith(base)) await cache.delete(k);
+    if (!job.ctl.signal.aborted) toast(`Couldn't download ${x.title}`, err.message, 'err');
+  }
+  offPaint();
+}
+
+async function offlineRemove(x) {
+  const cache = await caches.open(OFF_CACHE);
+  const base = offBase(x);
+  for (const k of await cache.keys()) { const pth = new URL(k.url).pathname; if (pth === `${base}.mp4` || pth === `${base}.jpg` || pth.startsWith(`${base}-`)) await cache.delete(k); }
+  offlineSave(offlineList().filter((y) => offKey(y) !== offKey(x)));
+}
+
+/** Places reached while offline, sent to the server once it's back (newest wins). */
+function offlineProgress(key, pos, dur) {
+  let q = {};
+  try { q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; } catch { /* start fresh */ }
+  q[key] = { pos, dur, at: Date.now() };
+  try { localStorage.setItem('sb.offlinePos', JSON.stringify(q)); } catch { /* full */ }
+}
+async function offlineSync() {
+  let q = {};
+  try { q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; } catch { return; }
+  for (const [key, v] of Object.entries(q)) {
+    try { await api('/progress', { method: 'POST', body: { key, pos: v.pos, dur: v.dur } }); delete q[key]; } catch { break; }
+  }
+  try { localStorage.setItem('sb.offlinePos', JSON.stringify(q)); } catch { /* full */ }
+}
+
+/** With no connection, only the Offline pages work */
+function offlineRoute() {
+  const [path] = (location.hash.replace(/^#/, '') || '/').split('?');
+  const mm = /^\/offline\/(movie|episode)\/(\d+)$/.exec(path);
+  if (mm) return renderOfflineWatch(mm[1], mm[2]);
+  if (path !== '/offline') { history.replaceState(null, '', '#/offline'); }
+  return renderOffline();
+}
+
+function renderOffline() {
+  document.title = 'Offline · SignalBox';
+  const box = h('div');
+  const head = h('div', { class: 'title-row' }, h('h1', { text: 'Offline' }), h('span', { class: 'lbl', id: 'off-space' }));
+  const main = S.offline
+    ? (clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/offline', 'aria-label': 'SignalBox' }, logo(), wordmark())), h('main', { class: 'page', id: 'main' }, h('div', { class: 'offbanner' }, icon('saved'), h('span', { text: 'You\'re offline. Your downloads still play.' }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => location.reload() })), head, box)), app)
+    : shell('/offline', head, box);
+  const paint = () => {
+    if (!box.isConnected) { OFF.paint = null; return; }
+    const jobs = [...OFF.jobs.values()];
+    const list = offlineList();
+    clear(box,
+      jobs.length ? h('section', { class: 'card offjobs', 'aria-label': 'Downloading' }, h('h2', { class: 'lbl', text: 'Downloading' }), jobs.map((j) => h('div', { class: 'offjob' },
+        h('div', { class: 'grow' }, h('b', { class: 'ellipsis', text: j.item.title }), h('div', { class: 'muted ellipsis', text: j.item.kind === 'episode' ? j.item.sub : j.note }),
+          j.item.kind === 'episode' ? h('div', { class: 'hint', text: j.note }) : null, bar(j.pct)),
+        h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => { j.ctl.abort(); if (j.state === 'waiting') { OFF.jobs.delete(offKey(j.item)); offPaint(); } } })))) : null,
+      list.length ? h('section', { class: 'offlist', 'aria-label': 'On this device' }, list.map((x) => {
+        const pos = offlinePos(x);
+        const pic = h('div', { class: 'still', 'aria-hidden': 'true' }, x.picture ? h('img', { src: `${offBase(x)}.jpg`, alt: '', loading: 'lazy' }) : h('span', { class: 'ph', text: x.title.slice(0, 2) }), h('span', { class: 'go', text: '▶' }),
+          pos && x.duration ? h('div', { class: 'pbar' }, h('i', { style: `width:${Math.min(100, (pos / x.duration) * 100)}%` })) : null);
+        return h('div', { class: 'offrow' },
+          h('a', { class: 'offplay', href: `#/offline/${x.kind}/${x.id}`, 'aria-label': `Play ${x.title}${x.kind === 'episode' ? `, ${x.sub}` : ''}` }, pic,
+            h('div', { class: 'etext' }, h('b', { class: 'etitle', text: x.title }), h('div', { class: 'muted', text: x.sub }),
+              h('div', { class: 'hint', text: [`${x.height}p`, fmtBytes(x.size), x.subs.length ? `Subtitles: ${x.subs.map((t) => t.label).join(', ')}` : null].filter(Boolean).join(' · ') }))),
+          h('button', { class: 'btn small ghost', type: 'button', text: 'Delete', 'aria-label': `Delete ${x.title} ${x.sub} from this device`, onclick: async () => { await offlineRemove(x); paint(); space(); } }));
+      })) : (!jobs.length ? h('section', { class: 'card empty' }, h('b', { text: 'Nothing downloaded on this device' }),
+        h('span', { class: 'muted', text: offlineCan() ? 'Press Download on a movie or a season to watch it with no connection, on a plane or on the road.' : 'Downloads need SignalBox open over https (and a browser that supports it, like Safari or Chrome).' })) : null));
+  };
+  const space = async () => {
+    const el = document.getElementById('off-space');
+    if (!el || !navigator.storage || !navigator.storage.estimate) return;
+    const e = await navigator.storage.estimate();
+    el.textContent = `${fmtBytes(e.usage || 0)} used${e.quota ? ` · ${fmtBytes(Math.max(0, e.quota - e.usage))} free` : ''}`;
+  };
+  OFF.paint = paint;
+  paint();
+  space().catch(() => {});
+  if (!S.offline) onLeave(() => { OFF.paint = null; });
+  return main;
+}
+
+function offlinePos(x) {
+  try { const q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; const v = q[offKey(x)]; if (v) return v.pos; } catch { /* none */ }
+  return x.pos || 0;
+}
+
+/** Plays a download with the device's own player (it works in full screen and with the lock screen). */
+function renderOfflineWatch(kind, id) {
+  const x = offlineList().find((y) => y.kind === kind && String(y.id) === String(id));
+  if (!x) { location.hash = '#/offline'; return; }
+  document.title = `${x.title} · SignalBox`;
+  const base = offBase(x);
+  const want = localStorage.getItem('sb.captions');
+  const pick = want && want !== 'off' ? (x.subs.find((t) => t.language === want && !t.forced) || x.subs.find((t) => t.language === want)) : null;
+  const video = h('video', { controls: true, playsinline: true, preload: 'auto', src: `${base}.mp4`, 'aria-label': x.title },
+    x.subs.map((t) => h('track', { kind: 'subtitles', src: `${base}-${t.id}.vtt`, srclang: t.language || 'und', label: t.label, default: pick && t.id === pick.id })));
+  const back = S.offline ? '#/offline' : '#/offline';
+  clear(app, h('div', { class: 'watch offwatch', role: 'region', 'aria-label': 'Video player' }, video,
+    h('div', { class: 'vtop' }, h('a', { class: 'vbtn', href: back, 'aria-label': 'Back' }, icon('back')), h('div', { style: 'min-width:0' }, h('h1', { class: 'ellipsis', text: x.title }), h('div', { class: 'sub', text: x.sub })),
+      h('span', { class: 'chip ok', style: 'margin-left:auto', text: 'Downloaded' }))));
+  const from = offlinePos(x);
+  video.addEventListener('loadedmetadata', () => { if (from > 30 && from < video.duration - 30) video.currentTime = from; video.play().catch(() => {}); }, { once: true });
+  const save = () => {
+    if (!video.duration) return;
+    const key = offKey(x);
+    offlineProgress(key, Math.floor(video.currentTime), Math.floor(video.duration));
+    if (!S.offline) offlineSync();
+  };
+  const t = setInterval(() => { if (!video.paused) save(); }, 10000);
+  video.addEventListener('pause', save);
+  video.addEventListener('ended', save);
+  const stop = () => { clearInterval(t); save(); window.removeEventListener('hashchange', stop); };
+  if (S.offline) window.addEventListener('hashchange', stop);
+  else onLeave(() => { clearInterval(t); save(); });
+}
+
+/* ================= Music (from Navidrome) ================= */
+
+function musicTabs(active) {
+  return h('nav', { class: 'seg', 'aria-label': 'Music' }, [['/music', 'Home'], ['/music/albums', 'Albums'], ['/music/artists', 'Artists']].map(([href, t]) =>
+    h('a', { href: `#${href}`, 'aria-current': active === href ? 'page' : null, text: t })));
+}
+const musicAlbumCard = (a) => pcard(`#/music/album/${a.id}`, a.cover, a.title, [a.artist, a.year].filter(Boolean).join(' · '), { book: true });
+const musicShelf = (title, items) => (items && items.length ? h('section', { class: 'drow', 'aria-label': title }, h('h2', { class: 'lbl', text: title }), h('div', { class: 'row-scroll' }, items.map(musicAlbumCard))) : null);
+
+function musicMissing(main) {
+  add(main, h('section', { class: 'card empty' }, h('b', { text: 'No music server connected' }),
+    S.me.role === 'admin' ? h('span', null, 'Connect Navidrome in ', h('a', { href: '#/settings/services?open=navidrome', text: 'Settings → Services' }), '. It reads the same music folder Plex does.') : 'Ask your admin to connect Navidrome.'));
+}
+
+async function renderMusic() {
+  document.title = 'Music · SignalBox';
+  const search = h('input', { class: 'input', type: 'search', placeholder: 'Search artists, albums, songs', 'aria-label': 'Search music' });
+  const body = h('div', null, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const main = shell('/music', h('div', { class: 'title-row' }, h('h1', { text: 'Music' })), musicTabs('/music'), h('div', { class: 'toolbar' }, search), body);
+  if (!S.connected.navidrome) { clear(body); musicMissing(main); return; }
+  let home;
+  const paintHome = () => clear(body,
+    musicShelf('Recently added', home.newest), musicShelf('Played lately', home.recent), musicShelf('Played most', home.frequent), musicShelf('Something different', home.random),
+    !home.newest.length ? h('p', { class: 'muted', text: 'No music yet. Navidrome shows albums once it has scanned your music folder.' }) : null);
+  try { home = await api('/music/home'); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
+  paintHome();
+  let t = 0;
+  search.addEventListener('input', () => {
+    clearTimeout(t);
+    t = setTimeout(async () => {
+      const q = search.value.trim();
+      if (!q) { paintHome(); return; }
+      let r;
+      try { r = await api(`/music/find?${new URLSearchParams({ q })}`); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
+      if (search.value.trim() !== q) return;
+      clear(body,
+        r.artists.length ? h('section', { class: 'drow', 'aria-label': 'Artists' }, h('h2', { class: 'lbl', text: 'Artists' }), h('div', { class: 'row-scroll' }, r.artists.map((a) => pcard(`#/music/artist/${a.id}`, a.cover, a.name, plural(a.albums, 'album'), { book: true })))) : null,
+        musicShelf('Albums', r.albums),
+        r.songs.length ? h('section', { class: 'drow', 'aria-label': 'Songs' }, h('h2', { class: 'lbl', text: 'Songs' }), songList(r.songs, { showAlbum: true })) : null,
+        !r.artists.length && !r.albums.length && !r.songs.length ? h('p', { class: 'muted', text: 'Nothing matches that.' }) : null);
+    }, 250);
+  });
+}
+
+async function renderMusicAlbums(q) {
+  document.title = 'Albums · SignalBox';
+  const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, [['alphabeticalByName', 'A–Z'], ['alphabeticalByArtist', 'By artist'], ['newest', 'Recently added'], ['year', 'Newest first'], ['frequent', 'Played most']].map(([v, t]) => h('option', { value: v, text: t, selected: v === (q.get('sort') || 'alphabeticalByName') })));
+  const grid = h('div', { class: 'pgrid books' });
+  const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
+  const main = shell('/music', h('div', { class: 'title-row' }, h('h1', { text: 'Music' })), musicTabs('/music/albums'), h('div', { class: 'toolbar' }, sort), grid, more);
+  if (!S.connected.navidrome) { musicMissing(main); return; }
+  let offset = 0;
+  const load = async (reset) => {
+    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
+    let d;
+    try { d = await api(`/music/albums?${new URLSearchParams({ sort: sort.value, offset: String(offset), size: '60' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
+    if (reset) clear(grid);
+    add(grid, d.items.map(musicAlbumCard));
+    offset += d.items.length;
+    more.hidden = !d.more;
+  };
+  sort.addEventListener('change', () => { history.replaceState(null, '', `#/music/albums?sort=${sort.value}`); load(true); });
+  more.addEventListener('click', () => load(false));
+  load(true);
+}
+
+async function renderMusicArtists() {
+  document.title = 'Artists · SignalBox';
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Find an artist', 'aria-label': 'Find an artist' });
+  const grid = h('div', { class: 'pgrid books artists' });
+  const main = shell('/music', h('div', { class: 'title-row' }, h('h1', { text: 'Music' })), musicTabs('/music/artists'), h('div', { class: 'toolbar' }, filter), grid);
+  if (!S.connected.navidrome) { musicMissing(main); return; }
+  let d;
+  try { d = await api('/music/artists'); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
+  const paint = () => {
+    const f = filter.value.trim().toLowerCase();
+    const xs = d.items.filter((a) => !f || a.name.toLowerCase().includes(f));
+    clear(grid, xs.map((a) => pcard(`#/music/artist/${a.id}`, a.cover, a.name, plural(a.albums, 'album'), { book: true })), !xs.length ? h('p', { class: 'muted', text: 'No artists match that.' }) : null);
+  };
+  filter.addEventListener('input', paint);
+  paint();
+}
+
+async function renderMusicArtist(id) {
+  const main = loadingPage('/music');
+  let a;
+  try { a = await api(`/music/artist/${encodeURIComponent(id)}`); } catch (err) { failedPage(main, err, '#/music/artists', 'Back to Artists'); return; }
+  document.title = `${a.name} · SignalBox`;
+  const playAll = async (shuffle) => {
+    try {
+      const all = (await Promise.all(a.albums.map((x) => api(`/music/album/${encodeURIComponent(x.id)}`)))).flatMap((x) => x.songs);
+      musicPlay(all, 0, { shuffle });
+    } catch (err) { toast('Couldn\'t play that', err.message, 'err'); }
+  };
+  clear(main,
+    h('a', { class: 'lbl back', href: '#/music/artists', text: '← Artists' }),
+    h('section', { class: 'mhero', 'aria-label': a.name },
+      poster(a.cover, a.name, 'book round'),
+      h('div', { class: 'mtext' }, h('div', { class: 'lbl', text: 'Artist' }), h('h1', { text: a.name }), facts([plural(a.albums.length, 'album')]),
+        h('div', { class: 'dbtns' },
+          h('button', { class: 'btn play big', type: 'button', text: '▶ Play', onclick: () => playAll(false) }),
+          h('button', { class: 'btn big', type: 'button', text: '⤮ Shuffle', onclick: () => playAll(true) })))),
+    h('section', { class: 'drow', 'aria-label': 'Albums' }, h('h2', { class: 'lbl', text: 'Albums' }), h('div', { class: 'pgrid books' }, a.albums.map((x) => pcard(`#/music/album/${x.id}`, x.cover, x.title, x.year ? String(x.year) : '', { book: true })))));
+}
+
+async function renderMusicAlbum(id) {
+  const main = loadingPage('/music');
+  let al;
+  try { al = await api(`/music/album/${encodeURIComponent(id)}`); } catch (err) { failedPage(main, err, '#/music', 'Back to Music'); return; }
+  document.title = `${al.title} · SignalBox`;
+  clear(main,
+    h('a', { class: 'lbl back', href: al.artistId ? `#/music/artist/${al.artistId}` : '#/music', text: `← ${al.artist || 'Music'}` }),
+    h('section', { class: 'mhero', 'aria-label': al.title },
+      poster(al.cover, al.title, 'book'),
+      h('div', { class: 'mtext' }, h('div', { class: 'lbl', text: 'Album' }), h('h1', { text: al.title }),
+        al.artistId ? h('a', { class: 'martist', href: `#/music/artist/${al.artistId}`, text: al.artist }) : h('div', { class: 'martist', text: al.artist }),
+        facts([al.year, al.genre, plural(al.songs.length, 'song'), al.duration ? hoursMin(al.duration) : null]),
+        h('div', { class: 'dbtns' },
+          h('button', { class: 'btn play big', type: 'button', text: '▶ Play', onclick: () => musicPlay(al.songs, 0) }),
+          h('button', { class: 'btn big', type: 'button', text: '⤮ Shuffle', onclick: () => musicPlay(al.songs, 0, { shuffle: true }) })))),
+    h('section', { class: 'card', 'aria-label': 'Songs' }, songList(al.songs)));
+}
+
+/** Songs in a list: press one to play from there (the rest of the list follows it). */
+function songList(songs, { showAlbum = false } = {}) {
+  const multiDisc = new Set(songs.map((s) => s.disc || 1)).size > 1;
+  const box = h('ol', { class: 'songs' }, songs.map((s, i) => h('li', null, h('button', { class: `song${MU.cur && MU.cur.id === s.id ? ' on' : ''}`, type: 'button', 'data-song': s.id, onclick: () => musicPlay(songs, i) },
+    h('span', { class: 'sn', text: multiDisc ? `${s.disc || 1}-${s.track || i + 1}` : String(s.track || i + 1) }),
+    h('span', { class: 'st' }, h('b', { class: 'ellipsis', text: s.title }), showAlbum || (s.artist && songs.some((x) => x.artist !== s.artist)) ? h('span', { class: 'muted ellipsis', text: [s.artist, showAlbum ? s.album : null].filter(Boolean).join(' · ') }) : null),
+    h('span', { class: 'sd', text: clock(s.duration) })))));
+  return box;
+}
+
+/* ---------- The music player: a queue, kept across pages, in the same bar as books ---------- */
+
+const MU = { el: null, queue: [], i: 0, cur: null, told: false };
+const AUDIO_TYPE = { mp3: 'audio/mpeg', flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/mp4', alac: 'audio/mp4', ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg; codecs=opus', wav: 'audio/wav' };
+const playsHere = (suffix) => { const t = AUDIO_TYPE[suffix]; return !!t && !!(MU.el || new Audio()).canPlayType(t); };
+
+function musicPlay(songs, i = 0, { shuffle = false } = {}) {
+  if (!songs.length) return;
+  if (A.book) stopAudio(false); // one thing plays at a time
+  let q = songs.slice();
+  if (shuffle) { for (let k = q.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [q[k], q[j]] = [q[j], q[k]]; } i = 0; }
+  MU.queue = q;
+  if (!MU.el) {
+    MU.el = new Audio();
+    MU.el.preload = 'auto';
+    MU.el.addEventListener('ended', () => { musicTell(true); if (MU.i < MU.queue.length - 1) musicLoad(MU.i + 1); else paintMusicBar(); });
+    MU.el.addEventListener('timeupdate', () => { paintMusicBar(); if (!MU.told && MU.el.currentTime > Math.min(240, (MU.el.duration || 0) / 2)) musicTell(true); });
+    MU.el.addEventListener('play', paintMusicBar);
+    MU.el.addEventListener('pause', paintMusicBar);
+    MU.el.addEventListener('error', () => { if (MU.cur) toast('That song didn\'t play', 'Navidrome didn\'t send the audio. Check that it\'s running.', 'err'); });
+  }
+  musicLoad(i);
+  buildMusicBar();
+}
+
+function musicLoad(i) {
+  MU.i = i;
+  MU.cur = MU.queue[i];
+  MU.told = false;
+  MU.el.src = `/api/music/stream/${encodeURIComponent(MU.cur.id)}${playsHere(MU.cur.suffix) ? '' : '?f=mp3'}`;
+  MU.el.play().catch(() => {});
+  api(`/music/played/${encodeURIComponent(MU.cur.id)}`, { method: 'POST', body: { done: false } }).catch(() => {});
+  document.querySelectorAll('.song.on').forEach((b) => b.classList.remove('on'));
+  document.querySelectorAll(`.song[data-song="${CSS.escape(MU.cur.id)}"]`).forEach((b) => b.classList.add('on'));
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.metadata = new MediaMetadata({ title: MU.cur.title, artist: MU.cur.artist, album: MU.cur.album, artwork: MU.cur.cover ? [{ src: MU.cur.cover.replace(/size=\d+/, 'size=600'), sizes: '600x600' }] : [] });
+    navigator.mediaSession.setActionHandler('play', () => MU.el.play());
+    navigator.mediaSession.setActionHandler('pause', () => MU.el.pause());
+    navigator.mediaSession.setActionHandler('previoustrack', () => musicPrev());
+    navigator.mediaSession.setActionHandler('nexttrack', () => { if (MU.i < MU.queue.length - 1) musicLoad(MU.i + 1); });
+    navigator.mediaSession.setActionHandler('seekbackward', null);
+    navigator.mediaSession.setActionHandler('seekforward', null);
+  }
+  if (MU.bar) buildMusicBar();
+}
+function musicTell(done) {
+  if (!MU.cur || MU.told) return;
+  MU.told = true;
+  api(`/music/played/${encodeURIComponent(MU.cur.id)}`, { method: 'POST', body: { done } }).catch(() => {});
+}
+function musicPrev() { if (MU.el.currentTime > 4 || MU.i === 0) MU.el.currentTime = 0; else musicLoad(MU.i - 1); }
+
+function buildMusicBar() {
+  const box = document.getElementById('player');
+  const s = MU.cur;
+  const B = MU.bar = {};
+  B.play = h('button', { class: 'vbtn main', type: 'button', 'aria-label': 'Pause', onclick: () => (MU.el.paused ? MU.el.play() : MU.el.pause()) }, icon('pause'));
+  B.seek = h('input', { class: 'range', type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Position in song' });
+  B.time = h('span', { class: 'vtime', style: 'font-size:13px' });
+  B.left = h('span', { class: 'vtime extra', style: 'font-size:13px;color:var(--muted)' });
+  B.dragging = false;
+  B.seek.addEventListener('input', () => { B.dragging = true; setRange(B.seek, B.seek.value / 10); });
+  B.seek.addEventListener('change', () => { if (MU.el.duration) MU.el.currentTime = (B.seek.value / 1000) * MU.el.duration; B.dragging = false; });
+  clear(box, h('div', { class: 'mini music', role: 'region', 'aria-label': 'Music player' },
+    h('a', { class: 'who', href: s.albumId ? `#/music/album/${s.albumId}` : '#/music' }, poster(s.cover, s.album || s.title, 'book'), h('div', { style: 'min-width:0' }, h('div', { class: 'tt ellipsis', text: s.title }), h('div', { class: 'ch ellipsis', text: s.artist }))),
+    h('div', { class: 'ctl' },
+      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': 'Previous song', onclick: musicPrev }, '⏮'),
+      B.play,
+      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': 'Next song', disabled: MU.i >= MU.queue.length - 1, onclick: () => musicLoad(MU.i + 1) }, '⏭')),
+    h('div', { class: 'seekw' }, B.time, B.seek, B.left),
+    h('div', { class: 'ctl' }, h('span', { class: 'vtime extra', style: 'font-size:12px;color:var(--muted)', text: `${MU.i + 1} of ${MU.queue.length}` }),
+      h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Close player', onclick: () => stopMusic(false) }, icon('close')))));
+  box.hidden = false;
+  document.body.classList.add('has-player');
+  paintMusicBar();
+}
+
+function paintMusicBar() {
+  const B = MU.bar;
+  if (!B || !MU.cur) return;
+  clear(B.play, icon(MU.el.paused ? 'play' : 'pause'));
+  B.play.setAttribute('aria-label', MU.el.paused ? 'Play' : 'Pause');
+  const d = MU.el.duration || MU.cur.duration || 1;
+  const t = MU.el.currentTime || 0;
+  if (!B.dragging) { B.seek.value = String(Math.round((t / d) * 1000)); setRange(B.seek, (t / d) * 100); }
+  B.time.textContent = clock(t);
+  B.left.textContent = `−${clock(Math.max(0, d - t))}`;
+}
+
+function stopMusic(keepBar) {
+  if (!MU.el || !MU.cur) return;
+  if (!MU.el.paused) MU.el.pause();
+  if (keepBar) return;
+  MU.el.removeAttribute('src');
+  MU.el.load();
+  MU.cur = null;
+  MU.bar = null;
+  document.querySelectorAll('.song.on').forEach((b) => b.classList.remove('on'));
+  const box = document.getElementById('player');
+  box.hidden = true;
+  clear(box);
+  document.body.classList.remove('has-player');
 }
 
 /* ================= Books ================= */
@@ -4202,6 +5472,7 @@ const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.8];
 
 function playBook(book, startSec = 0) {
   if (!book.tracks.length) return;
+  stopMusic(false); // one thing plays at a time
   if (!A.el) {
     A.el = new Audio();
     A.el.preload = 'auto';
@@ -4288,6 +5559,7 @@ function paintMini() {
 }
 
 function stopAudio(keepBar) {
+  stopMusic(keepBar);
   if (!A.el || !A.book) return;
   if (!A.el.paused) A.el.pause();
   if (keepBar) return;
@@ -4300,6 +5572,294 @@ function stopAudio(keepBar) {
   box.hidden = true;
   clear(box);
   document.body.classList.remove('has-player');
+}
+
+/* ================= Photos ================= */
+
+function photoTabs(active) {
+  return h('nav', { class: 'seg', 'aria-label': 'Photos' }, [['/photos', 'Timeline'], ['/photos/albums', 'Albums']].map(([href, t]) =>
+    h('a', { href: `#${href}`, 'aria-current': active === href ? 'page' : null, text: t })));
+}
+const PH_THUMB = (id, size = 's') => `/api/photos/thumb/${id}${size === 'l' ? '?size=l' : ''}`;
+const phMonth = (t) => new Date(t).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+const phKey = (t) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
+const phDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+
+function photosMissing(main) {
+  add(main, h('section', { class: 'card empty' }, h('b', { text: 'No photo folders yet' }),
+    S.me.role === 'admin' ? h('span', null, 'Add your photo folders in ', h('a', { href: '#/settings/photos', text: 'Settings → Photos' }), '.') : 'Ask your admin to add a photo folder.'));
+}
+
+/** One square in a photo grid. `open` gets called with its place in the list. */
+function phTile(x, i, open) {
+  const img = h('img', { src: PH_THUMB(x.id), alt: '', loading: 'lazy', decoding: 'async' });
+  img.addEventListener('error', () => img.replaceWith(h('span', { class: 'phbroken', text: x.name.split('.').pop().toUpperCase() })), { once: true });
+  return h('button', { class: `ph${x.v ? ' vid' : ''}`, type: 'button', 'aria-label': `${x.v ? 'Video' : 'Photo'} ${x.name}, ${new Date(x.t).toLocaleDateString()}`, onclick: () => open(i) },
+    img, x.v ? h('span', { class: 'phdur', text: x.dur ? `▶ ${phDur(x.dur)}` : '▶' }) : null);
+}
+
+function phAlbumCard(href, cover, name, count) {
+  return h('a', { class: 'phalb', href },
+    h('div', { class: 'phcover' }, cover ? h('img', { src: PH_THUMB(cover), alt: '', loading: 'lazy' }) : h('span', { class: 'phbroken', text: name.slice(0, 1).toUpperCase() })),
+    h('b', { text: name }), h('span', { class: 'lbl', text: plural(count, 'item') }));
+}
+
+async function renderPhotos(q) {
+  document.title = 'Photos · SignalBox';
+  const body = h('div', null, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const jump = h('select', { class: 'input', 'aria-label': 'Jump to a month', hidden: true });
+  const count = h('span', { class: 'lbl' });
+  const main = shell('/photos', h('div', { class: 'title-row' }, h('h1', { text: 'Photos' }), count), h('div', { class: 'phhead' }, photoTabs('/photos'), jump), body);
+  let home;
+  try { home = await api('/photos/home'); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
+  if (!home.albums.length) { clear(body); photosMissing(main); return; }
+  S.phAlbums = home.albums.length;
+  if (!home.total) {
+    clear(body, h('p', { class: 'muted', text: home.scanning ? `Looking through your folders… ${home.scanning.done.toLocaleString()} found so far.` : 'No photos or videos in your folders yet.' }));
+    if (home.scanning) { const t = setTimeout(() => { if (location.hash.startsWith('#/photos')) route(); }, 3000); onLeave(() => clearTimeout(t)); }
+    return;
+  }
+  count.textContent = `${plural(home.total - home.videos, 'photo')}${home.videos ? ` · ${plural(home.videos, 'video')}` : ''}`;
+  const years = new Map();
+  for (const m of home.months) { const y = m.m.slice(0, 4); if (!years.has(y)) years.set(y, []); years.get(y).push(m); }
+  add(jump, h('option', { value: '', text: 'Jump to…' }), [...years].map(([y, ms]) => h('optgroup', { label: y }, ms.map((m) => h('option', { value: m.m, text: `${new Date(`${m.m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' })} · ${m.n}` })))));
+  jump.hidden = home.months.length < 2;
+  jump.addEventListener('change', () => { if (jump.value) location.hash = `#/photos?month=${jump.value}`; });
+  if (q.get('month')) jump.value = q.get('month');
+
+  const items = [];
+  let offset = 0;
+  let total = Infinity;
+  let loading = false;
+  let lastKey = '';
+  let grid = null;
+  const list = h('div');
+  const more = h('div', { class: 'phmore' });
+  clear(body, list, more);
+  const open = (i) => photoViewer(items, i, { more: () => (offset < total ? load() : null) });
+  async function load() {
+    if (loading || offset >= total) return;
+    loading = true;
+    try {
+      const r = await api(`/photos/timeline?${new URLSearchParams({ offset: String(offset), limit: '240', ...(offset === 0 && q.get('month') ? { month: q.get('month') } : {}) })}`);
+      if (offset === 0 && r.offset) offset = r.offset;
+      total = r.total;
+      for (const x of r.items) {
+        const k = phKey(x.t);
+        if (k !== lastKey) { lastKey = k; grid = h('div', { class: 'phgrid' }); add(list, h('h2', { class: 'phmonth', text: phMonth(x.t) }), grid); }
+        grid.append(phTile(x, items.length, open));
+        items.push(x);
+      }
+      offset += r.items.length;
+      if (!r.items.length) total = offset;
+    } catch (err) { msg(more, err.message); }
+    loading = false;
+  }
+  await load();
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(); }, { rootMargin: '1200px' });
+  io.observe(more);
+  onLeave(() => io.disconnect());
+}
+
+async function renderPhotoAlbums() {
+  document.title = 'Albums · Photos · SignalBox';
+  const body = h('div', null, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const main = shell('/photos', h('div', { class: 'title-row' }, h('h1', { text: 'Photos' })), h('div', { class: 'phhead' }, photoTabs('/photos/albums')), body);
+  let home;
+  try { home = await api('/photos/home'); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
+  if (!home.albums.length) { clear(body); photosMissing(main); return; }
+  S.phAlbums = home.albums.length;
+  if (home.albums.length === 1) { location.replace(`#/photos/album/${home.albums[0].id}`); return; }
+  clear(body, h('div', { class: 'phalbums' }, home.albums.map((a) => phAlbumCard(`#/photos/album/${a.id}`, a.cover, a.name, a.count))));
+}
+
+async function renderPhotoAlbum(id, q) {
+  const main = loadingPage('/photos');
+  const path = q.get('path') || '';
+  let al;
+  try { al = await api(`/photos/album/${id}?${new URLSearchParams({ path })}`); } catch (err) { failedPage(main, err, '#/photos/albums', 'Back to albums'); return; }
+  document.title = `${al.name} · Photos · SignalBox`;
+  const href = (p) => `#/photos/album/${id}${p ? `?${new URLSearchParams({ path: p })}` : ''}`;
+  // With one photo folder, the Albums page is this folder, so the trail starts here
+  const trail = [S.phAlbums === 1 ? null : { name: 'Albums', href: '#/photos/albums' }, ...al.crumbs.slice(0, -1).map((c) => ({ name: c.name, href: href(c.path) }))].filter(Boolean);
+  const crumbs = trail.length ? h('nav', { class: 'crumbs', 'aria-label': 'Folders' }, trail.map((c, k) => [k ? h('span', { 'aria-hidden': 'true', text: ' / ' }) : null, h('a', { href: c.href, text: c.name })])) : null;
+  const open = (i, slideshow = false) => photoViewer(al.items, i, { slideshow });
+  const pics = al.items.filter((x) => !x.v).length;
+  clear(main,
+    h('div', { class: 'phhead' }, photoTabs('/photos/albums')),
+    crumbs,
+    h('div', { class: 'title-row' }, h('h1', { text: al.name }),
+      h('span', { class: 'lbl', text: [al.dirs.length ? plural(al.dirs.length, 'album') : '', plural(al.count, 'item')].filter(Boolean).join(' · ') })),
+    al.items.length ? h('div', { class: 'btns', style: 'margin:-8px 0 20px' },
+      h('button', { class: 'btn primary', type: 'button', text: '▶ Slideshow', disabled: !pics, onclick: () => open(Math.max(0, al.items.findIndex((x) => !x.v)), true) })) : null,
+    al.dirs.length ? h('div', { class: 'phalbums', style: al.items.length ? 'margin-bottom:28px' : null }, al.dirs.map((d) => phAlbumCard(href(d.path), d.cover, d.name, d.count))) : null,
+    al.items.length ? h('div', { class: 'phgrid' }, al.items.map((x, i) => phTile(x, i, open))) : null,
+    !al.items.length && !al.dirs.length ? h('p', { class: 'muted', text: 'Nothing in here.' }) : null);
+}
+
+/**
+ * The full-screen viewer: arrows (or swipes) move through `items`, Esc closes, Space starts or
+ * stops the slideshow, I shows the details. `more()` loads the next page when we reach the end.
+ */
+function photoViewer(items, start, { slideshow = false, more = null } = {}) {
+  document.querySelector('.phview')?.remove();
+  let i = start;
+  let playing = false;
+  let timer = 0;
+  let infoOn = false;
+  const stage = h('div', { class: 'phstage' });
+  const title = h('b');
+  const when = h('span', { class: 'lbl' });
+  const info = h('aside', { class: 'phinfo', hidden: true, 'aria-label': 'Details' });
+  const btn = (label, ico, fn, extra = {}) => h('button', { class: 'vbtn', type: 'button', 'aria-label': label, title: label, onclick: fn, ...extra }, typeof ico === 'string' && ICON[ico] ? icon(ico) : h('span', { text: ico }));
+  const playBtn = btn('Slideshow', '▶', () => toggle());
+  const dl = h('a', { class: 'vbtn', 'aria-label': 'Download the original', title: 'Download the original', download: '' }, icon('down'));
+  const prev = h('button', { class: 'phnav prev', type: 'button', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('back'));
+  const next = h('button', { class: 'phnav next', type: 'button', 'aria-label': 'Next', onclick: () => go(1) }, h('span', { class: 'flip' }, icon('back')));
+  const view = h('div', { class: 'phview', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Photo viewer', tabindex: '-1' },
+    h('div', { class: 'phbar' }, h('div', { class: 'phtitle' }, title, when), h('div', { class: 'phtools' }, playBtn, btn('Details', 'i', () => toggleInfo()), dl, btn('Close', 'close', () => close()))),
+    stage, prev, next, info);
+  document.body.append(view);
+  document.body.classList.add('noscroll');
+  history.pushState({ phv: true }, '', location.href);
+
+  const preload = (x) => { if (x && !x.v) { const im = new Image(); im.src = PH_THUMB(x.id, 'l'); } };
+  function show() {
+    const x = items[i];
+    clearTimeout(timer);
+    title.textContent = x.name;
+    when.textContent = new Date(x.t).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
+    dl.href = `/api/photos/file/${x.id}?dl=1`;
+    prev.hidden = i <= 0;
+    next.hidden = i >= items.length - 1 && !more;
+    let el;
+    if (x.v) {
+      el = h('video', { src: `/api/photos/file/${x.id}`, controls: true, playsinline: true, autoplay: true, poster: PH_THUMB(x.id, 'l') });
+      el.addEventListener('ended', () => { if (playing) go(1); });
+      el.addEventListener('error', () => el.replaceWith(h('div', { class: 'phcant' }, h('p', { text: 'This browser can\'t play this video.' }), h('a', { class: 'btn', href: `/api/photos/file/${x.id}?dl=1`, text: 'Download it' }))), { once: true });
+    } else {
+      el = h('img', { src: PH_THUMB(x.id, 'l'), alt: x.name, decoding: 'async' });
+      el.addEventListener('error', () => el.replaceWith(h('div', { class: 'phcant' }, h('p', { text: 'SignalBox couldn\'t make a preview of this one.' }), h('a', { class: 'btn', href: `/api/photos/file/${x.id}?dl=1`, text: 'Download the original' }))), { once: true });
+      if (playing) timer = setTimeout(() => go(1), 5000);
+    }
+    clear(stage, el);
+    preload(items[i + 1]);
+    preload(items[i - 1]);
+    if (infoOn) paintInfo();
+    if (i >= items.length - 3 && more) Promise.resolve(more()).then(() => { next.hidden = i >= items.length - 1 && !more; });
+  }
+  async function go(d) {
+    let j = i + d;
+    if (j >= items.length && more) { await more(); }
+    if (j < 0 || j >= items.length) { if (playing && d > 0) { j = 0; } else return; }
+    i = j;
+    show();
+  }
+  function toggle(on = !playing) {
+    playing = on;
+    clear(playBtn, h('span', { text: playing ? '❚❚' : '▶' }));
+    playBtn.setAttribute('aria-label', playing ? 'Stop the slideshow' : 'Slideshow');
+    view.classList.toggle('playing', playing);
+    show();
+  }
+  async function paintInfo() {
+    const x = items[i];
+    clear(info, h('p', { class: 'muted', text: 'Loading…' }));
+    let d;
+    try { d = await api(`/photos/info/${x.id}`); } catch (err) { clear(info, h('p', { class: 'err-line', text: err.message })); return; }
+    if (items[i] !== x) return;
+    const row = (k, v) => (v ? h('div', { class: 'phrow' }, h('span', { class: 'lbl', text: k }), h('span', { text: v })) : null);
+    clear(info, h('h3', { text: 'Details' }),
+      row(d.dated ? 'Taken' : 'File date', new Date(d.t).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })),
+      row('Camera', d.cam), row('Length', d.dur ? phDur(d.dur) : ''), row('File', d.name), row('Size', fmtBytes(d.size)),
+      row('Album', [d.album, d.dir].filter(Boolean).join(' / ')));
+  }
+  function toggleInfo() { infoOn = !infoOn; info.hidden = !infoOn; if (infoOn) paintInfo(); }
+  const key = (e) => {
+    if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'Escape') close();
+    else if (e.key === ' ' && !(items[i] && items[i].v)) { e.preventDefault(); toggle(); } else if (e.key === 'i' || e.key === 'I') toggleInfo();
+  };
+  let sx = null;
+  let sy = 0;
+  stage.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; } }, { passive: true });
+  stage.addEventListener('touchend', (e) => {
+    if (sx == null) return;
+    const dx = e.changedTouches[0].clientX - sx;
+    const dy = e.changedTouches[0].clientY - sy;
+    sx = null;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) go(dx < 0 ? 1 : -1);
+    else if (dy > 90) close();
+  });
+  let closed = false;
+  function teardown() {
+    if (closed) return;
+    closed = true;
+    clearTimeout(timer);
+    document.removeEventListener('keydown', key);
+    window.removeEventListener('popstate', onPop);
+    view.remove();
+    document.body.classList.remove('noscroll');
+  }
+  function close() { if (history.state && history.state.phv) history.back(); else teardown(); }
+  const onPop = () => teardown();
+  document.addEventListener('keydown', key);
+  window.addEventListener('popstate', onPop);
+  onLeave(teardown);
+  view.focus();
+  if (slideshow) toggle(true); else show();
+}
+
+/* ================= Settings → Photos ================= */
+
+async function settingsPhotos(body) {
+  let d;
+  try { d = await api('/settings/photos'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+  const out = h('div');
+  const rows = h('div', { class: 'stack' });
+  const rowsData = [];
+  const addRow = (f = {}) => {
+    const path = h('input', { class: 'input', value: f.path || '', placeholder: '/photos', spellcheck: false, autocomplete: 'off', 'aria-label': 'Folder inside SignalBox' });
+    const name = h('input', { class: 'input', value: f.name || '', placeholder: 'Family photos', 'aria-label': 'Album name' });
+    const who = h('select', { class: 'input', 'aria-label': 'Who sees it' }, [['everyone', 'Everyone'], ['admins', 'Only admins']].map(([v, t]) => h('option', { value: v, text: t, selected: (f.who || 'everyone') === v })));
+    const entry = { path, name, who };
+    const row = h('div', { class: 'phset' },
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Folder' }), path),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Name' }), name),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Who sees it' }), who),
+      h('button', { class: 'btn ghost', type: 'button', text: 'Remove', onclick: () => { row.remove(); rowsData.splice(rowsData.indexOf(entry), 1); } }),
+      f.path ? h('p', { class: `hint${f.ok ? '' : ' err-line'}`, text: f.ok ? `${f.count.toLocaleString()} photos and videos found` : 'SignalBox can\'t see this folder right now.' }) : null);
+    rowsData.push(entry);
+    rows.append(row);
+  };
+  d.folders.forEach(addRow);
+  if (!d.folders.length) addRow();
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
+  const rescan = h('button', { class: 'btn', type: 'button', text: 'Look for new photos', hidden: !d.folders.length });
+  const form = h('form', null,
+    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Photo folders' })),
+      h('p', { class: 'muted', text: 'Everyone gets a Photos page with your pictures and videos by date, and each folder as an album. SignalBox only reads the folders; nothing is moved or changed.' }),
+      h('p', { class: 'hint', style: 'margin-top:12px', text: 'Give the SignalBox container read-only access in docker-compose.yml, under volumes, then run docker compose up -d:' }),
+      h('pre', { class: 'mono', style: 'background:#0c0f14;border:1px solid var(--line);border-radius:6px;padding:12px;overflow:auto;margin:10px 0 0;color:var(--cyan2)', text: '      - /mnt/photos:/photos:ro' }),
+      h('div', { style: 'margin-top:18px' }, rows),
+      h('div', { class: 'btns', style: 'margin-top:12px' }, h('button', { class: 'btn ghost', type: 'button', text: '+ Add a folder', onclick: () => addRow() }))),
+    h('div', { style: 'margin-top:20px' }, out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, rescan)));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(save, true, 'Saving…');
+    try {
+      const r = await api('/settings/photos', { method: 'POST', body: { folders: rowsData.map((x) => ({ path: x.path.value.trim(), name: x.name.value.trim(), who: x.who.value })).filter((x) => x.path) } });
+      S.photos = r.folders.length > 0;
+      msg(out, r.folders.length ? 'Saved. SignalBox is looking through the folders now; big ones take a few minutes the first time.' : 'Saved.', 'ok');
+      rescan.hidden = !r.folders.length;
+    } catch (err) { msg(out, err.message); }
+    busy(save, false, 'Save');
+  });
+  rescan.addEventListener('click', async () => {
+    busy(rescan, true, 'Looking…');
+    try { const r = await api('/settings/photos/rescan', { method: 'POST' }); msg(out, `Done. ${r.folders.reduce((a, f) => a + f.count, 0).toLocaleString()} photos and videos.`, 'ok'); } catch (err) { msg(out, err.message); }
+    busy(rescan, false, 'Look for new photos');
+  });
+  clear(body, form);
 }
 
 /* ================= Settings → Video playback ================= */
@@ -4360,6 +5920,9 @@ async function settingsConvert(box) {
   const pv = d.previews || {};
   const pvText = pv.on ? `Working through your library: ${pv.checked} of ${pv.total} checked, ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.`
     : pv.at ? `Last pass finished ${ago(pv.at)}: ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.` : 'The first pass starts a few minutes after SignalBox starts.';
+  const findMk = h('input', { type: 'checkbox', checked: s.markers !== false });
+  const mk = d.markers || {};
+  const mkText = `${mk.on ? `Working through your library: ${mk.checked} of ${mk.total} seasons and movies looked at. ` : ''}${mk.files ? `So far: intros in ${mk.intros} and credits in ${mk.credits} of ${mk.files} files.` : 'The first pass starts a few minutes after SignalBox starts.'}`;
   const out = h('div');
   const testBtn = h('button', { class: 'btn', type: 'button', text: 'Test this method' });
   const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
@@ -4378,13 +5941,15 @@ async function settingsConvert(box) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Conversions at the same time' }), maxS, h('p', { class: 'hint', text: 'Each person gets one at a time. Software converting of 1080p takes about one CPU core per stream.' }))),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Make fast-forward previews ahead of time' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Without this they're made the first time something plays, so the first watch has none. One file at a time, only while nothing else is being made. ${pvText}` })), ahead),
+    h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Find intros and credits' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `For Skip intro, Skip credits and Up next. SignalBox listens for the theme song that episodes of a season share, reads chapters named Intro or Credits, and looks for the end credits on screen. Each file is looked at once, in quiet time. ${mkText}` })), findMk),
     d.active.length ? h('div', { style: 'margin-top:14px' }, h('div', { class: 'lbl', style: 'margin-bottom:6px', text: 'Converting right now' }), d.active.map((a) => h('div', { class: 'meta', text: `${a.title || 'Video'} · ${a.mode === 'full' ? `picture + sound (${a.method})` : 'sound only'} · ${ago(a.startedAt)}` }))) : null,
     h('div', { style: 'margin-top:14px' }, out),
     h('div', { class: 'btns', style: 'margin-top:10px' }, save, testBtn));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     busy(save, true, 'Saving…');
-    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value), previewsAhead: ahead.checked } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
+    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value), previewsAhead: ahead.checked, markers: findMk.checked } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
     busy(save, false, 'Save');
   });
   clear(box, form);

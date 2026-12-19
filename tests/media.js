@@ -100,12 +100,19 @@ export function makeMediaRoot() {
   place(MOVIE_FILES[2], src.mp4);
   const padDir = join(root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''));
   for (const [name, body] of Object.entries(SIDE_SUBS)) writeFileSync(join(padDir, name), body);
+  // Trailers and extras the way Plex names them (and a sample, which is left out)
+  mkdirSync(join(padDir, 'Trailers'), { recursive: true });
+  copyFileSync(src.mp4, join(padDir, 'Trailers/Official Trailer.mp4'));
+  copyFileSync(src.mp4, join(padDir, 'Paddington.in.Peru-featurette.mp4'));
+  copyFileSync(src.mp4, join(padDir, 'sample.mp4'));
   place(MOVIE_FILES[5], src.avi);
   place(MOVIE_FILES[6], src.eac3);
   copyFileSync(src.mp4, join(root, 'outside.mp4'));
   mkdirSync(join(root, 'movies/Linked (2020)'), { recursive: true });
   symlinkSync(join(root, 'outside.mp4'), join(root, 'movies/Linked (2020)/Linked.mp4'));
   for (const n of [1, 2, 3]) place(EPISODE_FILES(n), src.mkv);
+  mkdirSync(join(root, 'tv/The Bear/Season 04/Behind The Scenes'), { recursive: true });
+  copyFileSync(src.mp4, join(root, 'tv/The Bear/Season 04/Behind The Scenes/In the Kitchen.mp4'));
   for (const n of [1, 2, 3, 4]) place(SEV_FILES(n), src.mp4);
   mkdirSync(join(root, 'books'), { recursive: true });
   copyFileSync(src.part1, join(root, 'books/part1.mp3'));

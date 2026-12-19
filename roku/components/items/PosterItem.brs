@@ -15,6 +15,19 @@ sub show()
   art = m.top.FindNode("art")
   initials = m.top.FindNode("initials")
   initials.text = ""
+  ' An album cover is square: it sits in the middle of the tile instead of being cut to a poster
+  square = false
+  if c.square <> invalid then square = c.square
+  m.top.FindNode("plate").visible = square
+  if square then
+    art.translation = [0, 55]
+    art.height = 220
+    art.loadHeight = 220
+  else
+    art.translation = [0, 0]
+    art.height = 330
+    art.loadHeight = 330
+  end if
   if c.HDPosterUrl = invalid or c.HDPosterUrl = "" then
     art.uri = "pkg:/images/poster_blank.png"
     initials.text = UCase(Left(c.title, 2))

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A square tile for album covers and photos: picture, then an optional title and a grey line.
+     Same 8-pixel margin and hugging ring as PosterItem, so the focus ring stays inside the tile. -->
+<component name="SquareItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="show" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="rowFocusPercent" type="float" />
+    <field id="gridHasFocus" type="boolean" onChange="onFocus" />
+    <field id="rowListHasFocus" type="boolean" onChange="onFocus" />
+    <field id="listHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/items/SquareItem.brs" />
+  <children>
+    <Poster id="ring" uri="pkg:/images/tile_ring.9.png" width="228" height="228" translation="[4,4]" blendColor="0x00E5FFFF" opacity="0" />
+    <MaskGroup id="clip" maskUri="pkg:/images/square_mask.png" maskSize="[220,220]" translation="[8,8]">
+      <Poster id="art" width="220" height="220" loadWidth="220" loadHeight="220" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+      <Label id="initials" width="220" height="220" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+    </MaskGroup>
+    <Group id="badge" translation="[18,186]" visible="false">
+      <Poster id="badgeBg" uri="pkg:/images/pill.9.png" width="100" height="30" blendColor="0x000000B3" />
+      <Label id="badgeText" translation="[10,2]" width="160" color="0xFFFFFFFF" />
+    </Group>
+    <Label id="title" width="220" translation="[8,242]" color="0xE6EDF5FF" />
+    <Label id="sub" width="220" translation="[8,278]" color="0x8798ADFF" />
+  </children>
+</component>

@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One album: cover, Play and Shuffle, and its songs. The music keeps playing after you leave. -->
+<component name="AlbumScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/AlbumScreen.brs" />
+  <children>
+    <MaskGroup maskUri="pkg:/images/square_mask.png" maskSize="[340,340]" translation="[140,70]">
+      <Poster id="cover" width="340" height="340" loadWidth="340" loadHeight="340" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+    </MaskGroup>
+    <Label id="kicker" text="ALBUM" translation="[530,96]" color="0x00E5FFFF" />
+    <Label id="title" translation="[530,136]" width="1250" color="0xFFFFFFFF" />
+    <Label id="facts" translation="[530,236]" width="1250" color="0x8798ADFF" />
+    <Group id="buttons" translation="[530,310]" />
+    <MarkupList id="songs" translation="[140,450]" itemComponentName="SongItem" itemSize="[1640,72]" itemSpacing="[0,8]" numRows="7" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <Label id="status" translation="[140,470]" width="1500" color="0x8798ADFF" />
+  </children>
+</component>

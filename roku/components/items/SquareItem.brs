@@ -1,0 +1,47 @@
+sub init()
+  paintAccent(m.top)
+  m.title = m.top.FindNode("title")
+  m.title.font = fnt("semibold", 26)
+  m.sub = m.top.FindNode("sub")
+  m.sub.font = fnt("regular", 22)
+  m.top.FindNode("initials").font = fnt("mono", 48)
+  m.top.FindNode("badgeText").font = fnt("mono", 20)
+  m.ring = m.top.FindNode("ring")
+end sub
+
+sub show()
+  c = m.top.itemContent
+  if c = invalid then return
+  art = m.top.FindNode("art")
+  initials = m.top.FindNode("initials")
+  initials.text = ""
+  if c.HDPosterUrl = invalid or c.HDPosterUrl = "" then
+    art.uri = "pkg:/images/poster_blank.png"
+    initials.text = UCase(Left(c.title, 2))
+  else
+    art.uri = c.HDPosterUrl
+  end if
+  m.title.text = c.title
+  m.sub.text = c.ShortDescriptionLine1
+  ' A photo has only a date under it: right under the picture
+  if c.title = "" then m.sub.translation = [8, 242] else m.sub.translation = [8, 278]
+  badge = m.top.FindNode("badge")
+  if c.badge <> invalid and c.badge <> "" then
+    badge.visible = true
+    m.top.FindNode("badgeText").text = c.badge
+    m.top.FindNode("badgeBg").width = Len(c.badge) * 12 + 22
+  else
+    badge.visible = false
+  end if
+end sub
+
+sub onFocus()
+  on = m.top.focusPercent
+  if m.top.gridHasFocus <> true and m.top.rowListHasFocus <> true and m.top.listHasFocus <> true then on = 0
+  m.ring.opacity = on
+  if on > 0.5 then
+    m.title.color = "0xFFFFFFFF"
+  else
+    m.title.color = "0xE6EDF5FF"
+  end if
+end sub

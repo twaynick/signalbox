@@ -154,6 +154,16 @@ test('a TV can also sign in on the TV itself with a username and password', { sk
   assert.equal(pick.status, 200);
   assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.theme, 'violet');
   assert.equal((await call('/api/tv/theme', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: { theme: 'neon' } })).status, 400);
+  // The first-run questions come up once per person, then never again
+  assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.welcome, true);
+  assert.equal((await call('/api/tv/welcome', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: {} })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.welcome, false);
+  // Skip intro / credits and the next episode: set on the TV, the same person's web follows
+  assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.play.skipIntro, 'button');
+  const pl = await call('/api/tv/play', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: { skipCredits: 'off', askAfter: 5 } });
+  assert.equal(pl.status, 200);
+  assert.equal(pl.data.play.askAfter, 5);
+  assert.equal((await call('/api/me', { cookie: momCookie })).data.play.skipCredits, 'off');
   // TVs always get plain (not gzipped) answers, even big ones
   const home = await call('/api/tv/home', { headers: { Authorization: `Bearer ${ok.data.token}`, 'Accept-Encoding': 'gzip' } });
   assert.equal(home.status, 200);
@@ -256,6 +266,30 @@ test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { s
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}`, { raw: true })).status, 401, 'shared TV media needs a profile');
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true, headers: { Range: 'bytes=0-9' } })).status, 206);
 
+  // A PIN on Mom's profile: picking it on a shared TV needs the PIN, and the key it gives works only on this TV
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '12a4' }, cookie: momCookie })).status, 400);
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '2468' }, cookie: momCookie })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', t.token, momId)).data.user, null, 'her id alone no longer picks her');
+  assert.equal((await tvGet('/api/tv/me', t.token)).data.profiles.find((x) => x.id === momId).pin, true);
+  const tvPost = (path, body) => call(path, { method: 'POST', body, headers: { Authorization: `Bearer ${t.token}` } });
+  assert.equal((await tvPost('/api/tv/profile', { id: momId, pin: '1111' })).status, 403);
+  const unlocked = await tvPost('/api/tv/profile', { id: String(momId), pin: '2468' });
+  assert.equal(unlocked.status, 200);
+  assert.match(unlocked.data.profile, new RegExp(`^${momId}\\.`));
+  assert.equal((await tvGet('/api/tv/me', t.token, unlocked.data.profile)).data.user.name, 'Mom');
+  assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${encodeURIComponent(unlocked.data.profile)}`, { raw: true, headers: { Range: 'bytes=0-9' } })).status, 206);
+  assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true })).status, 401);
+  // Changing it needs her password; then the TV has to ask again
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '1357', password: 'nope' }, cookie: momCookie })).status, 403);
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '1357', password: 'mom-password-1' }, cookie: momCookie })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', t.token, unlocked.data.profile)).data.user, null);
+  // Too many wrong PINs lock the TV out for a while
+  for (let i = 0; i < 5; i++) await tvPost('/api/tv/profile', { id: momId, pin: '0000' });
+  assert.equal((await tvPost('/api/tv/profile', { id: momId, pin: '1357' })).status, 429);
+  // An admin can take a forgotten PIN off
+  assert.equal((await call(`/api/people/${momId}`, { method: 'POST', body: { pin: '' }, cookie: adminCookie })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', t.token, momId)).data.user.name, 'Mom');
+
   // Removing a TV cuts it off straight away
   const tvs = await call('/api/tvs', { cookie: adminCookie });
   assert.equal(tvs.data.tvs.length, 2, 'admins see every TV');
@@ -326,6 +360,90 @@ test('Downloads on the TV: an admin\'s own TV only, with pause and resume', { sk
     assert.deepEqual((await tvGet('/api/tv/home', shared.token, adminId)).data.alerts, []);
   } finally { delete mocks.state.disk; }
   await call('/api/settings/services/sabnzbd/remove', { method: 'POST', cookie: adminCookie });
+});
+
+test('Find releases on the TV: an admin\'s own TV searches, filters and grabs; nobody else can', { skip }, async () => {
+  const link = async (name, cookie, shared = false) => {
+    const st = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: name } });
+    await call('/api/tvs/link', { method: 'POST', body: { code: st.data.code, shared }, cookie });
+    return (await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: st.data.pairId, poll: st.data.poll } })).data;
+  };
+  const tvPost = (path, body, token, profile) => call(path, { method: 'POST', body, headers: { Authorization: `Bearer ${token}`, ...(profile ? { 'X-SignalBox-Profile': String(profile) } : {}) } });
+  const mine = await link('Den TV 2', adminCookie);
+  assert.equal((await tvGet('/api/tv/me', mine.token)).data.releases, true);
+  // Members and shared TVs: no button, and the server says no without asking Sonarr anything
+  const momTv = await link('Mom TV 2', momCookie);
+  const shared = await link('Family TV 2', adminCookie, true);
+  const adminId = (await tvGet('/api/tv/me', shared.token)).data.profiles.find((x) => x.name === 'tanner').id;
+  assert.equal((await tvGet('/api/tv/me', momTv.token)).data.releases, false);
+  assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.releases, false);
+  const before = mocks.state.calls.filter((c) => c.includes('/release')).length;
+  assert.equal((await tvPost('/api/tv/releases/search', { kind: 'season', id: 10, season: 4 }, momTv.token)).status, 403);
+  assert.equal((await tvPost('/api/tv/releases/search', { kind: 'season', id: 10, season: 4 }, shared.token, adminId)).status, 403);
+  assert.equal((await tvPost('/api/tv/releases/grab', { job: 'x', guid: 'y', indexerId: 1 }, momTv.token)).status, 403);
+  assert.equal((await tvPost('/api/tv/list/pick', { type: 'show', extId: 403245 }, momTv.token)).status, 403);
+  assert.equal(mocks.state.calls.filter((c) => c.includes('/release')).length, before);
+
+  // A season: opens on the packs, every row already in words
+  const start = await tvPost('/api/tv/releases/search?eps=10', { kind: 'season', id: 10, season: 4, fresh: true }, mine.token);
+  assert.equal(start.status, 200, JSON.stringify(start.data));
+  let job = start.data;
+  for (let i = 0; i < 40 && job.status === 'searching'; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    job = (await tvGet(`/api/tv/releases/job/${start.data.job}?eps=10`, mine.token)).data;
+  }
+  assert.equal(job.status, 'done');
+  assert.equal(job.app, 'Sonarr');
+  assert.equal(job.total, 5);
+  assert.equal(job.mode, 'packs');
+  assert.ok(job.rows.length > 0 && job.rows.every((r) => r.pack));
+  assert.equal(job.packs, job.rows.length);
+  const pack = job.rows.find((r) => /NZBGeek/.test(r.facts));
+  assert.equal(pack.size, '14.6 GB');
+  assert.match(pack.facts, /WEBDL-1080p  ·  Usenet  ·  NZBGeek  ·  /);
+  assert.match(pack.why, /Season pack/);
+  assert.match(pack.why, /1\.5 GB an episode/);
+  assert.deepEqual(Object.keys(pack).sort(), ['facts', 'grabbed', 'guid', 'indexerId', 'pack', 'rejected', 'size', 'title', 'why']);
+  // Filters and sorting happen on the server, so both TV apps get the same thing
+  const all = (await tvGet(`/api/tv/releases/job/${job.job}?mode=all&sort=size`, mine.token)).data;
+  assert.equal(all.rows.length, 5);
+  const ok = all.rows.filter((r) => !r.rejected);
+  assert.ok(ok.every((r, i) => i === 0 || Number.parseFloat(r.size) * (/TB/.test(r.size) ? 1000 : /MB/.test(r.size) ? 0.001 : 1) >= Number.parseFloat(ok[i - 1].size) * (/TB/.test(ok[i - 1].size) ? 1000 : /MB/.test(ok[i - 1].size) ? 0.001 : 1)), 'smallest first');
+  assert.equal(all.rows.at(-1).rejected, true, 'turned-down ones last');
+  assert.match(all.rows.at(-1).why, /Sonarr turned it down: 480p is not wanted in profile/);
+  assert.match((await tvGet(`/api/tv/releases/job/${job.job}?mode=packs`, mine.token)).data.rows.find((r) => r.rejected).why, /^Season pack  ·  Sonarr turned it down/);
+  assert.equal((await tvGet(`/api/tv/releases/job/${job.job}?mode=all&hide=1`, mine.token)).data.rows.some((r) => r.rejected), false);
+  assert.ok((await tvGet(`/api/tv/releases/job/${job.job}?mode=all&quality=1080`, mine.token)).data.rows.length < 5);
+  const torrent = all.rows.find((r) => /Torrent/.test(r.facts));
+  assert.match(torrent.facts, /120 seeders/);
+
+  // Grab: goes to Sonarr, and the row says so afterwards
+  const g = await tvPost('/api/tv/releases/grab', { job: job.job, guid: pack.guid, indexerid: pack.indexerId }, mine.token);
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  assert.match(g.data.message, /Sonarr sent it/);
+  assert.equal(mocks.state.grabs.at(-1).guid, pack.guid);
+  assert.equal((await tvGet(`/api/tv/releases/job/${job.job}?mode=all`, mine.token)).data.rows.find((r) => r.guid === pack.guid).grabbed, true);
+
+  // Something not in the library yet: added without searching, and the TV gets the id to search for
+  const added = await tvPost('/api/tv/list/pick', { type: 'show', extid: 403245 }, mine.token);
+  assert.equal(added.status, 200, JSON.stringify(added.data));
+  assert.equal(added.data.kind, 'show');
+  assert.ok(Number.isInteger(added.data.id));
+  const made = mocks.state.series.find((x) => x.tvdbId === 403245);
+  assert.equal(made.addOptions.searchForMissingEpisodes, false, 'Sonarr doesn\'t search on its own');
+
+  // A Shared TV: fine once the admin's profile has a PIN, because the TV only acts as them after it was typed
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '8642' }, cookie: adminCookie })).status, 200);
+  try {
+    assert.equal((await tvGet('/api/tv/me', shared.token, adminId)).data.user, null, 'without the PIN it isn\'t them');
+    const unlocked = (await call('/api/tv/profile', { method: 'POST', body: { id: adminId, pin: '8642' }, headers: { Authorization: `Bearer ${shared.token}` } })).data.profile;
+    assert.equal((await tvGet('/api/tv/me', shared.token, unlocked)).data.releases, true);
+    const s2 = await tvPost('/api/tv/releases/search', { kind: 'movie', id: 2 }, shared.token, unlocked);
+    assert.equal(s2.status, 200, JSON.stringify(s2.data));
+    assert.equal((await tvGet('/api/tv/me', shared.token, unlocked)).data.downloads, false, 'Downloads stays off Shared TVs');
+  } finally {
+    await call('/api/me/pin', { method: 'POST', body: { pin: '', password: 'correct-horse-battery' }, cookie: adminCookie });
+  }
 });
 
 test('a real Roku sends its keys in lowercase ("pairid", "extid"), and that works too', { skip }, async () => {
@@ -399,4 +517,91 @@ test('the QR encoder makes the same code a phone camera reads (checked once agai
   const { createHash } = await import('node:crypto');
   const png = qrPng('http://example.test/link?code=ABC-123');
   assert.equal(createHash('sha256').update(png).digest('hex'), '3f221cf5e901942af618ef90e6a776bf0e2348c4ad57d3645cd0180689a2c572');
+});
+
+test('Play on TV: a Roku says where it is, and a phone can open a movie on it', { skip }, async () => {
+  // A pretend Roku answering its External Control Protocol
+  const { createServer: http } = await import('node:http');
+  const seen = [];
+  let answer = 200;
+  const ecp = http((req, res) => { seen.push(`${req.method} ${req.url}`); res.writeHead(answer); res.end(); });
+  await new Promise((r) => ecp.listen(0, '127.0.0.1', r));
+  process.env.SB_ROKU_ECP = `http://127.0.0.1:${ecp.address().port}`;
+  try {
+    const hello = (body) => call('/api/tv/hello', { method: 'POST', body, headers: { Authorization: `Bearer ${personal.token}` } });
+    assert.equal((await call('/api/cast/tvs', { cookie: momCookie })).data.tvs.length, 0, 'no TV has said where it is yet');
+    assert.equal((await hello({ ip: '8.8.8.8', channel: 'dev' })).status, 400, 'only home-network addresses');
+    assert.equal((await hello({ ip: '192.168.1.50', channel: 'x/../y' })).status, 400);
+    assert.equal((await hello({ ip: '192.168.1.50', channel: 'dev' })).status, 200);
+
+    const tvs = (await call('/api/cast/tvs', { cookie: momCookie })).data.tvs;
+    assert.deepEqual(tvs.map((x) => x.name), ['Living Room TV']);
+    const play = (body) => call(`/api/cast/tvs/${tvs[0].id}/play`, { method: 'POST', body, cookie: momCookie });
+    const r = await play({ kind: 'movie', id: 2 });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.deepEqual(seen, ['POST /launch/dev?contentId=2&mediaType=movie']);
+    assert.equal((await play({ kind: 'extra', id: 2 })).status, 400);
+    answer = 403;
+    const no = await play({ kind: 'episode', id: 301 });
+    assert.equal(no.status, 502);
+    assert.match(no.data.error, /Control by mobile apps/);
+
+    // An admin can send to any TV that said where it is
+    const other = await login('tanner', 'correct-horse-battery');
+    assert.ok((await call('/api/cast/tvs', { cookie: other })).data.tvs.length >= 1, 'admins see every TV');
+  } finally {
+    delete process.env.SB_ROKU_ECP;
+    ecp.close();
+  }
+});
+
+test('music and photos on the TV: albums with play addresses, and photo lists with picture addresses', { skip }, async () => {
+  const { LOGINS } = await import('./mock.js');
+  const { makePhotos } = await import('./photofix.js');
+  assert.equal((await tvGet('/api/tv/me', personal.token)).data.music, false);
+  assert.equal((await tvGet('/api/tv/me', personal.token)).data.photos, false);
+  assert.equal((await call('/api/settings/services/navidrome/save', { method: 'POST', body: { url: mocks.urls.navidrome, ...LOGINS.navidrome }, cookie: adminCookie })).status, 200);
+  const root = makePhotos(mkdtempSync(join(tmpdir(), 'sb-tvphotos-')));
+  assert.equal((await call('/api/settings/photos', { method: 'POST', body: { folders: [{ path: root, name: 'Family' }] }, cookie: adminCookie })).status, 200);
+  await call('/api/settings/photos/rescan', { method: 'POST', cookie: adminCookie });
+  const me = (await tvGet('/api/tv/me', personal.token)).data;
+  assert.equal(me.music, true);
+  assert.equal(me.photos, true);
+
+  const home = await tvGet('/api/tv/music/home', personal.token);
+  assert.equal(home.status, 200);
+  assert.ok(home.data.newest.length > 0 && home.data.all.length > 0);
+  // Home has the newest albums; search finds an artist's albums
+  const tvHome = (await tvGet('/api/tv/home', personal.token)).data;
+  assert.ok(tvHome.music.length > 0 && tvHome.music[0].cover);
+  const found = (await tvGet('/api/tv/search?term=radiohead', personal.token)).data;
+  assert.deepEqual(found.music.albums.map((a) => a.title), ['In Rainbows', 'OK Computer']);
+  assert.ok(Array.isArray(found.results));
+  const al = await tvGet(`/api/tv/music/album/${home.data.newest[0].id}`, personal.token);
+  assert.equal(al.status, 200);
+  const [mp3, , opus] = al.data.songs;
+  assert.equal(mp3.stream, `/api/music/stream/${mp3.id}`, 'MP3 plays as it is');
+  assert.equal(mp3.format, 'mp3');
+  assert.equal(opus.stream, `/api/music/stream/${opus.id}?f=mp3`, 'Opus is converted for the TV');
+  const audio = await call(`${mp3.stream}?k=${personal.mediaKey}`, { raw: true });
+  assert.equal(audio.status, 200, 'the TV\'s media key opens the song');
+  assert.equal((await call(`/api/tv/music/played/${mp3.id}`, { method: 'POST', body: { done: false }, headers: { Authorization: `Bearer ${personal.token}` } })).status, 200);
+
+  const tl = await tvGet('/api/tv/photos/timeline?limit=3', personal.token);
+  assert.equal(tl.status, 200);
+  assert.equal(tl.data.total, 5);
+  assert.equal(tl.data.items.length, 3);
+  const v = tl.data.items[0];
+  assert.equal(v.v, true);
+  assert.equal(v.file, `/api/photos/file/${v.id}`);
+  assert.equal(tl.data.items[1].full, `/api/photos/thumb/${tl.data.items[1].id}?size=l`);
+  assert.equal(tl.data.items[1].file, null, 'pictures go full screen as the big copy, not the original');
+  const pic = await call(`${tl.data.items[1].thumb}?k=${personal.mediaKey}`, { raw: true });
+  assert.equal(pic.status, 200);
+  assert.equal(pic.headers.get('content-type'), 'image/jpeg');
+  const ph = await tvGet('/api/tv/photos/home', personal.token);
+  assert.equal(ph.data.albums[0].coverUrl, `/api/photos/thumb/${ph.data.albums[0].cover}`);
+  const alb = await tvGet(`/api/tv/photos/album/${ph.data.albums[0].id}`, personal.token);
+  assert.deepEqual(alb.data.dirs.map((d) => d.name), ['Family', 'Holidays']);
+  assert.ok(alb.data.dirs[0].coverUrl.startsWith('/api/photos/thumb/'));
 });

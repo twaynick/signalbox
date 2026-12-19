@@ -29,7 +29,7 @@ sub layout()
       if m.top.stacked then
         ' One choice per line (a list to pick from), all as wide as the box; the one in use is marked
         b.minWidth = 788
-        if i = m.top.current then b.text = m.top.buttons[i] + "  *"
+        if i = m.top.current and m.top.markCurrent then b.text = m.top.buttons[i] + "  *"
         b.translation = [0, i * 96]
       else
         b.translation = [x, 0]

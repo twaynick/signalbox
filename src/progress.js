@@ -66,6 +66,40 @@ export function clearOne(user, key) {
   return { ok: true };
 }
 
+/**
+ * Mark watched or unwatched, like Plex: a movie, one episode, a whole season or a whole show.
+ * Watched = finished at the end (so Continue watching moves on to the next episode); unwatched = forgotten.
+ * Only episodes that have a file count, and a profile with a rating limit can't mark what it can't see.
+ */
+export async function mark(user, body) {
+  const kind = String(body.kind || '');
+  const watched = body.watched !== false;
+  let items;
+  if (kind === 'movie') {
+    const m = await library.movie(user, body.id);
+    items = [{ key: `movie:${m.id}`, dur: (m.runtime || 0) * 60 }];
+  } else if (kind === 'episode') {
+    const e = await library.episode(user, body.id);
+    items = [{ key: `episode:${e.id}`, dur: (e.runtime || 0) * 60 }];
+  } else if (kind === 'season' || kind === 'show') {
+    const s = await library.show(user, body.id);
+    const season = num(body.season);
+    if (kind === 'season' && !s.seasons.includes(season)) throw new UpstreamError('No episodes in that season yet', 404);
+    items = s.episodes.filter((e) => kind === 'show' || e.season === season).map((e) => ({ key: `episode:${e.id}`, dur: (e.runtime || 0) * 60 }));
+  } else throw new UpstreamError('Pick a movie, episode, season or show', 400);
+  const all = store.get().progress;
+  const mine = (all[user.id] = all[user.id] || {});
+  const now = Date.now();
+  // Oldest first, so the last episode is the newest: Continue watching then offers the one after it
+  items.forEach((x, i) => {
+    if (!watched) { delete mine[x.key]; return; }
+    const was = mine[x.key];
+    mine[x.key] = { pos: 0, dur: Math.round(x.dur || (was && was.dur) || 0), at: now - (items.length - i), done: true };
+  });
+  store.save();
+  return { ok: true, watched, count: items.length };
+}
+
 /** "Continue watching": things started and not finished, newest first, plus the next episode after a finished one. */
 export async function continueWatching(user) {
   const mine = store.get().progress[user.id] || {};
@@ -82,7 +116,7 @@ export async function continueWatching(user) {
     if (kind === 'movie') {
       if (p.done) continue;
       const m = movies.find((x) => x.id === Number(id));
-      if (m && m.hasFile) out.push({ kind: 'movie', id: m.id, title: m.title, detail: m.year ? String(m.year) : '', poster: m.poster, fanart: m.fanart, pct: p.dur ? Math.round((p.pos / p.dur) * 100) : 0, left: Math.max(0, p.dur - p.pos), at: p.at });
+      if (m && m.hasFile && library.ratingOk(user, m.rating)) out.push({ kind: 'movie', id: m.id, title: m.title, detail: m.year ? String(m.year) : '', poster: m.poster, fanart: m.fanart, pct: p.dur ? Math.round((p.pos / p.dur) * 100) : 0, left: Math.max(0, p.dur - p.pos), at: p.at });
     } else if (svc('sonarr')) {
       let ep;
       try { ep = await library.episode(user, id); } catch { continue; }

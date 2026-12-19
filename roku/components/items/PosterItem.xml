@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A poster tile: picture, title, progress and a status badge.
-     The tile is 236 wide with an 8-pixel margin all round, so the focus ring fits inside it
+     The tile is 236 wide with an 8-pixel margin all round, so the focus ring fits inside it.
+     The ring hugs the poster: it starts 4 px out and its inner edge sits just under the picture
      (lists and grids cut off anything drawn outside a tile). -->
 <component name="PosterItem" extends="Group">
   <interface>
@@ -14,11 +15,15 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/PosterItem.brs" />
   <children>
-    <Poster id="ring" uri="pkg:/images/ring.9.png" width="236" height="346" blendColor="0x00E5FFFF" opacity="0" />
-    <Poster id="art" width="220" height="330" loadWidth="220" loadHeight="330" translation="[8,8]" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
-    <Label id="initials" width="220" height="330" translation="[8,8]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
-    <Rectangle id="track" width="220" height="8" translation="[8,330]" color="0x000000AA" visible="false" />
-    <Rectangle id="fill" width="0" height="8" translation="[8,330]" color="0x00E5FFFF" visible="false" />
+    <Poster id="ring" uri="pkg:/images/tile_ring.9.png" width="228" height="338" translation="[4,4]" blendColor="0x00E5FFFF" opacity="0" />
+    <!-- Rounded corners: the picture and its progress bar are cut to poster_mask.png (TVs without MaskGroup support show square corners) -->
+    <MaskGroup id="clip" maskUri="pkg:/images/poster_mask.png" maskSize="[220,330]" translation="[8,8]">
+      <Poster id="plate" uri="pkg:/images/poster_blank.png" width="220" height="330" visible="false" />
+      <Poster id="art" width="220" height="330" loadWidth="220" loadHeight="330" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+      <Label id="initials" width="220" height="330" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+      <Rectangle id="track" width="220" height="8" translation="[0,322]" color="0x000000AA" visible="false" />
+      <Rectangle id="fill" width="0" height="8" translation="[0,322]" color="0x00E5FFFF" visible="false" />
+    </MaskGroup>
     <Group id="badge" translation="[18,18]" visible="false">
       <Poster id="badgeBg" uri="pkg:/images/pill.9.png" width="140" height="34" blendColor="0x0A0C10E6" />
       <Label id="badgeText" translation="[12,4]" width="200" />

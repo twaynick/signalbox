@@ -13,8 +13,10 @@ sub init()
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
 
-  ' The menu: Home, Search, My list, Library, (Who's watching), (Downloads), Settings
+  ' The menu: Home, Search, My list, Library, (Music), (Photos), (Who's watching), (Downloads), Settings
   m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "My list" }, { id: "library", icon: "nav_movies", name: "Library" }]
+  if m.global.canMusic = true then m.railDefs.Push({ id: "music", icon: "nav_music", name: "Music" })
+  if m.global.canPhotos = true then m.railDefs.Push({ id: "photos", icon: "nav_photo", name: "Photos" })
   if m.global.shared then m.railDefs.Push({ id: "profiles", icon: "nav_profile", name: "Who's watching" })
   ' Downloads: only for an admin on their own TV (SignalBox says so in /api/tv/me)
   if m.global.canDownloads = true then m.railDefs.Push({ id: "downloads", icon: "nav_download", name: "Downloads" })
@@ -22,9 +24,12 @@ sub init()
   m.rail = m.top.FindNode("rail")
   items = m.top.FindNode("railItems")
   m.railNodes = []
+  ' With Music and Photos the menu is longer: closer together, so Settings stays clear of the name below
+  railStep = 100
+  if m.railDefs.Count() > 7 then railStep = 88
   for i = 0 to m.railDefs.Count() - 1
     g = items.CreateChild("Group")
-    g.translation = [0, i * 100]
+    g.translation = [0, i * railStep]
     hi = g.CreateChild("Poster")
     hi.uri = accentImg("btn_focus")
     hi.width = 88
@@ -129,7 +134,14 @@ sub handleApi(id as string, r as object)
       if x.up = true then sub_ = "Up next · " + x.detail
       kick = "CONTINUE WATCHING"
       if x.up = true then kick = "UP NEXT"
-      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "play", playKind: x.kind, sid: x.id.ToStr(), pct: x.pct, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
+      ' OK opens the movie or show's page (like Plex); the remote's Play button plays it straight away
+      pageKind = "movie"
+      pageId = x.id.ToStr()
+      if x.kind = "episode" and x.seriesId <> invalid then
+        pageKind = "show"
+        pageId = x.seriesId.ToStr()
+      end if
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "play", playKind: x.kind, sid: x.id.ToStr(), pageKind: pageKind, pageId: pageId, pct: x.pct, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
     end for
   end if
   if d.myList.Count() > 0 then
@@ -143,6 +155,16 @@ sub handleApi(id as string, r as object)
   end if
   addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
   addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
+  ' Newest albums (when Navidrome is connected): square covers, OK opens the album
+  if d.music <> invalid and d.music.Count() > 0 then
+    row = root.CreateChild("ContentNode")
+    row.title = "RECENTLY ADDED MUSIC"
+    for each a in d.music
+      sub_ = orEmpty(a.artist)
+      if a.year <> invalid and a.year > 0 then sub_ = sub_ + " · " + a.year.ToStr()
+      item(row, { title: a.title, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: sub_, kind: "album", sid: a.id, pct: 0, fanart: "", text: "", kicker: "NEW MUSIC", square: true })
+    end for
+  end if
   ' Keep the focus where it was when only the numbers changed
   wasMenu = inRail()
   focus = m.rows.rowItemFocused
@@ -222,9 +244,11 @@ sub onItemSelected()
   x = focusedItem()
   if x = invalid then return
   if x.kind = "play" then
-    go("PlayerScreen", { kind: x.playKind, id: x.sid })
+    go("DetailsScreen", { kind: x.pageKind, id: x.pageId })
   else if x.kind = "list" then
     go("MyListScreen", {})
+  else if x.kind = "album" then
+    go("AlbumScreen", { id: x.sid })
   else
     go("DetailsScreen", { kind: x.kind, id: x.sid })
   end if
@@ -288,6 +312,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
     paintRail()
     return true
   end if
+  ' Play on a Continue watching poster: pick up right where you left off, without the page
+  if key = "play" and m.rows.IsInFocusChain() then
+    x = focusedItem()
+    if x <> invalid and x.kind = "play" then
+      go("PlayerScreen", { kind: x.playKind, id: x.sid })
+      return true
+    end if
+  end if
   ' Left from the first poster in a row, or the * button, opens the menu
   ' (and while the rows are still loading, any arrow does)
   rowsUp = m.rows.IsInFocusChain()
@@ -316,6 +348,10 @@ sub openRail(id as string)
     go("profiles")
   else if id = "downloads" then
     go("DownloadsScreen", {})
+  else if id = "music" then
+    go("MusicScreen", {})
+  else if id = "photos" then
+    go("PhotosScreen", {})
   else if id = "settings" then
     go("SettingsScreen", {})
   end if

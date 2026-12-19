@@ -1,10 +1,10 @@
 # Android TV, Fire TV and other TVs
 
-Besides the Roku app, SignalBox has a TV page that works with a remote: Home, My list, Search, the Library, movie and show pages and a player, all moved around with the arrow keys. Small apps open it full screen on Android TV, Google TV, Fire TV, LG and Samsung TVs. Any other TV with a decent web browser can open the page directly.
+Besides the Roku app, SignalBox has a TV page that works with a remote: Home, My list, Search, the Library, Music, Photos, movie and show pages and a player, all moved around with the arrow keys. Small apps open it full screen on Android TV, Google TV, Fire TV, LG and Samsung TVs. Any other TV with a decent web browser can open the page directly.
 
 None of these are in the TV makers' app stores yet, so for now you install them yourself. The steps for each are below.
 
-It links to your server the same way the Roku app does, so everything in the [Roku guide](/docs/roku/) about setup codes, Shared TVs, captions, colour themes and the admin Downloads screen works the same here.
+It links to your server the same way the Roku app does, so everything in the [Roku guide](/docs/roku/) about setup codes, Shared TVs, captions, colour themes, music, photos, the admin Downloads screen and Find releases works the same here.
 
 ## Fire TV
 

@@ -9,6 +9,7 @@
     <field id="kicker" type="string" value="ADD TO MY LIST" onChange="layout" />
     <field id="stacked" type="boolean" onChange="layout" />
     <field id="current" type="integer" value="-1" onChange="layout" />
+    <field id="markCurrent" type="boolean" value="true" />
     <field id="buttonSelected" type="integer" value="-1" alwaysNotify="true" />
     <field id="closed" type="boolean" alwaysNotify="true" />
   </interface>

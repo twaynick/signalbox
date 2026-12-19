@@ -16,6 +16,7 @@
     <Label id="live" translation="[1100,96]" width="640" horizAlign="right" color="0x8798ADFF" />
     <MarkupList id="list" translation="[180,190]" itemComponentName="ListRowItem" itemSize="[1560,136]" itemSpacing="[0,18]" numRows="6" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
     <Label id="empty" translation="[180,220]" width="1400" wrap="true" color="0x8798ADFF" />
+    <Label id="hint" translation="[180,1010]" width="1560" color="0x5B6B7FFF" />
     <Timer id="refresh" duration="5" repeat="true" />
   </children>
 </component>

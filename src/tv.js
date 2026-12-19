@@ -9,7 +9,7 @@
 
 import { randomBytes, createHash, randomInt } from 'node:crypto';
 import * as store from './store.js';
-import { publicUser, userById, verify } from './auth.js';
+import { publicUser, userById, verify, checkPin } from './auth.js';
 import { safeEqual, UpstreamError } from './util.js';
 
 const PAIR_MINUTES = 10;
@@ -34,7 +34,7 @@ function prune() {
 // A Roku lowercases the keys of the objects the app builds (BrightScript object literals aren't
 // case-preserving), so "pairId" arrives as "pairid". TV request bodies are matched to SignalBox's
 // field names whatever their case, which keeps already-installed copies of the app working.
-const TV_FIELDS = new Map(['deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done'].map((f) => [f.toLowerCase(), f]));
+const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched'].map((f) => [f.toLowerCase(), f]));
 export function tvBody(body) {
   const out = {};
   for (const [k, v] of Object.entries(body || {})) out[TV_FIELDS.get(k.toLowerCase()) || k] = v;
@@ -165,8 +165,30 @@ function touch(tv) {
 function asUser(tv, profileId) {
   if (!userById(tv.userId)) return null;
   if (!tv.shared) return userById(tv.userId);
-  if (profileId == null || profileId === '') return null;
-  return userById(Number(profileId));
+  // "12", or "12.<key>" for a profile with a PIN (the key comes from unlocking it on this TV)
+  const m = /^(\d{1,10})(?:\.([A-Za-z0-9_-]{20,80}))?$/.exec(String(profileId == null ? '' : profileId));
+  if (!m) return null;
+  const u = userById(Number(m[1]));
+  if (!u) return null;
+  if (u.pinHash) {
+    const want = tv.profileKeys && tv.profileKeys[u.id];
+    if (!m[2] || !want || !safeEqual(sha(m[2]), want)) return null;
+  }
+  return u;
+}
+
+/** Picking a profile with a PIN on a shared TV: the right PIN gives back what to send as the profile from then on. */
+export async function unlockProfile(tv, body) {
+  if (!tv.shared) throw new UpstreamError('Only shared TVs pick profiles', 400);
+  const id = Number(body.id);
+  const u = userById(id);
+  if (!u) throw new UpstreamError('No one with that id', 404);
+  if (!u.pinHash) return { profile: String(id) };
+  if (!(await checkPin(id, String(body.pin || ''), `tv:${tv.id}`))) throw new UpstreamError('That PIN isn\'t right', 403);
+  const key = randomBytes(24).toString('base64url');
+  tv.profileKeys = { ...(tv.profileKeys || {}), [id]: sha(key) };
+  store.saveNow();
+  return { profile: `${id}.${key}` };
 }
 
 const tvUser = (u, tv) => (u ? { ...publicUser(u), via: 'tv', tvId: tv.id, sessionHash: null } : null);
@@ -195,7 +217,52 @@ export function fromMediaKey(url) {
 
 export function profiles(tv) {
   if (!tv.shared) return [];
-  return store.get().users.map((u) => ({ id: u.id, name: u.displayName, color: u.color }));
+  return store.get().users.map((u) => ({ id: u.id, name: u.displayName, color: u.color, pin: !!u.pinHash }));
+}
+
+/* ---------- Play on a Roku from a phone ---------- */
+
+// Only addresses on a home network: SignalBox never sends launch requests anywhere else
+const PRIVATE = /^(10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})$/;
+
+/** The Roku app saying where it is: its address on the home network and its channel id ("dev" when sideloaded). */
+export function hello(tv, body) {
+  const b = tvBody(body);
+  const ip = String(b.ip || '').trim();
+  const channel = String(b.channel || '').trim();
+  if (!PRIVATE.test(ip) || !/^(dev|\d{1,10})$/.test(channel)) throw new UpstreamError('Bad address', 400);
+  const list = tvs();
+  const t = list.find((x) => x.id === tv.id);
+  if (t && (!t.lan || t.lan.ip !== ip || t.lan.channel !== channel)) {
+    t.lan = { ip, channel };
+    store.save();
+  }
+  return { ok: true };
+}
+
+/** TVs this person can send a movie or episode to: their own, and shared ones (admins: all). */
+export function castTargets(user) {
+  return tvs().filter((t) => t.lan && (t.userId === user.id || t.shared || user.role === 'admin'))
+    .map((t) => ({ id: t.id, name: t.name, model: t.model, shared: !!t.shared }));
+}
+
+/** Opens the movie or episode on the Roku through its External Control Protocol (port 8060). */
+export async function launchOn(user, id, kind, itemId) {
+  const t = tvs().find((x) => x.id === Number(id));
+  if (!t || !castTargets(user).some((x) => x.id === t.id)) throw new UpstreamError('No TV with that id', 404);
+  if (!PRIVATE.test(t.lan.ip)) throw new UpstreamError('Bad address', 400);
+  const q = new URLSearchParams({ contentId: itemId, mediaType: kind });
+  // SB_ROKU_ECP points every TV at one address, for tests
+  const url = `${process.env.SB_ROKU_ECP || `http://${t.lan.ip}:8060`}/launch/${t.lan.channel}?${q}`;
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(5000) });
+  } catch {
+    throw new UpstreamError(`${t.name} didn't answer. Check it's on, and on the same network as SignalBox.`, 502);
+  }
+  if (res.status === 403) throw new UpstreamError(`${t.name} won't take requests from SignalBox. On the Roku, go to Settings → System → Advanced system settings → Control by mobile apps → Network access, and pick Default.`, 502);
+  if (!res.ok) throw new UpstreamError(`${t.name} said no (error ${res.status}). Is the SignalBox app still installed on it?`, 502);
+  return { ok: true, name: t.name };
 }
 
 export const _pending = pending; // tests

@@ -1,5 +1,139 @@
 # Changelog
 
+## 0.54.1 · 2026-12-19
+- **Find releases on Shared TVs** for admin profiles that have a PIN. The TV only acts as you after the PIN is typed, so it stays safe. Profiles with no PIN still don't get it, and neither do members. Downloads stays on admins' own TVs.
+- Roku app version 0.54.1.
+
+## 0.54.0 · 2026-12-19
+Small TV polish for shows you've watched.
+- **Watch again:** a show you've seen all of now has a **Watch again** button for its first episode on the Roku and the other TV apps. Before, it had no play button at all.
+- **\* on an episode** marks it watched, or unwatched if it already is. This works on the Roku's season screen and on the episodes of a show page in the other TV apps. The Roku shows a hint at the bottom of the screen.
+- Roku app version 0.54.0.
+
+## 0.53.1 · 2026-12-19
+- **\* on My list opens Find releases** on the Roku (and the menu key on the other TV apps), for admins on their own TV. A title that isn't in Radarr or Sonarr yet, like one only on your Plex watchlist, is added without searching first. My list shows a reminder of the key at the bottom.
+- A request still waiting for approval says so instead of a vague error when you try to pick a release for it.
+- Roku app version 0.53.1.
+
+## 0.53.0 · 2026-12-19
+Mark watched and unwatched, like Plex.
+- **On the web:** every episode has a tick at its top right to mark it watched or unwatched. A season page has **Mark season watched**, and a show page has **Mark watched** for the whole show (or **Mark unwatched** once it's all seen). Movies already had this.
+- **On the Roku and the other TV apps:** movies get **Mark watched** / **Mark unwatched**. Shows get **Watched…**, where you can mark the next episode, a season or the whole show.
+- Marking episodes watched moves Continue watching and Up next on to the episode after them, the same as watching them would.
+- Roku app version 0.53.0.
+
+## 0.52.0 · 2026-12-19
+Find releases from the TV.
+- **Find releases on the Roku and the other TV apps** (Android TV, Fire TV, LG, Samsung), for admins on their own TV. Open a movie or show and pick **Find releases**: SignalBox searches your indexers through Radarr or Sonarr and lists every release with its size, quality, indexer, age and seeders. OK on one, confirm, and it's grabbed, just like Find releases on the web.
+- For shows it opens on the season that's missing the most, on season packs when there are any, with the size per episode and the smallest pack marked. Buttons along the top pick another season or one episode, switch between packs, episodes and everything, sort by size or age, and narrow it to 4K, 1080p, 720p or SD. Releases Radarr or Sonarr turned down show the reason in amber and ask before grabbing.
+- **Add and pick a release** in TV search: a title you don't have yet is added without searching, and Find releases opens for it straight away. Titles already in your library but not downloaded offer Find releases too.
+- Never on a Shared TV and never for members; the server checks that on every call.
+- Roku app version 0.52.0.
+
+## 0.51.0 · 2026-12-19
+One search for everything, like Plex.
+- **Search everything** from the magnifying glass next to the logo, or press **/** on any page. One box finds movies and shows you have, artists, albums and songs, books, and titles you could add, each filling in as soon as it's found. The words stay in the address, so Back from a movie brings you straight back to your results.
+- **Music in TV search** on the Roku and the other TV apps: type an artist and you get their albums, type an album and it's there next to the movies and shows.
+- **Recently added music** on the TV Home screen (Roku and the other TV apps) when Navidrome is connected. OK opens the album.
+- Roku app version 0.51.0.
+
+## 0.50.0 · 2026-12-19
+Music and photos on your TVs.
+- **Music on the Roku and the other TV apps** (Android TV, Fire TV, LG, Samsung). Rows of albums, an album page with Play and Shuffle, and music that keeps playing while you look around, with a small now-playing card in the corner. Play/Pause, >> and << on the remote work from anywhere. Starting a video stops the music.
+- **Photos on the TVs:** the timeline and your albums, a full-screen viewer (left and right to move, OK for the details) and a slideshow on Play/Pause. Phone videos play too. Put an album on first for a slideshow with music.
+- The Roku menu fits Music and Photos by moving its items a little closer together.
+- Roku app version 0.50.0.
+
+## 0.49.0 · 2026-12-19
+Plex-style libraries, part 2: photos.
+- **New Photos page.** Add the folders where your photos already live in **Settings → Photos**, and everyone gets a timeline (newest first, by month, with a Jump to menu) and albums made from your folders, with folders inside folders.
+- **Full-screen viewer** with arrow keys and swipes, details (date taken, camera, file), download the original, and the browser's Back button closes it.
+- **Slideshow** from the viewer or any album. Phone videos sit next to the photos and play in the viewer.
+- Dates come from the photo's own EXIF data (JPEG, TIFF and iPhone HEIC) or the video's recording time. Photos are turned the right way up. Smaller copies are kept in the config folder (`SB_PHOTO_CACHE_MB`, 4 GB by default).
+- A folder can be for everyone or only for admins. SignalBox only reads the folders.
+- Web only for now.
+- Roku app version 0.49.0 (no changes).
+
+## 0.48.0 · 2026-12-19
+Plex-style libraries, part 1: music.
+- **New Music page** for everyone when Navidrome is connected: recently added, recently played, most played and a few random albums, plus Albums, Artists and search across artists, albums and songs.
+- **Album and artist pages** with big covers, **Play** and **Shuffle**, and every song listed with its length.
+- **Music player** along the bottom of the page that keeps playing while you move around SignalBox, with next/previous, a seek bar and lock-screen controls on phones. Songs a browser can't play are converted to MP3 on the way. Plays count in Navidrome, so they show up in "recently played".
+- Starting music pauses an audiobook and the other way round.
+- Web only for now; the TV apps don't have music yet.
+- Roku app version 0.48.0 (no changes).
+
+## 0.47.0 · 2026-12-19
+Plex-style playback, part 5: downloads for offline.
+- **Download movies and episodes to a phone, tablet or computer** and watch them with no connection. **Download** on a movie, **Download season** (the episodes you haven't watched) or the download button next to an episode, in Best, Good or Small quality.
+- Files a phone can't play as they are get converted to MP4 on the server first (one at a time), and the copy is kept so the next download of it starts right away. Subtitles go along.
+- New **Offline** page lists what's on the device and how much room it takes. With no connection, SignalBox opens straight to it, and your place is sent back to the server once it's reachable.
+- Downloads need SignalBox on an https address (a browser rule), and the page has to stay open while it downloads.
+- Removed a leftover copy of the old app.js from the public folder.
+- Roku app version 0.47.0 (no changes).
+
+## 0.46.0 · 2026-12-19
+Plex-style playback, part 4: casting.
+- **Cast to a Chromecast or Google TV** from Chrome on a phone or computer. The player becomes a remote (play/pause, skip, subtitles), **Stop casting** carries on where the TV was, and the next episode plays on the TV when one ends. Chromecast needs SignalBox on an https address (Google's rule); see the docs.
+- **AirPlay** from Safari on an iPhone, iPad or Mac to an Apple TV or AirPlay TV, with its own button in the player.
+- **Play on a Roku** from any browser: the TV button in the player lists your Rokus (and shared ones), and the Roku opens SignalBox and carries on from where you were. The Roku app now tells SignalBox its address on your network when it starts.
+- The TV gets a key for just that one video (12 hours), so it can fetch it without signing in. Files a Chromecast can't play are converted on the way.
+- Roku app version 0.46.0.
+
+## 0.45.0 · 2026-12-19
+Plex-style playback, part 3: trailers and extras.
+- **Trailers and extras on the movie and show pages.** Trailers, featurettes, behind the scenes, deleted scenes and the rest show in a row under the cast, with a **Trailer** button next to Play. They're found next to your files with the same folder names Plex and Jellyfin use (`Trailers/`, `Featurettes/`, `Deleted Scenes/`, `name-trailer.mkv` and so on), including season folders for shows. Works on the web, the Roku app and the other TV apps.
+- No trailer on disk? On the web, the Trailer button plays Radarr's YouTube trailer in a pop-up (privacy-enhanced player).
+- Extras play like anything else (converted if needed, subtitles, previews) and don't end up in Continue watching. Kids' limits apply to them too.
+- Roku app version 0.45.0.
+
+## 0.44.0 · 2026-12-19
+Plex-style playback, part 2: kids' limits.
+- **Cap what someone can watch at a rating.** In **Settings → People**, set a member to Teens (up to PG-13 / TV-14), Kids (up to PG / TV-PG) or Little kids (G, TV-Y7, TV-G). Everything above it disappears for them on the web and every TV app: Library, Home, Continue watching, More like this, Recently added, the calendar and search. Unrated things are hidden too. The server also refuses the files themselves, so a saved link doesn't get around it.
+- A limited person can only request what fits their limit, and those requests always wait for an admin.
+- **Profile PINs for shared TVs.** Give your profile a 4-number PIN under **Account → Profile PIN**, and "Who's watching?" on a shared TV asks for it before opening your profile (Roku uses its own number pad, and the other TV apps take the remote's number keys too). Changing it needs your password; an admin can clear a forgotten one. Five wrong tries locks that TV out for 5 minutes.
+- Fixed: changing Playback settings on the Roku (from 0.43.0) didn't save.
+- Roku app version 0.44.0.
+
+## 0.43.0 · 2026-12-19
+Plex-style playback, part 1.
+- **Skip intro.** A Skip intro button shows during a show's theme song, on the web, the Roku app and the other TV apps (press OK on a TV).
+- **Up next when the credits start.** The next episode shows with its picture and a countdown, then plays. **Watch credits** puts it away. Movies, and the last episode you have of a show, get a **Skip credits** button instead.
+- **"Are you still watching?"** After 3 episodes in a row with nobody pressing a button, the next one waits until someone answers.
+- SignalBox finds intros and credits itself: chapters named Intro or Credits, the theme song that a season's episodes share (it listens to the first and last minutes of each), or credits on screen (mostly black with small white text). Each file is looked at once, in the background, newest shows first, and never while someone's watching something converted. Whatever you press play on goes first. See or turn it off in **Settings → Video playback → Find intros and credits**.
+- **Account → Playback** (web) and **Settings → Playback** (TV): skip intros and credits with a button, by themselves, or not at all; play the next episode by itself or wait; and when to ask "Are you still watching?" (after 2 to 8 episodes, or never). It's per person, and the web and TVs share it.
+- Roku app version 0.43.0.
+
+## 0.42.1 · 2026-12-19
+- Home Assistant card: malfunction and trouble sensors (an alarm panel makes two for every door and light) are no longer listed one by one in green. Like twaynick-dashboard, they're counted in the health chip at the top ("All systems normal", or "2 issues" in red), and one shows up by name, in red, only while it's reporting a problem. Smoke, CO, gas and leak sensors are still listed, now as "Hall smoke OK" or "Hall smoke ALERT".
+- Roku app version 0.42.1.
+
+## 0.42.0 · 2026-12-19
+- **Make new containers and VMs from the Servers card.** Press **+ New**, pick Container (LXC) or Virtual machine, and fill in the form. Templates, ISOs, storage, bridges and the next free ID all come from your Proxmox.
+  - Containers: a template you already have, or one Proxmox offers that SignalBox downloads first. Disk, cores, memory, swap, bridge, VLAN, DHCP or a fixed address, a root password and/or SSH keys, and nesting for Docker (on by default). Always unprivileged.
+  - VMs: install from an ISO (Linux, Windows 10/11 with UEFI + TPM + a SATA disk, or something else), or make a full copy of a VM template with new cores and memory.
+  - Each step ticks off while Proxmox works, and you can close the window while it runs. When it's done, a container gets **Open its terminal** and a VM gets **Console**.
+  - When Proxmox refuses, the error names the missing permission. The API token needs PVEVMAdmin, PVEDatastoreAdmin and PVESDNUser for this (see the Proxmox VE docs page). On an older Proxmox that won't let tokens turn on nesting, the container is made without nesting and SignalBox tells you so.
+- Roku app version 0.42.0.
+
+## 0.41.0 · 2026-12-19
+- **First-time questions on the TV apps** (Roku, Android TV, Fire TV, LG, Samsung and the TV page). The first time someone uses a TV app it asks two things: their colour (the screen previews each one as you move across) and how subtitles should work on that TV. Each person is asked once, on whichever TV they use first. Back skips the questions. The colour is saved to their account, so the web app and their other TVs use it too.
+- On a shared Roku, picking a profile now loads that person's own colour.
+- **Continue watching opens the movie or show page**, like Plex, on the web, the Roku app and the other TV apps. To start playing straight away, press Play on the remote, or on the web use the round play button on the poster.
+- Roku app version 0.41.0.
+
+## 0.40.3 · 2026-12-19
+Roku polish.
+- The focus border now sits right on the edge of the picked poster, person or "Who's watching?" tile, with no gap in between, and its corners follow the tile's rounded corners.
+- Cast photos on the movie and show pages have rounded corners too, like the posters.
+- Roku app version 0.40.3.
+
+## 0.40.2 · 2026-12-18
+Roku polish.
+- The focus border on the "Who's watching?" screen now goes all the way round the picked person. Before, it showed only on the right and bottom.
+- Posters have rounded corners on Home, Library, Search and the movie and show pages, like the TV page on other TVs. Older Rokus that can't do this keep square corners.
+- Roku app version 0.40.2.
+
 ## 0.40.1 · 2026-12-18
 Getting ready for the app stores.
 - GitHub now also builds `signalbox-tv-v….aab` (the app bundle Google Play asks for) next to the Android `.apk` on every release.

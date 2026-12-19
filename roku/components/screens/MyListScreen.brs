@@ -11,6 +11,10 @@ sub init()
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
   m.states = {}
+  hint = m.top.FindNode("hint")
+  hint.font = fnt("mono", 24)
+  ' Admins on their own TV: * on a title opens Find releases (search the indexers and grab one)
+  if m.global.canReleases = true then hint.text = "PRESS * ON A TITLE TO FIND RELEASES AND GRAB ONE YOURSELF"
 end sub
 
 sub onTakeFocus()
@@ -38,6 +42,15 @@ sub load()
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "pick" then
+    if not r.ok then
+      showToast("Couldn't add it", errorText(r))
+      return
+    end if
+    go("ReleasesScreen", { kind: r.data.kind, id: r.data.id.ToStr() })
+    load()
+    return
+  end if
   if id <> "list" or not r.ok then return
   items = r.data.items
   first = m.states.Count() = 0
@@ -63,13 +76,16 @@ sub handleApi(id as string, r as object)
       n.state = p.state
       n.pct = p.pct
       n.why = whyLine(items[i])
+      if items[i].libraryId <> invalid then n.lib = items[i].libraryId.ToStr()
     end for
   else
     root = CreateObject("roSGNode", "ContentNode")
     for each x in items
       lib = ""
       if x.libraryId <> invalid then lib = x.libraryId.ToStr()
-      item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), rid: x.id.ToStr(), mkind: x.type, lib: lib, label: x.progress.label, state: x.progress.state, pct: x.progress.pct, why: whyLine(x) })
+      ext = ""
+      if x.extId <> invalid then ext = x.extId.ToStr()
+      item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), rid: x.id.ToStr(), mkind: x.type, lib: lib, ext: ext, label: x.progress.label, state: x.progress.state, pct: x.progress.pct, why: whyLine(x) })
     end for
     m.list.content = root
   end if
@@ -89,6 +105,23 @@ function whyLine(x as object) as string
   if src = "" then return why
   if why = "" then return "From your " + src
   return why + "  ·  " + src
+end function
+
+function onKeyEvent(key as string, press as boolean) as boolean
+  if not press or key <> "options" then return false
+  if m.global.canReleases <> true or m.list.content = invalid or m.list.content.GetChildCount() = 0 then return false
+  x = m.list.content.GetChild(m.list.itemFocused)
+  if x = invalid then return false
+  if x.lib <> "" then
+    go("ReleasesScreen", { kind: x.mkind, id: x.lib })
+  else if x.ext <> "" then
+    ' Not in Radarr/Sonarr yet (a watchlist title or a request waiting): add it without searching, then pick
+    showToast("Adding " + x.title, "Then you can pick a release.")
+    apiCall("pick", "POST", "/api/tv/list/pick", keepCase(["type", x.mkind, "extId", x.ext.ToInt()]))
+  else
+    showToast(x.title, "Radarr or Sonarr can't look this one up yet.")
+  end if
+  return true
 end function
 
 sub onSelect()

@@ -293,6 +293,35 @@ test('Navidrome: signed token auth, now playing and newest albums with covers', 
   assert.notEqual((await fetch(`${base}/api/img/navidrome?id=..%2Fx`, { headers: { Cookie: cookie } })).status, 200);
 });
 
+test('the music library: albums, artists, songs and their audio, for everyone in the house', async () => {
+  const home = (await mom('/api/music/home')).data;
+  assert.deepEqual(home.newest.map((x) => x.title).slice(0, 2), ['In Rainbows', 'Punisher']);
+  assert.equal(home.newest[0].cover, '/api/music/cover/al-0_0?size=300');
+  const artists = (await mom('/api/music/artists')).data.items;
+  assert.deepEqual(artists.map((x) => x.name), ['Phoebe Bridgers', 'Radiohead']);
+  const rh = (await mom('/api/music/artist/ar-1')).data;
+  assert.deepEqual(rh.albums.map((x) => x.title), ['In Rainbows', 'OK Computer'], 'newest first');
+  const al = (await mom('/api/music/album/al-2')).data;
+  assert.equal(al.title, 'OK Computer');
+  assert.deepEqual(al.songs.map((x) => x.track), [1, 2, 3]);
+  assert.equal(al.cover, '/api/music/cover/al-2_0?size=600');
+  assert.equal((await mom('/api/music/album/nope')).status, 502);
+  assert.equal((await mom('/api/music/album/..%2Fx')).status, 404);
+  const found = (await mom('/api/music/find?q=punisher')).data;
+  assert.equal(found.albums[0].title, 'Punisher');
+
+  const cookie = await (async () => { const r = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ username: 'mom', password: 'mom-password-1' }) }); return r.headers.get('set-cookie').split(';')[0]; })();
+  const audio = await fetch(`${base}/api/music/stream/so-al-2-1`, { headers: { Cookie: cookie } });
+  assert.equal(audio.status, 200);
+  assert.equal(audio.headers.get('content-type'), 'audio/wav');
+  assert.ok((await audio.arrayBuffer()).byteLength > 1000);
+  assert.equal((await fetch(`${base}/api/music/stream/so-al-2-1`)).status, 401, 'signed in only');
+  const cov = await fetch(`${base}/api/music/cover/al-2_0?size=600`, { headers: { Cookie: cookie } });
+  assert.equal(cov.status, 200);
+  assert.equal(cov.headers.get('content-type'), 'image/png');
+  assert.equal((await mom('/api/music/played/so-al-2-1', {})).status, 200);
+});
+
 test('Proxmox: a self-signed certificate is trusted on first save, then only that one', async () => {
   const bad = await admin('/api/settings/services/proxmox/test', { url: mocks.urls.proxmox, key: 'not-a-token' });
   assert.equal(bad.status, 400);
@@ -332,6 +361,128 @@ test('Proxmox: a self-signed certificate is trusted on first save, then only tha
     store.get().services.proxmox.pin = pin;
     (await import('../src/services/proxmox.js')).clearCaches();
   }
+});
+
+test('Proxmox: new containers and VMs, checked against what Proxmox lists, made as a job', async () => {
+  const wait = async (id) => {
+    for (let i = 0; i < 100; i++) {
+      const j = (await admin(`/api/servers/jobs/${id}`)).data;
+      if (j.state !== 'running') return j;
+      await new Promise((r) => { setTimeout(r, 100); });
+    }
+    throw new Error('job never finished');
+  };
+  assert.equal((await mom('/api/servers/new')).status, 403);
+  assert.equal((await mom('/api/servers/new', { type: 'lxc' })).status, 403);
+  const o = (await admin('/api/servers/new')).data;
+  assert.equal(o.node, 'pve');
+  assert.equal(o.nextId, 101);
+  assert.deepEqual(o.bridges, ['vmbr0', 'vmbr1']);
+  assert.deepEqual(o.storages.rootdir.map((x) => x.id), ['local-lvm']);
+  assert.deepEqual(o.storages.vztmpl.map((x) => x.id), ['local']);
+  assert.deepEqual(o.templates.map((x) => x.name), ['debian-12-standard 12.7-1']);
+  assert.deepEqual(o.downloads.map((x) => x.name), ['Alpine Linux 3.22', 'Ubuntu 24.04 Noble (standard)'], 'only plain OS templates not already downloaded');
+  assert.deepEqual(o.clones, [{ vmid: 9000, name: 'debian-template' }]);
+  assert.equal(o.isos.length, 2);
+
+  const lxc = { type: 'lxc', node: 'pve', vmid: 120, name: 'media-box', template: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst', storage: 'local-lvm', disk: 8, cores: 2, memory: 2048, swap: 512, bridge: 'vmbr0', ip: 'dhcp', password: 'hunter22', nesting: true, start: true, onboot: true };
+  // Checked before anything reaches Proxmox
+  for (const [bad, why] of [
+    [{ vmid: 110 }, /ID 110 is taken. 101 is free/],
+    [{ name: 'bad name!' }, /letters, numbers and dashes/],
+    [{ storage: 'local' }, /storage that can hold container disks/],
+    [{ template: 'local:vztmpl/../../etc/passwd' }, /Pick a template/],
+    [{ bridge: 'vmbr9' }, /bridge Proxmox listed/],
+    [{ ip: '10.0.0.5' }, /prefix/],
+    [{ ip: '10.0.0.5/24', gw: 'router' }, /gateway/],
+    [{ password: '', sshKeys: '' }, /root password or add an SSH key/],
+    [{ password: '', sshKeys: 'not a key' }, /public SSH keys/],
+    [{ cores: 0 }, /CPU cores/],
+    [{ download: 'evil.tar.gz' }, /doesn't offer that template/],
+  ]) {
+    const r = await admin('/api/servers/new', { ...lxc, ...bad });
+    assert.equal(r.status >= 400 && r.status < 500, true, JSON.stringify(bad));
+    assert.match(r.data.error, why);
+  }
+  assert.equal(mocks.state.pveMade.length, 0);
+
+  // A container from a downloaded template, with a static address, a key and nesting, started after
+  const key = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGq0m8Wq2p6J9d0n4y0bq1x8t6hJ7y8m2b0V7j3w5c0z tanner@laptop';
+  const r = await admin('/api/servers/new', { ...lxc, ip: '192.168.1.50/24', gw: '192.168.1.1', vlan: 20, sshKeys: key });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.steps.map((x) => x.text), ['Make container media-box (120) from debian-12-standard 12.7-1', 'Start media-box']);
+  const j = await wait(r.data.id);
+  assert.equal(j.state, 'done', j.error);
+  assert.deepEqual(j.steps.map((x) => x.state), ['ok', 'ok']);
+  const made = mocks.state.pveMade[0];
+  assert.equal(made.kind, 'lxc');
+  assert.deepEqual({ ...made.params }, {
+    vmid: '120', hostname: 'media-box', ostemplate: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst', rootfs: 'local-lvm:8', cores: '2', memory: '2048', swap: '512',
+    net0: 'name=eth0,bridge=vmbr0,tag=20,ip=192.168.1.50/24,gw=192.168.1.1,firewall=1', onboot: '1', unprivileged: '1', features: 'nesting=1', password: 'hunter22', 'ssh-public-keys': `${key}\n`, description: 'Made with SignalBox',
+  });
+  assert.ok(mocks.state.proxmoxActions.includes('lxc/120/start'));
+  const listed = (await admin('/api/servers')).data.guests.find((g) => g.vmid === 120);
+  assert.equal(listed && listed.status, 'running', 'the card shows it right away');
+
+  // Download a template first; an older Proxmox refuses features for tokens, so it's made without and says so
+  mocks.state.pveNoFeatures = true;
+  const d = await admin('/api/servers/new', { ...lxc, vmid: 121, name: 'alpine', template: '', download: 'alpine-3.22-default_20250617_amd64.tar.xz', templateStorage: 'local', start: false });
+  assert.equal(d.status, 200, JSON.stringify(d.data));
+  const dj = await wait(d.data.id);
+  mocks.state.pveNoFeatures = false;
+  assert.equal(dj.state, 'done', dj.error);
+  assert.equal(dj.steps[0].text, 'Download alpine-3.22-default 20250617 to local');
+  assert.match(dj.notes[0], /nesting/);
+  const dl = mocks.state.pveMade.find((m) => m.kind === 'download');
+  assert.deepEqual({ ...dl.params }, { storage: 'local', template: 'alpine-3.22-default_20250617_amd64.tar.xz' });
+  const alp = mocks.state.pveMade.filter((m) => m.kind === 'lxc').at(-1).params;
+  assert.equal(alp.ostemplate, 'local:vztmpl/alpine-3.22-default_20250617_amd64.tar.xz');
+  assert.equal(alp.features, undefined);
+  assert.ok(!mocks.state.proxmoxActions.includes('lxc/121/start'));
+
+  // A Windows VM gets UEFI, a TPM and a SATA disk; a Linux one VirtIO and the guest agent
+  const vm = { type: 'qemu', node: 'pve', vmid: 130, name: 'win11', storage: 'local-lvm', disk: 64, cores: 4, memory: 8192, bridge: 'vmbr1', os: 'windows', iso: 'local:iso/Win11_24H2_English_x64.iso', start: false };
+  assert.match((await admin('/api/servers/new', { ...vm, storage: 'local' })).data.error, /hold VM disks/);
+  assert.match((await admin('/api/servers/new', { ...vm, iso: 'local:iso/nope.iso' })).data.error, /ISO Proxmox listed/);
+  const w = await wait((await admin('/api/servers/new', vm)).data.id);
+  assert.equal(w.state, 'done', w.error);
+  const wp = mocks.state.pveMade.filter((m) => m.kind === 'qemu').at(-1).params;
+  assert.equal(wp.bios, 'ovmf');
+  assert.equal(wp.ostype, 'win11');
+  assert.equal(wp.sata0, 'local-lvm:64,discard=on');
+  assert.equal(wp.tpmstate0, 'local-lvm:1,version=v2.0');
+  assert.equal(wp.ide2, 'local:iso/Win11_24H2_English_x64.iso,media=cdrom');
+  assert.equal(wp.net0, 'e1000e,bridge=vmbr1,firewall=1');
+  assert.equal(wp.cpu, 'x86-64-v2-AES');
+  const l = await wait((await admin('/api/servers/new', { ...vm, vmid: 131, name: 'ubuntu', os: 'linux', iso: 'local:iso/ubuntu-24.04.1-live-server-amd64.iso', disk: 32 })).data.id);
+  assert.equal(l.state, 'done', l.error);
+  const lp = mocks.state.pveMade.filter((m) => m.kind === 'qemu').at(-1).params;
+  assert.equal(lp.scsi0, 'local-lvm:32,iothread=1,discard=on');
+  assert.equal(lp.agent, 'enabled=1');
+  assert.equal(lp.ostype, 'l26');
+
+  // Cloning a template: a full copy, then its cores and memory
+  const c = await wait((await admin('/api/servers/new', { ...vm, vmid: 140, name: 'from-template', clone: 9000, cores: 2, memory: 4096, os: 'linux', start: true })).data.id);
+  assert.equal(c.state, 'done', c.error);
+  assert.deepEqual(c.steps.map((x) => x.text), ['Copy debian-template as from-template (140)', 'Set 2 cores and 4096 MB', 'Start from-template']);
+  const cl = mocks.state.pveMade.find((m) => m.kind === 'clone');
+  assert.equal(cl.from, 9000);
+  assert.deepEqual({ ...cl.params }, { newid: '140', name: 'from-template', full: '1', storage: 'local-lvm', description: 'Made with SignalBox' });
+  assert.deepEqual({ ...mocks.state.pveMade.find((m) => m.kind === 'config').params }, { cores: '2', memory: '4096', onboot: '0', net0: 'virtio,bridge=vmbr1,firewall=1' });
+
+  // Proxmox's own reasons come through in plain words
+  mocks.state.pveDeny = true;
+  const no = await wait((await admin('/api/servers/new', { ...lxc, vmid: 150, name: 'denied' })).data.id);
+  mocks.state.pveDeny = false;
+  assert.equal(no.state, 'failed');
+  assert.match(no.error, /didn't let the API token make the container \(it needs VM\.Allocate on \/vms\/150\)/);
+  assert.deepEqual(no.steps.map((x) => x.state), ['fail', 'wait']);
+  mocks.state.pveFailTask = true;
+  const full = await wait((await admin('/api/servers/new', { ...lxc, vmid: 151, name: 'full' })).data.id);
+  assert.equal(full.state, 'failed');
+  assert.match(full.error, /couldn't make the container: unable to create CT 120 - no space left on device/);
+  assert.ok(!JSON.stringify(full).includes('hunter22'), 'the password never comes back');
+  assert.equal((await admin('/api/servers/jobs/nope-nope-no')).status, 404);
 });
 
 test('Uptime Kuma: monitors from /metrics, down first, groups left out', async () => {
@@ -431,6 +582,9 @@ test('Home Assistant: lights, locks, garage, thermostat, cameras, and only those
   assert.deepEqual(d.doors.map((x) => [x.name, x.open]), [['Back door', true], ['Office window', false]]);
   assert.equal(d.doorsOpen, 1);
   assert.deepEqual(d.safety.map((x) => [x.name, x.alert]), [['Hall smoke', false]]);
+  // Malfunction / trouble sensors aren't listed one by one: only the ones reporting a problem, plus a count
+  assert.deepEqual(d.issues.map((x) => x.name), ['Garage Door Trouble']);
+  assert.equal(d.issueCount, 1);
   assert.deepEqual(d.lowBatteries, [{ id: 'sensor.porch_sensor_battery', name: 'Porch sensor', percent: 12 }]);
   assert.deepEqual(d.climate[0].modes, ['off', 'heat', 'cool', 'heat_cool']);
   const log = (await admin('/api/home/activity')).data;

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One person on the "Who's watching?" screen -->
+<!-- One person on the "Who's watching?" screen.
+     The tile is 244 wide with a 12-pixel margin all round: the grid cuts off anything drawn outside a tile, so the focus ring has to fit inside it -->
 <component name="ProfileItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="show" />
@@ -9,9 +10,9 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/ProfileItem.brs" />
   <children>
-    <Poster id="face" uri="pkg:/images/pill.9.png" width="220" height="220" />
-    <Label id="initial" width="220" height="220" horizAlign="center" vertAlign="center" color="0x0A0C10FF" />
-    <Poster id="ring" uri="pkg:/images/ring.9.png" width="244" height="244" translation="[-12,-12]" blendColor="0xFFFFFFFF" opacity="0" />
-    <Label id="name" width="220" horizAlign="center" translation="[0,244]" color="0xC8D6E5FF" />
+    <Poster id="face" uri="pkg:/images/pill.9.png" width="220" height="220" translation="[12,12]" />
+    <Label id="initial" width="220" height="220" translation="[12,12]" horizAlign="center" vertAlign="center" color="0x0A0C10FF" />
+    <Poster id="ring" uri="pkg:/images/ring_face.9.png" width="228" height="228" translation="[8,8]" blendColor="0xFFFFFFFF" opacity="0" />
+    <Label id="name" width="244" horizAlign="center" translation="[0,262]" color="0xC8D6E5FF" />
   </children>
 </component>

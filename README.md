@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.40.1 (apps for Android TV, Google TV, Fire TV, LG and Samsung plus a TV page for any TV browser, an alerts bell for admins, and the Roku app finds SignalBox on your network by itself; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
+**v0.42.1 (make new Proxmox containers and VMs from the Servers card, apps for Android TV, Google TV, Fire TV, LG and Samsung plus a TV page for any TV browser, an alerts bell for admins, and the Roku app finds SignalBox on your network by itself; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
 
 New here? Start with the docs: [install](https://signalbox.site/docs/install/), [first setup](https://signalbox.site/docs/first-setup/) and [every service](https://signalbox.site/docs/services/).
 

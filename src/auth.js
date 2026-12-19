@@ -109,7 +109,51 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, createdAt: u.createdAt,
   links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
+  limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash,
 });
+
+/* ---------- Kids' limits and profile PINs ---------- */
+
+// The rating limits an admin can put on a member (what each allows is in library.js)
+export const LIMIT_NAMES = ['little', 'kids', 'teens'];
+const PIN = /^\d{4}$/;
+
+/** A 4-digit PIN guards picking this profile on a shared TV. '' takes it off. */
+async function setPin(u, pin) {
+  if (pin === '' || pin === null) { delete u.pinHash; forgetProfileKeys(u.id); return; }
+  if (typeof pin !== 'string' || !PIN.test(pin)) throw new UpstreamError('A PIN is 4 numbers', 400);
+  u.pinHash = await hashPassword(pin);
+  forgetProfileKeys(u.id);
+}
+/** A new PIN (or none) means shared TVs have to ask for it again. */
+function forgetProfileKeys(userId) {
+  for (const t of store.get().tvs || []) if (t.profileKeys) delete t.profileKeys[userId];
+}
+
+export async function setOwnPin(actor, body) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (u.pinHash && body.pin !== undefined) {
+    // Changing or removing a PIN that's set needs the password, so a kid on a signed-in laptop can't
+    if (!(await checkPassword(String(body.password || ''), u.pass))) throw new UpstreamError('That password isn\'t right', 403);
+  }
+  await setPin(u, body.pin);
+  store.saveNow();
+  return { hasPin: !!u.pinHash };
+}
+
+// Wrong PINs: 5 on one TV locks that TV out of PIN profiles for 5 minutes
+const pinFails = new Map();
+export async function checkPin(userId, pin, where) {
+  const u = userById(userId);
+  if (!u) throw new UpstreamError('No one with that id', 404);
+  if (!u.pinHash) return true;
+  const f = pinFails.get(where) || { n: 0, at: 0 };
+  if (f.n >= 5 && Date.now() - f.at < 5 * 60000) throw new UpstreamError('Too many wrong PINs. Try again in a few minutes.', 429);
+  const ok = typeof pin === 'string' && PIN.test(pin) && await checkPassword(pin, u.pinHash);
+  if (ok) pinFails.delete(where); else pinFails.set(where, { n: (Date.now() - f.at < 5 * 60000 ? f.n : 0) + 1, at: Date.now() });
+  return ok;
+}
 
 export const userById = (id) => store.get().users.find((u) => u.id === id) || null;
 export const listUsers = () => store.get().users.map(publicUser);
@@ -127,6 +171,13 @@ export async function updateUser(actor, id, body) {
   if (!u) throw new UpstreamError('No one with that id', 404);
   if (body.displayName !== undefined) u.displayName = String(body.displayName).trim().slice(0, 40) || u.username;
   if (body.autoApprove !== undefined) u.autoApprove = !!body.autoApprove;
+  // Kids' limit (members only) and the PIN for their profile on shared TVs (an admin can set or clear anyone's)
+  if (body.limit !== undefined) {
+    if (body.limit === null || body.limit === '') delete u.limit;
+    else if (!LIMIT_NAMES.includes(body.limit)) throw new UpstreamError('That limit isn\'t one of the choices', 400);
+    else u.limit = body.limit;
+  }
+  if (body.pin !== undefined) await setPin(u, body.pin);
   // Which Plex / Jellyfin watchlist shows on their My list (checked by synced.cleanLinks first)
   if (body.links && typeof body.links === 'object') u.links = { ...(u.links || {}), ...body.links };
   if (body.role !== undefined) {
@@ -202,6 +253,46 @@ export function setTheme(actor, theme) {
   u.theme = theme;
   store.save();
   return { theme };
+}
+
+/* ---------- How they like playback: skipping intros and credits, playing the next episode ---------- */
+
+const SKIPS = ['button', 'auto', 'off'];
+const ASK_AFTER = [0, 2, 3, 4, 5, 8];
+
+export function playPrefsOf(id) {
+  const p = (userById(id) || {}).play || {};
+  return {
+    skipIntro: SKIPS.includes(p.skipIntro) ? p.skipIntro : 'button', // show a Skip intro button, skip by itself, or neither
+    skipCredits: SKIPS.includes(p.skipCredits) ? p.skipCredits : 'button',
+    autoplay: p.autoplay !== false, // the next episode starts after a short countdown
+    askAfter: ASK_AFTER.includes(p.askAfter) ? p.askAfter : 3, // "Are you still watching?" after this many episodes in a row with no button pressed (0 = never)
+  };
+}
+
+export function setPlayPrefs(actor, body) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  const cur = playPrefsOf(u.id);
+  const next = { ...cur };
+  if (body.skipIntro !== undefined) { if (!SKIPS.includes(body.skipIntro)) throw new UpstreamError('That isn\'t one of the choices', 400); next.skipIntro = body.skipIntro; }
+  if (body.skipCredits !== undefined) { if (!SKIPS.includes(body.skipCredits)) throw new UpstreamError('That isn\'t one of the choices', 400); next.skipCredits = body.skipCredits; }
+  if (body.autoplay !== undefined) next.autoplay = !!body.autoplay;
+  if (body.askAfter !== undefined) { const n = Number(body.askAfter); if (!ASK_AFTER.includes(n)) throw new UpstreamError('That isn\'t one of the choices', 400); next.askAfter = n; }
+  u.play = next;
+  store.save();
+  return next;
+}
+
+/* ---------- The TV apps' first-run questions (colour, subtitles), asked once per person ---------- */
+
+export const needsTvWelcome = (id) => { const u = userById(id); return !!u && !u.tvWelcomed; };
+
+export function tvWelcomed(actor) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (!u.tvWelcomed) { u.tvWelcomed = Date.now(); store.save(); }
+  return { welcome: false };
 }
 
 // Accounts whose password nobody may change, like a public demo's shared test account (SB_LOCKED_USERS=name1,name2)

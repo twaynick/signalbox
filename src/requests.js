@@ -8,6 +8,7 @@ import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { postStages } from './services/downloads.js';
 import { userById } from './auth.js';
+import { limitAge, ratingOk } from './library.js';
 import { isInt, UpstreamError } from './util.js';
 
 const TZ = process.env.TZ || 'America/Chicago';
@@ -47,6 +48,9 @@ export async function create(user, body) {
   if (mine) return { request: mine, already: true };
 
   const info = await arr.lookupOne(type, extId);
+  // A profile with a rating limit can only ask for what it could watch, and an admin always says yes first
+  const limited = limitAge(user) != null;
+  if (limited && !ratingOk(user, info.rating)) throw new UpstreamError(`${info.title || 'That one'} is rated ${info.rating || 'nothing'}, above what this profile can watch`, 403);
   const req = {
     id: store.nextId(), userId: user.id, type, extId,
     title: String(info.title || '').slice(0, 200), year: info.year, poster: info.poster,
@@ -58,7 +62,7 @@ export async function create(user, body) {
   const twin = db.requests.find((r) => r !== req && r.type === type && r.extId === extId && r.status === 'approved' && r.libraryId);
   if (info.libraryId || twin) {
     Object.assign(req, { status: 'approved', libraryId: info.libraryId || twin.libraryId, decidedAt: Date.now(), note: 'Already in the library' });
-  } else if (user.role === 'admin' || user.autoApprove || settings().memberAutoApprove) {
+  } else if (user.role === 'admin' || (!limited && (user.autoApprove || settings().memberAutoApprove))) {
     // Admins can add without searching, to pick a season pack by hand. Members' requests always search.
     const search = !(user.role === 'admin' && body.search === false);
     await sendToLibrary(req, user, search ? 'Approved automatically' : 'Added without searching', { search });

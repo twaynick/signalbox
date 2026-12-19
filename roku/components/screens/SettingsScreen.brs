@@ -49,6 +49,7 @@ sub init()
   m.choices = []
   m.btns = []
   list = []
+  list.Push({ text: "Playback", id: "playback" })
   if m.global.shared then list.Push({ text: "Switch profile", id: "profiles" })
   list.Push({ text: "Unlink this TV", id: "unlink" })
   list.Push({ text: "Change server", id: "changeServer" })
@@ -126,7 +127,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
       m.zone = "themes"
     else if key = "OK" then
       choice = m.choices[m.btnIndex]
-      if choice = "unlink" or choice = "changeServer" then
+      if choice = "playback" then
+        apiCall("me", "GET", "/api/tv/me")
+      else if choice = "unlink" or choice = "changeServer" then
         ' Tell SignalBox first, so this TV's keys stop working there too
         m.after = choice
         apiCall("unlink", "POST", "/api/tv/unlink")
@@ -143,6 +146,15 @@ end function
 
 sub handleApi(id as string, r as object)
   if id = "unlink" then go(m.after)
+  if id = "me" or id = "play" then
+    if not r.ok then
+      showToast("Couldn't load playback settings", errorText(r))
+      return
+    end if
+    if r.data.play <> invalid then m.play = r.data.play
+    if m.play = invalid then m.play = { skipIntro: "button", skipCredits: "button", autoplay: true, askAfter: 3 }
+    openPlayback()
+  end if
   if id = "theme" then
     if r.ok then
       go("theme", { theme: r.data.theme })
@@ -150,4 +162,65 @@ sub handleApi(id as string, r as object)
       showToast("Couldn't change the theme", errorText(r))
     end if
   end if
+end sub
+
+' Playback: skipping intros and credits, the next episode, "Are you still watching?". OK on a line
+' moves it to the next choice and saves it for this person (the web follows too).
+function playLines() as object
+  skip = { button: "Show a Skip button", auto: "Skip by itself", off: "Don't skip" }
+  auto = "Plays by itself"
+  if m.play.autoplay <> true then auto = "Wait for me"
+  ask = "Never"
+  if m.play.askAfter > 0 then ask = "After " + m.play.askAfter.ToStr() + " episodes"
+  return ["Intros: " + skip[m.play.skipIntro], "Credits: " + skip[m.play.skipCredits], "Next episode: " + auto, "Are you still watching? " + ask, "Done"]
+end function
+
+sub openPlayback()
+  if m.dialog <> invalid then
+    m.top.RemoveChild(m.dialog)
+    m.dialog = invalid
+  end if
+  d = m.top.CreateChild("SbDialog")
+  paintAccent(d)
+  d.kicker = "PLAYBACK"
+  d.title = "OK changes a line"
+  d.markCurrent = false
+  d.stacked = true
+  if m.playRow = invalid then m.playRow = 0
+  d.current = m.playRow
+  d.buttons = playLines()
+  d.ObserveField("buttonSelected", "onPlayPicked")
+  d.ObserveField("closed", "closePlayback")
+  m.dialog = d
+  d.SetFocus(true)
+end sub
+
+function nextOf(list as object, cur as dynamic) as dynamic
+  for i = 0 to list.Count() - 1
+    if list[i] = cur then return list[(i + 1) Mod list.Count()]
+  end for
+  return list[0]
+end function
+
+sub onPlayPicked()
+  i = m.dialog.buttonSelected
+  if i = 4 then
+    closePlayback()
+    return
+  end if
+  m.playRow = i
+  body = {}
+  if i = 0 then body.skipIntro = nextOf(["button", "auto", "off"], m.play.skipIntro)
+  if i = 1 then body.skipCredits = nextOf(["button", "auto", "off"], m.play.skipCredits)
+  if i = 2 then body.autoplay = not (m.play.autoplay = true)
+  if i = 3 then body.askAfter = nextOf([3, 4, 5, 8, 0, 2], m.play.askAfter)
+  apiCall("play", "POST", "/api/tv/play", body)
+end sub
+
+sub closePlayback()
+  if m.dialog = invalid then return
+  m.top.RemoveChild(m.dialog)
+  m.dialog = invalid
+  m.playRow = 0
+  m.top.SetFocus(true)
 end sub

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One release from a search of the indexers: its name, size, quality/indexer/age, and why it's good or turned down -->
+<component name="ReleaseItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="show" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="listHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/items/ReleaseItem.brs" />
+  <children>
+    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1640" height="132" />
+    <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1640" height="132" opacity="0" />
+    <Label id="title" translation="[30,16]" width="1300" color="0xFFFFFFFF" />
+    <Label id="size" translation="[1340,16]" width="270" horizAlign="right" color="0x00E5FFFF" />
+    <Label id="facts" translation="[30,58]" width="1580" color="0xC8D6E5FF" />
+    <Label id="why" translation="[30,92]" width="1580" color="0x8798ADFF" />
+  </children>
+</component>

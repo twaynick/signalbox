@@ -60,14 +60,20 @@ export const overview = remember(3000, async () => {
   const cls = (e) => (e.attributes && e.attributes.device_class) || '';
   const doors = of('binary_sensor').filter((e) => ['door', 'garage_door', 'window', 'opening'].includes(cls(e)))
     .map((e) => ({ id: e.entity_id, name: nameOf(e), open: e.state === 'on', kind: cls(e) })).sort((a, b) => a.name.localeCompare(b.name));
-  const safety = of('binary_sensor').filter((e) => ['smoke', 'carbon_monoxide', 'gas', 'moisture', 'safety', 'problem'].includes(cls(e)))
+  // Malfunction / trouble sensors (alarm panels make two per zone) are like twaynick-dashboard's: counted,
+  // and named only while one is actually reporting a problem. The rest of the safety sensors are listed.
+  const isIssue = (e) => cls(e) === 'problem' || /malfunction|trouble/i.test(`${e.entity_id} ${nameOf(e)}`);
+  const issueSensors = of('binary_sensor').filter(isIssue);
+  const issues = issueSensors.filter((e) => e.state === 'on').map((e) => ({ id: e.entity_id, name: nameOf(e) })).sort((a, b) => a.name.localeCompare(b.name));
+  const safety = of('binary_sensor').filter((e) => ['smoke', 'carbon_monoxide', 'gas', 'moisture', 'safety'].includes(cls(e)) && !isIssue(e))
     .map((e) => ({ id: e.entity_id, name: nameOf(e), alert: e.state === 'on', kind: cls(e) })).sort((a, b) => a.name.localeCompare(b.name));
   const lowBatteries = of('sensor').filter((e) => cls(e) === 'battery' && Number.isFinite(Number(e.state)) && Number(e.state) <= 20)
     .map((e) => ({ id: e.entity_id, name: nameOf(e).replace(/\s*battery( level)?$/i, ''), percent: Math.round(Number(e.state)) }));
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
   return {
     lights: lights.slice(0, 40), lightsOn: lights.filter((l) => l.on).length, fans: fans.slice(0, 12), locks, garages, climate, cameras: cameras.slice(0, 8),
-    links: links('homeassistant'), doors: doors.slice(0, 20), doorsOpen: doors.filter((d) => d.open).length, safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length, lowBatteries: lowBatteries.slice(0, 20),
+    links: links('homeassistant'), doors: doors.slice(0, 20), doorsOpen: doors.filter((d) => d.open).length, safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length,
+    issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length, lowBatteries: lowBatteries.slice(0, 20),
   };
 });
 

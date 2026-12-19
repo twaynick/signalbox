@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, theme: "cyan", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canMusic: false, canPhotos: false, theme: "cyan", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -20,6 +20,20 @@ sub init()
   m.toastTimer = m.top.FindNode("toastTimer")
   m.toastTimer.ObserveField("fire", "hideToast")
   m.global.ObserveField("toast", "onToast")
+  ' Music: screens send { queue, index } (or { stop: true }) in musicCmd; nowPlaying says what's on
+  m.global.AddField("musicCmd", "assocarray", true)
+  m.global.AddField("nowPlaying", "assocarray", false)
+  m.global.nowPlaying = {}
+  m.global.ObserveField("musicCmd", "onMusicCmd")
+  m.audio = m.top.FindNode("audio")
+  m.audio.ObserveField("state", "onAudioState")
+  m.queue = []
+  m.qi = 0
+  ' The now-playing card tucks itself away after a few seconds, and comes back when anything changes
+  m.npHide = m.top.FindNode("npHide")
+  m.npHide.ObserveField("fire", "onNpHide")
+  m.top.FindNode("npTitle").font = fnt("semibold", 26)
+  m.top.FindNode("npSub").font = fnt("regular", 22)
   ' A deep link (from Roku search or the home screen) waits until Home is up
   m.pending = linkFrom(m.global.launchArgs)
   m.top.ObserveField("deepLink", "onDeepLink")
@@ -99,6 +113,18 @@ sub start()
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "who" then
+    ' The profile just picked on a shared TV: their colour, and their first-run questions if they haven't had them
+    if r.ok then
+      m.global.canMusic = r.data.music = true
+      m.global.canPhotos = r.data.photos = true
+      m.global.canReleases = r.data.releases = true
+      useTheme(r.data.theme)
+      if welcomeOrHome(r.data) then return
+    end if
+    showHome()
+    return
+  end if
   if id <> "me" then return
   if r.status = 401 then
     ' The TV was removed in SignalBox: link it again
@@ -110,6 +136,10 @@ sub handleApi(id as string, r as object)
   else
     m.global.shared = r.data.tv.shared
     m.global.canDownloads = r.data.downloads = true
+    m.global.canReleases = r.data.releases = true
+    m.global.canMusic = r.data.music = true
+    m.global.canPhotos = r.data.photos = true
+    sayHello()
     useTheme(r.data.theme)
     writeReg("shared", flag(m.global.shared))
     if m.global.shared then
@@ -118,7 +148,7 @@ sub handleApi(id as string, r as object)
     else
       m.global.profileId = ""
       m.global.profileName = r.data.user.name
-      showHome()
+      if not welcomeOrHome(r.data) then showHome()
     end if
   end if
 end sub
@@ -210,6 +240,10 @@ sub onNav(event as object)
     start()
   else if n.dest = "home" then
     showHome()
+  else if n.dest = "picked" then
+    apiCall("who", "GET", "/api/tv/me")
+  else if n.dest = "useTheme" then
+    useTheme(args.theme)
   else if n.dest = "theme" then
     ' Picked in Settings: saved on SignalBox by the screen; draw everything again and come back to Settings
     useTheme(args.theme)
@@ -227,6 +261,11 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
+  ' Play/Pause, >> and << run the music when nothing on screen wanted them
+  if m.queue.Count() > 0 and (key = "play" or key = "fastforward" or key = "rewind") then
+    musicKey(key)
+    return true
+  end if
   if key = "back" and m.stack.Count() > 1 then
     pop()
     return true
@@ -277,6 +316,15 @@ end sub
 sub hideToast()
   m.toast.visible = false
 end sub
+
+' The first time someone uses the app it asks their colour and how they like subtitles.
+' Not when the app was opened to play something (a deep link): that goes straight through.
+function welcomeOrHome(me as object) as boolean
+  if me.welcome <> true or m.pending <> invalid then return false
+  clearStack()
+  push("WelcomeScreen", {})
+  return true
+end function
 
 ' Home, plus whatever a waiting deep link asked for on top of it
 sub showHome()
@@ -340,5 +388,103 @@ sub openLink(link as object)
     push("PlayerScreen", { kind: link.kind, id: link.id, from: -1 })
   else
     push("DetailsScreen", { kind: link.kind, id: link.id })
+  end if
+end sub
+
+' Tell SignalBox where this TV is on the network and which channel it is, so "Play on TV" on a phone
+' can open something here (through the Roku's own External Control Protocol on port 8060)
+sub sayHello()
+  ip = ""
+  addrs = CreateObject("roDeviceInfo").GetIPAddrs()
+  if addrs <> invalid then
+    for each k in addrs
+      if ip = "" then ip = addrs[k]
+    end for
+  end if
+  if ip = "" then return
+  apiCall("hello", "POST", "/api/tv/hello", { ip: ip, channel: CreateObject("roAppInfo").GetID() })
+end sub
+
+' ---------- Music ----------
+
+sub onMusicCmd()
+  c = m.global.musicCmd
+  if c = invalid then return
+  if c.stop = true then
+    stopMusic()
+  else if c.queue <> invalid and c.queue.Count() > 0 then
+    m.queue = c.queue
+    i = 0
+    if c.index <> invalid then i = c.index
+    playSong(i)
+  end if
+end sub
+
+sub playSong(i as integer)
+  if i < 0 or i >= m.queue.Count() then return
+  m.qi = i
+  s = m.queue[i]
+  cn = CreateObject("roSGNode", "ContentNode")
+  cn.url = s.url
+  cn.title = s.title
+  cn.streamFormat = s.format
+  m.audio.control = "stop"
+  m.audio.content = cn
+  m.audio.control = "play"
+  apiCall("played", "POST", "/api/tv/music/played/" + s.id, { done: false })
+  paintNp("Playing")
+end sub
+
+sub stopMusic()
+  m.audio.control = "stop"
+  m.queue = []
+  m.global.nowPlaying = {}
+  m.top.FindNode("np").visible = false
+end sub
+
+sub paintNp(how as string)
+  if m.queue.Count() = 0 then return
+  s = m.queue[m.qi]
+  m.top.FindNode("np").visible = true
+  m.npHide.control = "stop"
+  m.npHide.control = "start"
+  m.top.FindNode("npArt").uri = s.cover
+  m.top.FindNode("npTitle").text = s.title
+  m.top.FindNode("npSub").text = how + " · " + s.artist
+  m.global.nowPlaying = { id: s.id, album: s.album, paused: how = "Paused" }
+end sub
+
+sub onNpHide()
+  m.top.FindNode("np").visible = false
+end sub
+
+sub onAudioState()
+  st = m.audio.state
+  if m.queue.Count() = 0 then return
+  if st = "finished" or st = "error" then
+    if m.qi < m.queue.Count() - 1 then
+      playSong(m.qi + 1)
+    else
+      stopMusic()
+    end if
+  else if st = "paused" then
+    paintNp("Paused")
+  else if st = "playing" then
+    paintNp("Playing")
+  end if
+end sub
+
+sub musicKey(key as string)
+  paintNp("Playing")
+  if key = "play" then
+    if m.audio.state = "playing" then m.audio.control = "pause" else m.audio.control = "resume"
+  else if key = "fastforward" then
+    if m.qi < m.queue.Count() - 1 then playSong(m.qi + 1)
+  else if key = "rewind" then
+    if m.audio.position > 4 or m.qi = 0 then
+      m.audio.seek = 0
+    else
+      playSong(m.qi - 1)
+    end if
   end if
 end sub

@@ -58,6 +58,71 @@ SignalBox works through your whole library in the background to make them ahead 
 
 They're kept in `cache/bif` in the config folder. That's around 5 to 10 MB per movie, capped at 2 GB (oldest cleared first). If you have a big library and want previews for all of it, raise the cap with `SB_BIF_CACHE_MB`, otherwise the pass ahead of time ends up clearing its own oldest ones.
 
+## Skip intro, Skip credits and Up next
+
+While an episode plays, a **Skip intro** button shows during the theme song. When the credits start, an **Up next** card shows the next episode with a short countdown, then plays it. Movies (and the last episode you have of a show) get a **Skip credits** button instead. This works the same on the web, the Roku app and the other TV apps. On a TV, press OK while the button shows.
+
+SignalBox finds intros and credits on its own:
+
+- **Chapters.** If a file has chapters called something like Intro, Opening, Credits or Ending, those are used.
+- **The theme song.** Episodes of the same season share the same stretch of music near the start, so SignalBox listens to the first part of each episode and finds the part they have in common. The same goes for closing music at the end.
+- **Credits on screen.** For movies, and episodes with no closing music in common, it looks for the last stretch that's mostly black with small white text.
+
+It looks at each file once, in the background: newest shows first, then movies, and only while nothing is being converted for someone. Anything you press play on goes to the front of the line, so the next episode usually has its markers by the time you get to it. You can see how far it's got, or turn it off, under **Settings → Video playback → Find intros and credits**.
+
+Everyone picks how they like it under **Account → Playback** on the web, or **Settings → Playback** on a TV:
+
+- **Intros** and **Credits**: show a Skip button, skip by themselves, or don't skip.
+- **Play the next episode by itself**: on by default. Turn it off and Up next waits for you to press Play now.
+- **Ask "Are you still watching?"**: after 3 episodes in a row by default (2, 3, 4, 5 or 8, or never). Only episodes that played one after another without anyone pressing a button count. When it asks, the next episode waits until someone answers.
+
+## Downloads for watching offline
+
+Press **Download** on a movie, **Download season** on a season (it takes the episodes you haven't watched), or the small download button next to an episode. Pick a quality, and it's saved on that phone, tablet or computer for watching on a plane or anywhere without a connection. Everything you've downloaded is under **Offline** in the menu, with how much room it takes. With no connection at all, SignalBox opens straight to that page and plays from there.
+
+- **Quality:** Best (1080p), Good (720p) or Small (480p). The sizes shown are estimates; 720p is about 1.8 GB per hour of video, 480p about half that.
+- **Converting:** a file that a phone can't play as it is (MKV, HEVC, Dolby audio and so on) is converted to a plain MP4 on the server first, one at a time. The copy is kept on the server (up to 20 GB by default, set with `SB_OFFLINE_CACHE_MB`), so downloading it again, or to another phone, starts right away. MP4 files that already play on phones are sent as they are.
+- **Subtitles** that the file has go along, and the phone's own player shows them.
+- **Your place** is kept while you watch offline and sent to SignalBox the next time it's reachable, so Continue watching is right everywhere.
+- **Keep the page open while it downloads.** Phones pause web pages that are in the background, and the download stops with them.
+- Downloads need SignalBox open over **https**, like Chromecast. On a plain `http://192.168.x.x:1111` address the Download buttons don't show. On an iPhone, adding SignalBox to the Home Screen (Share → Add to Home Screen) gives it the most room for downloads.
+- Kids' limits apply: a profile can only download what it can watch.
+
+## Casting to a TV
+
+You can send whatever's playing on your phone or laptop to a TV, and use the phone as the remote.
+
+- **Chromecast and Google TV:** in Chrome (on Android, Windows, Mac or Linux), press the cast button in the player and pick your TV. The player turns into a remote with play/pause, skipping, subtitles and **Stop casting**, which picks up on your screen where the TV was. When an episode ends on the TV, the next one plays there too.
+- **AirPlay (Apple TV and AirPlay TVs):** in Safari on an iPhone, iPad or Mac, press the AirPlay button in the player, or use AirPlay from full screen like any video.
+- **Roku:** any Roku with the SignalBox app shows up under the TV button in the player, in any browser. Pick it and the Roku opens SignalBox and plays the movie or episode from where you were. Your own TVs and shared TVs are listed. On a shared TV it plays on whichever profile is open. If the Roku says no, go to **Settings → System → Advanced system settings → Control by mobile apps → Network access** on the Roku and pick **Default**.
+
+Two things to know:
+
+- **Chromecast needs an https address.** Google only lets websites cast from a secure page, so the cast button only shows when you open SignalBox through https (for example through a reverse proxy like Nginx Proxy Manager, Caddy or Traefik). On a plain `http://192.168.x.x:1111` address it won't appear. AirPlay works either way.
+- The TV fetches the video from SignalBox itself, so it has to be able to reach the same address your phone uses. SignalBox gives it a key that opens just that one video for 12 hours.
+
+Files a Chromecast can't play as they are (MKV, HEVC, Dolby audio and so on) are converted on the way, like they are for an iPhone. Subtitles go along to a Chromecast; with AirPlay, only the video and sound do.
+
+## Trailers and extras
+
+If you keep trailers, featurettes or deleted scenes next to your movies and shows, SignalBox shows them on the movie or show page in a **Trailers and extras** row, and puts a **Trailer** button next to Play. They play like anything else, on the web and every TV app, and they don't add to Continue watching.
+
+Name them the way Plex and Jellyfin expect, so the same folders work for all three:
+
+```
+Movies/Paddington in Peru (2024)/
+  Paddington in Peru (2024).mkv
+  Trailers/Official Trailer.mkv
+  Featurettes/Making the Movie.mkv
+  Paddington in Peru (2024)-deleted.mkv
+```
+
+The folder names it knows are Trailers, Featurettes, Behind The Scenes, Deleted Scenes, Interviews, Scenes, Shorts, Extras and Other. A file next to the movie whose name ends in `-trailer`, `-featurette`, `-behindthescenes`, `-deleted`, `-interview`, `-scene`, `-short` or `-other` counts too. Files called "sample" are left out. For shows, put them in the show's folder or in a season folder (`Season 01/Featurettes/`).
+
+When a movie has no trailer on disk, the web page's **Trailer** button plays the one Radarr knows about from YouTube instead (through YouTube's privacy-enhanced player). TV apps only play what's on disk.
+
+Kids' limits cover extras too: if a profile can't see a movie or show, it can't see its extras.
+
 ## Using your graphics chip (Intel Quick Sync, AMD)
 
 If your server has an Intel or AMD graphics chip, converting gets a lot lighter. SignalBox uses it through VA-API.

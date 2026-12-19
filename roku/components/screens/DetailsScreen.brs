@@ -13,6 +13,9 @@ sub init()
   m.similar = m.top.FindNode("similar")
   m.similar.ObserveField("rowItemSelected", "onSimilar")
   m.top.FindNode("moreLabel").font = fnt("mono", 26)
+  m.extras = m.top.FindNode("extras")
+  m.extras.ObserveField("rowItemSelected", "onExtra")
+  m.top.FindNode("extrasLabel").font = fnt("mono", 26)
   m.page = m.top.FindNode("page")
   m.btns = []
   m.actions = []
@@ -36,6 +39,7 @@ end sub
 sub load()
   apiCall("item", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id)
   if m.subs = invalid then apiCall("subs", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/subtitles")
+  if m.extras.content = invalid then apiCall("extras", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/extras")
   if m.similar.content = invalid then apiCall("similar", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/similar")
 end sub
 
@@ -48,25 +52,50 @@ function row() as object
   return m.cast
 end function
 
-' Where the focus is: the buttons, the row along the bottom, or More like this (the page slides up for it)
+' Where the focus is: the buttons, the row along the bottom, Trailers and extras, or More like this
+' (the page slides up for the last two). Zones without items are skipped.
+function zones() as object
+  out = ["buttons"]
+  if hasItems(row()) then out.Push("row")
+  if hasItems(m.extras) then out.Push("extras")
+  if hasItems(m.similar) then out.Push("similar")
+  return out
+end function
+
+function zoneNode(z as string) as object
+  if z = "row" then return row()
+  if z = "extras" then return m.extras
+  if z = "similar" then return m.similar
+  return invalid
+end function
+
 sub focusZone(z as string)
-  r = row()
-  if z = "similar" and not hasItems(m.similar) then z = "row"
-  if z = "row" and not hasItems(r) then
-    if hasItems(m.similar) and m.zone <> "similar" then z = "similar" else z = "buttons"
-  end if
+  if z <> "buttons" and not hasItems(zoneNode(z)) then z = "buttons"
   m.zone = z
-  if z = "similar" then
-    m.page.translation = [0, -m.similar.translation[1] + 640]
-    m.similar.SetFocus(true)
+  n = zoneNode(z)
+  if z = "extras" or z = "similar" then
+    m.page.translation = [0, -n.translation[1] + 640]
+    n.SetFocus(true)
   else if z = "row" then
     m.page.translation = [0, 0]
-    r.SetFocus(true)
+    n.SetFocus(true)
   else
     m.page.translation = [0, 0]
     m.buttonBox.SetFocus(true) ' a sibling, so the row gives up the arrow keys
   end if
   paintButtons()
+end sub
+
+' The zone above (step -1) or below (step 1) the current one
+sub stepZone(dir as integer)
+  list = zones()
+  at = 0
+  for i = 0 to list.Count() - 1
+    if list[i] = m.zone then at = i
+  end for
+  at = at + dir
+  if at < 0 or at >= list.Count() then return
+  focusZone(list[at])
 end sub
 
 sub paintButtons()
@@ -79,7 +108,10 @@ sub setButtons(given as object)
   m.lastButtons = given
   list = []
   list.Append(given)
+  if given.Count() > 0 and m.trailer <> invalid then list.Push({ text: "Trailer", action: { kind: "extra", id: m.trailer, from: 0 } })
   if given.Count() > 0 then list.Push({ text: subsText(), action: { subs: true } })
+  ' Admins on their own TV: search the indexers and grab a release, like Find releases on the web
+  if m.global.canReleases = true and m.data <> invalid then list.Push({ text: "Find releases", action: { releases: true } })
   m.buttonBox.RemoveChildrenIndex(m.buttonBox.GetChildCount(), 0)
   m.btns = []
   m.actions = []
@@ -127,10 +159,27 @@ sub handleApi(id as string, r as object)
     showSimilar(r)
     return
   end if
+  if id = "extras" then
+    showExtras(r)
+    return
+  end if
   if id = "subs" then
     m.subs = { tracks: [], note: errorText(r) }
     if r.ok and r.data <> invalid then m.subs = r.data
     if m.lastButtons <> invalid then setButtons(m.lastButtons)
+    return
+  end if
+  if id = "mark" then
+    if not r.ok then
+      showToast("Couldn't save that", errorText(r))
+      return
+    end if
+    head = "Marked unwatched"
+    if r.data.watched = true then head = "Marked watched"
+    note = ""
+    if r.data.count > 1 then note = r.data.count.ToStr() + " episodes"
+    showToast(head, note)
+    load()
     return
   end if
   if id <> "item" then return
@@ -186,6 +235,14 @@ sub handleApi(id as string, r as object)
       buttons.Push({ text: "Play", icon: "play", primary: true, action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
       if p <> invalid and p.done = true then progress.text = "Watched"
     end if
+    ' Mark watched / unwatched, like Plex
+    if d.file <> invalid then
+      if p <> invalid and p.done = true then
+        buttons.Push({ text: "Mark unwatched", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", false] } })
+      else
+        buttons.Push({ text: "Mark watched", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", true] } })
+      end if
+    end if
     ' Cast along the bottom
     root = CreateObject("roSGNode", "ContentNode")
     line = root.CreateChild("ContentNode")
@@ -215,7 +272,13 @@ sub handleApi(id as string, r as object)
         buttons.Push({ text: verb + " S" + e.season.ToStr() + " · E" + e.number.ToStr(), icon: "play", primary: true, action: { kind: "episode", id: e.id.ToStr(), from: -1 } })
       end if
     end for
+    ' Seen it all: start again from the first episode (Plex's "Play from the start")
+    if buttons.Count() = 0 and d.episodes.Count() > 0 then
+      e = d.episodes[0]
+      buttons.Push({ text: "Watch again S" + e.season.ToStr() + " · E" + e.number.ToStr(), icon: "play", primary: true, action: { kind: "episode", id: e.id.ToStr(), from: 0 } })
+    end if
     if d.seasonInfo.Count() > 0 then buttons.Push({ text: "Episodes", action: { season: d.seasonInfo[0].number } })
+    if d.episodes.Count() > 0 then buttons.Push({ text: "Watched...", action: { watchedMenu: true } })
     root = CreateObject("roSGNode", "ContentNode")
     line = root.CreateChild("ContentNode")
     for each s in d.seasonInfo
@@ -254,11 +317,41 @@ sub showSimilar(r as object)
   placeSimilar()
 end sub
 
-' More like this sits just under whichever row the page has (cast is shorter than seasons)
+sub showExtras(r as object)
+  if not r.ok or r.data = invalid or r.data.items = invalid then return
+  root = CreateObject("roSGNode", "ContentNode")
+  line = root.CreateChild("ContentNode")
+  m.trailer = invalid
+  for each x in r.data.items
+    sub_ = x.label
+    if x.season <> invalid and x.season > 0 then sub_ = sub_ + " · Season " + x.season.ToStr()
+    item(line, { title: x.title, ShortDescriptionLine1: sub_, HDPosterUrl: mediaUrl("/api/play/extra/" + x.id + "/thumb?t=20"), sid: x.id })
+    if m.trailer = invalid and x.type = "trailer" then m.trailer = x.id
+  end for
+  m.extras.content = root
+  on = line.GetChildCount() > 0
+  m.extras.visible = on
+  m.top.FindNode("extrasLabel").visible = on
+  if m.lastButtons <> invalid then setButtons(m.lastButtons)
+  placeSimilar()
+end sub
+
+sub onExtra()
+  x = m.extras.content.GetChild(0).GetChild(m.extras.rowItemSelected[1])
+  go("PlayerScreen", { kind: "extra", id: x.sid, from: 0 })
+end sub
+
+' Trailers and extras sit just under whichever row the page has (cast is shorter than seasons),
+' and More like this under them
 sub placeSimilar()
   r = row()
-  y = 1110
-  if r.visible then y = r.translation[1] + r.itemSize[1] + 24 else y = 640
+  y = 640
+  if r.visible then y = r.translation[1] + r.itemSize[1] + 24
+  if m.extras.visible then
+    m.top.FindNode("extrasLabel").translation = [140, y]
+    m.extras.translation = [132, y + 34]
+    y = y + 34 + m.extras.itemSize[1] + 24
+  end if
   m.top.FindNode("moreLabel").translation = [140, y]
   m.similar.translation = [132, y + 34]
 end sub
@@ -282,8 +375,14 @@ sub showProgress(pct as integer, text as string)
 end sub
 
 sub runAction(a as object)
-  if a.subs = true then
+  if a.mark = true then
+    apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(a.body))
+  else if a.watchedMenu = true then
+    watchedMenu()
+  else if a.subs = true then
     pickSubs()
+  else if a.releases = true then
+    go("ReleasesScreen", { kind: m.top.args.kind, id: m.top.args.id })
   else if a.season <> invalid then
     go("SeasonScreen", { showId: m.top.args.id, season: a.season })
   else
@@ -311,16 +410,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
       runAction(m.actions[m.btnIndex])
       return true
     else if key = "down" then
-      focusZone("row")
+      stepZone(1)
       return true
     end if
     return key = "up" or key = "left" or key = "right"
   end if
   if key = "up" then
-    if m.zone = "similar" and hasItems(row()) then focusZone("row") else focusZone("buttons")
+    stepZone(-1)
     return true
-  else if key = "down" and m.zone = "row" and hasItems(m.similar) then
-    focusZone("similar")
+  else if key = "down" then
+    stepZone(1)
     return true
   end if
   return false
@@ -406,4 +505,51 @@ sub closeSubs()
   m.top.RemoveChild(m.dialog)
   m.dialog = invalid
   focusZone("buttons")
+end sub
+
+' ---------- Mark watched / unwatched for a show: the next episode, a season, or all of it ----------
+
+sub watchedMenu()
+  d = m.data
+  if d = invalid or d.episodes.Count() = 0 then return
+  m.markOpts = []
+  names = []
+  for each e in d.episodes
+    if e.id = d.next then
+      names.Push("S" + e.season.ToStr() + " · E" + e.number.ToStr() + ": mark watched")
+      m.markOpts.Push(["kind", "episode", "id", e.id, "watched", true])
+    end if
+  end for
+  for each si in d.seasonInfo
+    done = si.watched = si.episodes
+    word = "watched"
+    if done then word = "unwatched"
+    names.Push("Season " + si.number.ToStr() + ": mark " + word)
+    m.markOpts.Push(["kind", "season", "id", d.id, "season", si.number, "watched", not done])
+    if names.Count() >= 7 then exit for
+  end for
+  allDone = true
+  for each si in d.seasonInfo
+    if si.watched <> si.episodes then allDone = false
+  end for
+  word = "watched"
+  if allDone then word = "unwatched"
+  names.Push("Whole show: mark " + word)
+  m.markOpts.Push(["kind", "show", "id", d.id, "watched", not allDone])
+  dlg = m.top.CreateChild("SbDialog")
+  paintAccent(dlg)
+  dlg.kicker = "MARK AS WATCHED"
+  dlg.title = d.title
+  dlg.stacked = true
+  dlg.buttons = names
+  dlg.ObserveField("buttonSelected", "onMarkPicked")
+  dlg.ObserveField("closed", "closeSubs")
+  m.dialog = dlg
+  dlg.SetFocus(true)
+end sub
+
+sub onMarkPicked()
+  body = m.markOpts[m.dialog.buttonSelected]
+  closeSubs()
+  apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(body))
 end sub

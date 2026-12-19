@@ -19,5 +19,14 @@
       <Label id="toastSub" translation="[88,56]" width="470" color="0x8798ADFF" />
     </Group>
     <Timer id="toastTimer" duration="5" />
+    <!-- Music: one player for the whole app, so it keeps going while you look around -->
+    <Audio id="audio" />
+    <Timer id="npHide" duration="8" />
+    <Group id="np" visible="false" translation="[1290,950]">
+      <Poster uri="pkg:/images/card.9.png" width="580" height="96" blendColor="0x111318F0" />
+      <Poster id="npArt" width="72" height="72" translation="[12,12]" loadWidth="72" loadHeight="72" loadDisplayMode="scaleToZoom" />
+      <Label id="npTitle" translation="[100,14]" width="460" color="0xE6EDF5FF" />
+      <Label id="npSub" translation="[100,52]" width="460" color="0x8798ADFF" />
+    </Group>
   </children>
 </component>

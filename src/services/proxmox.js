@@ -14,7 +14,7 @@ export const clearCaches = () => caches.forEach((c) => c.clear());
 const TOKEN = /^[^\s@!=]+@[^\s@!=]+![^\s@!=]+=[^\s]+$/;
 const base = (s) => String(s.url).replace(/\/api2\/json\/?$/, '');
 
-function call(path, { method = 'GET', body, conn, pin, timeout = 8000, headers } = {}) {
+export function call(path, { method = 'GET', body, conn, pin, timeout = 8000, headers } = {}) {
   const s = conn || need('proxmox');
   if (!TOKEN.test(s.key || '')) throw new UpstreamError('Paste the whole token as user@realm!tokenname=secret, like root@pam!signalbox=1234abcd-…', 400);
   return pinnedRequest(`${base(s)}/api2/json${path}`, {

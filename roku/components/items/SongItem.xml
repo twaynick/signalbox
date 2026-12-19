@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One song on an album page: number, title, (artist), length. The one playing is in the accent colour. -->
+<component name="SongItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="show" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="listHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/items/SongItem.brs" />
+  <children>
+    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1640" height="72" opacity="0.6" />
+    <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1640" height="72" opacity="0" />
+    <Label id="n" translation="[28,0]" width="70" height="72" vertAlign="center" color="0x8798ADFF" />
+    <Label id="title" translation="[100,0]" width="1100" height="72" vertAlign="center" color="0xE6EDF5FF" />
+    <Label id="artist" translation="[1200,0]" width="260" height="72" vertAlign="center" color="0x8798ADFF" />
+    <Label id="len" translation="[1460,0]" width="150" height="72" vertAlign="center" horizAlign="right" color="0x8798ADFF" />
+  </children>
+</component>

@@ -13,7 +13,7 @@ import { extname } from 'node:path';
 import * as store from './store.js';
 import { cached, num, pump, UpstreamError } from './util.js';
 
-const FFMPEG = process.env.SB_FFMPEG || 'ffmpeg';
+export const FFMPEG = process.env.SB_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.SB_FFPROBE || 'ffprobe';
 const DRI = process.env.SB_DRI_DEVICE || '/dev/dri/renderD128';
 export const METHODS = ['software', 'vaapi', 'nvenc', 'qsv'];
@@ -50,6 +50,7 @@ export function settings() {
     maxHeight: HEIGHTS.includes(c.maxHeight) ? c.maxHeight : 1080,
     maxSessions: Math.max(1, Math.min(8, Math.floor(num(c.maxSessions, 2)) || 2)),
     previewsAhead: c.previewsAhead !== false, // make the TV's fast-forward pictures for the whole library in quiet time
+    markers: c.markers !== false, // find intros and credits (for Skip intro, Skip credits and Up next)
   };
 }
 
@@ -61,6 +62,7 @@ export function saveSettings(body) {
     maxHeight: HEIGHTS.includes(Number(body.maxHeight)) ? Number(body.maxHeight) : cur.maxHeight,
     maxSessions: body.maxSessions === undefined ? cur.maxSessions : Math.max(1, Math.min(8, Math.floor(num(body.maxSessions, 2)) || 2)),
     previewsAhead: body.previewsAhead === undefined ? cur.previewsAhead : !!body.previewsAhead,
+    markers: body.markers === undefined ? cur.markers : !!body.markers,
   };
   store.get().playback.convert = next;
   store.saveNow();
@@ -162,7 +164,7 @@ const active = new Map(); // id → { userId, kill, title, mode, startedAt }
 let nextSession = 1;
 export const activeSessions = () => [...[...active.values()].map(({ kill, ...rest }) => rest), ...hlsActive()];
 
-function videoArgs(method, height, p, tl) {
+export function videoArgs(method, height, p, tl) {
   const h = Math.max(144, Math.round(Math.min(height, p.video.height || height) / 2) * 2);
   const mbps = MBPS[[...HEIGHTS].reverse().find((x) => x >= h) || 2160] || 8;
   const rate = ['-b:v', `${mbps}M`, '-maxrate', `${Math.round(mbps * 1.5)}M`, '-bufsize', `${mbps * 2}M`];

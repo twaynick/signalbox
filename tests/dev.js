@@ -2,12 +2,13 @@
 // Used by the browser tests; handy for trying the UI too:  node tests/dev.js [--blank]
 // Prints one JSON line with the address when it's ready.
 
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMocks, KEYS, QB, LOGINS } from './mock.js';
 import { KEYS2, LOGINS2, CF_ACCOUNT } from './mock2.js';
 import { makeMediaRoot, hasFfmpeg } from './media.js';
+import { makeDemoPhotos } from './photofix.js';
 
 const blank = process.argv.includes('--blank');
 process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-dev-'));
@@ -88,6 +89,9 @@ if (!blank) {
   await call('admin', '/api/list', { type: 'movie', extId: 974576 });
   if (media) {
     await call('admin', '/api/settings/playback', { mappings: [{ from: '/data/movies', to: media.movies }, { from: '/data/tv', to: media.tv }] });
+    const pics = join(media.root, 'photos');
+    if (!existsSync(join(pics, 'Garden'))) makeDemoPhotos(pics);
+    await call('admin', '/api/settings/photos', { folders: [{ path: pics, name: 'Family photos' }] });
     // Somebody's been watching and listening
     await call('mom', '/api/progress', { key: 'movie:2', pos: 2500, dur: 6360 });
     await call('mom', '/api/progress', { key: 'episode:301', pos: 1910, dur: 1920 });

@@ -50,7 +50,7 @@ async function searchShows(term) {
   return list.slice(0, 8).map((s) => ({
     type: 'show', title: s.title, year: num(s.year) || null, network: s.network || '', overview: blurb(s.overview),
     seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).length || num(s.statistics && s.statistics.seasonCount),
-    extId: num(s.tvdbId), libraryId: num(s.id) || null, poster: poster(s),
+    extId: num(s.tvdbId), libraryId: num(s.id) || null, poster: poster(s), rating: s.certification || '',
   })).filter((s) => s.extId);
 }
 
@@ -59,7 +59,7 @@ async function searchMovies(term) {
   const list = (await call('/movie/lookup', { params: { term } })) || [];
   return list.slice(0, 8).map((m) => ({
     type: 'movie', title: m.title, year: num(m.year) || null, runtime: num(m.runtime), studio: m.studio || '', overview: blurb(m.overview),
-    extId: num(m.tmdbId), libraryId: num(m.id) || null, hasFile: !!m.hasFile, poster: poster(m),
+    extId: num(m.tmdbId), libraryId: num(m.id) || null, hasFile: !!m.hasFile, poster: poster(m), rating: m.certification || '',
   })).filter((m) => m.extId);
 }
 
@@ -264,5 +264,5 @@ export const lookupOne = remember(60000, async (kind, extId) => {
   const term = kind === 'movie' ? `tmdb:${extId}` : `tvdb:${extId}`;
   const hit = ((await call(kind === 'movie' ? '/movie/lookup' : '/series/lookup', { params: { term } })) || [])[0];
   if (!hit) throw new UpstreamError(`${NAME[kind]} couldn't find that title`, 404);
-  return { title: hit.title, year: num(hit.year) || null, poster: poster(hit), libraryId: num(hit.id) || null, hasFile: !!hit.hasFile };
+  return { title: hit.title, year: num(hit.year) || null, poster: poster(hit), libraryId: num(hit.id) || null, hasFile: !!hit.hasFile, rating: hit.certification || '' };
 });

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A photo on the whole screen. Left/right move, Play/Pause runs a slideshow, OK shows the details, Back leaves. -->
+<component name="PhotoViewerScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PhotoViewerScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x000000FF" />
+    <Poster id="pic" width="1920" height="1080" loadWidth="1920" loadHeight="1080" loadDisplayMode="scaleToFit" />
+    <Poster id="next" width="1920" height="1080" loadWidth="1920" loadHeight="1080" loadDisplayMode="scaleToFit" visible="false" />
+    <Video id="video" width="1920" height="1080" visible="false" enableUI="false" />
+    <Label id="wait" text="Loading…" translation="[0,520]" width="1920" horizAlign="center" color="0x8798ADFF" />
+    <Group id="chrome" visible="false">
+      <Rectangle width="1920" height="180" color="0x000000A6" />
+      <Rectangle width="1920" height="90" translation="[0,990]" color="0x000000A6" />
+      <Label id="name" translation="[80,50]" width="1500" color="0xFFFFFFFF" />
+      <Label id="when" translation="[80,104]" width="1500" color="0x8798ADFF" />
+      <Label id="hint" translation="[80,990]" width="1760" height="90" vertAlign="center" color="0xC8D6E5FF" />
+    </Group>
+    <Timer id="slide" duration="6" />
+    <Timer id="hide" duration="4" />
+  </children>
+</component>

@@ -7,6 +7,7 @@
    - **PVEAuditor** so it can read nodes, VMs and containers
    - **VM.PowerMgmt** for Start, Shut down and Reboot
    - **Sys.Console** and **VM.Console** for the built-in terminal
+   - **PVEVMAdmin**, **PVEDatastoreAdmin** and (on Proxmox 8 or newer) **PVESDNUser** if you want to make new containers and VMs from SignalBox. More on that [below](#making-containers-and-vms).
 3. In SignalBox, open **Settings → Services → Servers → Proxmox VE**. Put in `https://<ip>:8006` and paste the token as `user@realm!tokenname=secret`, for example `root@pam!signalbox=1234abcd-…`. Then press **Test and save**.
 
 If you left "Privilege Separation" ticked on the token, the permissions need to be on the token itself. If you unticked it, the token just gets whatever the user has.
@@ -16,6 +17,20 @@ Proxmox uses its own self-signed certificate. The first time you save, SignalBox
 ## What you get
 
 A **Servers** card. Each node shows its CPU, memory, root disk and uptime, and every VM and container is listed with its CPU, memory and uptime. **Start**, **Shut down** and **Reboot** all ask you to confirm first.
+
+## Making containers and VMs
+
+Press **+ New** at the top of the Servers card. Pick **Container (LXC)** or **Virtual machine**, fill in the form, and SignalBox asks Proxmox to make it. Everything you can pick (the node, templates, ISOs, storage, network bridges) comes straight from your Proxmox, and the ID starts at the next free one.
+
+For a container you choose a template, a disk, cores, memory, the network (DHCP or a fixed address, plus an optional VLAN tag) and a root password or SSH key. You need at least one of those two to sign in afterwards. The template list has the ones you've already downloaded, and below them the plain OS templates Proxmox offers (Debian, Ubuntu, Alpine and friends). Pick one of those and SignalBox downloads it first, which takes a minute or two. Containers are made unprivileged, and nesting is on by default so Docker works inside.
+
+For a VM you either install from an ISO or copy a VM template. ISOs are whatever you've uploaded to Proxmox. If you pick Windows, the VM gets UEFI, a TPM and a SATA disk so Windows 11 installs without hunting for drivers. Linux VMs get VirtIO disks and networking and the QEMU guest agent. Copying a template makes a full copy, so it doesn't depend on the template afterwards.
+
+While Proxmox works, you see each step tick off. You can close the window and it keeps going. When it's done, a new container gets an **Open its terminal** button and a VM gets **Console**.
+
+If Proxmox says no, the message names the missing permission, like "VM.Allocate on /vms/120". The roles above cover everything: PVEVMAdmin to make and configure guests, PVEDatastoreAdmin for disks and downloading templates (PVEDatastoreUser is enough if you'll never download one), and PVESDNUser so new guests can use your bridges on Proxmox 8 and newer. If you'd rather not give the token that much, read access plus power buttons still work without them.
+
+Older Proxmox versions only let `root@pam` turn on container nesting. If yours does that, SignalBox makes the container without it and tells you, and you can switch it on in Proxmox under the container's **Options → Features**.
 
 ## Terminals
 

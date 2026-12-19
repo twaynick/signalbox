@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A trailer or extra: a 16:9 frame from the video, its name and what kind it is.
+     Like PosterItem, the ring sits inside the tile (lists cut off anything drawn outside it). -->
+<component name="ExtraItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="show" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="rowFocusPercent" type="float" />
+    <field id="rowListHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/items/ExtraItem.brs" />
+  <children>
+    <Poster id="ring" uri="pkg:/images/tile_ring.9.png" width="392" height="224" translation="[4,4]" blendColor="0x00E5FFFF" opacity="0" />
+    <Rectangle width="384" height="216" translation="[8,8]" color="0x1C2330FF" />
+    <Poster id="art" width="384" height="216" translation="[8,8]" loadWidth="384" loadHeight="216" loadDisplayMode="scaleToZoom" />
+    <Label id="title" width="384" translation="[8,240]" color="0xE6EDF5FF" />
+    <Label id="sub" width="384" translation="[8,276]" color="0x8798ADFF" />
+  </children>
+</component>

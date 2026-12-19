@@ -3,6 +3,7 @@ sub init()
   m.top.FindNode("title").font = fnt("bold", 64)
   m.top.FindNode("count").font = fnt("regular", 28)
   m.top.FindNode("status").font = fnt("regular", 30)
+  m.top.FindNode("hint").font = fnt("mono", 22)
   m.list = m.top.FindNode("seasonList")
   m.list.font = fnt("mono", 26)
   m.list.focusedFont = fnt("mono", 26)
@@ -43,6 +44,16 @@ sub focusZone(z as string)
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "mark" then
+    if not r.ok then
+      showToast("Couldn't save that", errorText(r))
+      m.keepEp = -1
+      return
+    end if
+    if r.data.watched = true then showToast("Marked watched", "") else showToast("Marked unwatched", "")
+    load()
+    return
+  end if
   if id <> "show" then return
   status = m.top.FindNode("status")
   if not r.ok then
@@ -56,11 +67,13 @@ sub handleApi(id as string, r as object)
   if d.fanart <> invalid then m.top.FindNode("backdrop").uri = mediaUrl(d.fanart)
   root = CreateObject("roSGNode", "ContentNode")
   pick = 0
+  want = m.top.args.season
+  if m.season <> invalid then want = m.season ' a reload keeps the season on screen
   for i = 0 to d.seasonInfo.Count() - 1
     s = d.seasonInfo[i]
     n = root.CreateChild("ContentNode")
     n.title = "Season " + s.number.ToStr()
-    if s.number = m.top.args.season then pick = i
+    if s.number = want then pick = i
   end for
   m.list.content = root
   m.list.jumpToItem = pick
@@ -98,7 +111,13 @@ sub showSeason(i as integer)
     end if
   end for
   m.episodes.content = root
-  if start >= 0 then m.episodes.jumpToItem = start
+  ' After marking one, stay on it; otherwise start at the one that's up next
+  if m.keepEp <> invalid and m.keepEp >= 0 and m.keepEp < k then
+    m.episodes.jumpToItem = m.keepEp
+    m.keepEp = -1
+  else if start >= 0 then
+    m.episodes.jumpToItem = start
+  end if
 end sub
 
 ' "2018-03-04T02:00:00Z" → "Mar 4, 2018"
@@ -127,6 +146,15 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
+  ' * on an episode: mark it watched, or unwatched if it already is
+  if key = "options" and m.zone = "episodes" and m.episodes.content <> invalid then
+    e = m.episodes.content.GetChild(m.episodes.itemFocused)
+    if e <> invalid then
+      m.keepEp = m.episodes.itemFocused
+      apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(["kind", "episode", "id", e.eid.ToInt(), "watched", e.done <> true]))
+    end if
+    return true
+  end if
   if key = "left" and m.zone = "episodes" then
     focusZone("seasons")
     return true

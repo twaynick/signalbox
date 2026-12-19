@@ -11,9 +11,31 @@ There are two kinds of people:
 
 If you change someone's password, they're signed out on every other device. And if someone gets a password wrong 5 times, that username is locked out from that address for 15 minutes.
 
+## Kids' limits
+
+You can cap what a member can watch at a rating, under **Settings → People → Can watch**:
+
+- **Teens**: up to PG-13 and TV-14
+- **Kids**: up to PG and TV-PG
+- **Little kids**: G, TV-Y7 and TV-G
+
+The rating comes from Radarr and Sonarr. Anything above the limit disappears for that person everywhere: the Library, Home, Continue watching, More like this, Recently added, the calendar and search. If they try a link to it anyway, SignalBox won't play the file. Things with no rating are hidden too, because SignalBox can't tell what's in them. Number ratings from other countries (like 12 or FSK 16) work as well.
+
+A limited person can only request titles within their limit, and their requests always wait for an admin, even if automatic approval is on. Admins never have a limit.
+
+## Profile PINs
+
+On a shared TV anyone can pick anyone's profile from "Who's watching?". To stop a kid from picking yours, give your profile a PIN under **Account → Profile PIN**. Shared TVs then ask for the 4 numbers before they open your profile. Changing or turning off a PIN later needs your password.
+
+If someone forgets theirs, an admin can clear it under **Settings → People → Clear PIN**. After 5 wrong PINs, the TV has to wait 5 minutes before it can try again.
+
 ## Requests
 
 Anyone can search for a movie or show and press **Add to my list**. SignalBox sends it straight to Radarr or Sonarr, so you don't need Seerr or Pulsarr just for requests.
+
+To mark something watched or unwatched, use the tick next to an episode, **Mark season watched** on a season, or **Mark watched** on a movie or show. On a TV it's **Mark watched** on a movie and **Watched…** on a show. Everyone's watched list is their own.
+
+The magnifying glass at the top of every page (or the **/** key) searches everything at once: movies and shows you have, music, books, and titles you could add. What you already have comes first, and things you don't have yet show up under **Add to your list**.
 
 What happens next depends on who asked:
 

@@ -46,6 +46,7 @@ import * as monitor2 from './services/monitor2.js';
 import * as everyday2 from './services/everyday2.js';
 import { mergeCards } from './services/kit.js';
 import * as proxmox from './services/proxmox.js';
+import * as pvecreate from './services/pvecreate.js';
 import * as homeassistant from './services/homeassistant.js';
 import * as containers from './services/containers.js';
 import * as paperless from './services/paperless.js';
@@ -60,6 +61,12 @@ import * as progress from './progress.js';
 import { createReadStream, statSync } from 'node:fs';
 import * as transcode from './transcode.js';
 import * as tv from './tv.js';
+import * as markers from './markers.js';
+import * as extras from './extras.js';
+import * as cast from './cast.js';
+import * as offline from './offline.js';
+import * as music from './music.js';
+import * as photos from './photos.js';
 import * as logos from './logos.js';
 import * as releases from './releases.js';
 import * as term from './term.js';
@@ -83,8 +90,8 @@ const TYPES = {
 };
 
 const CSP = [
-  "default-src 'self'", "script-src 'self'", "style-src 'self'", "font-src 'self'", "connect-src 'self'",
-  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com", "media-src 'self' blob:", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+  "default-src 'self'", "script-src 'self' https://www.gstatic.com", "style-src 'self'", "font-src 'self'", "connect-src 'self'",
+  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com", "media-src 'self' blob:", "frame-src https://www.youtube-nocookie.com", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 // The LG and Samsung TV apps show the TV page (/tv/) inside their own start page, which is a local file on the TV.
 // Only those local pages may frame it; no website can.
@@ -160,9 +167,11 @@ const id = (m) => Number(m[1]);
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), photos: photos.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
+  ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
+  ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
   ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
@@ -189,16 +198,20 @@ const routes = [
   // The bell: things that need an admin (a service down, a disk almost full, a stuck download, a new version)
   ['GET', /^\/api\/alerts$/, ADMIN, (_m, _b, _q, u) => alerts.forUser(u)],
   ['POST', /^\/api\/alerts\/seen$/, ADMIN, (_m, b, _q, u) => alerts.markSeen(u, b.keys)],
-  ['GET', /^\/api\/recent$/, ANY, async () => {
+  ['GET', /^\/api\/recent$/, ANY, async (_m, _b, _q, u) => {
     const d = await section(media.recentlyAdded);
     if (!d.items) return d;
-    return { ...d, items: await Promise.all(d.items.map(async (x) => ({ ...x, link: await library.linkFor(x.kind, x.title, x.year) }))) };
+    const items = await Promise.all(d.items.map(async (x) => ({ ...x, link: await library.linkFor(x.kind, x.title, x.year) })));
+    return { ...d, items: await keepAllowed(u, items) };
   }],
-  ['GET', /^\/api\/calendar$/, ANY, () => section(() => arr.calendar(services.connected()))],
+  ['GET', /^\/api\/calendar$/, ANY, async (_m, _b, _q, u) => {
+    const d = await section(() => arr.calendar(services.connected()));
+    return d.items ? { ...d, items: await keepAllowed(u, d.items) } : d;
+  }],
   ['GET', /^\/api\/books$/, ADMIN, () => section(media.books)],
 
   // Search and lists
-  ['GET', /^\/api\/search$/, ANY, (_m, _b, q) => arr.search(q.get('term'), q.get('type'), services.connected())],
+  ['GET', /^\/api\/search$/, ANY, (_m, _b, q, u) => searchFor(u, q)],
   // Their own requests plus their Plex / Jellyfin watchlists
   ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => synced.myList(u)],
   ['POST', /^\/api\/list$/, ANY, (_m, b, _q, u) => requests.create(u, b)],
@@ -231,6 +244,19 @@ const routes = [
     return { lidarr: lid, navidrome: nd };
   }],
   ['POST', /^\/api\/music\/search$/, ADMIN, () => lidarr.searchMissing()],
+  // The music library (Navidrome), for everyone
+  ['GET', /^\/api\/music\/home$/, ANY, () => music.home()],
+  ['GET', /^\/api\/music\/albums$/, ANY, (_m, _b, q) => music.albums(q.get('offset'), Number(q.get('size')) || 60, q.get('sort') || undefined)],
+  ['GET', /^\/api\/music\/artists$/, ANY, () => music.artists()],
+  ['GET', /^\/api\/music\/artist\/([a-zA-Z0-9_-]{1,80})$/, ANY, (m) => music.artist(m[1])],
+  ['GET', /^\/api\/music\/album\/([a-zA-Z0-9_-]{1,80})$/, ANY, (m) => music.album(m[1])],
+  ['GET', /^\/api\/music\/find$/, ANY, (_m, _b, q) => music.search(q.get('q'))],
+  // Photos (folders on disk), for everyone who can see the folder
+  ['GET', /^\/api\/photos\/home$/, ANY, (_m, _b, _q, u) => photos.home(u)],
+  ['GET', /^\/api\/photos\/timeline$/, ANY, (_m, _b, q, u) => photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit'), month: q.get('month') || '' })],
+  ['GET', /^\/api\/photos\/album\/([0-9a-f]{8})$/, ANY, (m, _b, q, u) => photos.album(u, m[1], q.get('path') || '')],
+  ['GET', /^\/api\/photos\/info\/([0-9a-f]{16})$/, ANY, (m, _b, _q, u) => photos.info(u, m[1])],
+  ['POST', /^\/api\/music\/played\/([a-zA-Z0-9_-]{1,80})$/, ANY, (m, b) => music.scrobble(m[1], b.done !== false)],
   // Homelab cards (admins): photos, ad blocking, uptime, servers
   ['GET', /^\/api\/photos$/, ADMIN, () => section(immich.overview)],
   ['GET', /^\/api\/adblock$/, ADMIN, () => section(dns.overview)],
@@ -259,6 +285,10 @@ const routes = [
   ['GET', /^\/api\/identity$/, ADMIN, () => section(authentik.overview)],
   ['GET', /^\/api\/servers$/, ADMIN, () => section(proxmox.overview)],
   ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/(start|shutdown|reboot)$/, ADMIN, (m) => proxmox.act(m[1], m[2], m[3], m[4])],
+  // New containers and VMs: the form's choices, then a job that makes it (see services/pvecreate.js)
+  ['GET', /^\/api\/servers\/new$/, ADMIN, (_m, _b, q) => pvecreate.options(q.get('node') || '')],
+  ['POST', /^\/api\/servers\/new$/, ADMIN, (_m, b, _q, u) => pvecreate.create(b, u)],
+  ['GET', /^\/api\/servers\/jobs\/([\w-]{12})$/, ADMIN, (m) => pvecreate.status(m[1])],
   // A terminal (node shell or LXC console): a one-time ticket for the WebSocket at /api/term/ws
   ['POST', /^\/api\/term\/open$/, ADMIN, (_m, b, _q, u) => term.start(b, u)],
   ['GET', /^\/api\/containers$/, ADMIN, () => section(containers.overview)],
@@ -325,12 +355,40 @@ const routes = [
   ['POST', /^\/api\/releases\/grab$/, ADMIN, (_m, b) => releases.grab(b)],
   ['GET', /^\/api\/library\/(movie|show)\/(\d+)\/similar$/, ANY, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
+  // Trailers and extras next to the files (and Radarr's YouTube trailer, for the web)
+  ['GET', /^\/api\/library\/(movie|show)\/(\d{1,10})\/extras$/, ANY, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
+  // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
+  ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
+    await library.guard(u, m[1], m[2]);
+    return offline.status(await library.fileFor(m[1], m[2]), { height: q.get('height'), audio: q.get('audio') });
+  }],
+  ['POST', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, b, _q, u) => {
+    await library.guard(u, m[1], m[2]);
+    return offline.status(await library.fileFor(m[1], m[2]), { height: b.height, audio: b.audio, start: true });
+  }],
+  // Play on a Roku: the TVs this person can send something to, and sending it
+  ['GET', /^\/api\/cast\/tvs$/, ANY, (_m, _b, _q, u) => ({ tvs: tv.castTargets(u) })],
+  ['POST', /^\/api\/cast\/tvs\/(\d{1,10})\/play$/, ANY, async (m, b, _q, u) => {
+    const kind = String(b.kind || '');
+    if (kind !== 'movie' && kind !== 'episode') throw new UpstreamError('Only movies and episodes can be sent to a TV', 400);
+    if (!/^\d{1,10}$/.test(String(b.id || ''))) throw new UpstreamError('Bad item', 400);
+    await library.guard(u, kind, b.id);
+    return tv.launchOn(u, m[1], kind, String(b.id));
+  }],
+  // Casting: a key for the Chromecast or Apple TV to fetch this one video with
+  ['POST', /^\/api\/cast\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, ANY, async (m, _b, _q, u) => {
+    await library.guard(u, m[1], m[2]);
+    await library.fileFor(m[1], m[2]);
+    return cast.issue(u, m[1], m[2]);
+  }],
+  ['GET', /^\/api\/library\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, ANY, (m, _b, _q, u) => extraInfo(u, m[1])],
   ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
     const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);
     return { watching, listening };
   }],
   ['POST', /^\/api\/progress$/, ANY, (_m, b, _q, u) => progress.save(u, b)],
   ['POST', /^\/api\/progress\/clear$/, ANY, (_m, b, _q, u) => progress.clearOne(u, b.key)],
+  ['POST', /^\/api\/progress\/mark$/, ANY, (_m, b, _q, u) => progress.mark(u, b)],
 
   // Books (everyone)
   ['GET', /^\/api\/books\/list$/, ANY, async (_m, _b, q, u) => {
@@ -341,7 +399,8 @@ const routes = [
   ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => ({ ...(await books.item(m[1])), progress: library.progressOf(library.progressMap(u), `book:${m[1]}`) })],
 
   // What to do with a file: play it as it is, or convert audio or video while it plays
-  ['GET', /^\/api\/play\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q) => {
+  ['GET', /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, ANY, async (m, _b, q, u) => {
+    await library.guard(u, m[1], m[2]);
     const file = await library.fileFor(m[1], m[2]);
     const tl = await transcode.tools();
     if (!tl.ffmpeg) return { duration: 0, mode: 'direct', why: [], audioTracks: [], canConvert: false, note: 'ffmpeg isn\'t installed, so files play as they are' };
@@ -355,6 +414,7 @@ const routes = [
     }
     bif.ready(file); // gets the TV's fast-forward previews made in the background, if they aren't yet
     return {
+      markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id),
       duration: p.duration, mode: d.mode, why: d.why, audio: d.audio, height: d.height || null, auto: !!d.auto, thumbs: true,
       canConvert: conv.enabled, maxHeight: conv.maxHeight, busy: transcode.activeSessions().length >= conv.maxSessions,
       video: p.video ? { codec: transcode.nice(p.video.codec), height: p.video.height, hdr: p.video.hdr } : null,
@@ -364,13 +424,16 @@ const routes = [
   }],
 
   // Settings → Video playback
-  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: bif.aheadStatus() })],
-  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const st = transcode.saveSettings(b); previewsAhead(); return { settings: st }; }],
+  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: bif.aheadStatus(), markers: markers.status() })],
+  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const st = transcode.saveSettings(b); previewsAhead(); markersAhead(); return { settings: st }; }],
   ['GET', /^\/api\/library\/(movie|show|episode)\/(\d+)\/subtitles$/, ANY, (m) => subtitlesOf(m[1], m[2])],
   ['POST', /^\/api\/settings\/convert\/test$/, ADMIN, (_m, b) => transcode.testMethod(b.method)],
   ['GET', /^\/api\/settings\/playback$/, ADMIN, () => library.playbackSettings()],
   ['POST', /^\/api\/settings\/playback$/, ADMIN, (_m, b) => library.savePlayback(b)],
   ['POST', /^\/api\/settings\/playback\/check$/, ADMIN, () => library.checkPlayback()],
+  ['GET', /^\/api\/settings\/photos$/, ADMIN, () => photos.settings()],
+  ['POST', /^\/api\/settings\/photos$/, ADMIN, (_m, b) => photos.saveSettings(b)],
+  ['POST', /^\/api\/settings\/photos\/rescan$/, ADMIN, () => photos.rescan()],
 
   // Settings → People
   ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers() })],
@@ -490,39 +553,72 @@ async function meals() {
 }
 
 const tvRoutes = [
+  ['POST', /^\/api\/tv\/hello$/, false, (_m, b, _q, _u, t) => tv.hello(t, b)],
   ['GET', /^\/api\/tv\/me$/, false, (_m, _b, _q, u, t) => ({
-    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, role: u.role } : null,
+    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, role: u.role, limit: u.limit || null } : null,
     profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
     downloads: !!u && u.role === 'admin' && !t.shared,
+    // On a Shared TV only for an admin profile with a PIN (anyone in the room can pick a profile without one)
+    releases: !!u && u.role === 'admin' && (!t.shared || !!u.hasPin) && !!(services.connected().radarr || services.connected().sonarr),
+    // Music (Navidrome) and Photos (folders) sections on the TV
+    music: !!services.connected().navidrome, photos: u ? photos.enabled(u) : false,
     theme: u ? auth.themeOf(u.id) : null,
+    play: u ? auth.playPrefsOf(u.id) : null,
+    // First time this person uses a TV app: it asks their colour and how they like subtitles
+    welcome: u ? auth.needsTvWelcome(u.id) : false,
   })],
+  ['POST', /^\/api\/tv\/welcome$/, true, (_m, _b, _q, u) => auth.tvWelcomed(u)],
+  // A shared TV picking a profile that has a PIN
+  ['POST', /^\/api\/tv\/profile$/, false, (_m, b, _q, _u, t) => tv.unlockProfile(t, b)],
+  ['POST', /^\/api\/tv\/play$/, true, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // The colour theme, picked on the TV: the person's own, so the web app follows it too
   ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
-    const [cont, list, movies, shows] = await Promise.all([
+    const [cont, list, movies, shows, songs] = await Promise.all([
       section(() => progress.continueWatching(u)),
       section(() => synced.myList(u)),
       c.radarr ? library.allMovies().catch(() => []) : [],
       c.sonarr ? library.allShows().catch(() => []) : [],
+      c.navidrome ? music.albums(0, 20, 'newest').then((d) => d.items).catch(() => []) : [],
     ]);
     return {
       continue: (cont.items || []).map((x) => ({ ...x, poster: x.poster || null })),
       myList: (list.items || []).slice(0, 20).map((r) => ({ id: String(r.id), type: r.type, title: r.title, year: r.year, poster: r.poster, state: r.progress.state, label: r.progress.label, pct: r.progress.pct, why: r.progress.why, from: tvFrom(r) })),
-      movies: movies.filter((x) => x.hasFile).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'movie')),
-      shows: shows.filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
+      movies: movies.filter((x) => x.hasFile && library.ratingOk(u, x.rating)).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'movie')),
+      shows: shows.filter((x) => x.episodesOnDisk > 0 && library.ratingOk(u, x.rating)).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
+      // Newest albums, so Home has music on it too (like Plex's Recently added in Music)
+      music: songs,
       // What needs an admin's attention, shown as a toast on their own TV (never on a shared one)
       alerts: u.role === 'admin' && !t.shared ? await alerts.forTv() : [],
     };
   }],
+  // Music: albums from Navidrome, each song with the address to play it from
+  ['GET', /^\/api\/tv\/music\/home$/, true, async () => {
+    const d = await music.home();
+    const a = await music.albums(0, 60, 'alphabeticalByName').catch(() => ({ items: [] }));
+    return { ...d, all: a.items };
+  }],
+  ['GET', /^\/api\/tv\/music\/album\/([a-zA-Z0-9_-]{1,80})$/, true, async (m) => {
+    const a = await music.album(m[1]);
+    return { ...a, songs: a.songs.map((x) => ({ ...x, stream: `/api/music/stream/${encodeURIComponent(x.id)}${TV_AUDIO[x.suffix] ? '' : '?f=mp3'}`, format: TV_AUDIO[x.suffix] || 'mp3' })) };
+  }],
+  ['GET', /^\/api\/tv\/music\/artist\/([a-zA-Z0-9_-]{1,80})$/, true, (m) => music.artist(m[1])],
+  ['POST', /^\/api\/tv\/music\/played\/([a-zA-Z0-9_-]{1,80})$/, true, (m, b) => music.scrobble(m[1], b.done !== false)],
+  // Photos: the same timeline and albums as the web, with the picture addresses filled in
+  ['GET', /^\/api\/tv\/photos\/home$/, true, async (_m, _b, _q, u) => tvPhotos(await photos.home(u))],
+  ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
+  ['GET', /^\/api\/tv\/photos\/album\/([0-9a-f]{8})$/, true, async (m, _b, q, u) => tvPhotos(await photos.album(u, m[1], q.get('path') || ''))],
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
+  ['GET', /^\/api\/tv\/(movie|show)\/(\d{1,10})\/extras$/, true, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, _q, u) => extraInfo(u, m[1])],
   // Same list as the web: their requests plus their Plex / Jellyfin watchlist
   ['GET', /^\/api\/tv\/list$/, true, async (_m, _b, _q, u) => {
     const l = await synced.myList(u);
@@ -533,19 +629,42 @@ const tvRoutes = [
   // Downloads, for an admin on their own TV only (anyone can pick any profile on a shared TV, so not there)
   ['GET', /^\/api\/tv\/downloads$/, true, async (_m, _b, _q, u, t) => tvDownloads(adminTv(u, t))],
   ['POST', /^\/api\/tv\/downloads\/(pause|resume)$/, true, async (m, _b, _q, u, t) => { adminTv(u, t); const r = await downloads.pauseAll(m[1] === 'pause'); return { ...r, ...(await tvDownloads()) }; }],
-  ['GET', /^\/api\/tv\/search$/, true, (_m, _b, q) => arr.search(q.get('term'), q.get('type'), services.connected())],
+  // Find releases, for an admin on their own TV: search the indexers through Radarr/Sonarr and grab one, like the web
+  ['POST', /^\/api\/tv\/releases\/search$/, true, (_m, b, q, u, t) => { releaseTv(u, t); return releases.forTv(releases.start(b), q); }],
+  ['GET', /^\/api\/tv\/releases\/job\/([\w-]{1,20})$/, true, (m, _b, q, u, t) => { releaseTv(u, t); return releases.forTv(releases.get(m[1]), q); }],
+  ['POST', /^\/api\/tv\/releases\/grab$/, true, (_m, b, _q, u, t) => { releaseTv(u, t); return releases.grab(b); }],
+  // Admins on their own TV can add a title without searching, then pick a release for it straight away
+  ['POST', /^\/api\/tv\/list\/pick$/, true, async (_m, b, _q, u, t) => {
+    releaseTv(u, t);
+    const r = await requests.create(u, { ...b, search: false });
+    const lib = r.request && r.request.libraryId;
+    if (!lib && r.request && r.request.status === 'pending') throw new UpstreamError('It\'s waiting for approval. Approve it in Requests on the web first.', 409);
+    if (!lib) throw new UpstreamError(r.request && r.request.error ? r.request.error : 'It couldn\'t be added', 502);
+    library.clearCaches(); // so the TV can open it straight away
+    return { ...r, kind: r.request.type, id: lib };
+  }],
+  ['GET', /^\/api\/tv\/search$/, true, async (_m, _b, q, u) => {
+    // One search for everything, like the web: titles to watch or add, and music when Navidrome is connected
+    const [r, mu] = await Promise.all([
+      searchFor(u, q),
+      services.connected().navidrome && String(q.get('term') || '').trim().length >= 2 ? tvMusicSearch(q.get('term')).catch(() => null) : null,
+    ]);
+    return mu ? { ...r, music: mu } : r;
+  }],
   ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u) => progress.save(u, b)],
+  ['POST', /^\/api\/tv\/progress\/mark$/, true, (_m, b, _q, u) => progress.mark(u, b)],
   // How the TV should play something: the file as it is, or converted HLS. URLs are relative; the TV adds its media key.
-  ['GET', /^\/api\/tv\/play\/(movie|episode)\/(\d{1,10})$/, true, async (m, _b, q, u) => {
+  ['GET', /^\/api\/tv\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, async (m, _b, q, u) => {
+    await library.guard(u, m[1], m[2]);
     const file = await library.fileFor(m[1], m[2]);
     const tl = await transcode.tools();
     const caps = tvCaps(q);
-    const info = m[1] === 'movie' ? await library.movie(u, m[2]) : await library.episode(u, m[2]);
+    const info = m[1] === 'movie' ? await library.movie(u, m[2]) : m[1] === 'extra' ? await extraInfo(u, m[2]) : await library.episode(u, m[2]);
     const resume = info.progress && !info.progress.done && info.progress.pos > 30 ? Math.floor(info.progress.pos) : 0;
-    const title = m[1] === 'movie' ? info.title : `${info.show} · S${info.season} · E${info.number} · ${info.title}`;
+    const title = m[1] === 'movie' ? info.title : m[1] === 'extra' ? `${info.parent.title} · ${info.label} · ${info.title}` : `${info.show} · S${info.season} · E${info.number} · ${info.title}`;
     const ext = file.ext.replace('.', '');
     const fmt = ext === 'mkv' ? 'mkv' : 'mp4';
-    if (!tl.ffmpeg) return { mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt, resume, duration: 0, why: [], title, next: info.next || null };
+    if (!tl.ffmpeg) return { mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt, resume, duration: 0, why: [], title, next: info.next || null, markers: null, prefs: auth.playPrefsOf(u.id) };
     const p = await transcode.probe(file);
     let d = transcode.decide(p, caps, { audio: q.get('audio') });
     // The TV tried the file as it is and couldn't play it: convert, whatever the decision said
@@ -554,7 +673,7 @@ const tvRoutes = [
     // Captions follow the TV's own caption setting; previews show while fast-forwarding (made in the background the first time)
     const subtitles = (await subs.tracks(file, p)).map((t) => ({ url: `/api/play/${m[1]}/${m[2]}/subs/${t.id}.vtt`, language: t.language, label: t.label, forced: t.forced }));
     const previews = bif.ready(file) ? `/api/play/${m[1]}/${m[2]}/bif` : null;
-    const base = { duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, subtitles, previews };
+    const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, subtitles, previews };
     if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
     if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
     const qs = new URLSearchParams({ audio: String(d.audio), height: String(d.height || 1080) });
@@ -596,6 +715,99 @@ async function previewsAhead() {
   if (!(await transcode.tools()).ffmpeg) return;
   try { bif.makeAhead(await library.everyFile()); } catch { /* Radarr/Sonarr not reachable: try next time */ }
 }
+/* ---------- Trailers and extras ---------- */
+
+async function extrasOf(u, kind, id) {
+  const list = kind === 'movie' ? await library.allMovies() : await library.allShows();
+  const x = list.find((y) => y.id === Number(id));
+  if (!x) throw new UpstreamError(`That ${kind} isn't in ${kind === 'movie' ? 'Radarr' : 'Sonarr'}`, 404);
+  if (!library.ratingOk(u, x.rating)) throw new UpstreamError('That one isn\'t available on this profile', 403);
+  const items = (await extras.list(kind, id)).map(extras.shape);
+  return { items, youtube: x.trailer || null, thumbs: true };
+}
+
+async function extraInfo(u, token) {
+  await library.guard(u, 'extra', token);
+  const x = await extras.find(token);
+  const list = x.parent.kind === 'movie' ? await library.allMovies() : await library.allShows();
+  const p = list.find((y) => y.id === x.parent.id) || {};
+  return { ...extras.shape(x), parent: { kind: x.parent.kind, id: x.parent.id, title: p.title || '' }, poster: p.poster || null, fanart: p.fanart || null, progress: null, next: null };
+}
+
+/** Music for a TV search: TVs have no artist page, so an artist that matches brings its albums along
+ *  (the best two artists), then albums whose own title matches. */
+async function tvMusicSearch(term) {
+  const r = await music.search(term);
+  const seen = new Set();
+  const albums = [];
+  const take = (a) => { if (!seen.has(a.id) && albums.length < 24) { seen.add(a.id); albums.push(a); } };
+  const byArtist = await Promise.all(r.artists.slice(0, 2).map((a) => music.artist(a.id).then((x) => x.albums).catch(() => [])));
+  byArtist.flat().forEach(take);
+  r.albums.forEach(take);
+  return { albums };
+}
+
+/* ---------- Kids' limits on lists that come from elsewhere ---------- */
+
+/** Drops what a profile with a rating limit may not see (items carry a Library link like "#/movie/12"). */
+async function keepAllowed(u, items) {
+  if (library.limitAge(u) == null) return items;
+  const ok = await Promise.all(items.map((x) => library.linkOk(u, x.link)));
+  return items.filter((_x, i) => ok[i]);
+}
+
+/** Search for something to add: a limited profile only sees titles rated within its limit. */
+async function searchFor(u, q) {
+  const r = await arr.search(q.get('term'), q.get('type'), services.connected());
+  if (library.limitAge(u) == null) return r;
+  return { ...r, results: r.results.filter((x) => library.ratingOk(u, x.rating)) };
+}
+
+/* ---------- Intros and credits (Skip intro, Skip credits, Up next at the credits) ---------- */
+
+/** What's known about a file's intro and credits. Not looked at yet: null, and its season (or the movie) goes first in line. */
+function markersFor(kind, id, file) {
+  if (!transcode.settings().markers || kind === 'extra') return null;
+  const got = markers.forPlayer(file);
+  if (got) return got;
+  if (kind === 'movie') markers.soon(`movie:${id}`, () => markers.movie(file));
+  else {
+    markers.soon(`episode:${id}`, async () => {
+      const s = await library.seasonOf(id);
+      if (s) await markers.season(await library.seasonFiles(s.seriesId, s.season));
+    });
+  }
+  return null;
+}
+
+let markersTimer = null;
+async function markersAhead() {
+  clearTimeout(markersTimer);
+  markersTimer = setTimeout(markersAhead, 6 * 3600 * 1000);
+  markersTimer.unref?.();
+  if (!transcode.settings().markers) return markers.stopAhead();
+  if (markers.status().on) return;
+  if (!(await transcode.tools()).ffmpeg) return;
+  let src;
+  try { src = await library.everySeasonAndMovie(); } catch { return; }
+  markers.ahead({
+    total: src.total,
+    async next() {
+      const j = await src.next();
+      if (!j) return null;
+      if (j.kind === 'movie') {
+        return { key: `movie:${j.id}`, ahead: true, run: async () => markers.movie(await library.fileFor('movie', j.id)) };
+      }
+      return { key: `season:${j.seriesId}:${j.season}`, ahead: true, run: async () => markers.season(await library.seasonFiles(j.seriesId, j.season)) };
+    },
+  });
+}
+export function startMarkersAhead(delay = 240000) {
+  clearTimeout(markersTimer);
+  markersTimer = setTimeout(markersAhead, delay);
+  markersTimer.unref?.();
+}
+
 export function startPreviewsAhead(delay = 180000) {
   clearTimeout(aheadTimer);
   aheadTimer = setTimeout(previewsAhead, delay);
@@ -604,11 +816,33 @@ export function startPreviewsAhead(delay = 180000) {
 
 /** Everything the TV gets: TMDB pictures at the size a TV tile needs (w342 instead of w500, so rows fill
  *  in faster), and no characters the TV's fonts lack (an arrow shows as an empty box on a Roku). */
+// What a TV's own player plays as it is (and the Roku's name for it); anything else Navidrome converts to MP3 on the way
+const TV_AUDIO = { mp3: 'mp3', m4a: 'mp4', flac: 'flac' };
+
+/** Photo lists for TVs: each picture with its grid and full-screen addresses */
+function tvPhotos(d) {
+  const pic = (x) => ({ ...x, thumb: `/api/photos/thumb/${x.id}`, full: `/api/photos/thumb/${x.id}?size=l`, file: x.v ? `/api/photos/file/${x.id}` : null });
+  const cover = (id) => (id ? `/api/photos/thumb/${id}` : null);
+  return {
+    ...d,
+    ...(d.items ? { items: d.items.map(pic) } : {}),
+    ...(d.albums ? { albums: d.albums.map((a) => ({ ...a, coverUrl: cover(a.cover) })) } : {}),
+    ...(d.dirs ? { dirs: d.dirs.map((a) => ({ ...a, coverUrl: cover(a.cover) })) } : {}),
+  };
+}
+
 export function forTv(v) {
   if (typeof v === 'string') return v.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w500\//, '$1w342/').replace(/→/g, '>').replace(/✓/g, '');
   if (Array.isArray(v)) return v.map(forTv);
   if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, forTv(x)]));
   return v;
+}
+
+function releaseTv(u, t) {
+  if (!u || u.role !== 'admin') throw new UpstreamError('Finding releases is only for admins', 403);
+  // A Shared TV is fine when the admin's profile has a PIN: the TV only acts as them after the PIN was typed
+  if (t.shared && !u.hasPin) throw new UpstreamError('On a Shared TV, finding releases needs a PIN on your profile. Set one under Account > Profile PIN on the web.', 403);
+  return u;
 }
 
 function adminTv(u, t) {
@@ -718,18 +952,54 @@ async function api(req, res, url) {
 
   // Signed in from here on (a TV's media key also works, for pictures and video only)
   let user = auth.who(req);
-  if (!user && req.method === 'GET' && /^\/api\/(stream\/|img\/|play\/(movie|episode)\/\d+\/(hls\/|subs\/|bif$))/.test(p)) {
+  if (!user && req.method === 'GET' && /^\/api\/(stream\/|img\/|music\/(stream|cover)\/|photos\/(thumb|file)\/|play\/(movie|episode|extra)\/[\w-]+\/(hls\/|subs\/|bif$|thumb$))/.test(p)) {
     const t = tv.fromMediaKey(url);
     if (t) user = t.user;
+    // A Chromecast or Apple TV playing something cast from a phone: only that item's media, from any page
+    const c = !t && /^\/api\/(?:stream|play)\/(movie|episode|extra)\/([\w-]+)/.exec(p);
+    if (c) {
+      user = cast.fromKey(url, c[1], c[2]);
+      if (user) res.setHeader('Access-Control-Allow-Origin', '*');
+    }
   }
   if (!user) return send(res, 401, { error: 'Please sign in' });
 
   // Media: video files straight from disk, book audio through Audiobookshelf
-  const vid = /^\/api\/stream\/(movie|episode)\/(\d{1,10})$/.exec(p);
-  if (vid && (req.method === 'GET' || req.method === 'HEAD')) return streamFile(req, res, await library.fileFor(vid[1], vid[2]));
-  const hls = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/hls\/(master\.m3u8|index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
+  // Music: the audio and the pictures, through SignalBox
+  const mus = /^\/api\/music\/stream\/([a-zA-Z0-9_-]{1,80})$/.exec(p);
+  if (mus && (req.method === 'GET' || req.method === 'HEAD')) return music.stream(req, res, mus[1], url.searchParams.get('f'));
+  const mcov = /^\/api\/music\/cover\/([a-zA-Z0-9_-]{1,80})$/.exec(p);
+  if (mcov && req.method === 'GET') {
+    const im = await music.coverArt(mcov[1], url.searchParams.get('size'));
+    res.writeHead(200, headers({ 'Content-Type': im.type, 'Content-Length': String(im.body.length), 'Cache-Control': 'private, max-age=86400' }));
+    return res.end(im.body);
+  }
+  // Photos: a shrunk copy for the grid and the viewer, or the original
+  const pth = /^\/api\/photos\/(thumb|file)\/([0-9a-f]{16})$/.exec(p);
+  if (pth && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (pth[1] === 'thumb') {
+      const out = await photos.thumb(user, pth[2], url.searchParams.get('size') === 'l' ? 'l' : 's');
+      const st = await stat(out);
+      return streamFile(req, res, { path: out, size: st.size, ext: '.jpg' }, { cache: 'private, max-age=604800' });
+    }
+    const f = await photos.fileFor(user, pth[2]);
+    const st = await stat(f.path);
+    const dl = url.searchParams.get('dl') === '1';
+    return streamFile(req, res, { path: f.path, size: st.size, ext: f.ext }, { download: dl ? f.item.name : null });
+  }
+  // A finished download (the file as it is, or the copy made for phones)
+  const off = /^\/api\/offline\/(movie|episode)\/(\d{1,10})\/file$/.exec(p);
+  if (off && (req.method === 'GET' || req.method === 'HEAD')) {
+    await library.guard(user, off[1], off[2]);
+    const f = await offline.fileToSend(await library.fileFor(off[1], off[2]), { height: url.searchParams.get('height'), audio: url.searchParams.get('audio') });
+    return streamFile(req, res, f);
+  }
+  const vid = /^\/api\/stream\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/.exec(p);
+  if (vid && (req.method === 'GET' || req.method === 'HEAD')) { await library.guard(user, vid[1], vid[2]); return streamFile(req, res, await library.fileFor(vid[1], vid[2])); }
+  const hls = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/hls\/(master\.m3u8|index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
   if (hls && req.method === 'GET') {
     const q = url.searchParams;
+    await library.guard(user, hls[1], hls[2]);
     const file = await library.fileFor(hls[1], hls[2]);
     const probe = await transcode.probe(file);
     const audio = Math.max(0, Math.min(probe.audio.length - 1, Number(q.get('audio')) || 0));
@@ -754,16 +1024,20 @@ async function api(req, res, url) {
     return transcode.hlsSegment(req, res, { key: `${user.id}|${hls[1]}:${hls[2]}|${audio}|${height}`, user, file, p: probe, n: Number(hls[4]), audio, height, title });
   }
   // A preview picture for the seek bar, in 10-second steps
-  const th = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/thumb$/.exec(p);
+  const th = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/thumb$/.exec(p);
   if (th && req.method === 'GET') {
+    await library.guard(user, th[1], th[2]);
     const t = Math.max(0, Math.min(172800, Math.round((Number(url.searchParams.get('t')) || 0) / 10) * 10));
-    const img = await transcode.thumbnail(await library.fileFor(th[1], th[2]), t);
+    const file = await library.fileFor(th[1], th[2]);
+    // A trailer's picture is asked for a little way in; a clip shorter than that uses its first frame
+    const img = await transcode.thumbnail(file, t).catch((err) => { if (th[1] === 'extra' && t > 0) return transcode.thumbnail(file, 0); throw err; });
     res.writeHead(200, headers({ 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'Cache-Control': 'private, max-age=86400' }));
     return res.end(img);
   }
   // Subtitles as WebVTT. `shift` moves every cue (the web player's converted streams start partway into the file).
-  const sub = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/subs\/([ex]\d{1,3})\.vtt$/.exec(p);
+  const sub = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/subs\/([ex]\d{1,3})\.vtt$/.exec(p);
   if (sub && req.method === 'GET') {
+    await library.guard(user, sub[1], sub[2]);
     const shift = Math.max(-172800, Math.min(0, Number(url.searchParams.get('shift')) || 0));
     const text = subs.shiftVtt(await subs.vtt(await library.fileFor(sub[1], sub[2]), sub[3]), shift);
     const body = Buffer.from(text);
@@ -771,17 +1045,19 @@ async function api(req, res, url) {
     return res.end(body);
   }
   // Fast-forward previews for the TV (Roku's BIF format). Not made yet: 404, and it starts being made.
-  const bf = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/bif$/.exec(p);
+  const bf = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/bif$/.exec(p);
   if (bf && (req.method === 'GET' || req.method === 'HEAD')) {
+    await library.guard(user, bf[1], bf[2]);
     const done = bif.ready(await library.fileFor(bf[1], bf[2]));
     if (!done) return send(res, 404, { error: 'Previews are still being made' });
     res.writeHead(200, headers({ 'Content-Type': 'application/octet-stream', 'Content-Length': String(statSync(done).size), 'Cache-Control': 'private, max-age=86400' }));
     if (req.method === 'HEAD') return res.end();
     return pump(createReadStream(done), res);
   }
-  const conv = /^\/api\/play\/(movie|episode)\/(\d{1,10})\/stream$/.exec(p);
+  const conv = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/stream$/.exec(p);
   if (conv && req.method === 'GET') {
     const q = url.searchParams;
+    await library.guard(user, conv[1], conv[2]);
     const file = await library.fileFor(conv[1], conv[2]);
     const probe = await transcode.probe(file);
     const caps = { hevc: q.get('hevc') === '1', ac3: q.get('ac3') === '1', eac3: q.get('eac3') === '1', mkv: q.get('mkv') !== '0' };
@@ -842,12 +1118,17 @@ async function api(req, res, url) {
   return send(res, 404, { error: 'Not found' });
 }
 
-const VIDEO_TYPE = { '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm' };
+const VIDEO_TYPE = {
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm',
+  '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif',
+  '.heic': 'image/heic', '.heif': 'image/heif', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.bmp': 'image/bmp',
+};
 
 /** Sends a file with byte ranges, so the player can seek without downloading everything. */
-function streamFile(req, res, file) {
+function streamFile(req, res, file, { cache = 'private, no-store', download = null } = {}) {
   const type = VIDEO_TYPE[file.ext] || 'application/octet-stream';
-  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' };
+  const disp = download ? `attachment; filename="${String(download).replace(/[^\w .()-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(download)}` : 'inline';
+  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': disp };
   const range = /^bytes=(\d*)-(\d*)$/.exec(String(req.headers.range || ''));
   let start = 0;
   let end = file.size - 1;
@@ -965,6 +1246,8 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
     alerts.start();
     startPreviewsAhead();
+    startMarkersAhead();
+    photos.start();
     const code = auth.setupCode();
     if (code) {
       console.log('');

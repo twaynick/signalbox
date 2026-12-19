@@ -115,3 +115,58 @@ export async function grab(body) {
 }
 
 export const _jobs = jobs; // tests
+
+/* ---------- The TV apps (admin's own TV): the same search, filtered and worded on the server ---------- */
+
+const gb = (b) => { const u = ['B', 'KB', 'MB', 'GB', 'TB']; let i = 0; let n = Number(b) || 0; while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; } return `${n >= 100 || i === 0 ? Math.round(n) : n.toFixed(1)} ${u[i]}`; };
+export function ageText(hours) {
+  if (hours < 1) return 'just now';
+  if (hours < 48) return `${Math.round(hours)} h old`;
+  const d = Math.round(hours / 24);
+  return d < 60 ? `${d} days old` : d < 730 ? `${Math.round(d / 30)} months old` : `${Math.round(d / 365)} years old`;
+}
+const QUALITY = { all: () => true, 2160: (r) => r.resolution === 2160, 1080: (r) => r.resolution === 1080, 720: (r) => r.resolution === 720, sd: (r) => r.resolution > 0 && r.resolution < 720 };
+const SORTS = { size: (r) => r.size, age: (r) => r.ageHours };
+
+/**
+ * One search, ready for a TV to show: filtered (mode packs|episodes|all, quality, hide rejected), sorted (best|size|age),
+ * at most 60 rows, each with its facts already in words. `eps` = episodes in the season, for the size per episode of a pack.
+ */
+export function forTv(v, q = new URLSearchParams()) {
+  const out = { job: v.job, status: v.status, elapsed: v.elapsed, timeout: v.timeout, app: v.app, error: v.error, target: v.target };
+  if (v.status !== 'done') return { ...out, rows: [], total: 0, packs: 0, shown: 0, matching: 0, mode: 'all' };
+  const all = v.releases;
+  const show = v.target.kind === 'season';
+  const packs = all.filter((r) => r.fullSeason).length;
+  // A season search opens on the packs when there are any, like the web
+  let mode = ['packs', 'episodes', 'all'].includes(q.get('mode')) ? q.get('mode') : (show ? (packs ? 'packs' : 'episodes') : 'all');
+  if (!show) mode = 'all';
+  const quality = QUALITY[q.get('quality')] ? q.get('quality') : 'all';
+  let rows = all.filter(QUALITY[quality]);
+  if (q.get('hide') === '1') rows = rows.filter((r) => !r.rejected);
+  if (mode === 'packs') rows = rows.filter((r) => r.fullSeason);
+  if (mode === 'episodes') rows = rows.filter((r) => !r.fullSeason);
+  const sort = SORTS[q.get('sort')] ? q.get('sort') : 'best';
+  if (sort !== 'best') rows = [...rows].sort((a, b) => (a.rejected - b.rejected) || SORTS[sort](a) - SORTS[sort](b) || a.n - b.n);
+  const smallest = all.filter((r) => r.fullSeason && !r.rejected).sort((a, b) => a.size - b.size)[0];
+  const eps = Math.max(0, Math.min(999, Number(q.get('eps')) || 0));
+  const total = rows.length;
+  rows = rows.slice(0, 60).map((r) => {
+    const facts = [
+      r.quality || null,
+      r.protocol === 'torrent' ? 'Torrent' : 'Usenet',
+      r.protocol === 'torrent' && r.seeders != null ? `${r.seeders} seeders` : null,
+      r.indexer || null,
+      ageText(r.ageHours),
+      !r.fullSeason && r.episodes.length ? (r.episodes.length === 1 ? `E${r.episodes[0]}` : `E${r.episodes[0]}-E${r.episodes.at(-1)}`) : null,
+      r.languages.length && !(r.languages.length === 1 && r.languages[0] === 'English') ? r.languages.join(', ') : null,
+    ].filter(Boolean).join('  ·  ');
+    const tags = [r.fullSeason ? 'Season pack' : null, r === smallest ? 'Smallest pack' : null, r.fullSeason && eps ? `${gb(r.size / eps)} an episode` : null].filter(Boolean);
+    return {
+      guid: r.guid, indexerId: r.indexerId, title: r.title, size: gb(r.size), facts,
+      why: r.rejected ? `${r.fullSeason ? 'Season pack  ·  ' : ''}${v.app} turned it down: ${r.rejections.join(' · ')}` : tags.join('  ·  '),
+      rejected: r.rejected, grabbed: !!r.grabbed, pack: r.fullSeason,
+    };
+  });
+  return { ...out, rows, total: all.length, packs, matching: total, shown: rows.length, mode, quality, sort };
+}

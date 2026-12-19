@@ -1,6 +1,6 @@
 {
   "name": "signalbox",
-  "version": "0.40.1",
+  "version": "0.54.1",
   "private": true,
   "description": "SignalBox: a self-hosted control center for your homelab, with built-in requests",
   "type": "module",
@@ -8,7 +8,7 @@
   "engines": { "node": ">=22" },
   "scripts": {
     "start": "node src/server.js",
-    "test": "node --test tests/api.test.js tests/player.test.js tests/tv.test.js tests/sync.test.js tests/services.test.js tests/services2.test.js tests/reader.test.js tests/docs.test.js"
+    "test": "node --test tests/api.test.js tests/player.test.js tests/tv.test.js tests/sync.test.js tests/services.test.js tests/services2.test.js tests/reader.test.js tests/docs.test.js tests/markers.test.js"
   },
   "license": "AGPL-3.0-or-later"
 }

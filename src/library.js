@@ -84,6 +84,7 @@ const allMovies = remember(60000, async () => {
     allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null, studio: m.studio || '',
     slug: String(m.titleSlug || m.tmdbId || ''),
     tmdbId: num(m.tmdbId) || null, imdbId: m.imdbId || null,
+    folder: m.path || '', trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,
   }));
 });
 
@@ -124,6 +125,7 @@ const allShows = remember(60000, async () => {
       seasonPosters: Object.fromEntries((s.seasons || []).map((x) => [x.seasonNumber, picture(x.images, 'poster', 'w500')]).filter(([, u]) => u)),
       rating: s.certification || '', slug: String(s.titleSlug || ''),
       tvdbId: num(s.tvdbId) || null, tmdbId: num(s.tmdbId) || null, imdbId: s.imdbId || null,
+      folder: s.path || '',
     };
   });
 });
@@ -138,6 +140,70 @@ const episodesOf = remember(30000, async (seriesId) => {
     hasFile: !!e.hasFile, file: e.hasFile ? byId.get(e.episodeFileId) || null : null,
   })).sort((a, b) => a.season - b.season || a.number - b.number);
 });
+
+/* ---------- Kids' limits: a profile can be capped at a rating (like PG), set by an admin ---------- */
+
+// The highest age each limit allows, and roughly what age each rating is for
+export const LIMITS = { little: 7, kids: 10, teens: 13 };
+const AGE = {
+  g: 0, 'tv-y': 0, 'tv-g': 0, u: 0, e: 0, a: 0, al: 0, 0: 0, 'tv-y7': 7, 'tv-y7-fv': 7, pg: 10, 'tv-pg': 10,
+  'pg-13': 13, 'tv-14': 14, '12a': 12, r: 17, 'tv-ma': 17, 'nc-17': 18, x: 18, 'r18+': 18, ma15: 15, 'ma 15+': 15, m: 15,
+};
+/** About what age a rating is meant for (US ratings, plus most countries' number ratings), or null when unrated. */
+export function ratingAge(r) {
+  const x = String(r || '').trim().toLowerCase().replace(/^(fsk|usk|kijkwijzer|bbfc|nzoflc)\s*/, '');
+  if (!x || ['nr', 'not rated', 'unrated', 'none', 'tbd'].includes(x)) return null;
+  if (x in AGE) return AGE[x];
+  const n = /(\d{1,2})/.exec(x);
+  return n ? Number(n[1]) : null;
+}
+/** The highest age this person may watch, or null for no limit (admins never have one). */
+export function limitAge(user) {
+  const u = user && store.get().users.find((x) => x.id === user.id);
+  return u && u.role !== 'admin' && LIMITS[u.limit] != null ? LIMITS[u.limit] : null;
+}
+/** Can this person see something with this rating? With a limit, unrated things are hidden too. */
+export function ratingOk(user, rating) {
+  const max = limitAge(user);
+  if (max == null) return true;
+  const a = ratingAge(rating);
+  return a != null && a <= max;
+}
+const okFor = (user) => (x) => ratingOk(user, x.rating);
+const blocked = () => new UpstreamError('That one isn\'t available on this profile', 403);
+
+/** Throws unless this person may play this movie or episode (checked on every file, preview and subtitle they fetch). */
+const guardCache = new Map();
+export async function guard(user, kind, id) {
+  if (limitAge(user) == null) return;
+  const key = `${user.id}|${kind}|${id}`;
+  const hit = guardCache.get(key);
+  if (hit && hit.at > Date.now() - 60000) { if (!hit.ok) throw blocked(); return; }
+  let rating = '';
+  if (kind === 'extra') {
+    const m = /^([ms])(\d{1,10})-/.exec(String(id));
+    if (!m) throw blocked();
+    rating = ((await (m[1] === 'm' ? allMovies() : allShows())).find((x) => x.id === Number(m[2])) || {}).rating;
+  } else if (kind === 'movie') rating = ((await allMovies()).find((x) => x.id === Number(id)) || {}).rating;
+  else {
+    const e = await client('show').call(`/episode/${id}`).catch(() => null);
+    rating = e ? ((await allShows()).find((x) => x.id === e.seriesId) || {}).rating : '';
+  }
+  const ok = ratingOk(user, rating);
+  guardCache.set(key, { ok, at: Date.now() });
+  if (guardCache.size > 2000) guardCache.delete(guardCache.keys().next().value);
+  if (!ok) throw blocked();
+}
+
+/** For lists that link into the Library ("#/movie/12"): may this person see it? Things not in the Library are hidden from a limited profile. */
+export async function linkOk(user, link) {
+  if (limitAge(user) == null) return true;
+  const m = /^#\/(movie|show)\/(\d+)$/.exec(String(link || ''));
+  if (!m) return false;
+  const list = m[1] === 'movie' ? await allMovies().catch(() => []) : await allShows().catch(() => []);
+  const x = list.find((y) => y.id === Number(m[2]));
+  return !!x && ratingOk(user, x.rating);
+}
 
 /* ---------- Lists for the Library page ---------- */
 
@@ -167,7 +233,7 @@ const showCard = (s) => ({ kind: 'show', id: s.id, title: s.title, year: s.year,
 
 export async function movies(user, q) {
   if (!svc('radarr')) return { configured: false, total: 0, items: [] };
-  const all = await allMovies();
+  const all = (await allMovies()).filter(okFor(user));
   const p = page(all.filter(movieIn(statusOf(q))), q);
   const prog = progressMap(user);
   return { configured: true, ...p, status: statusOf(q), counts: countsOf(all, []), items: p.items.map((m) => movieCard(m, prog)) };
@@ -175,7 +241,7 @@ export async function movies(user, q) {
 
 export async function shows(user, q) {
   if (!svc('sonarr')) return { configured: false, total: 0, items: [] };
-  const all = await allShows();
+  const all = (await allShows()).filter(okFor(user));
   const p = page(all.filter(showIn(statusOf(q))), q);
   return { configured: true, ...p, status: statusOf(q), counts: countsOf([], all), items: p.items.map(showCard) };
 }
@@ -201,7 +267,7 @@ export async function linkFor(kind, title, year) {
 
 /** Movies and shows together, for the Library's "All" view. */
 export async function everything(user, q) {
-  const [am, as] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
+  const [am, as] = (await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []])).map((l) => l.filter(okFor(user)));
   const st = statusOf(q);
   const ms = am.filter(movieIn(st));
   const ss = as.filter(showIn(st));
@@ -217,6 +283,7 @@ export async function movie(user, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   const m = await findMovie(id);
   if (!m) throw new UpstreamError('That movie isn\'t in Radarr', 404);
+  if (!ratingOk(user, m.rating)) throw blocked();
   const prog = progressMap(user);
   return {
     id: m.id, title: m.title, year: m.year, runtime: m.runtime, overview: m.overview, genres: m.genres, poster: m.poster, fanart: m.fanart, rating: m.rating,
@@ -229,6 +296,7 @@ export async function show(user, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   const s = (await allShows()).find((x) => x.id === Number(id));
   if (!s) throw new UpstreamError('That show isn\'t in Sonarr', 404);
+  if (!ratingOk(user, s.rating)) throw blocked();
   const eps = await episodesOf(s.id);
   const prog = progressMap(user);
   const episodes = eps.filter((e) => e.season > 0 && e.hasFile).map((e) => ({
@@ -282,12 +350,12 @@ export async function similar(user, kind, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   const [ms, ss] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
   const me = (kind === 'movie' ? ms : ss).find((x) => x.id === Number(id));
-  if (!me) return { items: [] };
+  if (!me || !ratingOk(user, me.rating)) return { items: [] };
   const prog = progressMap(user);
   const pool = [
     ...ms.filter((m) => m.hasFile).map((m) => ({ ...m, kind: 'movie' })),
     ...ss.filter((s) => s.episodesOnDisk > 0).map((s) => ({ ...s, kind: 'show' })),
-  ].filter((x) => !(x.kind === kind && x.id === me.id));
+  ].filter((x) => !(x.kind === kind && x.id === me.id) && ratingOk(user, x.rating));
   const scored = pool.map((x) => {
     let s = likeness(me, x);
     if (x.kind !== kind) s *= 0.8; // same kind first, but a show can suit a movie fan
@@ -398,11 +466,12 @@ export async function episode(user, id) {
   const me = eps[i];
   if (!me) throw new UpstreamError('That episode has no file yet', 404);
   const s = (await allShows()).find((x) => x.id === e.seriesId) || {};
+  if (!ratingOk(user, s.rating)) throw blocked();
   const nxt = eps[i + 1] || null;
   return {
     id: me.id, seriesId: e.seriesId, show: s.title || '', season: me.season, number: me.number, title: me.title, poster: s.poster || null, fanart: s.fanart || null,
     file: fileShape(me.file), progress: progressOf(progressMap(user), `episode:${me.id}`),
-    next: nxt ? { id: nxt.id, season: nxt.season, number: nxt.number, title: nxt.title } : null,
+    next: nxt ? { id: nxt.id, season: nxt.season, number: nxt.number, title: nxt.title, still: nxt.still || null } : null,
   };
 }
 
@@ -423,6 +492,7 @@ export function mapPath(path) {
 
 /** The real file to stream for a movie or episode id. Never takes a path from the browser. */
 export async function fileFor(kind, id) {
+  if (kind === 'extra') return (await import('./extras.js')).fileOf(id);
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   let file;
   if (kind === 'movie') {
@@ -455,6 +525,22 @@ export async function fileFor(kind, id) {
   return { path: real, size: st.size, ext: extname(real).toLowerCase(), mtime: st.mtimeMs };
 }
 
+/** The real folder of a movie or show (for its extras), checked to be inside the media folders like files are. null if it can't be seen. */
+export async function folderFor(kind, id) {
+  const list = kind === 'movie' ? await allMovies() : await allShows();
+  const x = list.find((y) => y.id === Number(id));
+  if (!x || !x.folder) return null;
+  const mapped = mapPath(x.folder);
+  const roots = await rootFolders(kind === 'movie' ? 'movie' : 'show').catch(() => []);
+  const strip = (r) => r.replace(/[\\/]+$/, '');
+  const root = mapped ? mapped.root : (roots.map(strip).find((r) => x.folder.startsWith(`${r}/`)) || null);
+  if (!root) return null;
+  try {
+    const [real, realRoot] = await Promise.all([realpath(mapped ? mapped.path : x.folder), realpath(root)]);
+    return real.startsWith(realRoot + sep) ? { path: real, root: realRoot } : null;
+  } catch { return null; }
+}
+
 /** Every movie and episode with a file, newest first, as { total, next() } giving one real file at a time
  *  (undefined for one that can't be found, null at the end). Used to make fast-forward previews ahead. */
 export async function everyFile() {
@@ -477,6 +563,34 @@ export async function everyFile() {
       return fileFor(pick[0], pick[1]).catch(() => undefined);
     },
   };
+}
+
+/** Every episode file of one season, in episode order (for finding the intro they share). */
+export async function seasonFiles(seriesId, season) {
+  const eps = (await episodesOf(seriesId)).filter((e) => e.season === season && e.hasFile);
+  const out = [];
+  for (const e of eps) {
+    try { out.push(await fileFor('episode', e.id)); } catch { /* one that can't be found is left out */ }
+  }
+  return out;
+}
+
+/** Which show and season an episode is in */
+export async function seasonOf(episodeId) {
+  const e = await client('show').call(`/episode/${episodeId}`).catch(() => null);
+  return e ? { seriesId: e.seriesId, season: e.seasonNumber } : null;
+}
+
+/** Every season with files, newest shows first, then every movie: for finding intros and credits ahead of time.
+ *  { total, next() } where next() gives { kind: 'season', seriesId, season, count } or { kind: 'movie', id }, null at the end. */
+export async function everySeasonAndMovie() {
+  const shows = svc('sonarr') ? [...await allShows().catch(() => [])].filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added) : [];
+  const movies = svc('radarr') ? [...await allMovies().catch(() => [])].filter((x) => x.hasFile).sort((a, b) => b.added - a.added) : [];
+  const jobs = [];
+  for (const s of shows) for (const n of s.seasons) jobs.push({ kind: 'season', seriesId: s.id, season: n });
+  for (const m of movies) jobs.push({ kind: 'movie', id: m.id });
+  let i = 0;
+  return { total: jobs.length, next: async () => (i < jobs.length ? jobs[i++] : null) };
 }
 
 /** The first episode of a show that has a file (its subtitles stand for the show's) */

@@ -62,7 +62,10 @@ export function pinnedRequest(url, { method = 'GET', headers = {}, body, timeout
         const text = Buffer.concat(chunks).toString('utf8');
         if (res.statusCode < 200 || res.statusCode >= 300) {
           const hint = res.statusCode === 401 || res.statusCode === 403 ? ' (check its API token)' : '';
-          return reject(new UpstreamError(`${service} answered ${res.statusCode}${hint}`, res.statusCode === 401 || res.statusCode === 403 || res.statusCode >= 500 ? 502 : res.statusCode, redact(`${method} ${url}: ${text.slice(0, 300)}`)));
+          const e = new UpstreamError(`${service} answered ${res.statusCode}${hint}`, res.statusCode === 401 || res.statusCode === 403 || res.statusCode >= 500 ? 502 : res.statusCode, redact(`${method} ${url}: ${text.slice(0, 300)}`));
+          // Kept for callers that explain the refusal themselves (Proxmox puts its reason in the status line)
+          e.upstream = { status: res.statusCode, reason: String(res.statusMessage || '').slice(0, 300), text: text.slice(0, 2000) };
+          return reject(e);
         }
         if (!text) return resolve(null);
         try { resolve(JSON.parse(text)); } catch { reject(new UpstreamError(`${service} sent something that isn't JSON`, 502)); }

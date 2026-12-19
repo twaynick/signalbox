@@ -67,6 +67,10 @@ export function makeState({ hostile = false } = {}) {
     piholeLogins: 0,
     blockingCalls: [],
     proxmoxActions: [],
+    pveMade: [], // { kind: 'lxc' | 'qemu' | 'clone' | 'config' | 'download', node, params } for New container / New VM
+    pveDeny: false, // act like an API token without VM.Allocate
+    pveNoFeatures: false, // act like an older Proxmox that only lets root@pam set container features
+    pveFailTask: false, // the next create task fails, like a full disk
     pveTokenTerminals: true, // set false to act like a Proxmox that refuses API tokens for terminals
     pveLogins: 0,
     pveTickets: new Map(), // vncticket -> { user, path, port }
@@ -96,10 +100,10 @@ export function makeState({ hostile = false } = {}) {
     beszelLogins: 0,
     movies: [
       { id: 1, tmdbId: 974576, title: 'Conclave', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 120 },
-      { id: 2, tmdbId: 516729, title: 'Paddington in Peru', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
+      { id: 2, tmdbId: 516729, certification: 'PG', title: 'Paddington in Peru', year: 2024, path: '/data/movies/Paddington in Peru (2024)', youTubeTrailerId: 'NTvudSGfHRI', hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
       { id: 3, tmdbId: 426063, title: 'Nosferatu', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 132 },
-      { id: 5, tmdbId: 105, title: 'Back to the Future', year: 1985, hasFile: true, isAvailable: true, monitored: true, runtime: 116, overview: 'Marty McFly is accidentally sent thirty years into the past.', genres: ['Adventure', 'Comedy'], movieFile: file(205, MOVIE_FILES[5], { videoCodec: 'XviD', audioCodec: 'MP3', resolution: '720x400' }, 'DVD', 7.0e8) },
-      { id: 6, tmdbId: 402431, title: 'Wicked', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 160, overview: 'Elphaba and Glinda meet at Shiz University.', genres: ['Fantasy', 'Musical'], movieFile: file(206, MOVIE_FILES[6], { videoCodec: 'h264', audioCodec: 'EAC3', audioLanguages: 'English / Spanish' }) },
+      { id: 5, tmdbId: 105, certification: 'PG', title: 'Back to the Future', year: 1985, hasFile: true, isAvailable: true, monitored: true, runtime: 116, overview: 'Marty McFly is accidentally sent thirty years into the past.', genres: ['Adventure', 'Comedy'], movieFile: file(205, MOVIE_FILES[5], { videoCodec: 'XviD', audioCodec: 'MP3', resolution: '720x400' }, 'DVD', 7.0e8) },
+      { id: 6, tmdbId: 402431, certification: 'PG', title: 'Wicked', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 160, overview: 'Elphaba and Glinda meet at Shiz University.', genres: ['Fantasy', 'Musical'], movieFile: file(206, MOVIE_FILES[6], { videoCodec: 'h264', audioCodec: 'EAC3', audioLanguages: 'English / Spanish' }) },
       ...(hostile ? [
         { id: 7, tmdbId: 999007, title: 'Outside', year: 2020, hasFile: true, isAvailable: true, monitored: true, runtime: 90, movieFile: file(207, MOVIE_FILES[7], { videoCodec: 'x264', audioCodec: 'AAC' }) },
         { id: 8, tmdbId: 999008, title: 'Linked', year: 2020, hasFile: true, isAvailable: true, monitored: true, runtime: 90, movieFile: file(208, MOVIE_FILES[8], { videoCodec: 'x264', audioCodec: 'AAC' }) },
@@ -108,13 +112,13 @@ export function makeState({ hostile = false } = {}) {
     ],
     // Not in Radarr yet: only found by search
     movieCatalog: [
-      { tmdbId: 693134, title: 'Dune: Part Two', year: 2024, runtime: 166, overview: 'Paul Atreides unites with the Fremen.' },
-      { tmdbId: 1184918, title: 'The Wild Robot', year: 2024, runtime: 102, overview: 'A robot shipwrecked on an island learns to adapt.' },
-      { tmdbId: 1064213, title: 'Anora', year: 2024, runtime: 139, overview: 'A young woman from Brooklyn meets the son of an oligarch.' },
+      { tmdbId: 693134, certification: 'PG-13', title: 'Dune: Part Two', year: 2024, runtime: 166, overview: 'Paul Atreides unites with the Fremen.' },
+      { tmdbId: 1184918, certification: 'PG', title: 'The Wild Robot', year: 2024, runtime: 102, overview: 'A robot shipwrecked on an island learns to adapt.' },
+      { tmdbId: 1064213, certification: 'R', title: 'Anora', year: 2024, runtime: 139, overview: 'A young woman from Brooklyn meets the son of an oligarch.' },
     ],
     series: [
-      { id: 10, tvdbId: 422598, title: 'The Bear', titleSlug: 'the-bear', year: 2022, network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
-      { id: 11, tvdbId: 371980, title: 'Severance', year: 2022, network: 'Apple TV+', monitored: true, overview: 'Mark leads a team of office workers whose memories have been surgically divided.', statistics: { episodeFileCount: 19, episodeCount: 19, totalEpisodeCount: 19, lastAired: iso(now - 30 * DAY) }, seasons: [{ seasonNumber: 2, statistics: { episodeFileCount: 4 } }], nextAiring: iso(now + 40 * DAY) },
+      { id: 10, tvdbId: 422598, certification: 'TV-MA', title: 'The Bear', titleSlug: 'the-bear', year: 2022, path: '/data/tv/The Bear', network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
+      { id: 11, tvdbId: 371980, certification: 'TV-MA', title: 'Severance', year: 2022, network: 'Apple TV+', monitored: true, overview: 'Mark leads a team of office workers whose memories have been surgically divided.', statistics: { episodeFileCount: 19, episodeCount: 19, totalEpisodeCount: 19, lastAired: iso(now - 30 * DAY) }, seasons: [{ seasonNumber: 2, statistics: { episodeFileCount: 4 } }], nextAiring: iso(now + 40 * DAY) },
     ],
     seriesCatalog: [
       { tvdbId: 403245, title: 'Shrinking', year: 2023, network: 'Apple TV+', overview: 'A grieving therapist starts telling his clients exactly what he thinks.' },
@@ -327,7 +331,7 @@ function arrHandler(state, kind) {
       if (p === '/series' && req.method === 'GET') return json(res, 200, state.series.filter((x) => !q.get('tvdbId') || x.tvdbId === Number(q.get('tvdbId'))));
       if (p === '/series' && req.method === 'POST') {
         const b = JSON.parse(await body(req));
-        const added = { id: 100 + state.series.length, tvdbId: b.tvdbId, title: b.title, year: b.year, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 10, totalEpisodeCount: 10 }, addOptions: b.addOptions };
+        const added = { id: 100 + state.series.length, tvdbId: b.tvdbId, title: b.title, year: b.year, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 10, totalEpisodeCount: 10 }, addOptions: b.addOptions, seasons: (b.seasons || []).map((x) => ({ seasonNumber: x.seasonNumber, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 5 } })) };
         state.series.push(added);
         return json(res, 201, added);
       }
@@ -746,6 +750,23 @@ function navidromeHandler() {
     if (m[1] === 'getNowPlaying') return sub({ nowPlaying: { entry: [{ id: 'mf-1', title: 'Weird Fishes/Arpeggi', artist: 'Radiohead', album: 'In Rainbows', duration: 318, coverArt: 'al-inrainbows_0', suffix: 'flac', bitRate: 920, username: 'jake', playerName: 'Feishin', playerId: 3, minutesAgo: 2 }] } });
     if (m[1] === 'getAlbumList2') return sub({ albumList2: { album: ['In Rainbows|Radiohead|2007', 'Punisher|Phoebe Bridgers|2020', 'OK Computer|Radiohead|1997', 'Stranger in the Alps|Phoebe Bridgers|2017'].map((x, i) => { const [name, artist, year] = x.split('|'); return { id: `al-${i}`, name, artist, year: Number(year), coverArt: `al-${i}_0` }; }) } });
     if (m[1] === 'getCoverArt') return png(res, q.get('id'), true);
+    // The music library: two artists, four albums, three songs each
+    const ALB = [['al-0', 'In Rainbows', 'Radiohead', 'ar-1', 2007], ['al-1', 'Punisher', 'Phoebe Bridgers', 'ar-2', 2020], ['al-2', 'OK Computer', 'Radiohead', 'ar-1', 1997], ['al-3', 'Stranger in the Alps', 'Phoebe Bridgers', 'ar-2', 2017]];
+    const songsOf = (a) => [1, 2, 3].map((n) => ({ id: `so-${a[0]}-${n}`, title: `${a[1]} song ${n}`, album: a[1], albumId: a[0], artist: a[2], artistId: a[3], track: n, discNumber: 1, duration: 200 + n, suffix: n === 3 ? 'opus' : 'mp3', bitRate: 320, coverArt: `${a[0]}_0` }));
+    const albumOf = (a) => ({ id: a[0], name: a[1], artist: a[2], artistId: a[3], year: a[4], songCount: 3, duration: 609, coverArt: `${a[0]}_0`, genre: 'Rock' });
+    if (m[1] === 'getArtists') return sub({ artists: { index: [{ name: 'P', artist: [{ id: 'ar-2', name: 'Phoebe Bridgers', albumCount: 2, coverArt: 'ar-2' }] }, { name: 'R', artist: [{ id: 'ar-1', name: 'Radiohead', albumCount: 2, coverArt: 'ar-1' }] }] } });
+    if (m[1] === 'getArtist') { const as = ALB.filter((a) => a[3] === q.get('id')); return as.length ? sub({ artist: { id: q.get('id'), name: as[0][2], albumCount: as.length, coverArt: q.get('id'), album: as.map(albumOf) } }) : json(res, 200, { 'subsonic-response': { status: 'failed', error: { code: 70, message: 'Artist not found' } } }); }
+    if (m[1] === 'getAlbum') { const a = ALB.find((x) => x[0] === q.get('id')); return a ? sub({ album: { ...albumOf(a), song: songsOf(a) } }) : json(res, 200, { 'subsonic-response': { status: 'failed', error: { code: 70, message: 'Album not found' } } }); }
+    if (m[1] === 'search3') { const t = String(q.get('query') || '').toLowerCase(); const as = ALB.filter((a) => `${a[1]} ${a[2]}`.toLowerCase().includes(t)); const ar = [...new Map(ALB.filter((a) => a[2].toLowerCase().includes(t)).map((a) => [a[3], { id: a[3], name: a[2], albumCount: ALB.filter((x) => x[3] === a[3]).length, coverArt: a[3] }])).values()]; return sub({ searchResult3: { artist: ar, album: as.map(albumOf), song: as.flatMap(songsOf).filter((x) => x.title.toLowerCase().includes(t)) } }); }
+    if (m[1] === 'scrobble') { (navidromeHandler.scrobbles = navidromeHandler.scrobbles || []).push(`${q.get('id')}:${q.get('submission')}`); return sub({}); }
+    if (m[1] === 'stream') {
+      // One second of a quiet tone, as WAV (or "MP3" when asked to convert: the test only checks the format was asked for)
+      const rate = 8000; const n = rate; const data = Buffer.alloc(n * 2);
+      for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin(i / 8) * 2000), i * 2);
+      const hdr = Buffer.alloc(44); hdr.write('RIFF', 0); hdr.writeUInt32LE(36 + data.length, 4); hdr.write('WAVEfmt ', 8); hdr.writeUInt32LE(16, 16); hdr.writeUInt16LE(1, 20); hdr.writeUInt16LE(1, 22); hdr.writeUInt32LE(rate, 24); hdr.writeUInt32LE(rate * 2, 28); hdr.writeUInt16LE(2, 32); hdr.writeUInt16LE(16, 34); hdr.write('data', 36); hdr.writeUInt32LE(data.length, 40);
+      res.writeHead(200, { 'Content-Type': 'audio/wav', 'X-Format': q.get('format') || '' });
+      return res.end(Buffer.concat([hdr, data]));
+    }
     return sub({});
   };
 }
@@ -874,11 +895,72 @@ function proxmoxHandler(state) {
       return json(res, 200, { data: { port: String(port), ticket, user: who, upid: 'UPID:pve:1:termproxy' } });
     }
     if (p === '/api2/json/version') return json(res, 200, { data: { version: '9.1.2', release: '9.1', repoid: 'abc' } });
+    if (p === '/api2/json/cluster/resources' && url.searchParams.get('type') === 'vm') return json(res, 200, { data: guests.map((g) => ({ ...g, id: `${g.type}/${g.vmid}` })) });
     if (p === '/api2/json/cluster/resources') return json(res, 200, { data: [
       { type: 'node', node: 'pve', id: 'node/pve', status: 'online', cpu: 0.18, maxcpu: 16, mem: 41e9, maxmem: 64e9, disk: 30e9, maxdisk: 100e9, uptime: 1209600 },
       ...guests.map((g) => ({ ...g, id: `${g.type}/${g.vmid}` })),
       { type: 'storage', id: 'storage/pve/local', node: 'pve', storage: 'local' },
     ] });
+    // Making containers and VMs (New container / New VM on the Servers card)
+    if (p === '/api2/json/cluster/nextid') {
+      let id = 100;
+      while (guests.some((g) => g.vmid === id)) id++;
+      return json(res, 200, { data: String(id) });
+    }
+    if (p === '/api2/json/nodes/pve/storage') return json(res, 200, { data: [
+      { storage: 'local', type: 'dir', content: 'iso,vztmpl,backup', active: 1, enabled: 1, avail: 62e9, total: 100e9, shared: 0 },
+      { storage: 'local-lvm', type: 'lvmthin', content: 'rootdir,images', active: 1, enabled: 1, avail: 640e9, total: 900e9, shared: 0 },
+    ] });
+    const content = /^\/api2\/json\/nodes\/pve\/storage\/local\/content$/.test(p) ? url.searchParams.get('content') : null;
+    if (content === 'vztmpl') return json(res, 200, { data: [{ volid: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst', content: 'vztmpl', format: 'tzst', size: 126e6 }, ...state.pveMade.filter((m) => m.kind === 'download').map((m) => ({ volid: `local:vztmpl/${m.params.template}`, content: 'vztmpl', size: 3e6 }))] });
+    if (content === 'iso') return json(res, 200, { data: [{ volid: 'local:iso/ubuntu-24.04.1-live-server-amd64.iso', content: 'iso', format: 'iso', size: 2.7e9 }, { volid: 'local:iso/Win11_24H2_English_x64.iso', content: 'iso', format: 'iso', size: 5.8e9 }] });
+    if (p === '/api2/json/nodes/pve/storage/local-lvm/content') return json(res, 200, { data: [] });
+    if (p === '/api2/json/nodes/pve/network') return json(res, 200, { data: [{ iface: 'vmbr0', type: 'bridge', active: 1 }, { iface: 'vmbr1', type: 'bridge', active: 1 }] });
+    if (p === '/api2/json/nodes/pve/aplinfo' && req.method === 'GET') return json(res, 200, { data: [
+      { type: 'lxc', section: 'system', os: 'debian-12', template: 'debian-12-standard_12.7-1_amd64.tar.zst', headline: 'Debian 12 Bookworm (standard)' },
+      { type: 'lxc', section: 'system', os: 'alpine', template: 'alpine-3.22-default_20250617_amd64.tar.xz', headline: 'Alpine Linux 3.22' },
+      { type: 'lxc', section: 'system', os: 'ubuntu-24.04', template: 'ubuntu-24.04-standard_24.04-2_amd64.tar.zst', headline: 'Ubuntu 24.04 Noble (standard)' },
+      { type: 'lxc', section: 'turnkeylinux', os: 'debian-12', template: 'debian-12-turnkey-wordpress_18.0-1_amd64.tar.gz', headline: 'TurnKey WordPress' },
+    ] });
+    const pveTask = (kind) => `UPID:pve:0001${String(state.pveMade.length).padStart(4, '0')}:00ABCDEF:6750AB12:${kind}:${state.pveMade.length}:root@pam!signalbox:`;
+    const deny = (path, priv) => { res.writeHead(403, `Permission check failed (${path}, ${priv})`, { 'Content-Type': 'application/json' }); res.end('{"data":null}'); };
+    if (req.method === 'POST' && p === '/api2/json/nodes/pve/aplinfo') {
+      const f = Object.fromEntries(new URLSearchParams(await body(req)));
+      state.pveMade.push({ kind: 'download', node: 'pve', params: f });
+      return json(res, 200, { data: pveTask('download') });
+    }
+    const make = /^\/api2\/json\/nodes\/(\w+)\/(lxc|qemu)$/.exec(p);
+    if (make && req.method === 'POST') {
+      const f = Object.fromEntries(new URLSearchParams(await body(req)));
+      if (state.pveDeny) return deny(`/vms/${f.vmid}`, 'VM.Allocate');
+      if (guests.some((g) => String(g.vmid) === f.vmid)) { res.writeHead(500, `${make[2] === 'lxc' ? 'CT' : 'VM'} ${f.vmid} already exists on node 'pve'`, { 'Content-Type': 'application/json' }); return res.end('{"data":null}'); }
+      if (make[2] === 'lxc' && f.features && state.pveNoFeatures) { res.writeHead(403, 'changing feature flags (except nesting) is only allowed for root@pam', { 'Content-Type': 'application/json' }); return res.end('{"data":null}'); }
+      if (make[2] === 'lxc' && f.hostname && !/^[a-z0-9.-]+$/i.test(f.hostname)) return json(res, 400, { data: null, errors: { hostname: 'value does not match the regex pattern' } });
+      state.pveMade.push({ kind: make[2], node: make[1], params: f });
+      const upid = pveTask(make[2] === 'lxc' ? 'vzcreate' : 'qmcreate');
+      if (state.pveFailTask) { state.pveFailTask = false; state.pveFailed = upid; return json(res, 200, { data: upid }); }
+      guests.push({ type: make[2], vmid: Number(f.vmid), name: f.hostname || f.name, node: make[1], status: 'stopped', cpu: 0, maxcpu: Number(f.cores), mem: 0, maxmem: Number(f.memory) * 1048576, uptime: 0 });
+      return json(res, 200, { data: upid });
+    }
+    const clone = /^\/api2\/json\/nodes\/(\w+)\/qemu\/(\d+)\/clone$/.exec(p);
+    if (clone && req.method === 'POST') {
+      const f = Object.fromEntries(new URLSearchParams(await body(req)));
+      state.pveMade.push({ kind: 'clone', node: clone[1], from: Number(clone[2]), params: f });
+      guests.push({ type: 'qemu', vmid: Number(f.newid), name: f.name, node: clone[1], status: 'stopped', cpu: 0, maxcpu: 2, mem: 0, maxmem: 2147483648, uptime: 0 });
+      return json(res, 200, { data: pveTask('qmclone') });
+    }
+    const cfg = /^\/api2\/json\/nodes\/(\w+)\/qemu\/(\d+)\/config$/.exec(p);
+    if (cfg && req.method === 'PUT') {
+      state.pveMade.push({ kind: 'config', node: cfg[1], vmid: Number(cfg[2]), params: Object.fromEntries(new URLSearchParams(await body(req))) });
+      return json(res, 200, { data: null });
+    }
+    const task = /^\/api2\/json\/nodes\/(\w+)\/tasks\/([^/]+)\/(status|log)$/.exec(p);
+    if (task) {
+      const upid = decodeURIComponent(task[2]);
+      const failed = upid === state.pveFailed;
+      if (task[3] === 'log') return json(res, 200, { data: [{ n: 1, t: 'Logical volume "vm-120-disk-0" created.' }, { n: 2, t: 'unable to create CT 120 - no space left on device' }, { n: 3, t: 'TASK ERROR: unable to create CT 120 - no space left on device' }] });
+      return json(res, 200, { data: { upid, status: 'stopped', exitstatus: failed ? 'unable to create CT 120 - no space left on device' : 'OK' } });
+    }
     const act = /^\/api2\/json\/nodes\/(\w+)\/(qemu|lxc)\/(\d+)\/status\/(start|shutdown|reboot)$/.exec(p);
     if (act && req.method === 'POST') {
       state.proxmoxActions.push(`${act[2]}/${act[3]}/${act[4]}`);
@@ -1001,6 +1083,9 @@ function homeAssistantHandler(state) {
     'binary_sensor.back_door': { state: 'on', attributes: { friendly_name: 'Back door', device_class: 'door' } },
     'binary_sensor.office_window': { state: 'off', attributes: { friendly_name: 'Office window', device_class: 'window' } },
     'binary_sensor.smoke_hall': { state: 'off', attributes: { friendly_name: 'Hall smoke', device_class: 'smoke' } },
+    'binary_sensor.back_door_malfunction': { state: 'off', attributes: { friendly_name: 'Back Door Malfunction', device_class: 'safety' } },
+    'binary_sensor.back_door_trouble': { state: 'off', attributes: { friendly_name: 'Back Door Trouble', device_class: 'problem' } },
+    'binary_sensor.garage_door_trouble': { state: 'on', attributes: { friendly_name: 'Garage Door Trouble', device_class: 'problem' } },
     'sensor.porch_sensor_battery': { state: '12', attributes: { friendly_name: 'Porch sensor battery', device_class: 'battery' } },
   };
   ents['climate.hallway'].attributes.hvac_modes = ['off', 'heat', 'cool', 'heat_cool'];

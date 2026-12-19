@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A pop-up list to pick one thing from, for lists too long for SbDialog's buttons (seasons, episodes).
+     The screen adds it, sets takeFocus, and watches selected / closed. -->
+<component name="SbPicker" extends="Group">
+  <interface>
+    <field id="kicker" type="string" onChange="layout" />
+    <field id="title" type="string" onChange="layout" />
+    <field id="items" type="array" onChange="layout" />
+    <field id="current" type="integer" value="0" onChange="layout" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="selected" type="integer" value="-1" alwaysNotify="true" />
+    <field id="closed" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/widgets/SbPicker.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x05060ACC" />
+    <Group id="box" translation="[460,90]">
+      <Poster id="card" uri="pkg:/images/card.9.png" width="1000" height="900" />
+      <Poster id="ring" uri="pkg:/images/ring.9.png" width="1000" height="900" blendColor="0x00E5FF66" />
+      <Label id="kickerLabel" translation="[56,48]" color="0x00E5FFFF" />
+      <Label id="titleLabel" translation="[56,88]" width="888" color="0xFFFFFFFF" />
+      <LabelList id="list" translation="[56,170]" itemSize="[888,72]" itemSpacing="[0,8]" numRows="8" vertFocusAnimationStyle="floatingFocus" color="0xC8D6E5FF" focusedColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" />
+    </Group>
+  </children>
+</component>

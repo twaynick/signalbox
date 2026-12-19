@@ -165,6 +165,41 @@ test('everyone keeps their own place; finishing an episode queues the next one',
   assert.ok(!(await kid.call('/api/continue')).data.watching.items.some((x) => x.kind === 'movie'));
 });
 
+test('mark watched or unwatched: a movie, an episode, a season, a whole show', { skip }, async () => {
+  const mark = (body) => admin.call('/api/progress/mark', { method: 'POST', body });
+  const before = (await admin.call('/api/library/show/10')).data;
+  const first = before.seasons[0];
+  const r = await mark({ kind: 'season', id: 10, season: first });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.count, before.episodes.filter((e) => e.season === first).length);
+  let s = (await admin.call('/api/library/show/10')).data;
+  const info = s.seasonInfo.find((x) => x.number === first);
+  assert.equal(info.watched, info.episodes);
+  const after = s.episodes.find((e) => e.season !== first);
+  if (after) assert.equal(s.next, after.id, 'Up next moves past the season');
+  const cont = (await admin.call('/api/continue')).data.watching.items;
+  if (after) assert.ok(cont.some((x) => x.id === after.id && x.up), 'Continue watching offers the next one');
+
+  assert.equal((await mark({ kind: 'episode', id: s.episodes[0].id, watched: false })).status, 200);
+  s = (await admin.call('/api/library/show/10')).data;
+  assert.equal(s.episodes[0].progress, null);
+
+  await mark({ kind: 'show', id: 10 });
+  s = (await admin.call('/api/library/show/10')).data;
+  assert.ok(s.seasonInfo.every((x) => x.watched === x.episodes));
+  await mark({ kind: 'show', id: 10, watched: false });
+  s = (await admin.call('/api/library/show/10')).data;
+  assert.ok(s.seasonInfo.every((x) => x.watched === 0));
+
+  await mark({ kind: 'movie', id: 2 });
+  assert.equal((await admin.call('/api/library/movie/2')).data.progress.done, true);
+  await mark({ kind: 'movie', id: 2, watched: false });
+  assert.equal((await admin.call('/api/library/movie/2')).data.progress, null);
+
+  assert.equal((await mark({ kind: 'album', id: 1 })).status, 400);
+  assert.equal((await mark({ kind: 'season', id: 10, season: 99 })).status, 404);
+});
+
 test('books: the library, tracks and chapters, and audio through SignalBox', { skip }, async () => {
   const l = await kid.call('/api/books/list');
   assert.equal(l.status, 200);
@@ -389,4 +424,223 @@ test('fast-forward previews can be made ahead for the whole library, one file at
   assert.equal(off.data.settings.previewsAhead, false);
   assert.equal((await admin.call('/api/settings/convert', { method: 'POST', body: { previewsAhead: true } })).data.settings.previewsAhead, true);
   bif.stopAhead();
+});
+
+test('each person picks how intros, credits and the next episode work; the player gets it with the plan', { skip }, async () => {
+  const before = await kid.call('/api/play/episode/301');
+  assert.equal(before.status, 200);
+  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3 });
+  assert.ok('markers' in before.data, 'markers are part of the plan (null until the season has been looked at)');
+  const saved = await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'auto', autoplay: false, askAfter: 0 } });
+  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0 });
+  assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'sometimes' } })).status, 400);
+  assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { askAfter: 7 } })).status, 400);
+  assert.equal((await kid.call('/api/me')).data.play.skipIntro, 'auto');
+  assert.equal((await kid.call('/api/play/episode/301')).data.prefs.autoplay, false);
+  // Someone else's choices are their own
+  assert.equal((await admin.call('/api/play/episode/301')).data.prefs.skipIntro, 'button');
+  // The next episode comes with its picture, for the Up next card
+  const ep = await kid.call('/api/library/episode/301');
+  assert.equal(ep.data.next.id, 302);
+  assert.ok('still' in ep.data.next);
+  // Settings → Video playback can turn finding them off, and shows how far it has got
+  const conv = await admin.call('/api/settings/convert');
+  assert.equal(conv.data.settings.markers, true);
+  assert.equal(typeof conv.data.markers.files, 'number');
+});
+
+test('kids\' limits: a profile capped at a rating sees, plays and requests only what fits', { skip }, async () => {
+  const people = (await admin.call('/api/people')).data.people;
+  const jake = people.find((x) => x.username === 'jake');
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: 'toddlers' } })).status, 400);
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: 'kids', autoApprove: true } })).status, 200);
+  assert.equal((await kid.call('/api/me')).data.user.limit, 'kids');
+
+  const movies = (await kid.call('/api/library/movies')).data.items.map((x) => x.title);
+  assert.ok(movies.includes('Paddington in Peru') && movies.includes('Wicked'), 'PG movies stay');
+  assert.ok(!movies.includes('Outside'), 'unrated things are hidden from a limited profile');
+  assert.equal((await kid.call('/api/library/shows')).data.items.length, 0, 'TV-MA shows are gone');
+  assert.ok(!(await kid.call('/api/library/all')).data.items.some((x) => x.kind === 'show'));
+  assert.equal((await kid.call('/api/library/show/10')).status, 403);
+  assert.equal((await kid.call('/api/library/episode/301')).status, 403);
+  assert.equal((await kid.call('/api/play/episode/301')).status, 403);
+  assert.equal((await kid.call('/api/stream/episode/301', { raw: true })).status, 403, 'the file itself is refused too');
+  assert.equal((await kid.call('/api/play/episode/301/hls/0.ts', { raw: true })).status, 403);
+  assert.equal((await kid.call('/api/play/episode/301/thumb?t=0', { raw: true })).status, 403);
+  assert.ok(!(await kid.call('/api/library/movie/2/similar')).data.items.some((x) => x.kind === 'show'));
+  assert.equal((await kid.call('/api/play/movie/2')).status, 200, 'what fits still plays');
+
+  // Search shows only what fits, and asking for something always waits for a grown-up
+  const found = (await kid.call('/api/search?term=a&type=movie')).data.results.map((x) => x.title);
+  assert.ok(!found.includes('Anora'));
+  assert.equal((await kid.call('/api/list', { method: 'POST', body: { type: 'movie', extId: 1064213 } })).status, 403);
+  const asked = await kid.call('/api/list', { method: 'POST', body: { type: 'movie', extId: 1184918 } });
+  assert.equal(asked.status, 200);
+  assert.equal(asked.data.request.status, 'pending', 'even with automatic approval on');
+
+  // Admins are never limited, and taking the limit off brings everything back
+  assert.equal((await admin.call('/api/library/show/10')).status, 200);
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: null, autoApprove: false } })).status, 200);
+  assert.equal((await kid.call('/api/library/show/10')).status, 200);
+});
+
+test('trailers and extras next to the files: listed, played like any video, and kept from limited profiles', { skip }, async () => {
+  const mx = await kid.call('/api/library/movie/2/extras');
+  assert.equal(mx.status, 200);
+  assert.deepEqual(mx.data.items.map((x) => [x.type, x.title]), [['trailer', 'Official Trailer'], ['featurette', 'Paddington in Peru']]);
+  assert.equal(mx.data.youtube, 'NTvudSGfHRI', 'Radarr\'s YouTube trailer for when there is none on disk');
+  const t = mx.data.items[0];
+  assert.match(t.id, /^m2-[0-9a-f]{12}$/);
+  const info = await kid.call(`/api/play/extra/${t.id}`);
+  assert.equal(info.status, 200);
+  assert.equal(info.data.markers, null);
+  const file = await kid.call(`/api/stream/extra/${t.id}`, { raw: true, headers: { Range: 'bytes=0-9' } });
+  assert.equal(file.status, 206);
+  assert.equal((await kid.call(`/api/play/extra/${t.id}/thumb?t=0`, { raw: true })).status, 200);
+  assert.equal((await kid.call('/api/stream/extra/m2-000000000000', { raw: true })).status, 404, 'made-up ids find nothing');
+
+  const sx = await kid.call('/api/library/show/10/extras');
+  assert.deepEqual(sx.data.items.map((x) => [x.type, x.title, x.season]), [['behindthescenes', 'In the Kitchen', 4]]);
+  assert.equal((await kid.call('/api/library/movie/5/extras')).data.items.length, 0);
+
+  // A profile capped below TV-MA gets nothing from The Bear's folder, by list or by id
+  const jake = (await admin.call('/api/people')).data.people.find((x) => x.username === 'jake');
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: 'kids' } })).status, 200);
+  assert.equal((await kid.call('/api/library/show/10/extras')).status, 403);
+  assert.equal((await kid.call(`/api/stream/extra/${sx.data.items[0].id}`, { raw: true })).status, 403);
+  assert.equal((await kid.call('/api/library/movie/2/extras')).status, 200);
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: null } })).status, 200);
+});
+
+test('casting: a key lets a Chromecast or Apple TV fetch one video, and nothing else', { skip }, async () => {
+  const r = await kid.call('/api/cast/movie/2', { method: 'POST' });
+  assert.equal(r.status, 200);
+  const k = r.data.key;
+  assert.match(k, /^c[\w-]{30,}$/);
+  const tvGet = (path, headers = {}) => fetch(`${base}${path}`, { headers }); // no cookie, like the TV
+  const file = await tvGet(`/api/stream/movie/2?k=${k}`, { Range: 'bytes=0-9' });
+  assert.equal(file.status, 206);
+  assert.equal(file.headers.get('access-control-allow-origin'), '*', 'the Chromecast\'s player reads it from another page');
+  const master = await tvGet(`/api/play/movie/2/hls/master.m3u8?audio=0&k=${k}`);
+  assert.equal(master.status, 200);
+  assert.ok((await master.text()).includes(`k=${k}`), 'the playlist hands the key on to its parts');
+  assert.equal((await tvGet(`/api/play/movie/2/subs/x0.vtt?k=${k}`)).status, 200);
+  assert.equal((await tvGet(`/api/stream/movie/5?k=${k}`)).status, 401, 'only that one video');
+  assert.equal((await tvGet(`/api/library/movies?k=${k}`)).status, 401, 'and only its media');
+  assert.equal((await tvGet(`/api/stream/movie/2?k=c${'x'.repeat(32)}`)).status, 401);
+  assert.equal((await tvGet('/api/stream/movie/2')).status, 401);
+
+  // Kids' limits: no key for what the profile can't see
+  const jake = (await admin.call('/api/people')).data.people.find((x) => x.username === 'jake');
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: 'kids' } })).status, 200);
+  assert.equal((await kid.call('/api/cast/episode/301', { method: 'POST' })).status, 403);
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: null } })).status, 200);
+});
+
+test('downloads for offline: an MP4 goes as it is, anything else is made into one for phones, once', { skip }, async () => {
+  const mp4 = await kid.call('/api/offline/movie/2?height=720');
+  assert.equal(mp4.data.state, 'ready');
+  assert.equal(mp4.data.asIs, true);
+  const real = readFileSync(join(media.movies, MOVIE_FILES[2].replace('/data/movies/', '')));
+  const got = await kid.call('/api/offline/movie/2/file?height=720', { raw: true });
+  assert.equal(got.status, 200);
+  assert.equal(Number(got.headers.get('content-length')), real.length);
+  await got.arrayBuffer();
+
+  // The Bear is MKV: nothing yet, then converting, then ready
+  assert.equal((await kid.call('/api/offline/episode/301?height=480')).data.state, 'none');
+  assert.equal((await kid.call('/api/offline/episode/301/file?height=480', { raw: true })).status, 409);
+  const started = await kid.call('/api/offline/episode/301', { method: 'POST', body: { height: 480 } });
+  assert.ok(['queued', 'converting'].includes(started.data.state), JSON.stringify(started.data));
+  assert.ok(started.data.estimate > 0);
+  let st;
+  for (let i = 0; i < 150; i++) {
+    st = (await kid.call('/api/offline/episode/301?height=480')).data;
+    if (st.state === 'ready' || st.state === 'failed') break;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  assert.equal(st.state, 'ready', JSON.stringify(st));
+  assert.equal(st.asIs, false);
+  const f = await kid.call('/api/offline/episode/301/file?height=480', { raw: true, headers: { Range: 'bytes=0-99' } });
+  assert.equal(f.status, 206);
+  const whole = Buffer.from(await (await kid.call('/api/offline/episode/301/file?height=480', { raw: true })).arrayBuffer());
+  const out = join(mkdtempSync(join(tmpdir(), 'sb-off-')), 'ep.mp4');
+  writeFileSync(out, whole);
+  const info = JSON.parse(execFileSync('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', out]).toString());
+  assert.deepEqual(info.streams.map((x) => x.codec_name).sort(), ['aac', 'h264']);
+  assert.match(info.format.format_name, /mp4/);
+  // A second phone asking gets the same copy straight away
+  assert.equal((await admin.call('/api/offline/episode/301', { method: 'POST', body: { height: 480 } })).data.state, 'ready');
+
+  // Kids' limits cover downloads too
+  const jake = (await admin.call('/api/people')).data.people.find((x) => x.username === 'jake');
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: 'kids' } })).status, 200);
+  assert.equal((await kid.call('/api/offline/episode/301/file?height=480', { raw: true })).status, 403);
+  assert.equal((await kid.call('/api/offline/episode/301', { method: 'POST', body: { height: 480 } })).status, 403);
+  assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: null } })).status, 200);
+});
+
+test('photos: folders become a timeline by date taken and albums, with previews, originals and admin-only folders', { skip }, async () => {
+  const { makePhotos } = await import('./photofix.js');
+  const root = makePhotos(mkdtempSync(join(tmpdir(), 'sb-photos-')));
+  const priv = makePhotos(mkdtempSync(join(tmpdir(), 'sb-photos2-')));
+  assert.equal((await kid.call('/api/me')).data.photos, false);
+  const bad = await admin.call('/api/settings/photos', { method: 'POST', body: { folders: [{ path: '/no/such/folder' }] } });
+  assert.equal(bad.status, 400);
+  assert.match(bad.data.error, /can't see/);
+  const save = await admin.call('/api/settings/photos', { method: 'POST', body: { folders: [{ path: root, name: 'Family photos' }, { path: priv, name: 'Private', who: 'admins' }] } });
+  assert.equal(save.status, 200);
+  assert.equal((await admin.call('/api/settings/photos/rescan', { method: 'POST' })).status, 200);
+  assert.equal((await kid.call('/api/me')).data.photos, true);
+
+  const home = await kid.call('/api/photos/home');
+  assert.equal(home.status, 200);
+  assert.equal(home.data.total, 5, '4 pictures and a video; .hidden and notes.txt skipped');
+  assert.equal(home.data.videos, 1);
+  assert.deepEqual(home.data.albums.map((a) => a.name), ['Family photos'], 'the admin-only folder is hidden from members');
+  assert.equal((await admin.call('/api/photos/home')).data.albums.length, 2);
+  assert.deepEqual(home.data.months.map((m) => m.m), ['2024-06', '2024-05', '2023-07', '2022-01']);
+
+  const tl = await kid.call('/api/photos/timeline?limit=10');
+  assert.deepEqual(tl.data.items.map((x) => x.name), ['clip.mp4', 'garden.jpg', 'IMG_0002.JPG', 'IMG_0001.jpg', 'drawing.png'], 'newest first, by EXIF date, video creation time, or file date');
+  assert.equal(tl.data.items[0].v, true);
+  assert.equal(tl.data.items[0].dur, 3);
+  assert.equal(new Date(tl.data.items[3].t).toISOString(), '2023-07-04T15:00:00.000Z', 'EXIF time is local time (Chicago)');
+  const jump = await kid.call('/api/photos/timeline?month=2023-07&limit=1');
+  assert.equal(jump.data.items[0].name, 'IMG_0002.JPG');
+
+  const fam = home.data.albums[0].id;
+  const top = await kid.call(`/api/photos/album/${fam}`);
+  assert.deepEqual(top.data.dirs.map((d) => [d.name, d.count]), [['Family', 3], ['Holidays', 2]]);
+  assert.equal(top.data.items.length, 0);
+  const beach = await kid.call(`/api/photos/album/${fam}?path=${encodeURIComponent('Holidays/2023 Beach')}`);
+  assert.deepEqual(beach.data.items.map((x) => x.name), ['IMG_0001.jpg', 'IMG_0002.JPG'], 'albums go oldest first');
+  assert.deepEqual(beach.data.crumbs.map((c) => c.name), ['Family photos', 'Holidays', '2023 Beach']);
+  assert.equal((await kid.call(`/api/photos/album/${fam}?path=..%2F..`)).status, 404);
+  const privId = (await admin.call('/api/photos/home')).data.albums.find((a) => a.name === 'Private').id;
+  assert.equal((await kid.call(`/api/photos/album/${privId}`)).status, 404);
+
+  const sideways = beach.data.items[1];
+  const info = await kid.call(`/api/photos/info/${sideways.id}`);
+  assert.equal(info.data.cam, 'Testcam Pixel 9');
+  assert.equal(info.data.album, 'Family photos');
+  const th = await kid.call(`/api/photos/thumb/${sideways.id}`, { raw: true });
+  assert.equal(th.status, 200);
+  assert.equal(th.headers.get('content-type'), 'image/jpeg');
+  const thumbFile = join(tmpdir(), `sb-th-${process.pid}.jpg`);
+  writeFileSync(thumbFile, Buffer.from(await th.arrayBuffer()));
+  const dims = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', thumbFile]).toString().trim();
+  assert.equal(dims, '240,320', 'turned upright by its EXIF orientation');
+  const vt = await kid.call(`/api/photos/thumb/${tl.data.items[0].id}?size=l`, { raw: true });
+  assert.equal(vt.status, 200, 'a video gets a still too');
+  const orig = await kid.call(`/api/photos/file/${sideways.id}?dl=1`, { raw: true });
+  assert.equal(orig.status, 200);
+  assert.match(orig.headers.get('content-disposition'), /attachment; filename="IMG_0002.JPG"/);
+  assert.equal(Buffer.from(await orig.arrayBuffer()).length, readFileSync(join(root, 'Holidays/2023 Beach/IMG_0002.JPG')).length);
+  const range = await kid.call(`/api/photos/file/${tl.data.items[0].id}`, { raw: true, headers: { Range: 'bytes=0-99' } });
+  assert.equal(range.status, 206);
+  assert.equal(range.headers.get('content-type'), 'video/mp4');
+  const privItem = (await admin.call('/api/photos/timeline?limit=50')).data.items.find((x) => !tl.data.items.some((y) => y.id === x.id));
+  assert.equal((await kid.call(`/api/photos/thumb/${privItem.id}`, { raw: true })).status, 404, 'members can\'t fetch admin-only pictures');
+  assert.equal((await new (client)().call('/api/photos/timeline')).status, 401);
 });

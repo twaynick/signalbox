@@ -18,23 +18,82 @@ sub build(profiles as dynamic)
   root = CreateObject("roSGNode", "ContentNode")
   if profiles = invalid then profiles = []
   for each p in profiles
-    item(root, { title: p.name, pid: p.id.ToStr(), color: hexColor(p.color) })
+    shown = p.name
+    if p.pin = true then shown = p.name + " · PIN"
+    item(root, { title: shown, pid: p.id.ToStr(), color: hexColor(p.color), pname: p.name, pin: p.pin = true })
   end for
   n = profiles.Count()
   if n > 6 then n = 6
   if n < 1 then n = 1
   ' Center the row
   m.grid.numColumns = n
-  m.grid.translation = [(1920 - (n * 220 + (n - 1) * 60)) / 2, 440]
+  m.grid.translation = [(1920 - (n * 244 + (n - 1) * 36)) / 2, 428]
   m.grid.content = root
 end sub
 
 sub onPick()
   p = m.grid.content.GetChild(m.grid.itemSelected)
-  m.global.profileId = p.pid
-  m.global.profileName = p.title
-  go("home")
+  m.picked = p
+  if p.pin = true then
+    askPin("")
+    return
+  end if
+  use(p.pid)
+end sub
+
+sub use(profile as string)
+  m.global.profileId = profile
+  m.global.profileName = m.picked.pname
+  ' MainScene asks SignalBox about this person (their colour, first-run questions) before Home
+  go("picked")
+end sub
+
+' A profile with a PIN: Roku's own number pad (a numbers-only keyboard on older Rokus)
+sub askPin(problem as string)
+  msg = "Enter the 4-number PIN for " + m.picked.pname + "."
+  if problem <> "" then msg = problem
+  d = CreateObject("roSGNode", "StandardPinPadDialog")
+  if d = invalid then
+    d = CreateObject("roSGNode", "StandardKeyboardDialog")
+    d.keyboardDomain = "numeric"
+    if d.textEditBox <> invalid then d.textEditBox.secureMode = true
+    m.pinKind = "keyboard"
+  else
+    if d.pinPad <> invalid then d.pinPad.secureMode = true
+    m.pinKind = "pad"
+  end if
+  d.title = "PIN"
+  d.message = [msg]
+  d.buttons = ["OK", "Cancel"]
+  d.ObserveField("buttonSelected", "onPinButton")
+  d.ObserveField("wasClosed", "onPinClosed")
+  m.dialog = d
+  m.top.GetScene().dialog = d
+end sub
+
+sub onPinButton()
+  d = m.dialog
+  if d = invalid then return
+  choice = d.buttonSelected
+  if m.pinKind = "pad" then pin = d.pin else pin = d.text
+  d.close = true
+  m.dialog = invalid
+  m.grid.SetFocus(true)
+  if choice <> 0 then return
+  apiCall("pin", "POST", "/api/tv/profile", { id: m.picked.pid, pin: pin })
+end sub
+
+sub onPinClosed()
+  m.dialog = invalid
+  m.grid.SetFocus(true)
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "pin" then
+    if r.ok then
+      use(r.data.profile)
+    else
+      askPin(errorText(r))
+    end if
+  end if
 end sub
