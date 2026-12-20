@@ -23,23 +23,26 @@ const NOFGAP = (function flexGap() {
   if (forced || !ok) document.documentElement.classList.add('nofgap');
   return forced || !ok;
 })();
+/* The SignalBox icon set: 24-unit grid, round 2-unit strokes (s) and a few filled shapes (f). The Roku has the same icons as PNGs (roku/images/nav_*.png). */
 const ICON = {
-  home: 'M12 3 2 11.5h3V20h5.5v-5.5h3V20H19v-8.5h3z',
-  search: 'M10 3a7 7 0 0 1 5.6 11.2l5 5-1.4 1.4-5-5A7 7 0 1 1 10 3zm0 2a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
-  list: 'M4 5h2.5v2.5H4zM9 5h11v2.5H9zM4 10.75h2.5v2.5H4zM9 10.75h11v2.5H9zM4 16.5h2.5V19H4zM9 16.5h11V19H9z',
-  grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
-  person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
-  gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
-  play: 'M8 5.5v13l11-6.5z',
-  download: 'M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16 6.3 10.3l1.4-1.4 3.3 3.3zM4 18h16v2.5H4z',
-  pause: 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z',
-  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z',
-  plus: 'M10.75 4h2.5v6.75H20v2.5h-6.75V20h-2.5v-6.75H4v-2.5h6.75z',
-  check: 'M9 16.2 4.8 12l-1.4 1.4L9 19 21 7l-1.4-1.4z',
-  bell: 'M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6v-5c0-3.1-1.6-5.6-4.5-6.3V4a1.5 1.5 0 0 0-3 0v.7C7.6 5.4 6 7.9 6 11v5l-2 2v1h16v-1z',
-  music: 'M9 3h11v12.5a3.5 3.5 0 1 1-2-3.2V7h-7v10.5a3.5 3.5 0 1 1-2-3.2z',
-  photo: 'M3 5h18v14H3zM5 7v10h14V7zM6.5 15.5l3.5-4.5 2.6 3.1 1.9-2.1 3 3.5zM15.5 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z',
-  cc: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z',
+  home: {s: "M3.5 11 12 4l8.5 7M6 9.5V19a1 1 0 0 0 1 1h3.5v-5h3v5H17a1 1 0 0 0 1-1V9.5"},
+  search: {s: "M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13zM15.5 15.5 20 20"},
+  list: {s: "M7 3.5h10a1 1 0 0 1 1 1V20l-6-4-6 4V4.5a1 1 0 0 1 1-1z"},
+  grid: {s: "M5 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM15 4h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1zM15 14h4a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-4a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z"},
+  movie: {s: "M4 10.5h16v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 10.5l-.5-2.4a1.5 1.5 0 0 1 1.1-1.8l12.4-2.9a1.5 1.5 0 0 1 1.8 1.1l.5 2.1zM8.6 5.4l2 3.2M13.7 4.2l2 3.2"},
+  show: {s: "M5 7.5h14a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2zM8.5 3.5 12 7l3.5-3.5M6.5 14c1.2-1.8 2.3-1.8 3.5 0s2.3 1.8 3.5 0 2.3-1.8 3.5 0"},
+  music: {s: "M9 17.5V6l11-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 9.5l11-2"},
+  photo: {s: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5zM3.5 16l5-5 4.5 4.5 2.5-2.5 5 5M15.5 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"},
+  download: {s: "M12 3.5v11M7.5 10.5 12 15l4.5-4.5M4.5 15.5v3A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3"},
+  gear: {s: "M4 7h9M17 7h3M15 4.5v5M4 17h3M11 17h9M9 14.5v5"},
+  person: {s: "M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM4.5 20.5a7.5 7.5 0 0 1 15 0"},
+  bell: {s: "M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 21h4"},
+  check: {s: "M5 12.5 9.5 17 19 7.5"},
+  play: {f: "M8 5.2v13.6a1 1 0 0 0 1.5.9l10.8-6.8a1 1 0 0 0 0-1.7L9.5 4.3A1 1 0 0 0 8 5.2z"},
+  pause: { f: 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z' },
+  back: { s: 'M15 5l-7 7 7 7' },
+  plus: { s: 'M12 5v14M5 12h14' },
+  cc: { f: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z' },
 };
 const VERSION_KEY = 'sbtv';
 
@@ -64,9 +67,22 @@ function icon(name) {
   const s = document.createElementNS(SVG, 'svg');
   s.setAttribute('viewBox', '0 0 24 24');
   s.setAttribute('aria-hidden', 'true');
-  const p = document.createElementNS(SVG, 'path');
-  p.setAttribute('d', ICON[name]);
-  s.append(p);
+  const d = ICON[name] || {};
+  if (d.s) {
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d.s);
+    p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', 'currentColor');
+    p.setAttribute('stroke-width', '2');
+    p.setAttribute('stroke-linecap', 'round');
+    p.setAttribute('stroke-linejoin', 'round');
+    s.append(p);
+  }
+  if (d.f) {
+    const p = document.createElementNS(SVG, 'path');
+    p.setAttribute('d', d.f);
+    s.append(p);
+  }
   return s;
 }
 const clock = (sec) => {
@@ -218,8 +234,11 @@ function reveal(el) {
 const scale = () => stage.getBoundingClientRect().width / 1920;
 
 function move(dir) {
-  const list = focusables();
+  let list = focusables();
   if (!current || !list.includes(current)) { focus(list[0]); return true; }
+  // Up and down in the menu stay in the menu (down past Settings is the name: switch profile)
+  const inRail = current.closest('.rail');
+  if (inRail && (dir === 'up' || dir === 'down')) list = list.filter((el) => inRail.contains(el));
   const a = current.getBoundingClientRect();
   const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   let best = null, bestScore = Infinity;
@@ -419,7 +438,7 @@ async function boot() {
   keep({ shared: me.tv.shared, name: me.tv.name });
   if (me.theme) document.documentElement.dataset.theme = me.theme;
   if (me.tv.shared && !me.user) { show(profileScreen); return; }
-  if (me.welcome) { show(welcomeScreen); return; }
+  if (me.welcome || me.pickAvatar) { show(welcomeScreen); return; }
   show(mainScreen, 'home');
 }
 
@@ -427,19 +446,87 @@ async function boot() {
 
 const THEMES = [['cyan', 'Cyan', '#00e5ff'], ['amber', 'Amber', '#ffb020'], ['green', 'Green', '#00ff9d'], ['violet', 'Violet', '#a78bfa'], ['pink', 'Pink', '#ff4fd8']];
 
-function welcomeScreen(sc) {
+const AVATARS = ['robot', 'ghost', 'cat', 'bear', 'fox', 'owl', 'alien', 'rocket', 'planet', 'star', 'bolt', 'headphones', 'popcorn', 'gamepad', 'crown', 'leaf'];
+/** A profile's face: their picture when they picked one, else their initial on their colour */
+// Colours people can put behind their picture or letter (same list as the server and the web)
+const AVATAR_BGS = [['cyan', '#2ee6ff', '#0062e6'], ['blue', '#4f8cff', '#1e3a8a'], ['violet', '#b9a3ff', '#6a2fd6'], ['pink', '#ff6be0', '#a21caf'],
+  ['red', '#ff6b84', '#b4183a'], ['orange', '#ff9a3d', '#d9480f'], ['amber', '#ffd04d', '#c2570c'], ['lime', '#a8ea6a', '#0f9b62'],
+  ['green', '#3df5b0', '#047857'], ['teal', '#2dd4bf', '#0b6e64'], ['brown', '#d39b6a', '#7a4524'], ['slate', '#8a9bb5', '#2a3547']];
+function bgCss(bg) {
+  for (let i = 0; i < AVATAR_BGS.length; i++) if (AVATAR_BGS[i][0] === bg) return `radial-gradient(circle at 30% 18%, rgba(255,255,255,.28), rgba(255,255,255,0) 41%), linear-gradient(135deg, ${AVATAR_BGS[i][1]}, ${AVATAR_BGS[i][2]})`;
+  return null;
+}
+/** A profile's face: their picture when they picked one (on their background colour, if they picked one), else their initial */
+function face(p, cls = 'av') {
+  const back = p && bgCss(p.avatarBg);
+  if (p && AVATARS.indexOf(p.avatar) >= 0) {
+    if (!back) return h('div', { class: `${cls} pic` }, h('img', { src: `/avatars/${p.avatar}.svg`, alt: '' }));
+    return h('div', { class: `${cls} pic`, style: `background:${back}` }, h('img', { src: `/avatars/line/${p.avatar}.svg`, alt: '' }));
+  }
+  return h('div', { class: cls, style: `background:${back || (/^#[0-9a-f]{6}$/i.test((p && p.color) || '') ? p.color : '#00e5ff')}`, text: ((p && p.name) || '?').slice(0, 1).toUpperCase() });
+}
+
+// mode 'pic': only the picture (from Settings, or for people who answered the rest before pictures existed)
+function welcomeScreen(sc, mode) {
   const me = S.me;
   const wrap = h('div', { class: 'welcome' });
   sc.el.append(wrap);
-  let step = 1;
+  const fromSettings = mode === 'pic';
+  const steps = [];
+  if (fromSettings || me.pickAvatar) steps.push('pic');
+  if (!fromSettings && me.welcome) steps.push('colour', 'subs');
+  let at = 0;
+  const kicker = () => (fromSettings ? 'Settings' : steps.length > 1 ? `Welcome · ${at + 1} of ${steps.length}` : 'Welcome');
   const setLook = (t) => { document.documentElement.dataset.theme = t; };
   const finish = async (answered) => {
-    try { await api('/api/tv/welcome', { method: 'POST', body: {} }); } catch { /* asked once more next time, at worst */ }
+    if (fromSettings) { replace(mainScreen, 'settings'); return; }
+    if (me.welcome) { try { await api('/api/tv/welcome', { method: 'POST', body: {} }); } catch { /* asked once more next time, at worst */ } }
+    me.welcome = false;
     replace(mainScreen, 'home');
-    if (answered) toast('You\'re all set', 'Change your colour any time in Settings');
+    if (answered && steps.indexOf('colour') >= 0) toast('You\'re all set', 'Change your colour or picture any time in Settings');
+  };
+  const next = () => { at++; if (at >= steps.length) finish(true); else paint(); };
+  const picture = () => {
+    const name = me.user && me.user.name;
+    const u = me.user || {};
+    const send = async (id) => {
+      try {
+        const r = await api('/api/tv/avatar', { method: 'POST', body: { avatar: id } });
+        u.avatar = r.avatar || null;
+        me.pickAvatar = false;
+        next();
+      } catch (err) { toast('Couldn\'t save your picture', err.message, 'bad'); }
+    };
+    // A colour from the bottom row is saved straight away and the pictures above are drawn on it
+    const sendBg = async (bg) => {
+      try {
+        const r = await api('/api/tv/avatar', { method: 'POST', body: { bg } });
+        u.avatarBg = r.avatarBg || null;
+        paintPicks();
+      } catch (err) { toast('Couldn\'t save the colour', err.message, 'bad'); }
+    };
+    const cur = u.avatar || '';
+    // First: just the first letter of their name (the same as having no picture)
+    const letter = h('button', { class: `pic-pick letter f${fromSettings && !cur ? ' sel' : ''}`, type: 'button', 'data-pic': '', 'aria-label': 'Just my first letter', onclick: () => send('') });
+    const picks = [letter, ...AVATARS.map((id) => h('button', { class: `pic-pick f${cur === id ? ' sel' : ''}`, type: 'button', 'data-pic': id, 'aria-label': id, onclick: () => send(id) }))];
+    const bgBtns = [['', null], ...AVATAR_BGS].map(([id]) => h('button', { class: `bg-pick f${id ? '' : ' own'}`, type: 'button', 'data-bg': id, 'aria-label': id ? `${id} background` : 'Each picture\'s own colour', onclick: () => sendBg(id) },
+      h('span', { style: id ? `background:${bgCss(id)}` : '' })));
+    const paintPicks = () => {
+      letter.replaceChildren(face({ name: u.name, color: u.color, avatarBg: u.avatarBg }));
+      for (let i = 1; i < picks.length; i++) picks[i].replaceChildren(face({ avatar: AVATARS[i - 1], avatarBg: u.avatarBg }, 'avf'));
+      bgBtns.forEach((b) => b.classList.toggle('sel', (b.dataset.bg || null) === (u.avatarBg || null)));
+    };
+    paintPicks();
+    wrap.replaceChildren(
+      h('div', { class: 'kicker', text: kicker() }),
+      h('h1', { text: name && !fromSettings ? `Hi ${name}, pick your picture` : 'Pick your picture' }),
+      h('p', { class: 'lead', text: 'It shows on Who\'s watching. The first one is just your first letter.' }),
+      h('div', { class: 'pics', 'data-group': 'pics' }, picks),
+      h('div', { class: 'bgrow' }, h('span', { class: 'lbl', text: 'Background' }), h('div', { class: 'bgs', 'data-group': 'bgs' }, bgBtns)),
+      h('p', { class: 'wl-hint', text: fromSettings ? 'OK to choose · Back to keep the one you have' : 'OK to choose · Back to skip these questions' }));
+    focus(picks[cur ? AVATARS.indexOf(cur) + 1 : fromSettings ? 0 : 1]);
   };
   const colour = () => {
-    step = 1;
     const name = me.user && me.user.name;
     const picks = THEMES.map(([id, label, hex]) => {
       const b = h('button', { class: 'swatch f', type: 'button', onclick: () => choose(id) },
@@ -453,43 +540,45 @@ function welcomeScreen(sc) {
         if (id !== (me.theme || 'cyan')) await api('/api/tv/theme', { method: 'POST', body: { theme: id } });
         me.theme = id;
         setLook(id);
-        subtitles();
+        next();
       } catch (err) { toast('Couldn\'t save your colour', err.message, 'bad'); }
     };
     wrap.replaceChildren(
-      h('div', { class: 'kicker', text: 'Welcome · 1 of 2' }),
-      h('h1', { text: name ? `Hi ${name}, pick your colour` : 'Pick your colour' }),
+      h('div', { class: 'kicker', text: kicker() }),
+      h('h1', { text: name && at === 0 ? `Hi ${name}, pick your colour` : 'Pick your colour' }),
       h('p', { class: 'lead', text: 'It\'s the highlight colour on this TV, your other TVs and the SignalBox web app. You can change it any time in Settings.' }),
       h('div', { class: 'swatches', 'data-group': 'swatches' }, picks),
-      h('p', { class: 'wl-hint', text: 'OK to choose · Back to skip these questions' }));
+      h('p', { class: 'wl-hint', text: at === 0 ? 'OK to choose · Back to skip these questions' : 'OK to choose · Back to go back' }));
     focus(picks[Math.max(0, THEMES.findIndex((t) => t[0] === (me.theme || 'cyan')))]);
   };
   const subtitles = () => {
-    step = 2;
     const opts = [
       ['', 'Only when a scene needs them', 'Like a few lines in another language. Turn on more from any movie\'s page.'],
       ['eng', 'Always on, in English', 'When a movie or episode has English subtitles'],
       ['off', 'Off', 'Turn them on for one movie from its page when you want them'],
     ];
     const now = localStorage.getItem('sbtv.subs') || '';
-    const btns = opts.map(([id, label, note]) => h('button', { class: 'choice f', type: 'button', onclick: () => { localStorage.setItem('sbtv.subs', id); finish(true); } },
+    const btns = opts.map(([id, label, note]) => h('button', { class: 'choice f', type: 'button', onclick: () => { localStorage.setItem('sbtv.subs', id); next(); } },
       h('span', { class: 'cn', text: label }), h('span', { class: 'cs', text: note })));
     wrap.replaceChildren(
-      h('div', { class: 'kicker', text: 'Welcome · 2 of 2' }),
+      h('div', { class: 'kicker', text: kicker() }),
       h('h1', { text: 'Subtitles on this TV' }),
       h('p', { class: 'lead', text: 'What should happen when a movie or episode has subtitles? You can still pick other ones from any movie\'s page.' }),
       h('div', { class: 'choices', 'data-group': 'choices' }, btns),
       h('p', { class: 'wl-hint', text: 'OK to choose · Back to change your colour' }));
     focus(btns[Math.max(0, opts.findIndex((o) => o[0] === now))]);
   };
-  // Back: from subtitles to the colour again; on the colour, skip both (and keep the colour they had)
+  const paint = () => ({ pic: picture, colour, subs: subtitles })[steps[at]]();
+  // Back: one step back; on the first, skip the rest (keeping the colour they had, and not asking for a picture again)
   sc.back = () => {
-    if (step === 2) { colour(); return true; }
+    if (at > 0) { at--; paint(); return true; }
     setLook(me.theme || 'cyan');
+    if (fromSettings) { finish(false); return true; }
+    if (steps[0] === 'pic') { me.pickAvatar = false; api('/api/tv/avatar', { method: 'POST', body: { avatar: '' } }).catch(() => {}); }
     finish(false);
     return true;
   };
-  colour();
+  paint();
 }
 
 function errorScreen(sc, message, retry) {
@@ -591,7 +680,7 @@ function signInScreen(sc, pair, pausePairing) {
 
 function profileScreen(sc) {
   const faces = (S.me.profiles || []).map((p) => h('button', { class: 'face-pick f', type: 'button', onclick: () => pick(p) },
-    h('div', { class: 'av', style: `background:${/^#[0-9a-f]{6}$/i.test(p.color || '') ? p.color : '#00e5ff'}`, text: (p.name || '?').slice(0, 1).toUpperCase() }),
+    face(p),
     h('div', { class: 'nm', text: p.pin ? `${p.name} · PIN` : p.name })));
   const pick = async (p) => {
     let profile = String(p.id);
@@ -620,17 +709,20 @@ function mainScreen(sc, section) {
   const rail = h('nav', { class: 'rail', 'data-group': 'rail', 'aria-label': 'Menu' });
   const main = h('div', { class: 'main' });
   sc.el.append(main, rail);
-  const items = [...SECTIONS, ...(S.me.music ? [['music', 'music', 'Music']] : []), ...(S.me.photos ? [['photos', 'photo', 'Photos']] : []), ...(S.me.downloads ? [['downloads', 'download', 'Downloads']] : []), ...(S.me.tv.shared ? [['profiles', 'person', 'Who\'s watching']] : []), ['settings', 'gear', 'Settings']];
+  const items = [...SECTIONS, ...(S.me.music ? [['music', 'music', 'Music']] : []), ...(S.me.photos ? [['photos', 'photo', 'Photos']] : []), ...(S.me.downloads ? [['downloads', 'download', 'Downloads']] : []), ['settings', 'gear', 'Settings']];
   rail.append(h('img', { class: 'mark', src: '../logo.svg', alt: '' }));
   const btns = items.map(([id, ic, label]) => {
     const b = h('button', { class: 'ri f', type: 'button', 'data-id': id }, icon(ic), h('span', { text: label }));
-    b.addEventListener('click', () => {
-      if (id === 'profiles') { S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); return; }
-      open(id, true);
-    });
+    b.addEventListener('click', () => open(id, true));
     return b;
   });
-  rail.append(...btns, h('div', { class: 'who', text: (S.me.user && S.me.user.name) || '' }));
+  // The name in the bottom corner. On a shared TV it's the button that switches profiles (down past Settings)
+  const name = (S.me.user && S.me.user.name) || '';
+  const who = S.me.tv.shared
+    ? h('button', { class: 'who f', type: 'button', 'data-id': 'profiles', 'aria-label': `${name}: switch profile`, onclick: () => { S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); } },
+      S.me.user && S.me.user.avatar ? face(S.me.user, 'wav') : null, h('b', { text: name }), h('small', { text: 'Switch profile' }))
+    : h('div', { class: 'who', text: name });
+  rail.append(...btns, who);
   let section$ = null;
   const open = (id, fromRail = false) => {
     if (section$ && section$.close) section$.close();
@@ -723,17 +815,18 @@ function homeSection(main, sec) {
       onplay: () => play(x.kind, x.id),
       onfocus: () => hero({ title: x.title, facts: x.up ? `Up next · ${x.detail}` : x.detail, fanart: x.fanart, text: x.overview }, x.up ? 'Up next' : 'Continue watching'),
     }))));
-    list.push(row('My list', (d.myList || []).map((x) => card(x, {
-      sub: x.label, badge: { text: x.label, color: STATE_COLOR[x.state] || 'cyan' }, pct: x.state === 'downloading' ? x.pct : 0,
-      onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
-      onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your list'),
-    }))));
     for (const [t, items] of [['Recently added movies', d.movies], ['Recently added shows', d.shows]]) {
       list.push(row(t, (items || []).map((x) => card(x, {
         onclick: () => openItem(x),
         onfocus: () => hero({ title: x.title, facts: x.year ? String(x.year) : '', fanart: x.fanart, text: x.overview }, t),
       }))));
     }
+    // Your list after what's new (Tanner: Continue watching, then the two Recently added rows, then My list)
+    list.push(row('My list', (d.myList || []).map((x) => card(x, {
+      sub: x.label, badge: { text: x.label, color: STATE_COLOR[x.state] || 'cyan' }, pct: x.state === 'downloading' ? x.pct : 0,
+      onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
+      onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your list'),
+    }))));
     // Newest albums too (like Plex's Recently added in Music): OK opens the album
     list.push(row('Recently added music', (d.music || []).map((a) => card({ title: a.title, poster: a.cover }, {
       sub: [a.artist, a.year].filter(Boolean).join(' · '),
@@ -1005,7 +1098,7 @@ function downloadsSection(main, sec) {
 /* ---------- Library ---------- */
 
 function librarySection(main, sec) {
-  const tabs = [['all', 'All'], ['movies', 'Movies'], ['shows', 'Shows']].map(([id, label]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', text: label, onclick: () => load(id) }));
+  const tabs = [['all', 'All', 'grid'], ['movies', 'Movies', 'movie'], ['shows', 'Shows', 'show']].map(([id, label, ic]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', onclick: () => load(id) }, icon(ic), label));
   const grid = h('div', { class: 'grid', 'data-group': 'library' });
   const count = h('span', { class: 'count' });
   const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Library' }), h('div', { class: 'tabs', 'data-group': 'tabs' }, tabs), count), grid);
@@ -1317,6 +1410,8 @@ function settingsSection(main) {
   main.append(h('div', { class: 'vs' },
     h('div', { class: 'head' }, h('h1', { text: 'Settings' })),
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Colour' }), h('div', { class: 'themes', 'data-group': 'themes' }, themeBtns)) : null,
+    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Picture' }), h('div', { class: 'themes', 'data-group': 'pic' },
+      h('button', { class: 'btn f picbtn', type: 'button', onclick: () => replace(welcomeScreen, 'pic') }, face(me.user, 'wav'), me.user.avatar ? 'Change picture' : 'Pick a picture'))) : null,
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Playback' }), h('div', { class: 'themes', 'data-group': 'play' }, playBtns)) : null,
     h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'This TV' }),
       h('dl', { class: 'kv' },

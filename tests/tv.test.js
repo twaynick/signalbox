@@ -158,6 +158,27 @@ test('a TV can also sign in on the TV itself with a username and password', { sk
   assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.welcome, true);
   assert.equal((await call('/api/tv/welcome', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: {} })).status, 200);
   assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.welcome, false);
+  // A profile picture: asked once, picked on the TV, the web sees it too; '' = not now
+  const tok = ok.data.token;
+  const tvPost = (path, body) => call(path, { method: 'POST', headers: { Authorization: `Bearer ${tok}` }, body });
+  assert.equal((await tvGet('/api/tv/me', tok)).data.pickAvatar, true);
+  assert.equal((await tvPost('/api/tv/avatar', { avatar: 'dragon' })).status, 400);
+  assert.equal((await tvPost('/api/tv/avatar', { avatar: 'fox' })).status, 200);
+  const meNow = (await tvGet('/api/tv/me', tok)).data;
+  assert.equal(meNow.user.avatar, 'fox');
+  assert.equal(meNow.pickAvatar, false);
+  // The colour behind it: a bad one is refused; a good one keeps the picture; '' goes back to the picture's own
+  assert.equal((await tvPost('/api/tv/avatar', { bg: 'plaid' })).status, 400);
+  const withBg = await tvPost('/api/tv/avatar', { bg: 'teal' });
+  assert.deepEqual(withBg.data, { avatar: 'fox', avatarBg: 'teal' });
+  assert.equal((await tvGet('/api/tv/me', tok)).data.user.avatarBg, 'teal');
+  assert.deepEqual((await tvPost('/api/tv/avatar', { avatar: '', bg: '' })).data, { avatar: null, avatarBg: null });
+  assert.equal((await tvPost('/api/tv/avatar', { avatar: 'fox' })).status, 200);
+  const line = await call('/avatars/line/fox.png', { raw: true });
+  assert.equal(line.status, 200);
+  const pic = await call('/avatars/fox.png', { raw: true });
+  assert.equal(pic.status, 200);
+  assert.match(pic.headers.get('content-type'), /image\/png/);
   // Skip intro / credits and the next episode: set on the TV, the same person's web follows
   assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.play.skipIntro, 'button');
   const pl = await call('/api/tv/play', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` }, body: { skipCredits: 'off', askAfter: 5 } });

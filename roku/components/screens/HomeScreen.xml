@@ -29,7 +29,11 @@
       <Rectangle id="railEdge" width="2" height="1080" translation="[128,0]" color="0x1F2733FF" />
       <Poster uri="pkg:/images/mark_96.png" width="72" height="72" translation="[28,48]" />
       <Group id="railItems" translation="[20,220]" />
-      <Label id="who" width="128" horizAlign="center" translation="[0,1000]" color="0x8798ADFF" />
+      <!-- The name; on a shared TV it's also the switch-profile button (the last item in the menu) -->
+      <Group id="whoBox" translation="[20,966]">
+        <Label id="who" width="128" horizAlign="center" translation="[-20,34]" color="0x8798ADFF" />
+        <Label id="whoSub" width="340" translation="[44,50]" color="0x8798ADFF" text="SWITCH PROFILE" visible="false" />
+      </Group>
     </Group>
     <Timer id="refresh" duration="30" repeat="true" />
     <!-- The menu slides open and shut -->

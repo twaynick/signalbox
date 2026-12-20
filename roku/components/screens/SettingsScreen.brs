@@ -50,6 +50,7 @@ sub init()
   m.btns = []
   list = []
   list.Push({ text: "Playback", id: "playback" })
+  list.Push({ text: "Picture", id: "picture" })
   if m.global.shared then list.Push({ text: "Switch profile", id: "profiles" })
   list.Push({ text: "Unlink this TV", id: "unlink" })
   list.Push({ text: "Change server", id: "changeServer" })
@@ -129,6 +130,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
       choice = m.choices[m.btnIndex]
       if choice = "playback" then
         apiCall("me", "GET", "/api/tv/me")
+      else if choice = "picture" then
+        go("WelcomeScreen", { pic: true, fromSettings: true, avatar: orEmpty(m.global.avatar), avatarBg: orEmpty(m.global.avatarBg), color: m.global.userColor })
       else if choice = "unlink" or choice = "changeServer" then
         ' Tell SignalBox first, so this TV's keys stop working there too
         m.after = choice

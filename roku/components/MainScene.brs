@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -328,12 +328,20 @@ sub hideToast()
   m.toast.visible = false
 end sub
 
-' The first time someone uses the app it asks their colour and how they like subtitles.
+' The first time someone uses the app it asks their picture, colour and how they like subtitles.
 ' Not when the app was opened to play something (a deep link): that goes straight through.
 function welcomeOrHome(me as object) as boolean
-  if me.welcome <> true or m.pending <> invalid then return false
+  av = ""
+  if me.user <> invalid and me.user.avatar <> invalid then av = me.user.avatar
+  m.global.avatar = av
+  m.global.avatarBg = ""
+  if me.user <> invalid then
+    m.global.userColor = hexColor(me.user.color)
+    if me.user.avatarBg <> invalid then m.global.avatarBg = me.user.avatarBg
+  end if
+  if (me.welcome <> true and me.pickavatar <> true and me.pickAvatar <> true) or m.pending <> invalid then return false
   clearStack()
-  push("WelcomeScreen", {})
+  push("WelcomeScreen", { welcome: me.welcome = true, pic: me.pickAvatar = true, avatar: av, avatarBg: m.global.avatarBg, color: m.global.userColor })
   return true
 end function
 

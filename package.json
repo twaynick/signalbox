@@ -1,6 +1,6 @@
 {
   "name": "signalbox",
-  "version": "0.54.3",
+  "version": "0.56.5",
   "private": true,
   "description": "SignalBox: a self-hosted control center for your homelab, with built-in requests",
   "type": "module",

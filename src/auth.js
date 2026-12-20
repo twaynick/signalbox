@@ -107,7 +107,7 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
 }
 
 export const publicUser = (u) => u && ({
-  id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, createdAt: u.createdAt,
+  id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), createdAt: u.createdAt,
   links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
   limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash,
 });
@@ -282,6 +282,32 @@ export function setPlayPrefs(actor, body) {
   u.play = next;
   store.save();
   return next;
+}
+
+/* ---------- Profile pictures: one of SignalBox's own (public/avatars/<id>.svg and .png) ---------- */
+
+export const AVATARS = ['robot', 'ghost', 'cat', 'bear', 'fox', 'owl', 'alien', 'rocket', 'planet', 'star', 'bolt', 'headphones', 'popcorn', 'gamepad', 'crown', 'leaf'];
+// 'wave' (the SignalBox logo, 0.56.0-0.56.1) became headphones in 0.56.2
+const avatarId = (id) => (id === 'wave' ? 'headphones' : id);
+export const avatarOf = (u) => (u && AVATARS.includes(avatarId(u.avatar)) ? avatarId(u.avatar) : null);
+/** Whether to ask for a picture (on a TV's first run, or once more for people who had their TV set up before pictures) */
+export const needsAvatar = (id) => { const u = userById(id); return !!u && !avatarOf(u) && !u.avatarSkipped; };
+
+/** Colours for behind the picture (or behind their letter). The clients keep the same list; none = the picture's own colour */
+export const AVATAR_BGS = ['cyan', 'blue', 'violet', 'pink', 'red', 'orange', 'amber', 'lime', 'green', 'teal', 'brown', 'slate'];
+export const avatarBgOf = (u) => (u && AVATAR_BGS.includes(u.avatarBg) ? u.avatarBg : null);
+
+/** Pick a picture and/or the colour behind it. avatar '' = just their first letter (and the TV stops asking); undefined = keep it.
+ *  bg '' = the picture's own colour; undefined = keep it. */
+export function setAvatar(actor, avatar, bg) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (avatar !== undefined && avatar !== '' && avatar !== null && !AVATARS.includes(avatar)) throw new UpstreamError('That picture isn\'t one of the choices', 400);
+  if (bg !== undefined && bg !== '' && bg !== null && !AVATAR_BGS.includes(bg)) throw new UpstreamError('That colour isn\'t one of the choices', 400);
+  if (avatar === '' || avatar === null) { delete u.avatar; u.avatarSkipped = Date.now(); } else if (avatar !== undefined) u.avatar = avatar;
+  if (bg === '' || bg === null) delete u.avatarBg; else if (bg !== undefined) u.avatarBg = bg;
+  store.save();
+  return { avatar: avatarOf(u), avatarBg: avatarBgOf(u) };
 }
 
 /* ---------- The TV apps' first-run questions (colour, subtitles), asked once per person ---------- */

@@ -9,6 +9,19 @@ sub show()
   m.top.FindNode("face").blendColor = c.color
   m.top.FindNode("initial").text = UCase(Left(c.title, 1))
   m.top.FindNode("name").text = c.title
+  ' Their picture when they picked one, else their initial on their colour; both round
+  pic = m.top.FindNode("pic")
+  has = c.pic <> invalid and c.pic <> ""
+  pic.visible = has
+  m.top.FindNode("initial").visible = not has
+  if has then m.top.FindNode("pic").uri = c.pic
+  ' A background colour they picked goes behind the drawing (or their letter); a picture's own colour is in the picture
+  bg = ""
+  if c.bg <> invalid then bg = c.bg
+  face = m.top.FindNode("face")
+  if bg <> "" then face.blendColor = bg
+  face.visible = (bg <> "" or not has)
+  m.top.FindNode("shade").visible = (bg <> "")
 end sub
 
 sub onFocus()

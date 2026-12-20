@@ -1,5 +1,50 @@
 # Changelog
 
+## 0.56.5 · 2026-12-20
+- **Keep just your first letter.** It's now the first choice on the TV's picture screen too (the web already had it), drawn on your colour.
+- **Pick the colour behind your picture.** A row of 12 colours sits under the pictures on the TVs and on the web's Account page. Pick one and every picture (and your letter) is drawn on it. The rainbow one goes back to each picture's own colour. Who's watching, the web header, People and Requests all use it.
+- Fixed: some pictures (the cat, owl, star, controller and a few others) didn't show on the web and the TV page in 0.56.2 to 0.56.4. The Roku wasn't affected.
+- Roku app version 0.56.5.
+
+## 0.56.4 · 2026-12-20
+- The rocket profile picture's fins now start at the edge of the body, so their line ends no longer show inside it.
+- Roku app version 0.56.4.
+
+## 0.56.3 · 2026-12-20
+- Profile picture fixes: the fox looks like a fox (tall ears and a fluffy ruff), the planet is back to a clean ringed planet, the game controller has four buttons, the lightning bolt has its fourth spark on the top right, and the crown has three jewels.
+- Roku app version 0.56.3.
+
+## 0.56.2 · 2026-12-20
+- **Profile pictures are white line art.** No more coloured fills inside the drawings, just clean white lines on each colour circle, so the whole set matches.
+- The game controller is redrawn.
+- The SignalBox logo picture is replaced with headphones. Anyone who picked the logo gets the headphones.
+- Roku app version 0.56.2.
+
+## 0.56.1 · 2026-12-20
+- **Nicer profile pictures.** All 16 are redrawn to fit a circle, with soft lighting, a shadow under each character, and faces with eyes that shine. The fox, owl, cat, rocket and popcorn got the biggest makeovers.
+- On the Roku's Who's watching screen, people without a picture now get a round face too, so everyone matches.
+- Roku app version 0.56.1.
+
+## 0.56.0 · 2026-12-20
+Profile pictures.
+- **Pick a picture:** 16 SignalBox pictures to choose from (a robot, a fox, popcorn, a rocket and more). The TV asks for one the first time each person uses it, before the colour and subtitle questions. People who already went through those questions get asked once for just the picture. Back skips it.
+- **Who's watching** on shared TVs shows everyone's picture instead of their initial.
+- **Change it any time:** Settings → Picture on the TV, or the new Profile picture card on the web's Account page. "No picture" goes back to the initial.
+- Pictures also show in the web header, People, and next to requests. The getting-started guide has an optional "Pick a profile picture" step.
+- Roku app version 0.56.0.
+
+## 0.55.0 · 2026-12-20
+TV apps: Home order, switching profiles, and SignalBox's own icons (Roku and the other TV apps).
+- **Home order:** Continue watching first, then Recently added movies and Recently added shows, then My list.
+- **Switch profile from the name:** "Who's watching" is gone from the side menu. On a shared TV, go down past Settings to your name in the bottom corner and press OK to switch profiles.
+- **New icons:** a matching set drawn for SignalBox: Home, Search, My list (a bookmark), Library, Music, Photos, Downloads, Settings, and more. The Library tabs now have their own Movies (clapperboard) and Shows (TV) icons instead of the Radarr and Sonarr logos.
+- Up and down in the side menu stay in the menu.
+- Roku app version 0.55.0.
+
+## 0.54.4 · 2026-12-20
+- **New container / New VM fits phones.** On a phone it now fills the screen edge to edge like the other pop-ups, so it doesn't stick off the right side with the page showing behind it, and the ✕ isn't up against the edge anymore. The **Delete files** pop-up had the same problem and is fixed too.
+- Roku app version 0.54.4.
+
 ## 0.54.3 · 2026-12-19
 More fixes from Tanner's TV.
 - **Live download numbers on My list.** The progress now comes straight from SABnzbd, qBittorrent or your other download client, instead of Radarr/Sonarr's copy, which can be up to a minute old. It also shows the download speed, like "50.8 MB/s · About 6 min left". The Roku checks every 2 seconds, the other TV apps every 3, and the web every 3.

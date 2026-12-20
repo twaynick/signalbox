@@ -7,13 +7,13 @@ sub init()
   m.grid.ObserveField("rowItemFocused", "onScroll")
   m.perRow = 7
   ' All (when both are connected), Movies, Shows
-  m.tabDefs = [{ id: "all", name: "All", logo: "radarr,sonarr" }, { id: "movies", name: "Movies", logo: "radarr" }, { id: "shows", name: "Shows", logo: "sonarr" }]
+  m.tabDefs = [{ id: "all", name: "All", icon: "library" }, { id: "movies", name: "Movies", icon: "movies" }, { id: "shows", name: "Shows", icon: "shows" }]
   m.tabNodes = []
   box_ = m.top.FindNode("tabs")
   x = 0
   for each t in m.tabDefs
     n = box_.CreateChild("SbButton")
-    if t.logo <> invalid then n.logo = t.logo
+    n.icon = t.icon ' SignalBox's own icons (roku/images/nav_*.png)
     n.text = t.name
     n.translation = [x, 0]
     x = x + n.width + 16

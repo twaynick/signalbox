@@ -7,7 +7,7 @@ import * as store from './store.js';
 import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { liveItems, postStages } from './services/downloads.js';
-import { userById } from './auth.js';
+import { userById, avatarOf, avatarBgOf } from './auth.js';
 import { limitAge, ratingOk } from './library.js';
 import { isInt, UpstreamError } from './util.js';
 
@@ -256,7 +256,7 @@ export async function progressOf(r) {
 const shape = (r, p, withWho) => ({
   id: r.id, type: r.type, extId: r.extId, libraryId: r.status === 'approved' ? r.libraryId : null, title: r.title, year: r.year, poster: r.poster, status: r.status,
   createdAt: r.createdAt, decidedAt: r.decidedAt, note: r.note, error: r.error, progress: p,
-  ...(withWho ? { who: (() => { const u = userById(r.userId); return u ? { id: u.id, name: u.displayName, color: u.color } : { id: r.userId, name: 'Removed person', color: '#8798ad' }; })() } : {}),
+  ...(withWho ? { who: (() => { const u = userById(r.userId); return u ? { id: u.id, name: u.displayName, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u) } : { id: r.userId, name: 'Removed person', color: '#8798ad' }; })() } : {}),
 });
 
 export const ORDER = { stuck: 0, downloading: 1, partial: 2, unpacking: 3, importing: 3, queued: 4, waiting: 5, searching: 6, unreleased: 7, unknown: 8, paused: 9, ready: 10, missing: 11, denied: 12 };

@@ -18,7 +18,9 @@ The TV then shows a short code and a QR code. Scan the QR code with your phone a
 
 No phone nearby? Pick **Sign in on the TV** and type your SignalBox username and password with the remote (or say them, if your remote has a mic). The password is hidden as you type. A TV linked this way is always your own, not a Shared TV, and five wrong passwords lock that name out for 15 minutes, same as the sign-in page. This needs SignalBox 0.31 or newer on your server; if the TV says your server is older than the app, update the server and try again.
 
-Whoever links the TV decides whose TV it is. If a member links it, it opens straight into their profile. An admin can turn any TV into a **Shared TV**, which shows "Who's watching?" when it starts, and everyone keeps their own place and their own list.
+Whoever links the TV decides whose TV it is. If a member links it, it opens straight into their profile. An admin can turn any TV into a **Shared TV**, which shows "Who's watching?" when it starts, and everyone keeps their own place and their own list. To switch later, open the side menu, go down past Settings to the name in the bottom corner and press OK.
+
+The first time someone uses a TV, it asks them to pick a profile picture, then their colour and how they like subtitles. The picture shows on "Who's watching?" and next to their requests. The first choice is just the first letter of their name, and the row of colours under the pictures changes the colour behind them. Press Back to skip. To change it later, open **Settings → Picture** on the TV, or **Account** on the web.
 
 > If the QR code opens an address your phone can't get to (for example the TV uses a LAN IP and you'd rather use your HTTPS name), set `SB_PUBLIC_URL`. It's in the [settings reference](/docs/settings-reference/).
 

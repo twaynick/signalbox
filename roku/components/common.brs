@@ -220,3 +220,32 @@ end sub
 function subsPref() as string
   return regGet("subs")
 end function
+
+' The profile pictures SignalBox offers (public/avatars/<id>.png on the server)
+function avatarIds() as object
+  return ["robot", "ghost", "cat", "bear", "fox", "owl", "alien", "rocket", "planet", "star", "bolt", "headphones", "popcorn", "gamepad", "crown", "leaf"]
+end function
+
+' The colours people can put behind their picture or letter (same list as the server and the web; the light end of each)
+function avatarBgs() as object
+  return [{ id: "cyan", hex: "0x2EE6FFFF" }, { id: "blue", hex: "0x4F8CFFFF" }, { id: "violet", hex: "0xB9A3FFFF" }, { id: "pink", hex: "0xFF6BE0FF" }, { id: "red", hex: "0xFF6B84FF" }, { id: "orange", hex: "0xFF9A3DFF" }, { id: "amber", hex: "0xFFD04DFF" }, { id: "lime", hex: "0xA8EA6AFF" }, { id: "green", hex: "0x3DF5B0FF" }, { id: "teal", hex: "0x2DD4BFFF" }, { id: "brown", hex: "0xD39B6AFF" }, { id: "slate", hex: "0x8A9BB5FF" }]
+end function
+
+function avatarBgColor(id as dynamic) as string
+  if id = invalid or id = "" then return ""
+  for each x in avatarBgs()
+    if x.id = id then return x.hex
+  end for
+  return ""
+end function
+
+' Just the white drawing, to put on a background colour
+function avatarLineUrl(id as dynamic) as string
+  if id = invalid or id = "" then return ""
+  return m.global.server + "/avatars/line/" + id + ".png"
+end function
+
+function avatarUrl(id as dynamic) as string
+  if id = invalid or id = "" then return ""
+  return m.global.server + "/avatars/" + id + ".png"
+end function

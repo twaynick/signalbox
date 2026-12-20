@@ -13,11 +13,11 @@ sub init()
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
 
-  ' The menu: Home, Search, My list, Library, (Music), (Photos), (Who's watching), (Downloads), Settings
-  m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "My list" }, { id: "library", icon: "nav_movies", name: "Library" }]
+  ' The menu: Home, Search, My list, Library, (Music), (Photos), (Downloads), Settings.
+  ' On a shared TV the name in the bottom corner comes last: it's the switch-profile button.
+  m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "My list" }, { id: "library", icon: "nav_library", name: "Library" }]
   if m.global.canMusic = true then m.railDefs.Push({ id: "music", icon: "nav_music", name: "Music" })
   if m.global.canPhotos = true then m.railDefs.Push({ id: "photos", icon: "nav_photo", name: "Photos" })
-  if m.global.shared then m.railDefs.Push({ id: "profiles", icon: "nav_profile", name: "Who's watching" })
   ' Downloads: only for an admin on their own TV (SignalBox says so in /api/tv/me)
   if m.global.canDownloads = true then m.railDefs.Push({ id: "downloads", icon: "nav_download", name: "Downloads" })
   m.railDefs.Push({ id: "settings", icon: "nav_gear", name: "Settings" })
@@ -49,11 +49,27 @@ sub init()
     lb.visible = false
     m.railNodes.Push({ hi: hi, icon: ic, label: lb })
   end for
-  m.railIndex = 0
-  paintRail()
   who = m.global.profileName
   if who = invalid then who = ""
-  m.top.FindNode("who").text = UCase(Left(who, 8))
+  m.whoName = UCase(who)
+  m.whoLabel = m.top.FindNode("who")
+  m.whoLabel.text = UCase(Left(who, 8))
+  if m.global.shared = true then
+    ' A highlight behind the name, and "SWITCH PROFILE" under it while the menu is open
+    wb = m.top.FindNode("whoBox")
+    hi = wb.CreateChild("Poster")
+    hi.uri = accentImg("btn_focus")
+    hi.width = 88
+    hi.height = 96
+    hi.visible = false
+    wb.InsertChild(hi, 0)
+    m.whoSub = m.top.FindNode("whoSub")
+    m.whoSub.font = fnt("mono", 18)
+    m.railDefs.Push({ id: "profiles", who: true })
+    m.railNodes.Push({ hi: hi, who: true })
+  end if
+  m.railIndex = 0
+  paintRail()
 end sub
 
 ' Whether the menu has the focus. Always asked of the real focus, never remembered separately,
@@ -144,6 +160,9 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "play", playKind: x.kind, sid: x.id.ToStr(), pageKind: pageKind, pageId: pageId, pct: x.pct, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
     end for
   end if
+  addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
+  addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
+  ' Your list after what's new (Tanner: Continue watching, then the two Recently added rows, then My list)
   if d.myList.Count() > 0 then
     row = root.CreateChild("ContentNode")
     row.title = "MY LIST"
@@ -153,8 +172,6 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: orEmpty(x.why), kicker: kick })
     end for
   end if
-  addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
-  addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
   ' Newest albums (when Navidrome is connected): square covers, OK opens the album
   if d.music <> invalid and d.music.Count() > 0 then
     row = root.CreateChild("ContentNode")
@@ -270,18 +287,22 @@ sub paintRail()
   for i = 0 to m.railNodes.Count() - 1
     n = m.railNodes[i]
     on = open and i = m.railIndex
-    n.hi.visible = on
-    if open then n.hi.width = 380 else n.hi.width = 88
-    n.label.visible = open
-    if on then
-      n.icon.blendColor = t.bg
-      n.label.color = t.bg
-    else if i = 0 then
-      n.icon.blendColor = t.bright
-      n.label.color = t.bright
+    if n.who = true then
+      paintWho(on, open)
     else
-      n.icon.blendColor = t.muted
-      n.label.color = t.muted
+      n.hi.visible = on
+      if open then n.hi.width = 380 else n.hi.width = 88
+      n.label.visible = open
+      if on then
+        n.icon.blendColor = t.bg
+        n.label.color = t.bg
+      else if i = 0 then
+        n.icon.blendColor = t.bright
+        n.label.color = t.bright
+      else
+        n.icon.blendColor = t.muted
+        n.label.color = t.muted
+      end if
     end if
   end for
 end sub
@@ -354,5 +375,33 @@ sub openRail(id as string)
     go("PhotosScreen", {})
   else if id = "settings" then
     go("SettingsScreen", {})
+  end if
+end sub
+
+' The name in the bottom corner (shared TVs): focusable as the last menu item, it switches profiles
+sub paintWho(on as boolean, open as boolean)
+  t = theme()
+  n = m.railNodes[m.railNodes.Count() - 1]
+  n.hi.visible = on
+  if open then
+    n.hi.width = 380
+    m.whoLabel.width = 340
+    m.whoLabel.horizAlign = "left"
+    m.whoLabel.translation = [44, 14]
+    m.whoLabel.text = Left(m.whoName, 16)
+  else
+    n.hi.width = 88
+    m.whoLabel.width = 128
+    m.whoLabel.horizAlign = "center"
+    m.whoLabel.translation = [-20, 34]
+    m.whoLabel.text = Left(m.whoName, 8)
+  end if
+  m.whoSub.visible = open
+  if on then
+    m.whoLabel.color = t.bg
+    m.whoSub.color = t.bg
+  else
+    m.whoLabel.color = t.muted
+    m.whoSub.color = t.muted
   end if
 end sub

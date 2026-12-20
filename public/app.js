@@ -111,8 +111,20 @@ function poster(src, title, cls = '', fallback = null) {
   } else box.append(initials(title));
   return box;
 }
-function avatar(name, color, size = 30) {
-  return h('span', { class: 'avatar', style: `background:${/^#[0-9a-f]{6}$/i.test(color || '') ? color : '#8798ad'};width:${size}px;height:${size}px`, 'aria-hidden': 'true', text: initials(name).slice(0, 1) });
+const AVATARS = ['robot', 'ghost', 'cat', 'bear', 'fox', 'owl', 'alien', 'rocket', 'planet', 'star', 'bolt', 'headphones', 'popcorn', 'gamepad', 'crown', 'leaf'];
+// Colours people can put behind their picture or letter (same list on the server and the TV apps)
+const AVATAR_BGS = [['cyan', 'Cyan', '#2ee6ff', '#0062e6'], ['blue', 'Blue', '#4f8cff', '#1e3a8a'], ['violet', 'Violet', '#b9a3ff', '#6a2fd6'], ['pink', 'Pink', '#ff6be0', '#a21caf'],
+  ['red', 'Red', '#ff6b84', '#b4183a'], ['orange', 'Orange', '#ff9a3d', '#d9480f'], ['amber', 'Amber', '#ffd04d', '#c2570c'], ['lime', 'Lime', '#a8ea6a', '#0f9b62'],
+  ['green', 'Green', '#3df5b0', '#047857'], ['teal', 'Teal', '#2dd4bf', '#0b6e64'], ['brown', 'Brown', '#d39b6a', '#7a4524'], ['slate', 'Slate', '#8a9bb5', '#2a3547']];
+const bgCss = (bg) => { const c = AVATAR_BGS.find((x) => x[0] === bg); return c ? `radial-gradient(circle at 30% 18%, rgba(255,255,255,.28), rgba(255,255,255,0) 41%), linear-gradient(135deg, ${c[2]}, ${c[3]})` : null; };
+function avatar(name, color, size = 30, pic = null, bg = null) {
+  const sz = `width:${size}px;height:${size}px`;
+  const back = bgCss(bg);
+  if (pic && AVATARS.includes(pic)) {
+    if (!back) return h('img', { class: 'avatar pic', src: `/avatars/${pic}.svg`, alt: '', width: size, height: size, style: sz });
+    return h('span', { class: 'avatar pic', style: `background:${back};${sz}`, 'aria-hidden': 'true' }, h('img', { src: `/avatars/line/${pic}.svg`, alt: '', width: size, height: size }));
+  }
+  return h('span', { class: 'avatar', style: `background:${back || (/^#[0-9a-f]{6}$/i.test(color || '') ? color : '#8798ad')};${sz}`, 'aria-hidden': 'true', text: initials(name).slice(0, 1) });
 }
 function bar(pct, color = 'var(--cyan)', big = false) {
   const p = Math.max(0, Math.min(100, Number(pct) || 0));
@@ -306,7 +318,7 @@ function shell(active, ...content) {
   const nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
     links.map(([href, label]) => h('a', { class: `nl${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null }, label, href === '/requests' ? pendingBadge : null)),
     admin ? healthPill : null,
-    h('span', { class: 'me' }, avatar(S.me.displayName, S.me.color),
+    h('span', { class: 'me' }, avatar(S.me.displayName, S.me.color, 30, S.me.avatar, S.me.avatarBg),
       h('button', { class: 'btn small ghost', type: 'button', text: 'Sign out', onclick: signOut })));
   const tabCount = h('span', { class: 'count', hidden: true });
   const bell = admin ? alertBell() : null;
@@ -579,6 +591,7 @@ function guideCard(force) {
     ['arr', 'Connect Radarr and Sonarr', 'This is what lets people add movies and shows to their list, and fills your Library.', '#/settings/services?open=radarr', 'Connect', docs('first-setup')],
     ['downloads', 'Add your download client', 'SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, rTorrent or JDownloader. You\'ll see progress on everyone\'s list and can pause from here.', '#/settings/services?open=sabnzbd', 'Add one', docs('first-setup')],
     ['player', 'Connect Plex, Jellyfin or Emby', 'Optional. SignalBox plays your files on its own, but this adds Now playing, Recently added and watchlists.', '#/settings/services?open=plex', 'Connect', docs('services/plex'), true],
+    ['avatar', 'Pick a profile picture', 'Optional. It shows on the TV when someone picks who\'s watching.', '#/account', 'Pick one', null, true],
     ['people', 'Invite the people you share with', 'Everyone gets their own sign-in, their own list and their own spot in each show.', '#/settings/people', 'Add people', docs('people-and-requests')],
     ['tv', 'Link a TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows or type its code in Settings → TVs.', '#/tvs', 'Link a TV', docs('roku')],
     ['away', 'Reach it from away', 'Optional. Put SignalBox behind your reverse proxy or Tailscale, and give services a remote address so Open links work away from home.', '#/settings/services', 'Settings', docs('remote-access'), true],
@@ -586,6 +599,7 @@ function guideCard(force) {
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need. Each person\'s layout is their own.', null, 'Edit layout', null, true],
   ] : [
     ['list', 'Add something to your list', 'Search for a movie or show and add it. You\'ll see it come in, and it shows up in the Library when it\'s ready.', '#/list', 'Find something', docs('people-and-requests')],
+    ['avatar', 'Pick a profile picture', 'It shows on the TV when someone picks who\'s watching.', '#/account', 'Pick one', null, true],
     ['tv', 'Link your TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows with your phone.', '#/tvs', 'Link a TV', docs('roku')],
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need.', null, 'Edit layout', null, true],
   ];
@@ -2657,7 +2671,7 @@ function listItem(it, { onRemove, showWho, onGet } = {}) {
         h('span', { class: 'state', style: `color:${color}`, text: p.label })),
       bar(p.pct, color, true),
       h('p', { class: 'why', text: p.why }),
-      showWho && it.who ? h('div', { class: 'row wrap', style: 'margin-top:8px;font-size:13px' }, avatar(it.who.name, it.who.color, 22), h('span', { class: 'muted', text: `${it.who.name} · ${kind}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), chips)
+      showWho && it.who ? h('div', { class: 'row wrap', style: 'margin-top:8px;font-size:13px' }, avatar(it.who.name, it.who.color, 22, it.who.avatar, it.who.avatarBg), h('span', { class: 'muted', text: `${it.who.name} · ${kind}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), chips)
         : chips ? h('div', { class: 'row wrap', style: 'margin-top:8px' }, chips) : null,
       acts.childElementCount ? acts : null));
 }
@@ -2869,7 +2883,7 @@ function decidedRow(it) {
   return h('div', { class: 'li' }, poster(it.poster, it.title),
     h('div', { class: 'grow' },
       h('b', { class: 'ellipsis', style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
-      h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20) : null,
+      h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null,
         h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ok ? 'approved' : 'denied'} ${ago(it.decidedAt || it.createdAt)}` })),
       it.note ? h('div', { class: 'meta', style: 'margin-top:4px', text: it.note }) : null),
     ok && it.progress ? h('span', { class: 'chip', style: `color:${STATE_COLOR[it.progress.state] || 'var(--muted)'}`, text: it.progress.label }) : null);
@@ -2916,7 +2930,7 @@ function pendingRow(it, after) {
   return h('div', { class: 'li', style: 'align-items:flex-start' }, poster(it.poster, it.title),
     h('div', { class: 'grow' },
       h('b', { style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
-      h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
+      h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
       it.error ? h('p', { class: 'err-line', style: 'margin-bottom:8px', text: `Last try: ${it.error}` }) : null,
       h('div', { class: 'btns' }, approve, deny), denyRow, out));
 }
@@ -3277,7 +3291,7 @@ function personRow(p, reload, links) {
     if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
     try { await api(`/people/${p.id}/remove`, { method: 'POST' }); reload(); } catch (err) { msg(out, err.message); }
   });
-  return h('div', { class: 'li', style: 'align-items:flex-start;padding:16px 0' }, avatar(p.displayName, p.color, 38),
+  return h('div', { class: 'li', style: 'align-items:flex-start;padding:16px 0' }, avatar(p.displayName, p.color, 38, p.avatar, p.avatarBg),
     h('div', { class: 'grow' },
       h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null,
         p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null),
@@ -3351,9 +3365,10 @@ function settingsAccount(body) {
     busy(save, false, 'Change password');
   });
   clear(body,
-    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'li' }, avatar(S.me.displayName, S.me.color, 46),
+    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'li acct-top' }, avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg),
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
+    avatarCard(),
     themeCard(),
     playCard(),
     pinCard(),
@@ -3407,6 +3422,42 @@ function playCard() {
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'A short countdown when the credits start, then the next one plays.' })), auto),
     h('label', { class: 'f', style: 'margin-top:12px;max-width:320px' }, h('span', { class: 'lbl', text: 'Ask "Are you still watching?"' }), ask, h('p', { class: 'hint', text: 'Counts episodes that played one after another with no button pressed.' })),
     out);
+}
+
+/** Their profile picture: shown on the TV's Who's watching screen, the header and requests. */
+function avatarCard() {
+  const out = h('div');
+  const pics = h('div', { class: 'pics' });
+  const bgs = h('div', { class: 'pics bgs' });
+  const send = async (body) => {
+    try {
+      const r = await api('/me/avatar', { method: 'POST', body });
+      S.me.avatar = r.avatar || null;
+      S.me.avatarBg = r.avatarBg || null;
+      paint();
+      out.textContent = '';
+      const me = document.querySelector('header .me .avatar');
+      if (me) me.replaceWith(avatar(S.me.displayName, S.me.color, 30, S.me.avatar, S.me.avatarBg));
+      const big = document.querySelector('.acct-top .avatar');
+      if (big) big.replaceWith(avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg));
+    } catch (err) { msg(out, err.message); }
+  };
+  // The pictures are drawn on the colour picked below, so they show how they'll look
+  const paint = () => {
+    const bg = S.me.avatarBg || null;
+    clear(pics, [
+      h('button', { class: 'pic-pick none', type: 'button', 'aria-label': 'Just my first letter', title: 'Just my first letter', 'aria-pressed': String(!S.me.avatar), onclick: () => send({ avatar: '' }) }, avatar(S.me.displayName, S.me.color, 56, null, bg)),
+      ...AVATARS.map((id) => h('button', { class: 'pic-pick', type: 'button', 'data-pic': id, 'aria-label': id[0].toUpperCase() + id.slice(1), 'aria-pressed': String(S.me.avatar === id), onclick: () => send({ avatar: id }) }, avatar('', '', 56, id, bg))),
+    ]);
+    clear(bgs, [
+      h('button', { class: 'pic-pick bg-own', type: 'button', 'aria-label': 'Each picture\'s own colour', title: 'Each picture\'s own colour', 'aria-pressed': String(!bg), onclick: () => send({ bg: '' }) }, h('span', { class: 'bg-dot own' })),
+      ...AVATAR_BGS.map(([id, name]) => h('button', { class: 'pic-pick', type: 'button', 'data-bg': id, 'aria-label': `${name} background`, title: name, 'aria-pressed': String(bg === id), onclick: () => send({ bg: id }) }, h('span', { class: 'bg-dot', style: `background:${bgCss(id)}` }))),
+    ]);
+  };
+  paint();
+  return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Profile picture' })),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Shown when someone picks a profile on a shared TV, and next to your requests. The first one is just the first letter of your name.' }), pics,
+    h('div', { class: 'lbl', style: 'margin:18px 0 10px', text: 'Background colour' }), bgs, out);
 }
 
 function themeCard() {

@@ -10,9 +10,11 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/ProfileItem.brs" />
   <children>
-    <Poster id="face" uri="pkg:/images/pill.9.png" width="220" height="220" translation="[12,12]" />
+    <Poster id="face" uri="pkg:/images/face_round.png" width="220" height="220" translation="[12,12]" />
+    <Poster id="shade" uri="pkg:/images/face_shade.png" width="220" height="220" translation="[12,12]" visible="false" />
     <Label id="initial" width="220" height="220" translation="[12,12]" horizAlign="center" vertAlign="center" color="0x0A0C10FF" />
-    <Poster id="ring" uri="pkg:/images/ring_face.9.png" width="228" height="228" translation="[8,8]" blendColor="0xFFFFFFFF" opacity="0" />
+    <Poster id="pic" width="220" height="220" translation="[12,12]" visible="false" />
+    <Poster id="ring" uri="pkg:/images/ring_round.png" width="232" height="232" translation="[6,6]" blendColor="0xFFFFFFFF" opacity="0" />
     <Label id="name" width="244" horizAlign="center" translation="[0,262]" color="0xC8D6E5FF" />
   </children>
 </component>

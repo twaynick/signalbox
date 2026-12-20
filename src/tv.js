@@ -9,7 +9,7 @@
 
 import { randomBytes, createHash, randomInt } from 'node:crypto';
 import * as store from './store.js';
-import { publicUser, userById, verify, checkPin } from './auth.js';
+import { publicUser, userById, verify, checkPin, avatarOf, avatarBgOf } from './auth.js';
 import { safeEqual, UpstreamError } from './util.js';
 
 const PAIR_MINUTES = 10;
@@ -34,7 +34,7 @@ function prune() {
 // A Roku lowercases the keys of the objects the app builds (BrightScript object literals aren't
 // case-preserving), so "pairId" arrives as "pairid". TV request bodies are matched to SignalBox's
 // field names whatever their case, which keeps already-installed copies of the app working.
-const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched'].map((f) => [f.toLowerCase(), f]));
+const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched', 'avatar', 'bg'].map((f) => [f.toLowerCase(), f]));
 export function tvBody(body) {
   const out = {};
   for (const [k, v] of Object.entries(body || {})) out[TV_FIELDS.get(k.toLowerCase()) || k] = v;
@@ -217,7 +217,7 @@ export function fromMediaKey(url) {
 
 export function profiles(tv) {
   if (!tv.shared) return [];
-  return store.get().users.map((u) => ({ id: u.id, name: u.displayName, color: u.color, pin: !!u.pinHash }));
+  return store.get().users.map((u) => ({ id: u.id, name: u.displayName, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), pin: !!u.pinHash }));
 }
 
 /* ---------- Play on a Roku from a phone ---------- */

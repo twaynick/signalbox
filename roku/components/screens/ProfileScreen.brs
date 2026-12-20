@@ -20,7 +20,15 @@ sub build(profiles as dynamic)
   for each p in profiles
     shown = p.name
     if p.pin = true then shown = p.name + " · PIN"
-    item(root, { title: shown, pid: p.id.ToStr(), color: hexColor(p.color), pname: p.name, pin: p.pin = true })
+    ' Their picture (just the drawing when they picked a background colour), and that colour
+    bgc = avatarBgColor(p.avatarBg)
+    av = ""
+    if p.avatar <> invalid and bgc <> "" then
+      av = avatarLineUrl(p.avatar)
+    else if p.avatar <> invalid then
+      av = avatarUrl(p.avatar)
+    end if
+    item(root, { title: shown, pid: p.id.ToStr(), color: hexColor(p.color), pname: p.name, pin: p.pin = true, pic: av, bg: bgc })
   end for
   n = profiles.Count()
   if n > 6 then n = 6

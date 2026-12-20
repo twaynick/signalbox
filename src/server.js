@@ -171,6 +171,7 @@ const routes = [
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
+  ['POST', /^\/api\/me\/avatar$/, ANY, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
   ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
@@ -473,10 +474,11 @@ function guide(u) {
   const c = services.connected();
   const db = store.get();
   const tvs = tv.devices(u).tvs;
-  if (u.role !== 'admin') return { role: 'member', list: db.requests.some((r) => r.userId === u.id), tv: tvs.length > 0 };
+  if (u.role !== 'admin') return { role: 'member', avatar: !!auth.avatarOf(auth.userById(u.id)), list: db.requests.some((r) => r.userId === u.id), tv: tvs.length > 0 };
   const ntfyConn = catalog.svc('ntfy');
   return {
     role: 'admin',
+    avatar: !!auth.avatarOf(auth.userById(u.id)),
     arr: !!(c.radarr || c.sonarr),
     downloads: ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent', 'jdownloader'].some((id) => c[id]),
     player: !!(c.plex || c.jellyfin || c.emby),
@@ -561,7 +563,7 @@ async function meals() {
 const tvRoutes = [
   ['POST', /^\/api\/tv\/hello$/, false, (_m, b, _q, _u, t) => tv.hello(t, b)],
   ['GET', /^\/api\/tv\/me$/, false, (_m, _b, _q, u, t) => ({
-    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, role: u.role, limit: u.limit || null } : null,
+    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, avatar: auth.avatarOf(u), avatarBg: auth.avatarBgOf(u), role: u.role, limit: u.limit || null } : null,
     profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
     downloads: !!u && u.role === 'admin' && !t.shared,
     // On a Shared TV only for an admin profile with a PIN (anyone in the room can pick a profile without one)
@@ -577,6 +579,8 @@ const tvRoutes = [
     play: u ? auth.playPrefsOf(u.id) : null,
     // First time this person uses a TV app: it asks their colour and how they like subtitles
     welcome: u ? auth.needsTvWelcome(u.id) : false,
+    // Asked on the TV (with the first-run questions, or on its own for people set up before there were pictures)
+    pickAvatar: u ? auth.needsAvatar(u.id) : false,
   })],
   ['POST', /^\/api\/tv\/welcome$/, true, (_m, _b, _q, u) => auth.tvWelcomed(u)],
   // A shared TV picking a profile that has a PIN
@@ -584,6 +588,7 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/play$/, true, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // The colour theme, picked on the TV: the person's own, so the web app follows it too
   ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
+  ['POST', /^\/api\/tv\/avatar$/, true, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
   // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
