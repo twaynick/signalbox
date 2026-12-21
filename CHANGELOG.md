@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.62.1 · 2026-12-21
+- Same app as 0.62.0. The 0.62.0 release check stopped because the Roku app's version number wasn't bumped with it. Roku app version 0.62.1 (number only).
+
 ## 0.62.0 · 2026-12-21
 Dashboard card polish from Tanner's feedback.
 - **Cameras open big and live.** On the Home card, click a camera to open it across nearly the whole screen, with a new picture every second (like twaynick-dashboard). Buttons along the bottom switch to the other cameras. The cameras on the card now share the card's full width, up to four to a row.
