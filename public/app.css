@@ -52,15 +52,17 @@ button, input, select { font: inherit; color: inherit; }
 /* Firefox can only colour the bar, not change it under the mouse */
 @supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #2a3242 transparent; } }
 
-/* Rows that scroll sideways: no bar, but a fade on the side with more and arrows for a mouse (wrapRow in app.js) */
+/* Rows that scroll sideways: a fade on the side with more, plus arrows and the quiet bar underneath for a mouse
+   (wrapRow in app.js). Phones only get the fade. */
 .hrow { position: relative; min-width: 0; }
-.hrow > :first-child { scrollbar-width: none; --fl: 0px; --fr: 0px; }
-.hrow > :first-child::-webkit-scrollbar { display: none; }
+.hrow > :first-child { --fl: 0px; --fr: 0px; --bar: 0px; }
+@media (hover: none) { .hrow > :first-child { scrollbar-width: none; } .hrow > :first-child::-webkit-scrollbar { display: none; } }
+@media (hover: hover) { .hrow > :first-child { --bar: 12px; } } /* the fade leaves the bar alone */
 .hrow.more-l > :first-child { --fl: 56px; }
 .hrow.more-r > :first-child { --fr: 56px; }
 .hrow.more-l > :first-child, .hrow.more-r > :first-child {
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
-  mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  -webkit-mask: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent), linear-gradient(#000, #000) bottom / 100% var(--bar) no-repeat;
+  mask: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent), linear-gradient(#000, #000) bottom / 100% var(--bar) no-repeat;
 }
 .harrow { display: none; position: absolute; top: var(--mid, 50%); width: 44px; height: 44px; margin-top: -22px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer;
   color: var(--cyan); background: rgba(10,12,16,.88); border: 1px solid var(--cyan); box-shadow: 0 0 16px rgba(var(--acc),.35); }
@@ -280,14 +282,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .seg button[aria-pressed='true'] { color: var(--cyan); background: rgba(var(--acc),.08); }
 .seg-logo-btn { display: inline-flex; align-items: center; gap: 8px; }
 .seg-logos { display: inline-flex; align-items: center; }
-.seg-logos .svc-logo, .seg-logos .mono-logo { width: 20px; height: 20px; border-radius: 4px; opacity: .6; filter: saturate(.4); transition: opacity .15s, filter .15s; }
-.seg-logos.pair { position: relative; width: 26px; height: 26px; }
-.seg-logos.pair > * { position: absolute; width: 14px; height: 14px; border-radius: 3px; font-size: 7px; }
-.seg-logos.pair > :first-child { top: 0; left: 0; }
-.seg-logos.pair > :last-child { right: 0; bottom: 0; }
-/* the line between them, cyan at the bottom left to amber at the top right */
-.seg-logos.pair::after { content: ''; position: absolute; left: 50%; top: 50%; width: 32px; height: 1.5px; border-radius: 1px; transform: translate(-50%, -50%) rotate(-45deg); background: linear-gradient(90deg, var(--cyan), var(--amber)); opacity: .55; transition: opacity .15s; }
-.seg button[aria-pressed='true'] .seg-logos.pair::after { opacity: 1; box-shadow: 0 0 6px rgba(var(--acc),.35); }
+.seg-logos > .svc-logo, .seg-logos > .mono-logo { width: 20px; height: 20px; border-radius: 4px; }
+.seg-logos > * { opacity: .6; filter: saturate(.4); transition: opacity .15s, filter .15s; }
 .seg button[aria-pressed='true'] .seg-logos > * { opacity: 1; filter: none; }
 
 /* Settings */
@@ -341,7 +337,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 @media (max-width: 640px) { .lab-halves { grid-template-columns: 1fr; } .lab-row { flex-wrap: wrap; } }
 
 /* Dashboard layout: Edit layout bar, cards in edit mode, and the getting-started guide */
-.layout-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -6px 0 14px; }
+.layout-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -16px 0 14px; } /* sits beside the headline, so it adds no height */
+@media (max-width: 640px) { .layout-bar { margin-top: -10px; } }
 .layout-bar.card { justify-content: flex-start; margin: 0 0 20px; padding: 14px 18px; border-color: rgba(var(--acc),.4); flex-wrap: wrap; }
 .layout-bar.card p { margin: 0; min-width: 220px; }
 .g.editing > .card { position: relative; outline: 1px dashed rgba(var(--acc),.35); outline-offset: -1px; cursor: grab; max-height: 340px; overflow: hidden; }
@@ -755,10 +752,14 @@ dialog.sheet::backdrop { background: rgba(5,7,10,.72); }
 h2.with-logos { display: inline-flex; align-items: center; gap: 10px; }
 .head-logos { display: inline-flex; align-items: center; gap: 4px; }
 .head-logos > .svc-logo, .head-logos > .mono-logo { width: 22px; height: 22px; border-radius: 5px; }
-.seg-logos.big > * { opacity: 1 !important; filter: none !important; }
-.seg-logos.pair.big { width: 30px; height: 30px; }
-.seg-logos.pair.big > * { width: 17px; height: 17px; }
-.seg-logos.pair.big::after { opacity: 1; width: 36px; }
+/* Services that go together: overlapping circles, each in its own colour, the first one in front (comboLogo in app.js) */
+.combo { display: inline-flex; flex: none; isolation: isolate; }
+.combo > span { position: relative; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 1.5px solid var(--c); background: var(--card); box-shadow: 0 0 0 1.5px var(--card); }
+.combo > span + span { margin-left: -9px; }
+.combo > :nth-child(1) { z-index: 4; } .combo > :nth-child(2) { z-index: 3; } .combo > :nth-child(3) { z-index: 2; }
+.combo > span::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--c); opacity: .26; }
+.combo .svc-logo, .combo .mono-logo { position: relative; width: 14px; height: 14px; border-radius: 3px; }
+.c-radarr { --c: #ffc230; } .c-sonarr { --c: #35c5f4; } .c-plex { --c: #e5a00d; } .c-jellyfin { --c: #aa5cc3; } .c-emby { --c: #52b54b; } .c-kodi { --c: #17b2e7; }
 .seg.small button { min-height: 36px; padding: 0 12px; font-size: 11px; }
 .linkbtn { background: none; border: 0; padding: 0; color: var(--cyan); cursor: pointer; font: inherit; }
 .row-scroll.tight { grid-auto-columns: minmax(104px, 118px); gap: 14px; }

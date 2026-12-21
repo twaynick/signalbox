@@ -11,10 +11,10 @@ export const clearCaches = () => { clear(); stToken = null; };
 
 /* ---------- Kodi: JSON-RPC over HTTP (Settings → Services → Control → Allow remote control via HTTP) ---------- */
 
-async function kodi(method, params, conn) {
+async function kodi(method, params, conn, timeout = 6000) {
   const s = conn || need('kodi');
   const r = await request(`${base(s)}/jsonrpc`, {
-    method: 'POST', body: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }, service: 'Kodi', timeout: 6000,
+    method: 'POST', body: { jsonrpc: '2.0', id: 1, method, ...(params ? { params } : {}) }, service: 'Kodi', timeout,
     headers: s.username || s.password ? basic(s.username || 'kodi', s.password) : {},
   });
   if (r && r.error) throw new UpstreamError(`Kodi said: ${str(r.error.message, 120)}`, 502);
@@ -61,6 +61,34 @@ export async function kodiAct(what, id) {
   await kodi(what === 'stop' ? 'Player.Stop' : 'Player.PlayPause', { playerid: id });
   kodiCard.clear();
   return { ok: true };
+}
+
+/** What's new in Kodi's own library, for Recently added. Kodi is often a box that's switched off, so it isn't waited on for long. */
+export async function kodiRecent() {
+  const limits = { start: 0, end: 60 };
+  const [m, e] = await Promise.all([
+    kodi('VideoLibrary.GetRecentlyAddedMovies', { properties: ['title', 'year', 'dateadded'], limits }, null, 2500),
+    kodi('VideoLibrary.GetRecentlyAddedEpisodes', { properties: ['showtitle', 'season', 'tvshowid', 'dateadded'], limits }, null, 2500),
+  ]);
+  const at = (x) => Date.parse(String(x.dateadded || '').replace(' ', 'T')) || 0;
+  const pic = (kind, id) => (Number.isInteger(id) && id > 0 ? `/api/img/kodi?${kind}=${id}` : null);
+  return [
+    ...((m && m.movies) || []).map((x) => ({ server: 'kodi', kind: 'movie', title: x.title || x.label, year: num(x.year) || null, season: null, addedAt: at(x), poster: pic('movie', x.movieid) })),
+    ...((e && e.episodes) || []).map((x) => ({ server: 'kodi', kind: 'show', title: x.showtitle, year: null, season: num(x.season), addedAt: at(x), poster: pic('show', x.tvshowid) })),
+  ].filter((x) => x.title);
+}
+
+/** A movie's or show's poster. Only ids are taken: Kodi's /image/ opens any address or file it's given, so it has to come from Kodi. */
+export async function kodiImage(query) {
+  const kind = query.has('movie') ? 'movie' : 'show';
+  const id = query.get(kind) || '';
+  if (!/^\d{1,9}$/.test(id)) throw new UpstreamError('Unknown image', 404);
+  const d = kind === 'movie' ? await kodi('VideoLibrary.GetMovieDetails', { movieid: Number(id), properties: ['art'] })
+    : await kodi('VideoLibrary.GetTVShowDetails', { tvshowid: Number(id), properties: ['art'] });
+  const art = ((d && (d.moviedetails || d.tvshowdetails)) || {}).art || {};
+  if (!art.poster) throw new UpstreamError('No poster', 404);
+  const s = need('kodi');
+  return request(`${base(s)}/image/${encodeURIComponent(art.poster)}`, { raw: true, service: 'Kodi', headers: { ...(s.username || s.password ? basic(s.username || 'kodi', s.password) : {}), Accept: 'image/*' } });
 }
 
 /* ---------- Jellystat: x-api-token (Jellystat → Settings → API Keys) ---------- */

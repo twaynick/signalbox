@@ -164,7 +164,7 @@ try:
         # Trending: what you have opens its page; what you don't opens a page to add it from
         tr = page.locator("#trending")
         expect(tr.locator(".shelf-x a").first).to_be_visible(timeout=15000)
-        # Rows that scroll sideways have arrows and no scroll bar, and only show the arrow for a side with more
+        # Rows that scroll sideways have arrows and a scroll bar, and only show the arrow for a side with more
         check(page.evaluate("[...document.querySelectorAll('.row-scroll, .shelf-x, .rd-row')].every((r) => r.parentElement.className.startsWith('hrow'))"), "every sideways row has its arrows")
         tw = tr.locator(".hrow")
         tw.evaluate("e => { e.style.width = '300px'; }")
@@ -172,6 +172,7 @@ try:
         tw.locator(".harrow.r").click()
         expect(tw.locator(".harrow.l")).to_be_visible()
         check(tw.locator(".shelf-x").evaluate("e => e.scrollLeft") > 2, "the right arrow scrolls the row")
+        check(tw.locator(".shelf-x").evaluate("e => getComputedStyle(e).scrollbarWidth !== 'none' && getComputedStyle(e, '::-webkit-scrollbar').display !== 'none'"), "and there's a scroll bar underneath")
         tw.evaluate("e => { e.style.width = ''; }")
         expect(tr.locator("a").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
         expect(tr.locator("a").filter(has_text="Paddington in Peru").locator(".trend-tag")).to_have_text("In library")
@@ -217,7 +218,7 @@ try:
         check(svc.locator(".svc-gear").get_attribute("href") == "#/settings/services?open=radarr", "gear opens Radarr settings")
         # Library card: find what you have, or add something new
         lib = page.locator(".libcard")
-        logo = lib.locator("h2 .seg-logos")
+        logo = lib.locator("h2 [data-shows]")
         expect(logo).to_have_attribute("data-shows", "radarr sonarr")
         lib.get_by_role("button", name="Movies").click()
         expect(logo).to_have_attribute("data-shows", "radarr")
@@ -225,9 +226,9 @@ try:
         expect(logo).to_have_attribute("data-shows", "sonarr")
         lib.get_by_role("button", name="All", exact=True).click()
         expect(logo).to_have_attribute("data-shows", "radarr sonarr")
-        # Every card about both Radarr and Sonarr has the same combined logo
-        for key in ["my-list", "coming-up"]:
-            check(page.locator(f'.g > .card[data-card="{key}"] h2 .seg-logos.pair.big').count() == 1, f"{key} has the combined logo")
+        # Services that go together (Radarr and Sonarr, the media servers) have one combined logo
+        for key in ["my-list", "coming-up", "recently-added"]:
+            check(page.locator(f'.g > .card[data-card="{key}"] h2 .combo').count() == 1, f"{key} has the combined logo")
         lib.get_by_label("Search the library").fill("padd")
         expect(lib.locator(".pcard").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
         lib.get_by_role("button", name="Add new").click()
@@ -670,6 +671,8 @@ try:
         order = lambda: page.evaluate("[...document.querySelectorAll('.g > section.card')].map((x) => x.dataset.card)")
         before = order()
         check("photos" in before and "servers" in before, "cards have layout keys")
+        bar, boxes = page.locator(".layout-bar").bounding_box(), page.locator("main .tiles").first.bounding_box()
+        check(bar["y"] + bar["height"] <= boxes["y"], "Edit layout is above the boxes at the top")
         page.locator(".layout-bar").get_by_role("button", name="Edit layout").click()
         expect(page.locator(".layout-bar.editing")).to_be_visible()
         check(page.locator("#guide").count() == 0, "the guide steps aside while editing")
@@ -703,6 +706,7 @@ try:
         check(order() == before, "reset brings back the default order")
         page.get_by_role("button", name="Hide the guide").click()
         expect(page.locator("#guide")).to_have_count(0)
+        expect(page.locator(".toast", has_text="Guide hidden")).to_be_visible()  # shown once it's saved
         page.reload()
         expect(page.locator("#servers")).to_be_visible()
         check(page.locator("#guide").count() == 0, "a hidden guide stays hidden")

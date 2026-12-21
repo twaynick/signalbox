@@ -3,6 +3,7 @@
 import { svc } from './catalog.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 import * as navidrome from './navidrome.js';
+import { kodiImage, kodiRecent } from './media2.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
@@ -135,13 +136,14 @@ export const nowPlaying = remember(3000, async () => {
   };
 });
 
-/* ---------- Recently added (both servers, one tile per title) ---------- */
+/* ---------- Recently added (every media server, one tile per title) ---------- */
 
 export const recentlyAdded = remember(60000, async () => {
   const plex = svc('plex');
   const jf = svc('jellyfin');
   const emby = svc('emby');
-  if (!plex && !jf && !emby) return { configured: false, items: [] };
+  const kodi = svc('kodi');
+  if (!plex && !jf && !emby && !kodi) return { configured: false, items: [] };
   const items = [];
   const jobs = [];
   if (plex) {
@@ -182,6 +184,7 @@ export const recentlyAdded = remember(60000, async () => {
       }
     }));
   }
+  if (kodi) jobs.push(kodiRecent().then((list) => { items.push(...list); }));
   const parts = await Promise.allSettled(jobs);
   items.sort((a, b) => b.addedAt - a.addedAt);
   const groups = new Map();
@@ -248,6 +251,7 @@ export async function image(kind, query) {
     const base = String(s.url).replace(/\/emby\/?$/i, '');
     return request(`${base}/emby/Items/${query.get('id')}/Images/Primary?fillHeight=360&quality=85`, { raw: true, service: 'Emby', headers: { 'X-Emby-Token': s.key, Accept: 'image/*' } });
   }
+  if (kind === 'kodi' && svc('kodi')) return kodiImage(query);
   if (kind === 'navidrome') return navidrome.image(query);
   if (kind === 'audiobookshelf' && svc('audiobookshelf') && ABS_ID.test(query.get('id') || '')) {
     const s = svc('audiobookshelf');

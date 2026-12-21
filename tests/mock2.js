@@ -54,6 +54,12 @@ export function makeState2() {
 /* ---------- Kodi ---------- */
 function kodiHandler(st) {
   return async (req, res, url) => {
+    if (url.pathname.startsWith('/image/')) {
+      if (!basicOk(req, LOGINS2.kodi)) return json(res, 401, {});
+      if (decodeURIComponent(url.pathname.slice(7)) !== 'image://https%3a%2f%2fart.example%2fflow.jpg/') return json(res, 404, {});
+      res.writeHead(200, { 'Content-Type': 'image/png' });
+      return res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+    }
     if (url.pathname !== '/jsonrpc' || req.method !== 'POST') return json(res, 404, {});
     if (!basicOk(req, LOGINS2.kodi)) return json(res, 401, {});
     const r = JSON.parse(await body(req));
@@ -66,6 +72,10 @@ function kodiHandler(st) {
       case 'Player.GetProperties': return out({ percentage: 42.5, speed: k.speed, time: { hours: 0, minutes: 21, seconds: 4 }, totaltime: { hours: 0, minutes: 50, seconds: 12 } });
       case 'Player.PlayPause': k.speed = k.speed ? 0 : 1; return out({ speed: k.speed });
       case 'Player.Stop': k.playing = false; k.stops++; return out('OK');
+      case 'VideoLibrary.GetRecentlyAddedMovies': return out({ movies: [{ movieid: 7, label: 'Flow', title: 'Flow', year: 2024, dateadded: '2024-12-01 20:15:00' }], limits: { start: 0, end: 1, total: 1 } });
+      case 'VideoLibrary.GetRecentlyAddedEpisodes': return out({ episodes: [{ episodeid: 31, label: '1x01. Pilot', showtitle: 'Silo', season: 1, tvshowid: 4, dateadded: '2024-11-30 09:00:00' }], limits: { start: 0, end: 1, total: 1 } });
+      case 'VideoLibrary.GetMovieDetails': return out({ moviedetails: { movieid: r.params.movieid, label: 'Flow', art: r.params.movieid === 7 ? { poster: 'image://https%3a%2f%2fart.example%2fflow.jpg/' } : {} } });
+      case 'VideoLibrary.GetTVShowDetails': return out({ tvshowdetails: { tvshowid: r.params.tvshowid, label: 'Silo', art: { poster: 'image://https%3a%2f%2fart.example%2fflow.jpg/' } } });
       default: return json(res, 200, { jsonrpc: '2.0', id: r.id, error: { code: -32601, message: 'Method not found.' } });
     }
   };

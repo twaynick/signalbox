@@ -40,7 +40,7 @@ function client() {
     const res = await fetch(base + path, { method: body !== undefined ? 'POST' : 'GET', headers: h, body: body !== undefined ? JSON.stringify(body) : undefined });
     const set = res.headers.get('set-cookie');
     if (set) cookie = set.split(';')[0];
-    return { status: res.status, data: await res.json() };
+    return { status: res.status, data: await res.json().catch(() => null) };
   };
 }
 const admin = client();
@@ -90,6 +90,14 @@ test('Kodi: what\'s playing, pause and stop', async () => {
   await admin('/api/lab/kodi/act', { what: 'stop', id: 1 });
   assert.equal(v2().kodi.stops, 1);
   assert.equal((await admin('/api/lab/kodi')).data.sum, 'Idle');
+  // What's new in its library is in Recently added
+  const items = (await admin('/api/recent')).data.items;
+  const flow = items.find((x) => x.title === 'Flow');
+  assert.deepEqual([flow.kind, flow.year, flow.detail, flow.poster], ['movie', 2024, '2024', '/api/img/kodi?movie=7']);
+  assert.equal(items.find((x) => x.title === 'Silo').detail, 'Season 1');
+  assert.equal((await admin('/api/img/kodi?movie=7')).status, 200);
+  assert.equal((await admin('/api/img/kodi?movie=8')).status, 404, 'no poster');
+  assert.equal((await admin('/api/img/kodi?movie=image%3A%2F%2F%2Fetc%2Fpasswd')).status, 404, 'only ids');
 });
 
 test('Jellystat, Maintainerr, Storyteller and RomM cards', async () => {

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.70.2 · 2026-12-21
+- **One logo for your media servers.** Recently added shows Plex, Jellyfin, Emby and Kodi as one logo, a stack of overlapping circles in each one's colour. Radarr and Sonarr's combined logo now has the same look.
+- **Kodi in Recently added.** New movies and episodes in Kodi's own library show up there too. If the Kodi box is off, the row just leaves them out.
+- **Scroll bars under sideways rows.** With a mouse, rows like Continue watching, Recently added and Cast now have a scroll bar underneath as well as the arrows, so you can drag straight to the end.
+- Roku app version 0.70.2 (number only).
+
+## 0.70.1 · 2026-12-21
+- **Edit layout sits at the top of the dashboard,** above the row of boxes, so there's no longer a gap between the boxes and your cards.
+- Roku app version 0.70.1 (number only).
+
 ## 0.70.0 · 2026-12-21
 People can change their own name.
 - **Your name, your choice.** Account has a Name box, and so does Settings on your own TV (Roku and the other TV apps). It's the name on Who's watching and next to your requests. The username you sign in with stays the same.

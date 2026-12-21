@@ -453,17 +453,28 @@ async function signOut() {
 
 /* ================= Dashboard ================= */
 
-/** Radarr and Sonarr together are always one logo: the two of them split by a slash. On its own, either keeps its usual one. */
-const arrLogo = (ids, cls = '') => h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''}${cls ? ` ${cls}` : ''}`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id], 22)));
+/** Services that go together share one logo: overlapping circles, each in its own colour. Alone, each keeps its usual logo. */
+const COMBOS = [['radarr', 'sonarr'], ['plex', 'jellyfin', 'emby', 'kodi']];
+const comboLogo = (ids) => h('span', { class: 'combo', 'aria-hidden': 'true' }, ids.map((id) => h('span', { class: `c-${id}` }, svcLogo(id, SVC_NAME[id] || id, 14))));
+/** Logos for a list of services, each group in COMBOS as one. */
+function logoRow(ids, size = 22) {
+  const out = [];
+  const done = new Set();
+  for (const id of ids) {
+    if (done.has(id)) continue;
+    const group = (COMBOS.find((g) => g.includes(id)) || [id]).filter((x) => ids.includes(x));
+    group.forEach((x) => done.add(x));
+    out.push(group.length > 1 ? comboLogo(group) : svcLogo(id, SVC_NAME[id] || id, size));
+  }
+  return out;
+}
 
 /** A dashboard card. `title` is text, or { title, logos: ['radarr', 'sonarr'] } for service logos beside it. */
 function card(title, right, ...body) {
   const t = typeof title === 'string' ? { title } : title;
   const ids = (t.logos || []).filter((id) => S.connected[id]);
-  const both = ids.includes('radarr') && ids.includes('sonarr');
-  const rest = both ? ids.filter((id) => id !== 'radarr' && id !== 'sonarr') : ids;
   return h('section', { class: 'card' }, h('div', { class: 'card-head' },
-    h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, both ? arrLogo(['radarr', 'sonarr'], 'big') : null, rest.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
+    h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, logoRow(ids)) : null, t.title), right), body);
 }
 const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', trailarr: 'Trailarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
 const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent', 'jdownloader'];
@@ -888,9 +899,9 @@ function renderDashboard() {
 
   // Recently added (everyone, if a media server is connected)
   let recentBody;
-  if (c.plex || c.jellyfin || c.emby) {
+  if (c.plex || c.jellyfin || c.emby || c.kodi) {
     recentBody = h('div', { class: 'shelf shelf-x' });
-    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, null, recentBody);
+    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby', 'kodi'] }, null, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
@@ -1035,8 +1046,8 @@ function renderDashboard() {
     edit.addEventListener('click', () => { S.dashEdit = true; route(); });
     add(layoutBar, [hiddenCount ? h('span', { class: 'lbl', text: `${hiddenCount} hidden` }) : null, edit]);
   }
-  main.insertBefore(layoutBar, grid);
-  if (S.dash.guide !== 'hidden' && !editing) main.insertBefore(guideCard(false), layoutBar);
+  hero.after(layoutBar);
+  if (S.dash.guide !== 'hidden' && !editing) main.insertBefore(guideCard(false), grid);
 
   /* --- loaders --- */
   if (admin) {
@@ -1847,8 +1858,8 @@ async function paintPhotos(body) {
   every(60000, load);
 }
 
-/* Rows that scroll sideways (Cast, seasons, Recently added…) have no scroll bar. Each one is put in a .hrow, which fades
-   the side that has more and gives a mouse round arrow buttons. It happens as rows are added to the page, so a new row
+/* Rows that scroll sideways (Cast, seasons, Recently added…) are each put in a .hrow, which fades the side that has more
+   and gives a mouse round arrow buttons, next to the scroll bar underneath. It happens as rows are added to the page, so a new row
    only needs one of these classes. The buttons are left out for the keyboard and screen readers: the row itself is enough. */
 const HROWS = '.row-scroll, .shelf-x, .rd-row';
 function paintRow(row) {
@@ -2956,12 +2967,11 @@ function libraryCard() {
   }, 'Library or add new');
   const types = [['all', 'All'], c.radarr ? ['movie', 'Movies'] : null, c.sonarr ? ['show', 'Shows'] : null].filter(Boolean);
   // The logo follows All / Movies / Shows: Radarr for movies, Sonarr for shows, both for all
-  const logos = h('span', { 'aria-hidden': 'true' });
+  const logos = h('span', { class: 'head-logos', 'aria-hidden': 'true' });
   const paintLogos = () => {
     const shown = type === 'movie' ? ['radarr'] : type === 'show' ? ['sonarr'] : ids;
-    logos.className = `seg-logos${shown.length > 1 ? ' pair' : ''} big`;
     logos.dataset.shows = shown.join(' ');
-    clear(logos, shown.map((id) => svcLogo(id, SVC_NAME[id], 22)));
+    clear(logos, logoRow(shown));
   };
   paintLogos();
   const typeSeg = types.length > 2 ? seg(types, () => type, (k) => { type = k; paintLogos(); }, 'Movies, shows or both') : null;
@@ -4271,7 +4281,7 @@ function renderLibrary(q) {
     return;
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
-  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, arrLogo(ids), h('span', { text: label })));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, h('span', { class: 'seg-logos', 'aria-hidden': 'true' }, logoRow(ids)), h('span', { text: label })));
   let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
   const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
   const statusBtns = Object.entries(STATUS_LABEL).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-status': k, onclick: () => {

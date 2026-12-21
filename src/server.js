@@ -1229,7 +1229,7 @@ async function api(req, res, url) {
     res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=604800' }));
     return res.end(buf);
   }
-  const img = /^\/api\/img\/(plex|jellyfin|emby|audiobookshelf|navidrome|immich|homeassistant|paperless|reader|frigate|mealie)$/.exec(p);
+  const img = /^\/api\/img\/(plex|jellyfin|emby|kodi|audiobookshelf|navidrome|immich|homeassistant|paperless|reader|frigate|mealie)$/.exec(p);
   if (img && req.method === 'GET') {
     const other = { immich, homeassistant, paperless, reader: readers, frigate, mealie }[img[1]];
     // Homelab pictures (cameras, photos, documents) are on admin-only cards, so only admins get them
