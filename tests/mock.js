@@ -140,6 +140,7 @@ export function makeState({ hostile = false } = {}) {
       ...[1, 2, 3].map((n) => ({ ...file(3000 + n, EPISODE_FILES(n), { videoCodec: 'h264', audioCodec: 'AAC' }), seriesId: 10 })),
       ...[1, 2, 3, 4].map((n) => ({ ...file(4000 + n, SEV_FILES(n), { videoCodec: 'x264', audioCodec: 'AAC' }), seriesId: 11 })),
     ],
+    watch: { plexMom: [], plexTvPins: new Map(), plex: [], jellyfin: [], writes: [] },
     sabPaused: false,
     qbStopped: false,
     releaseDelay: 300,
@@ -452,7 +453,7 @@ function qbHandler(state) {
 }
 
 function jfHandler(state) {
-  return (req, res, url) => {
+  return async (req, res, url) => {
     if (req.headers['x-emby-token'] !== KEYS.jellyfin) return json(res, 401, {});
     if (url.pathname === '/Plugins') return json(res, 200, [{ Name: 'Playback Reporting', Version: '16.0.0.0', Status: 'Active' }, ...(state.jfWatchlistPlugin ? [{ Name: 'Jellyfin Enhanced', Version: '11.2.0.0', Status: 'Active' }] : [])]);
     if (url.pathname === '/Users') return json(res, 200, [{ Id: 'a1'.repeat(16), Name: 'tanner' }, { Id: 'b2'.repeat(16), Name: 'Mom' }]);
@@ -464,6 +465,8 @@ function jfHandler(state) {
         : [];
       return json(res, 200, { Items: items, TotalRecordCount: items.length });
     }
+    if (state.watch.jellyfinDown) return json(res, 500, {});
+    if (await watchJellyfin(state, req, res, url)) return undefined;
     const im = /^\/Items\/([a-f0-9]{32})\/Images\/Primary$/.exec(url.pathname);
     if (im) return png(res, im[1]);
     if (url.pathname === '/System/Info') return json(res, 200, { Version: '10.10.3', ServerName: 'mock' });
@@ -481,14 +484,109 @@ function jfHandler(state) {
   };
 }
 
-function plexHandler() {
+/* Watch progress, kept the way each server keeps it. state.watch.plex: [Plex items]; state.watch.jellyfin: [Jellyfin items],
+   with everyone's UserData under `users`. Tests add to these; writes from SignalBox change them. */
+async function watchJellyfin(state, req, res, url) {
+  const done = (...a) => { json(...a); return true; };
+  const all = state.watch.jellyfin;
+  const q = url.searchParams;
+  const uid = q.get('userId');
+  const blankData = { Played: false, PlaybackPositionTicks: 0, PlayCount: 0 };
+  const shape = (i) => { const { users, ...rest } = i; return { ...rest, UserData: { ...blankData, ...((users || {})[uid] || {}) } }; };
+  if (url.pathname === '/Items' && uid && /Movie|Series/.test(q.get('IncludeItemTypes') || '') || (url.pathname === '/Items' && q.get('Ids'))) {
+    const types = (q.get('IncludeItemTypes') || 'Movie,Episode,Series').split(',');
+    let list = all.filter((i) => types.includes(i.Type)).map(shape);
+    if (q.get('Ids')) list = list.filter((i) => q.get('Ids').split(',').includes(i.Id));
+    if (q.get('Filters') === 'IsPlayed') list = list.filter((i) => i.UserData.Played);
+    if (q.get('Filters') === 'IsResumable') list = list.filter((i) => i.UserData.PlaybackPositionTicks > 0);
+    if (q.get('SortBy') === 'DatePlayed') list.sort((a, b) => (Date.parse(b.UserData.LastPlayedDate) || 0) - (Date.parse(a.UserData.LastPlayedDate) || 0));
+    const from = Number(q.get('StartIndex') || 0);
+    return done(res, 200, { Items: list.slice(from, from + Number(q.get('Limit') || 1e6)) });
+  }
+  const eps = /^\/Shows\/([a-f0-9]{32})\/Episodes$/.exec(url.pathname);
+  if (eps) return done(res, 200, { Items: all.filter((i) => i.Type === 'Episode' && i.SeriesId === eps[1]).map(shape) });
+  const played = /^\/UserPlayedItems\/([a-f0-9]{32})$/.exec(url.pathname);
+  const data = /^\/UserItems\/([a-f0-9]{32})\/UserData$/.exec(url.pathname);
+  const oldPlayed = /^\/Users\/([a-f0-9]{32})\/PlayedItems\/([a-f0-9]{32})$/.exec(url.pathname);
+  const oldData = /^\/Users\/([a-f0-9]{32})\/Items\/([a-f0-9]{32})\/UserData$/.exec(url.pathname);
+  if ((played || data) && state.watch.jellyfinOld) return done(res, 404, {});
+  if (!played && !data && !oldPlayed && !oldData) return false;
+  const who = played || data ? uid : (oldPlayed || oldData)[1];
+  const it = all.find((i) => i.Id === (played || data || [])[1] || i.Id === (oldPlayed || oldData || [])[2]);
+  if (!it) return done(res, 404, {});
+  it.users = it.users || {};
+  const cur = { ...blankData, ...(it.users[who] || {}) };
+  const b = data || oldData ? JSON.parse(await body(req) || '{}') : null;
+  if (b) Object.assign(cur, b);
+  else if (req.method === 'DELETE') Object.assign(cur, blankData, { LastPlayedDate: undefined });
+  else Object.assign(cur, { Played: true, PlaybackPositionTicks: 0, PlayCount: cur.PlayCount + 1, LastPlayedDate: q.get('datePlayed') });
+  it.users[who] = cur;
+  state.watch.writes.push(`jellyfin ${req.method} ${url.pathname}`);
+  return done(res, 200, cur);
+}
+
+function watchPlex(state, req, res, url, all) {
+  const done = (...x) => { json(...x); return true; };
+  const q = url.searchParams;
+  const list = (l) => done(res, 200, { MediaContainer: { size: l.length, Metadata: l } });
+  if (url.pathname === '/library/sections') return done(res, 200, { MediaContainer: { Directory: [{ key: '1', type: 'movie' }, { key: '2', type: 'show' }, { key: '3', type: 'artist' }] } });
+  const sec = /^\/library\/sections\/(\d+)\/all$/.exec(url.pathname);
+  if (sec) {
+    const type = { 1: 'movie', 2: 'show', 4: 'episode' }[q.get('type')];
+    let l = all.filter((m) => m.type === type);
+    if (/lastViewedAt:desc/.test(q.get('sort') || '') && !state.watch.plexIgnoresSort) l = [...l].sort((a, b) => (b.lastViewedAt || 0) - (a.lastViewedAt || 0));
+    const from = Number(q.get('X-Plex-Container-Start') || 0);
+    return list(l.slice(from, from + Number(q.get('X-Plex-Container-Size') || 1e6)));
+  }
+  if (url.pathname === '/library/onDeck') return list(all.filter((m) => m.viewOffset));
+  const leaves = /^\/library\/metadata\/(\d+)\/allLeaves$/.exec(url.pathname);
+  if (leaves) return list(all.filter((m) => m.type === 'episode' && m.grandparentRatingKey === leaves[1]));
+  const meta = /^\/library\/metadata\/([\d,]+)$/.exec(url.pathname);
+  if (meta) { const l = all.filter((m) => meta[1].split(',').includes(m.ratingKey)); return l.length ? list(l) : done(res, 404, {}); }
+  const act = /^\/:\/(scrobble|unscrobble|timeline)$/.exec(url.pathname);
+  if (!act) return false;
+  const m = all.find((x) => x.ratingKey === (q.get('ratingKey') || q.get('key')));
+  if (!m) return done(res, 404, {});
+  // The real one ignores a position without these
+  if (act[1] === 'timeline' && (!q.get('duration') || !q.get('X-Plex-Client-Identifier'))) { res.writeHead(200); res.end(); return true; }
+  if (act[1] === 'timeline') Object.assign(m, { viewOffset: Number(q.get('time')) }); else delete m.viewOffset;
+  if (act[1] === 'scrobble') m.viewCount = (m.viewCount || 0) + 1;
+  if (act[1] === 'unscrobble') { delete m.viewCount; delete m.lastViewedAt; } else m.lastViewedAt = Math.floor(Date.now() / 1000);
+  state.watch.writes.push(`plex${all === state.watch.plexMom ? ' mom' : ''} ${act[1]} ${m.ratingKey}`);
+  res.writeHead(200, { 'Content-Type': 'text/html' });
+  res.end('');
+  return true;
+}
+
+/** A few titles in both servers: one half-watched episode in Plex and one half-watched movie in Jellyfin. */
+export function addWatch(state) {
+  const ago = (min) => Date.now() - min * 60000;
+  const sev = '7'.repeat(32);
+  const tanner = 'a1'.repeat(16);
+  state.watch.plex.push(
+    { type: 'movie', ratingKey: '900', title: 'Wicked', year: 2024, duration: 9600000, Guid: [{ id: 'tmdb://402431' }] },
+    { type: 'movie', ratingKey: '901', title: 'Paddington in Peru', year: 2024, duration: 6360000, Guid: [{ id: 'tmdb://516729' }], viewCount: 1, lastViewedAt: Math.floor(ago(3000) / 1000) },
+    { type: 'movie', ratingKey: '902', title: 'Not In Radarr', year: 1999, duration: 6360000, Guid: [{ id: 'tmdb://1' }], viewCount: 1, lastViewedAt: Math.floor(ago(10) / 1000) },
+    { type: 'show', ratingKey: '910', title: 'Severance', year: 2022, Guid: [{ id: 'tvdb://371980' }] },
+    ...[1, 2, 3, 4].map((n) => ({ type: 'episode', ratingKey: String(910 + n), grandparentRatingKey: '910', grandparentTitle: 'Severance', parentIndex: 2, index: n, duration: 3000000,
+      ...(n < 3 ? { viewCount: 1, lastViewedAt: Math.floor(ago(200 - n) / 1000) } : n === 3 ? { viewOffset: 1500000, lastViewedAt: Math.floor(ago(30) / 1000) } : {}) })));
+  state.watch.jellyfin.push(
+    { Type: 'Movie', Id: '8'.repeat(32), Name: 'Wicked', ProductionYear: 2024, RunTimeTicks: 9600e7, ProviderIds: { Tmdb: '402431' }, users: { [tanner]: { PlaybackPositionTicks: 2700e7, LastPlayedDate: new Date(ago(5)).toISOString() } } },
+    { Type: 'Movie', Id: '9'.repeat(32), Name: 'Back to the Future', ProductionYear: 1985, RunTimeTicks: 6960e7, ProviderIds: { Tmdb: '105' }, users: { [tanner]: { Played: true } } },
+    { Type: 'Series', Id: sev, Name: 'Severance', ProductionYear: 2022, ProviderIds: { Tvdb: '371980' } },
+    ...[1, 2, 3, 4].map((n) => ({ Type: 'Episode', Id: String(n).repeat(31) + 'e', SeriesId: sev, SeriesName: 'Severance', ParentIndexNumber: 2, IndexNumber: n, Name: `Episode ${n}`, RunTimeTicks: 3000e7, users: {} })));
+}
+
+function plexHandler(state) {
   return (req, res, url) => {
-    if (req.headers['x-plex-token'] !== KEYS.plex) return json(res, 401, {});
+    const friend = req.headers['x-plex-token'] === MOM_PLEX.server && !state.watch.momSignedOut;
+    if (req.headers['x-plex-token'] !== KEYS.plex && !friend) return json(res, 401, {});
     if (url.pathname === '/') return json(res, 200, { MediaContainer: { version: '1.43.6.11212-fa660d0cd', machineIdentifier: 'mock' } });
     if (url.pathname === '/status/sessions') {
       return json(res, 200, { MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Session: { bandwidth: 20000 }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }] } });
     }
     if (url.pathname === '/photo/:/transcode') return png(res, url.searchParams.get('url'));
+    if (watchPlex(state, req, res, url, friend ? state.watch.plexMom : state.watch.plex)) return undefined;
     if (url.pathname === '/library/recentlyAdded') return json(res, 200, { MediaContainer: { Metadata: [] } });
     return json(res, 404, {});
   };
@@ -1198,6 +1296,31 @@ function selfSigned() {
     execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=pve.lan', '-keyout', join(dir, 'k.pem'), '-out', join(dir, 'c.pem')], { stdio: 'ignore' });
     return { key: readFileSync(join(dir, 'k.pem')), cert: readFileSync(join(dir, 'c.pem')) };
   } catch { return null; }
+}
+
+// Mom's Plex: the key to her whole account (SignalBox must not keep it), and the key to this server as her
+export const MOM_PLEX = { account: 'mom-account-token', server: 'mom-server-token' };
+
+// Stands in for plex.tv's sign-in. A test "signs in" by putting a token on the pin.
+function plexTvHandler(state) {
+  return (req, res, url) => {
+    const p = url.pathname;
+    const pins = state.watch.plexTvPins;
+    const client = req.headers['x-plex-client-identifier'];
+    if (p === '/api/v2/pins' && req.method === 'POST') {
+      if (!client || !req.headers['x-plex-product'] || url.searchParams.get('strong') !== 'true') return json(res, 400, {});
+      const id = 7000 + pins.size;
+      pins.set(id, { client, authToken: null });
+      return json(res, 201, { id, code: `code-${id}`, authToken: null });
+    }
+    const pin = /^\/api\/v2\/pins\/(\d+)$/.exec(p);
+    if (pin) { const x = pins.get(Number(pin[1])); return x && x.client === client ? json(res, 200, { id: Number(pin[1]), authToken: x.authToken }) : json(res, 404, {}); }
+    const who = { [MOM_PLEX.account]: 'momflix', 'stranger-token': 'stranger', 'owner-token': 'tannerplex' }[req.headers['x-plex-token']];
+    if (!who) return json(res, 401, {});
+    if (p === '/api/v2/user') return json(res, 200, { id: 5, uuid: `uuid-${who}`, username: who });
+    if (p === '/api/v2/resources') return json(res, 200, [{ name: 'Someone else\'s', clientIdentifier: 'other', accessToken: 'nope' }, ...(who === 'momflix' ? [{ name: 'Home', clientIdentifier: 'mock', accessToken: MOM_PLEX.server, owned: false }] : who === 'tannerplex' ? [{ name: 'Home', clientIdentifier: 'mock', accessToken: KEYS.plex, owned: true }] : [])]);
+    return json(res, 404, {});
+  };
 }
 
 // Stands in for discover.provider.plex.tv (the token owner's Plex watchlist)
@@ -1984,7 +2107,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
     jellyfin: jfHandler(state), plex: plexHandler(state), audiobookshelf: absHandler(state, media),
-    tvmaze: tvmazeHandler(state), seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state),
+    tvmaze: tvmazeHandler(state), seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state), plexTv: plexTvHandler(state),
     prowlarr: prowlarrHandler(state), bazarr: bazarrHandler(state), emby: embyHandler(state), tautulli: tautulliHandler(state),
     transmission: transmissionHandler(state), deluge: delugeHandler(state), nzbget: nzbgetHandler(state), lidarr: lidarrHandler(state), navidrome: navidromeHandler(state),
     immich: immichHandler(state), pihole: piholeHandler(state), adguard: adguardHandler(state), uptimekuma: uptimeKumaHandler(state), proxmox: proxmoxHandler(state),

@@ -215,6 +215,9 @@ try:
         expect(logo).to_have_attribute("data-shows", "sonarr")
         lib.get_by_role("button", name="All", exact=True).click()
         expect(logo).to_have_attribute("data-shows", "radarr sonarr")
+        # Every card about both Radarr and Sonarr has the same combined logo
+        for key in ["my-list", "coming-up"]:
+            check(page.locator(f'.g > .card[data-card="{key}"] h2 .seg-logos.pair.big').count() == 1, f"{key} has the combined logo")
         lib.get_by_label("Search the library").fill("padd")
         expect(lib.locator(".pcard").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
         lib.get_by_role("button", name="Add new").click()
@@ -859,6 +862,16 @@ try:
         expect(page.get_by_text("@mom")).to_be_visible()
         expect(page.get_by_label("Mom's Plex watchlist")).to_contain_text("Match by name (Mom)")
         expect(page.get_by_label("Mom's Jellyfin watchlist")).to_be_visible()
+        # Watch progress: who's who, and a check on demand
+        expect(page.get_by_label("Mom's Jellyfin watch progress")).to_contain_text("Automatic (Mom)")
+        expect(page.get_by_label("Tanner's Plex watch progress", exact=True)).to_contain_text("Plex account of the saved token")
+        # Connecting Mom's Plex for her gives a link to open somewhere else
+        page.get_by_role("button", name="Connect Mom's Plex account").click()
+        expect(page.get_by_label("Plex sign-in link for Mom")).to_have_value(re.compile(r"^https://app\.plex\.tv/auth#\?clientID="))
+        page.get_by_role("button", name="Cancel").first.click()
+        expect(page.get_by_role("button", name="Connect Mom's Plex account")).to_be_visible()
+        page.get_by_role("button", name="Sync Tanner's watch progress now").click()
+        expect(page.locator(".watch-sync").first).to_contain_text("matched, checked")
         # The admin's own Plex watchlist on My list: a title not in Sonarr yet can be fetched from there
         page.goto(base + "/#/list")
         expect(page.locator(".sync-note")).to_contain_text("Plex watchlist (Tanner)")

@@ -452,12 +452,17 @@ async function signOut() {
 
 /* ================= Dashboard ================= */
 
+/** Radarr and Sonarr together are always one logo: the two of them split by a slash. On its own, either keeps its usual one. */
+const arrLogo = (ids, cls = '') => h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''}${cls ? ` ${cls}` : ''}`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id], 22)));
+
 /** A dashboard card. `title` is text, or { title, logos: ['radarr', 'sonarr'] } for service logos beside it. */
 function card(title, right, ...body) {
   const t = typeof title === 'string' ? { title } : title;
   const ids = (t.logos || []).filter((id) => S.connected[id]);
+  const both = ids.includes('radarr') && ids.includes('sonarr');
+  const rest = both ? ids.filter((id) => id !== 'radarr' && id !== 'sonarr') : ids;
   return h('section', { class: 'card' }, h('div', { class: 'card-head' },
-    h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
+    h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, both ? arrLogo(['radarr', 'sonarr'], 'big') : null, rest.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
 }
 const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', trailarr: 'Trailarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
 const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent', 'jdownloader'];
@@ -3686,6 +3691,86 @@ function watchlistPickers(p, links, out) {
   return parts.length ? h('div', { class: 'links-row' }, parts) : null;
 }
 
+/** Which Plex and Jellyfin account this person's watch progress is kept in sync with, and how that's going. */
+function watchPickers(p, links, out) {
+  const w = links && links.watch;
+  if (!w || (!w.plex && !w.jellyfin)) return null;
+  const mine = w.people.find((x) => x.id === p.id);
+  if (!mine) return null;
+  const NAME = { plex: 'Plex', jellyfin: 'Jellyfin' };
+  const state = h('div', { class: 'hint', role: 'status', style: 'margin:0' });
+  const show = (now) => clear(state, now.length ? now.map((s) => h('div', { class: s.error || s.sendError ? 'err-line' : null, text: s.error ? `${NAME[s.server]}: ${s.error}`
+    : s.sendError ? `Couldn't send progress to ${NAME[s.server]}: ${s.sendError}`
+      : s.at ? `${NAME[s.server]}: ${s.count} ${s.count === 1 ? 'title' : 'titles'} matched, checked ${ago(s.at)}` : `${NAME[s.server]}: not checked yet` }))
+    : 'Not synced with an account yet.');
+  const syncBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Sync now', 'aria-label': `Sync ${p.displayName}'s watch progress now`, hidden: !mine.now.length });
+  const sync = async () => {
+    busy(syncBtn, true, 'Syncing…');
+    try { const r = await api(`/people/${p.id}/sync`, { method: 'POST', body: {} }); show(r.now); syncBtn.hidden = !r.now.length; } catch (err) { msg(out, err.message); }
+    busy(syncBtn, false, 'Sync now');
+  };
+  syncBtn.addEventListener('click', sync);
+  const save = async (link) => {
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { links: link } }); toast(`Saved ${p.displayName}'s watch progress`); if (link.watchSend === undefined) await sync(); } catch (err) { msg(out, err.message); }
+  };
+  const pick = (server, key, choices) => {
+    const sel = h('select', { class: 'input', 'aria-label': `${p.displayName}'s ${NAME[server]} watch progress` }, choices.map(([v, t]) => h('option', { value: v, text: t, selected: mine[server] === v })));
+    sel.addEventListener('change', () => save({ [key]: sel.value }));
+    return h('label', { class: 'row', style: 'gap:8px' }, svcLogo(server, NAME[server], 18), h('span', { class: 'muted', text: `${NAME[server]} progress` }), sel);
+  };
+  // Connecting their own Plex account for them
+  const conn = h('div', { class: 'plex-for' });
+  let timer = null;
+  const post = (what) => api(`/people/${p.id}/plex/${what}`, { method: 'POST', body: {} });
+  const idle = () => {
+    clearTimeout(timer); timer = null;
+    const b = h('button', { class: 'btn small', type: 'button', text: mine.plexName ? 'Disconnect Plex' : 'Connect Plex', 'aria-label': `${mine.plexName ? 'Disconnect' : 'Connect'} ${p.displayName}'s Plex account` });
+    b.addEventListener('click', async () => {
+      clear(out);
+      if (!mine.plexName) return connect(b);
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Press again to disconnect'; return; }
+      try { await post('disconnect'); reload(); } catch (err) { msg(out, err.message); }
+    });
+    clear(conn, h('div', { class: 'row wrap', style: 'margin-top:10px;gap:12px' }, mine.plexName ? h('span', { class: 'muted', style: 'font-size:14px', text: `Plex account: ${mine.plexName}` }) : null, b));
+  };
+  const connect = async (b) => {
+    busy(b, true, 'Starting…');
+    let r;
+    try { r = await post('start'); } catch (err) { idle(); msg(out, err.message); return; }
+    // Not opened by itself: Plex would sign in whoever this browser is already signed in as
+    const link = h('input', { class: 'input', type: 'text', readonly: true, value: r.url, 'aria-label': `Plex sign-in link for ${p.displayName}`, onclick: (e) => e.target.select() });
+    const copy = h('button', { class: 'btn small', type: 'button', text: 'Copy link', onclick: async () => { if (await copyText(r.url)) toast('Link copied'); else link.select(); } });
+    clear(conn, h('p', { class: 'hint', style: 'margin:10px 0 8px', text: `Open this link in a private window and sign in to Plex as ${p.displayName}. In a normal window, Plex may use your own account instead. The link works for 15 minutes.` }),
+      h('div', { class: 'row wrap', style: 'gap:8px' }, link, copy, h('button', { class: 'btn small ghost', type: 'button', text: 'Cancel', onclick: () => { idle(); post('cancel').catch(() => {}); } })),
+      h('p', { class: 'hint', role: 'status', style: 'margin-top:8px', text: 'Waiting for the sign-in…' }));
+    const poll = async () => {
+      if (!conn.isConnected) return;
+      try {
+        const c = await post('check');
+        if (!timer) return; // cancelled meanwhile
+        if (c.waiting) { timer = setTimeout(poll, 2000); return; }
+        if (c.linked) toast(`${p.displayName} is connected to Plex as ${c.name}`);
+        reload();
+      } catch (err) { if (!timer) return; idle(); msg(out, err.message); }
+    };
+    timer = setTimeout(poll, 2000);
+  };
+  // Whoever has the saved token's account is covered already
+  if (w.plex && (mine.plexName || !mine.now.some((s) => s.server === 'plex'))) idle();
+  const auto = (server) => { const s = mine[server] === 'auto' && mine.now.find((x) => x.server === server); return s ? `Automatic (${s.name})` : mine[server] === 'auto' ? server === 'plex' ? 'Automatic (not connected)' : 'Automatic (no match)' : 'Automatic'; };
+  const send = h('input', { type: 'checkbox', checked: mine.send, 'aria-label': `Send ${p.displayName}'s SignalBox progress to Plex and Jellyfin` });
+  send.addEventListener('change', () => save({ watchSend: send.checked }));
+  const to = [w.plex ? 'Plex' : '', w.jellyfin ? 'Jellyfin' : ''].filter(Boolean).join(' and ');
+  show(mine.now);
+  return h('div', { class: 'watch-sync' },
+    h('div', { class: 'links-row' },
+      w.plex ? pick('plex', 'watchPlex', [['auto', auto('plex')], ['off', 'Off'], ['owner', 'Plex account of the saved token']]) : null,
+      w.jellyfin ? pick('jellyfin', 'watchJellyfin', [['auto', auto('jellyfin')], ['off', 'Off'], ...w.users.map((x) => [x.id, x.name])]) : null),
+    w.plex ? conn : null,
+    h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, send), `Send what they watch in SignalBox back to ${to}`),
+    h('div', { class: 'row wrap', style: 'margin-top:8px;gap:12px' }, state, syncBtn));
+}
+
 function personRow(p, reload, links) {
   const self = p.id === S.me.id;
   const out = h('div');
@@ -3738,6 +3823,7 @@ function personRow(p, reload, links) {
         p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null),
       h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
       watchlistPickers(p, links, out),
+      watchPickers(p, links, out),
       limit ? h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:10px' }, h('span', { class: 'muted', text: 'Can watch' }), limit) : null,
       h('div', { class: 'btns', style: 'margin-top:10px' }, role, pwBtn, pinBtn, rm), pwRow, pinRow, out));
 }
@@ -3816,8 +3902,68 @@ function settingsAccount(body) {
     avatarCard(),
     themeCard(),
     playCard(),
+    plexCard(),
     pinCard(),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form));
+}
+
+/** Connect Plex: they sign in on Plex's own page, and their own watch progress syncs both ways from then on. */
+function plexCard() {
+  const box = h('section', { class: 'card', id: 'plex-link', style: 'margin-bottom:20px', hidden: true });
+  const out = h('div');
+  let timer = null;
+  const stop = () => { clearTimeout(timer); timer = null; };
+  const frame = (label, ...rest) => { box.hidden = false; clear(box, h('div', { class: 'card-head' }, h('h2', { text: 'Your Plex account' }), h('span', { class: 'lbl', text: label })), ...rest, out); };
+  const load = async () => {
+    try { paint(await api('/me/plex')); } catch { /* no card, then */ }
+  };
+  const paint = (d) => {
+    stop();
+    if (!d.available && !d.connected) { box.hidden = true; return; }
+    const s = d.sync;
+    if (d.connected) {
+      const off = h('button', { class: 'btn', type: 'button', text: 'Disconnect Plex' });
+      off.addEventListener('click', async () => {
+        if (off.dataset.sure !== '1') { off.dataset.sure = '1'; off.textContent = 'Press again to disconnect'; return; }
+        try { await api('/me/plex/disconnect', { method: 'POST', body: {} }); clear(out); load(); } catch (err) { msg(out, err.message); }
+      });
+      const bad = s && (s.error || s.sendError);
+      frame('Connected', h('p', { class: 'muted', style: 'margin-bottom:6px', text: `Your watch progress syncs with ${d.name}.` }),
+        h('p', { class: bad ? 'err-line' : 'hint', style: 'margin-bottom:14px', role: 'status', text: !s ? 'An admin has turned Plex progress off for you.' : bad || (s.at ? `${s.count} ${s.count === 1 ? 'title' : 'titles'} matched, checked ${ago(s.at)}` : 'Checking Plex for the first time…') }),
+        h('div', { class: 'btns' }, bad ? h('button', { class: 'btn primary', type: 'button', text: 'Connect again', onclick: begin }) : null, off));
+      if (s && !s.at && !bad) timer = setTimeout(() => { if (box.isConnected) load(); }, 3000);
+      return;
+    }
+    frame(s ? 'Synced' : 'Not connected', h('p', { class: 'muted', style: 'margin-bottom:14px',
+      text: s ? 'Your progress already syncs, with the Plex account SignalBox is set up with. If you use a different one, connect it here.' : 'Connect it to pick up here where you left off in Plex, and the other way around. You sign in on Plex\'s own page; SignalBox never sees your password.' }),
+    h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Connect Plex', onclick: begin })));
+  };
+  const begin = async () => {
+    clear(out);
+    stop();
+    // Opened right on the click, or the browser blocks it
+    const win = window.open('', '_blank');
+    if (win) win.opener = null;
+    let r;
+    try { r = await api('/me/plex/start', { method: 'POST', body: {} }); } catch (err) { if (win) win.close(); msg(out, err.message); return; }
+    if (win) win.location.replace(r.url);
+    frame('Waiting for Plex', h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Sign in on the Plex page that opened, then come back here.' }),
+      h('div', { class: 'btns' }, h('a', { class: 'btn', href: r.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open the Plex page' }),
+        h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: async () => { stop(); await api('/me/plex/cancel', { method: 'POST', body: {} }).catch(() => {}); load(); } })));
+    const poll = async () => {
+      if (!box.isConnected) return;
+      try {
+        const c = await api('/me/plex/check', { method: 'POST', body: {} });
+        if (!timer) return; // cancelled meanwhile
+        if (c.waiting) { timer = setTimeout(poll, 2000); return; }
+        if (c.linked) toast(`Connected to Plex as ${c.name}`);
+        load();
+      } catch (err) { if (!timer) return; await load(); msg(out, err.message); }
+    };
+    timer = setTimeout(poll, 2000);
+  };
+  load();
+  return box;
 }
 
 /** Their own PIN for picking their profile on a shared TV (so a kid can't watch as a grown-up). */
@@ -4012,8 +4158,7 @@ function renderLibrary(q) {
     return;
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
-  const segLogo = (ids) => h('span', { class: `seg-logos${ids.length > 1 ? ' pair' : ''}`, 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, id === 'radarr' ? 'Radarr' : 'Sonarr', 18)));
-  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, segLogo(ids), h('span', { text: label })));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, arrLogo(ids), h('span', { text: label })));
   let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
   const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
   const statusBtns = Object.entries(STATUS_LABEL).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-status': k, onclick: () => {

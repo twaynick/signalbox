@@ -3,11 +3,13 @@
 import * as store from './store.js';
 import * as library from './library.js';
 import * as books from './books.js';
+import * as watchsync from './watchsync.js';
 import { svc } from './services/catalog.js';
 import { num, UpstreamError } from './util.js';
 
 const KEY = /^(movie|episode):(\d{1,10})$|^book:([a-zA-Z0-9_-]{1,64})$/;
-const MAX_PER_PERSON = 2000;
+const MAX_PER_PERSON = watchsync.MAX_ENTRIES;
+const OLD = 16 * 7 * 24 * 3600e3; // Continue watching leaves out Plex and Jellyfin history older than this, like Plex does
 
 /** Saves a position. Finished = near the end (credits count as finished for video). */
 export function save(user, body) {
@@ -28,6 +30,7 @@ export function save(user, body) {
     keys.sort((a, b) => mine[a].at - mine[b].at).slice(0, keys.length - MAX_PER_PERSON).forEach((k) => delete mine[k]);
   }
   store.save();
+  watchsync.changed(user, [key], { now: done });
   if (!isBook) live.set(user.id, { userId: user.id, name: user.displayName, key, pos, dur, at: Date.now(), mode: ['direct', 'audio', 'full', 'hls'].includes(body.mode) ? body.mode : 'direct', paused: !!body.paused });
   return { ok: true, done };
 }
@@ -63,6 +66,7 @@ export function clearOne(user, key) {
   if (!KEY.test(String(key || ''))) throw new UpstreamError('Bad item', 400);
   const mine = store.get().progress[user.id];
   if (mine) { delete mine[key]; store.save(); }
+  watchsync.changed(user, [String(key)], { now: true, gone: true });
   return { ok: true };
 }
 
@@ -97,13 +101,15 @@ export async function mark(user, body) {
     mine[x.key] = { pos: 0, dur: Math.round(x.dur || (was && was.dur) || 0), at: now - (items.length - i), done: true };
   });
   store.save();
+  watchsync.changed(user, items.map((x) => x.key), { now: true, gone: !watched });
   return { ok: true, watched, count: items.length };
 }
 
 /** "Continue watching": things started and not finished, newest first, plus the next episode after a finished one. */
 export async function continueWatching(user) {
   const mine = store.get().progress[user.id] || {};
-  const entries = Object.entries(mine).filter(([k]) => !k.startsWith('book:')).sort((a, b) => b[1].at - a[1].at).slice(0, 40);
+  const entries = Object.entries(mine).filter(([k]) => !k.startsWith('book:')).filter(([, p]) => !p.from || Date.now() - p.at < OLD).sort((a, b) => b[1].at - a[1].at);
+  let looked = 0;
   const out = [];
   const seenShows = new Set();
   const [movies, shows] = await Promise.all([
@@ -111,13 +117,15 @@ export async function continueWatching(user) {
     svc('sonarr') ? library.allShows().catch(() => []) : [],
   ]);
   for (const [key, p] of entries) {
-    if (out.length >= 12) break;
+    if (out.length >= 12 || looked >= 60) break;
     const [kind, id] = key.split(':');
     if (kind === 'movie') {
       if (p.done) continue;
       const m = movies.find((x) => x.id === Number(id));
       if (m && m.hasFile && library.ratingOk(user, m.rating)) out.push({ kind: 'movie', id: m.id, title: m.title, detail: m.year ? String(m.year) : '', poster: m.poster, fanart: m.fanart, pct: p.dur ? Math.round((p.pos / p.dur) * 100) : 0, left: Math.max(0, p.dur - p.pos), at: p.at });
     } else if (svc('sonarr')) {
+      if (p.sid && seenShows.has(p.sid)) continue;
+      looked++;
       let ep;
       try { ep = await library.episode(user, id); } catch { continue; }
       if (seenShows.has(ep.seriesId)) continue;

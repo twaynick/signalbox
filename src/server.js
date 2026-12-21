@@ -16,6 +16,8 @@ import * as downloads from './services/downloads.js';
 import * as media from './services/media.js';
 import * as requests from './requests.js';
 import * as synced from './synced.js';
+import * as watchsync from './watchsync.js';
+import * as plexlink from './plexlink.js';
 import * as prowlarr from './services/prowlarr.js';
 import * as bazarr from './services/bazarr.js';
 import * as tautulli from './services/tautulli.js';
@@ -177,6 +179,16 @@ const routes = [
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
   ['POST', /^\/api\/me\/avatar$/, ANY, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
+  // Connect Plex: their own Plex account, for their own watch progress
+  ['GET', /^\/api\/me\/plex$/, ANY, async (_m, _b, _q, u) => ({ ...plexlink.status(u), sync: await watchsync.mine(u, 'plex') })],
+  ['POST', /^\/api\/me\/plex\/start$/, ANY, (_m, _b, _q, u) => plexlink.begin(u)],
+  ['POST', /^\/api\/me\/plex\/check$/, ANY, async (_m, _b, _q, u) => {
+    const r = await plexlink.check(u);
+    if (r.linked) { await watchsync.relinked(u); watchsync.sync(u); }
+    return r;
+  }],
+  ['POST', /^\/api\/me\/plex\/cancel$/, ANY, (_m, _b, _q, u) => plexlink.cancel(u)],
+  ['POST', /^\/api\/me\/plex\/disconnect$/, ANY, async (_m, _b, _q, u) => { const r = plexlink.disconnect(u); await watchsync.relinked(u); return r; }],
   ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
@@ -400,6 +412,7 @@ const routes = [
   }],
   ['GET', /^\/api\/library\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, ANY, (m, _b, _q, u) => extraInfo(u, m[1])],
   ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
+    await watchsync.fresh(u);
     const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);
     return { watching, listening };
   }],
@@ -459,9 +472,29 @@ const routes = [
   // Settings → People
   ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers() })],
   ['POST', /^\/api\/people$/, ADMIN, async (_m, b) => ({ person: await auth.addMember(b) })],
-  ['GET', /^\/api\/people\/links$/, ADMIN, () => synced.linkOptions()],
-  ['POST', /^\/api\/people\/(\d+)$/, ADMIN, async (m, b, _q, u) => ({ person: await auth.updateUser(u, id(m), { ...b, links: b.links ? synced.cleanLinks(b.links) : undefined }) })],
-  ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); tv.forgetUser(id(m)); store.saveNow(); return { ok: true }; }],
+  ['GET', /^\/api\/people\/links$/, ADMIN, async () => { const [l, watch] = await Promise.all([synced.linkOptions(), watchsync.options()]); return { ...l, watch }; }],
+  ['POST', /^\/api\/people\/(\d+)\/sync$/, ADMIN, (m) => watchsync.syncNow(id(m))],
+  ['POST', /^\/api\/people\/(\d+)$/, ADMIN, async (m, b, _q, u) => {
+    const watch = b.links ? watchsync.cleanLinks(b.links) : {};
+    const person = await auth.updateUser(u, id(m), { ...b, links: b.links ? { ...synced.cleanLinks(b.links), ...watch } : undefined });
+    if (Object.keys(watch).length) {
+      const who = auth.userById(id(m));
+      await watchsync.relinked(who).catch(() => {});
+      watchsync.sync(who);
+    }
+    return { person };
+  }],
+  ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); tv.forgetUser(id(m)); watchsync.forget(id(m)); store.saveNow(); return { ok: true }; }],
+
+  // An admin connecting someone's Plex for them
+  ['POST', /^\/api\/people\/(\d+)\/plex\/(start|check|cancel|disconnect)$/, ADMIN, async (m, _b, _q, u) => {
+    const who = plexlink.person(id(m));
+    if (m[2] === 'start') return plexlink.begin(who);
+    if (m[2] === 'cancel') return plexlink.cancel(who);
+    const r = m[2] === 'check' ? await plexlink.check(who, u) : plexlink.disconnect(who);
+    if (r.linked || m[2] === 'disconnect') { await watchsync.relinked(who); watchsync.sync(who); }
+    return r;
+  }],
 
   // TVs linked to SignalBox
   ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => ({ ...tv.devices(u), ...(u.role === 'admin' ? { releasesNoPin: releasesNoPin() } : {}) })],
@@ -615,7 +648,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
     const [cont, list, movies, shows, songs, trending] = await Promise.all([
-      section(() => progress.continueWatching(u)),
+      section(() => watchsync.fresh(u).then(() => progress.continueWatching(u))),
       section(() => synced.myList(u)),
       c.radarr ? library.allMovies().catch(() => []) : [],
       c.sonarr ? library.allShows().catch(() => []) : [],
@@ -1350,6 +1383,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   server.listen(PORT, () => {
     console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
     alerts.start();
+    watchsync.start();
     startPreviewsAhead();
     startMarkersAhead();
     photos.start();

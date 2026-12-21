@@ -76,6 +76,27 @@ The **Jellyfin watchlist** works if you have the Jellyfin Enhanced or KefinTweak
 
 Watchlist items get a little Plex or Jellyfin tag, on the web and on the Roku app's My list too. If something isn't in Radarr or Sonarr yet, there's a **Get it** button next to it. SignalBox matches people up by name, and if it guesses wrong you can fix who's who under **Settings → People**.
 
+## Watch progress from Plex and Jellyfin
+
+If you're halfway through an episode in Plex or a movie in Jellyfin, SignalBox can pick it up from there. It shows in Continue watching with the time you have left, and the bars and watched marks on posters, seasons and pages match too. It goes the other way as well: what you watch or mark in SignalBox is sent back to both.
+
+It starts by itself once Plex or Jellyfin is connected. SignalBox checks every couple of minutes, and again when you open Home. If the same title was watched in more than one place, the most recent one wins.
+
+**Jellyfin** works for everyone, matched by name. **Plex** keeps each person's progress behind their own sign-in. The account whose token you saved is covered already, and SignalBox takes that to be the first admin. Everyone else needs their Plex account connected once, which can happen in two ways:
+
+- They do it themselves with **Connect Plex** on their Account page.
+- You do it for them under **Settings → People → Connect Plex**. That gives you a link. Open it in a private window and sign in to Plex as that person, because in your normal window Plex may just use your own account.
+
+Either way the sign-in happens on Plex's own page, so SignalBox never sees the password. It keeps a key to your Plex server for that person, not one for their whole Plex account. Your server has to be shared with them in Plex first. Managed users in a Plex Home have no sign-in of their own, so they can't be connected.
+
+You can change who's who under **Settings → People**, or turn it off for someone. There's also a switch to stop sending their SignalBox progress back, and a **Sync now** button if you don't want to wait. Turning a server off removes the progress that came from it.
+
+A few things to know:
+
+- Titles are matched to Radarr and Sonarr by their TMDB, TheTVDB or IMDb id. Something that's only in Plex or Jellyfin won't show up here.
+- Marking something unwatched in Plex or Jellyfin can take up to 12 hours to show here, or press **Sync now**.
+- SignalBox doesn't copy progress between Plex and Jellyfin. If you want those two to match each other, [WatchState](https://github.com/arabcoders/watchstate) does that, and it's fine to run both.
+
 ## Seerr and Pulsarr
 
 Already using [Seerr](/docs/services/seerr/) (or Overseerr or Jellyseerr) or [Pulsarr](/docs/services/pulsarr/)? Connect them and their requests show up on the Requests page alongside SignalBox's own. Anything waiting for approval can be approved or declined right there, without opening the other app.

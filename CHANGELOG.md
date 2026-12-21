@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.67.0 · 2026-12-21
+Everyone's own Plex progress syncs now, not just the admin's.
+- **Connect Plex.** Each person can connect their own Plex account on their Account page, and their progress syncs both ways from then on. Your Plex server has to be shared with them.
+- **Admins can do it for them.** Settings → People has Connect Plex for each person, so everything is in place before they first sign in. Open the link in a private window and sign in to Plex as them. If Plex signs in as you by mistake, SignalBox says so and changes nothing.
+- **Nothing more than it needs.** You sign in on Plex's own page, so SignalBox never sees a password. It keeps a key to this one server for that person, not one for their whole Plex account, and no key is ever sent to a browser or a TV.
+- **Fixed: Off didn't stay off.** With Plex or Jellyfin progress turned off or set to another account for someone, opening Home could bring in the automatic account's progress again.
+- Roku app version 0.67.0 (number only).
+
+## 0.66.1 · 2026-12-21
+- **One logo for Radarr and Sonarr.** My list and Coming up on the dashboard now use the same combined logo as the Library card.
+- Roku app version 0.66.1 (number only).
+
+## 0.66.0 · 2026-12-21
+Pick up in SignalBox where you left off in Plex or Jellyfin, and the other way around.
+- **Progress from Plex and Jellyfin.** Something you're halfway through on either server shows in Continue watching with the time left, on the web and the TV apps. Posters, seasons and pages show the same progress and watched marks. The newest position wins.
+- **And back again.** What you watch, or mark watched or unwatched, in SignalBox is sent to both servers.
+- **On by itself.** Jellyfin users are matched to people by name. Plex progress belongs to the account whose token is saved, so it goes to the first admin. Settings → People has who's who, a switch to stop sending progress back, when it was last checked, and **Sync now**.
+- **Good to know.** Titles are matched to Radarr and Sonarr by id. Progress isn't copied between Plex and Jellyfin themselves. Marking something unwatched there can take up to 12 hours to show here, unless you press Sync now.
+- Roku app version 0.66.0 (number only).
+
 ## 0.65.0 · 2026-12-21
 Resize the dashboard's cards, and choose what each one shows.
 - **Card sizes.** In Edit layout, each card can be a third, half, two thirds or the full width of the page. Pick a size or pull the card's right edge. Auto, the default, keeps a card's usual size and lets it stretch to fill its row.

@@ -354,7 +354,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 
 @media (max-width: 900px) {
   .s8, .s7, .s6, .s5, .s4 { grid-column: span 12; }
-  .settings { grid-template-columns: 1fr; }
+  .settings { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; flex-direction: row; overflow-x: auto; }
   .form-grid { grid-template-columns: 1fr; }
 }
@@ -711,8 +711,8 @@ dialog.sheet::backdrop { background: rgba(5,7,10,.72); }
 
 /* ---------- Dashboard polish ---------- */
 h2.with-logos { display: inline-flex; align-items: center; gap: 10px; }
-.head-logos { display: inline-flex; gap: 4px; }
-.head-logos .svc-logo, .head-logos .mono-logo { width: 22px; height: 22px; border-radius: 5px; }
+.head-logos { display: inline-flex; align-items: center; gap: 4px; }
+.head-logos > .svc-logo, .head-logos > .mono-logo { width: 22px; height: 22px; border-radius: 5px; }
 .seg-logos.big > * { opacity: 1 !important; filter: none !important; }
 .seg-logos.pair.big { width: 30px; height: 30px; }
 .seg-logos.pair.big > * { width: 17px; height: 17px; }
@@ -822,7 +822,10 @@ h2.with-logos { display: inline-flex; align-items: center; gap: 10px; }
 .src-chip .mono-logo { font-size: 7px !important; }
 .sync-note { font-size: 13px; margin: -10px 0 16px; }
 .links-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; align-items: center; font-size: 13px; }
-.links-row select { width: auto; min-height: 34px; max-width: 260px; }
+.links-row select { width: auto; min-width: 0; min-height: 34px; max-width: 260px; }
+.plex-for .input { flex: 1 1 200px; min-width: 0; min-height: 34px; font-size: 13px; }
+.links-row label { min-width: 0; max-width: 100%; }
+@media (max-width: 640px) { .links-row label { width: 100%; } .links-row label .muted { flex: 0 0 116px; } .links-row select { flex: 1; } }
 .links-row .svc-logo, .links-row .mono-logo { width: 18px; height: 18px; border-radius: 4px; }
 
 /* Small number boxes on the Indexers and Subtitles cards */

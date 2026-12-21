@@ -10,7 +10,7 @@ import { cached, isInt, num, UpstreamError } from './util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
-export const clearCaches = () => caches.forEach((c) => c.clear());
+export const clearCaches = () => { caches.forEach((c) => c.clear()); seriesIds.clear(); };
 
 const fanart = (item) => picture(item.images, 'fanart', 'w1280');
 const blurb = (s, n = 600) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
@@ -501,19 +501,30 @@ export async function removeFiles(kind, id, b) {
   return { ok: true, freed, message };
 }
 
+/** Which show an episode belongs to. It never changes, so Sonarr is only asked once. */
+const seriesIds = new Map();
+export async function seriesOf(id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const known = seriesIds.get(Number(id));
+  if (known) return known;
+  const e = await client('show').call(`/episode/${id}`).catch((err) => { if (err.status === 404) throw new UpstreamError('That episode isn\'t in Sonarr', 404); throw err; });
+  if (seriesIds.size > 5000) seriesIds.clear();
+  seriesIds.set(Number(id), e.seriesId);
+  return e.seriesId;
+}
+
 /** One episode with its show, and the next episode on disk (for "Next episode"). */
 export async function episode(user, id) {
-  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
-  const e = await client('show').call(`/episode/${id}`).catch((err) => { if (err.status === 404) throw new UpstreamError('That episode isn\'t in Sonarr', 404); throw err; });
-  const eps = (await episodesOf(e.seriesId)).filter((x) => x.season > 0 && x.hasFile);
+  const seriesId = await seriesOf(id);
+  const eps = (await episodesOf(seriesId)).filter((x) => x.season > 0 && x.hasFile);
   const i = eps.findIndex((x) => x.id === Number(id));
   const me = eps[i];
   if (!me) throw new UpstreamError('That episode has no file yet', 404);
-  const s = (await allShows()).find((x) => x.id === e.seriesId) || {};
+  const s = (await allShows()).find((x) => x.id === seriesId) || {};
   if (!ratingOk(user, s.rating)) throw blocked();
   const nxt = eps[i + 1] || null;
   return {
-    id: me.id, seriesId: e.seriesId, show: s.title || '', season: me.season, number: me.number, title: me.title, poster: s.poster || null, fanart: s.fanart || null,
+    id: me.id, seriesId, show: s.title || '', season: me.season, number: me.number, title: me.title, poster: s.poster || null, fanart: s.fanart || null,
     file: fileShape(me.file), progress: progressOf(progressMap(user), `episode:${me.id}`),
     next: nxt ? { id: nxt.id, season: nxt.season, number: nxt.number, title: nxt.title, still: nxt.still || null } : null,
   };

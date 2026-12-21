@@ -13,6 +13,8 @@ If you watch through Plex, connecting it lets SignalBox show what's streaming an
 
 You also get the Plex watchlist of whichever account the token belongs to, on that person's My list. That's when [Pulsarr](/docs/services/pulsarr/) isn't connected. If it is, everyone's watchlist shows instead.
 
+It also syncs watch progress: what you started in Plex shows in Continue watching, and what you watch in SignalBox goes back to Plex. That works for your account right away, and for everyone else once their Plex account is connected. [How that works](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin).
+
 ## Good to know
 
 That token is effectively the key to your Plex account. SignalBox keeps it on the server and never sends it to a browser or a TV. If you want play history and stats as well, add [Tautulli](/docs/services/tautulli/).

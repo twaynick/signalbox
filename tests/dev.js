@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startMocks, KEYS, QB, LOGINS } from './mock.js';
+import { startMocks, addWatch, KEYS, QB, LOGINS } from './mock.js';
 import { KEYS2, LOGINS2, CF_ACCOUNT } from './mock2.js';
 import { makeMediaRoot, hasFfmpeg, MOVIE_FILES } from './media.js';
 import { makeDemoPhotos } from './photofix.js';
@@ -24,12 +24,14 @@ if (media && !process.env.SB_YTDLP) {
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
+if (process.env.SB_MOCK_WATCH === '1') addWatch(mocks.state); // progress in Plex and Jellyfin, for pictures
 // Something for the alerts bell: a newer version on "GitHub" and a library disk that's getting full
 {
   const v = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version.split('.').map(Number);
   mocks.state.tags = [{ name: `v${v[0]}.${v[1] + 1}.0` }, { name: `v${v.join('.')}` }];
   mocks.state.disk = { free: 500e9, total: 8e12 };
 }
+process.env.SB_PLEX_TV ||= mocks.urls.plexTv;
 process.env.SB_PLEX_DISCOVER ||= mocks.urls.plexDiscover;
 const store = await import('../src/store.js');
 const auth = await import('../src/auth.js');

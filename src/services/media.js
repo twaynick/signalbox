@@ -8,12 +8,12 @@ const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
 export const clearCaches = () => caches.forEach((c) => c.clear());
 
-const plexCall = (path, conn, opts = {}) => {
+export const plexCall = (path, conn, opts = {}) => {
   const s = conn || svc('plex');
   return request(`${s.url}${path}`, { ...opts, service: 'Plex', headers: { 'X-Plex-Token': s.key || '' } });
 };
 const jfHeaders = (s) => ({ Authorization: `MediaBrowser Token="${s.key || ''}"`, 'X-Emby-Token': s.key || '' });
-const jfCall = (path, conn, opts = {}) => {
+export const jfCall = (path, conn, opts = {}) => {
   const s = conn || svc('jellyfin');
   return request(`${s.url}${path}`, { ...opts, service: 'Jellyfin', headers: jfHeaders(s) });
 };

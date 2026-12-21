@@ -12,3 +12,5 @@ If you watch through Jellyfin, connecting it lets SignalBox show what's playing 
 **Now playing** shows who's watching what on Jellyfin, with the poster, the episode, the quality, whether it's Direct Play or Transcoding, and the bandwidth it's using. New titles show up in **Recently added**.
 
 If you have the Jellyfin Enhanced or KefinTweaks plugin, everyone's Jellyfin watchlist appears on their My list too. Those plugins use Jellyfin's "liked" flag as the watchlist. SignalBox matches Jellyfin users to people by name, and you can fix any mismatches in **Settings → People**.
+
+Watch progress syncs both ways too, for everyone whose name matches a Jellyfin user. [How that works](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin).

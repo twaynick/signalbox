@@ -9,6 +9,7 @@ import * as pulsarr from './pulsarr.js';
 import * as seerr from './seerr.js';
 import * as plexwatch from './plexwatch.js';
 import * as synced from '../synced.js';
+import * as watch from './watch.js';
 import * as prowlarr from './prowlarr.js';
 import * as bazarr from './bazarr.js';
 import * as tautulli from './tautulli.js';
@@ -160,6 +161,7 @@ export function clearAllCaches() {
   library.clearCaches();
   books.clearCaches();
   synced.clearCaches();
+  watch.clearCaches();
   discover.clearCaches();
   prowlarr.clearCaches();
   bazarr.clearCaches();
