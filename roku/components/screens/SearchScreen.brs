@@ -152,7 +152,10 @@ sub onSelect()
     go("AlbumScreen", { id: x.lib })
     return
   end if
-  if x.have then
+  ' Anything in the library opens its page: the page reads the library itself, so a file on disk always plays
+  ' (Radarr's search can say "no file" for a movie that has one). With nothing on disk, the page says so
+  ' and admins get Find releases there.
+  if x.have or x.lib <> "" then
     go("DetailsScreen", { kind: x.mkind, id: x.lib })
     return
   end if

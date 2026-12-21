@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.61.1 · 2026-12-21
+Roku fixes from Tanner's TV.
+- **Search on the Roku opens the page for anything in your library.** A title marked Tracked now opens its movie or show page instead of the "nothing has downloaded" pop-up. The page reads your library directly, so a movie with a file plays even when the server is older than 0.61.0. A movie with nothing on disk says "Not downloaded yet" and still has its trailer, and admins get Find releases there.
+- **Trailer falls back to YouTube instead of a QR code.** When Trailarr can't get a trailer for a title in your library, the Roku now asks your server to fetch the YouTube trailer itself and plays it, like it does for search results. The QR code only shows if that fails too.
+- **No more blank white square.** If the QR picture can't load, the pop-up just says why. If the server is too old for TV trailers (it answers "Not found"), the TV says the server needs an update.
+- **Chip text is centred.** The quality chips on movie pages (BLURAY-1080P, H.264 and so on) and the badges on posters are sized to their words, with the text centred both ways.
+- Roku app version 0.61.1.
+
 ## 0.61.0 · 2026-12-21
 Search finds what's on disk, and movie and show pages look more like Plex.
 - **Search knows what's in your library.** Radarr's search sometimes says a movie in your library has no file (or isn't in the library at all), so the Roku said "It's in Radarr but nothing has downloaded" for titles you do have, like A Charlie Brown Christmas. Search results are now checked against the library itself, so anything on disk opens its page and plays. Library titles that match what you typed show up even when Radarr or Sonarr's search leaves them out.

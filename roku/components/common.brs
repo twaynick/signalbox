@@ -249,3 +249,21 @@ function avatarUrl(id as dynamic) as string
   if id = invalid or id = "" then return ""
   return m.global.server + "/avatars/" + id + ".png"
 end function
+
+' A pill-shaped chip: sizes the pill to the words and centres them in it, both ways.
+' The width comes from the font itself (localBoundingRect), with a guess if the TV can't measure yet.
+function centerChip(bg as object, tx as object, pad as integer, height as integer, guessPerChar as integer) as integer
+  w = 0
+  r = tx.localBoundingRect()
+  if r <> invalid and r.width > 0 then w = Int(r.width + 0.5)
+  if w = 0 then w = Len(tx.text) * guessPerChar
+  total = w + pad * 2
+  bg.width = total
+  bg.height = height
+  tx.width = total
+  tx.height = height
+  tx.horizAlign = "center"
+  tx.vertAlign = "center"
+  tx.translation = [0, 0]
+  return total
+end function

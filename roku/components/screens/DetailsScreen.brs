@@ -233,9 +233,11 @@ sub setButtons(given as object)
   m.lastButtons = given
   list = []
   list.Append(given)
-  if given.Count() > 0 and m.trailer <> invalid then
+  ' A movie with no file yet still gets its trailer (and Find releases for admins)
+  noFile = m.data <> invalid and m.top.args.kind = "movie" and m.data.file = invalid
+  if (given.Count() > 0 or noFile) and m.trailer <> invalid then
     list.Push({ text: "Trailer", icon: "trailer", action: { kind: "extra", id: m.trailer, from: 0 } })
-  else if given.Count() > 0 and (m.youtube <> invalid or m.trailarr = true) then
+  else if (given.Count() > 0 or noFile) and (m.youtube <> invalid or m.trailarr = true) then
     list.Push({ text: "Trailer", icon: "trailer", action: { yt: true } })
   end if
   if given.Count() > 0 then list.Push({ text: subsText(), icon: "cc", action: { subs: true } })
@@ -272,10 +274,7 @@ sub chips(list as object)
       tx.font = fnt("mono", 22)
       tx.color = theme().cyan
       tx.text = UCase(c)
-      tx.translation = [16, 6]
-      w = Len(c) * 13 + 34
-      bg.width = w
-      bg.height = 40
+      w = centerChip(bg, tx, 17, 40, 13)
       x = x + w + 12
     end if
   end for
@@ -351,6 +350,7 @@ sub handleApi(id as string, r as object)
   track.visible = false
   fill.visible = false
   progress.text = ""
+  progress.translation = [440, 472]
   buttons = []
   if not isShow then
     m.top.FindNode("kicker").text = "MOVIE"
@@ -365,7 +365,11 @@ sub handleApi(id as string, r as object)
     end if
     chips(list)
     p = d.progress
-    if p <> invalid and p.done <> true and p.pos > 30 then
+    if d.file = invalid then
+      ' In Radarr, nothing on disk yet: no Play button, just say so
+      progress.text = "Not downloaded yet"
+      progress.translation = [0, 472]
+    else if p <> invalid and p.done <> true and p.pos > 30 then
       buttons.Push({ text: "Resume " + clockText(p.pos), icon: "play", primary: true, action: { kind: "movie", id: d.id.ToStr(), from: -1 } })
       buttons.Push({ text: "Start over", icon: "restart", action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
       showProgress(p.pct, p.pct.ToStr() + "% watched  ·  " + minutesText(p.dur - p.pos) + " left")

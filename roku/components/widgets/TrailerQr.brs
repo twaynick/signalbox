@@ -76,6 +76,10 @@ sub handleApi(id as string, r as object)
   if r.ok and r.data <> invalid then
     state = orEmpty(r.data.state)
     why = orEmpty(r.data.why)
+  else if r.status = 404 and r.data <> invalid and orEmpty(r.data.error) = "Not found" then
+    ' The server doesn't know this route: it's older than the TV app
+    why = "Your SignalBox server needs an update (0.58 or newer) to play trailers on the TV"
+    m.oldServer = true
   else
     why = errorText(r)
   end if
@@ -89,6 +93,13 @@ sub handleApi(id as string, r as object)
       m.again.ObserveField("fire", "ask")
     end if
     m.again.control = "start"
+  else if m.top.lib <> "" and m.top.video <> "" and m.oldServer <> true then
+    ' Trailarr couldn't get it, but the YouTube video is known: the server fetches that one itself
+    m.top.lib = ""
+    m.asks = 0
+    m.top.mode = "wait"
+    onMode()
+    ask()
   else
     if state = "fetching" then why = "It's taking too long"
     showQr(why)
@@ -108,6 +119,14 @@ sub showQr(why as string)
 end sub
 
 sub onQr()
+  if m.qr.loadStatus = "failed" then
+    ' No picture (an old server, or it can't be reached): no blank square, just the reason
+    m.top.FindNode("plate").visible = false
+    lead = ""
+    if m.top.note <> "" then lead = m.top.note + ". "
+    m.top.FindNode("text").text = lead + "Press OK or Back to close."
+    return
+  end if
   if m.qr.loadStatus <> "ready" then return
   w = m.qr.bitmapWidth
   m.qr.width = w

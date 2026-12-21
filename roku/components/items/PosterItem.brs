@@ -49,7 +49,7 @@ sub show()
     bt = m.top.FindNode("badgeText")
     bt.text = UCase(c.badge)
     bt.color = c.badgeColor
-    m.top.FindNode("badgeBg").width = Len(c.badge) * 12 + 26
+    centerChip(m.top.FindNode("badgeBg"), bt, 13, 34, 12)
   else
     badge.visible = false
   end if
