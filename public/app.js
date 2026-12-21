@@ -6335,10 +6335,11 @@ async function settingsConvert(box) {
   const method = h('select', { class: 'input', 'aria-label': 'How to convert video' }, d.methods.map((m) => h('option', { value: m, selected: m === s.method, text: `${NAME[m]}${t.encoders[m] ? '' : ' · not in this ffmpeg'}${m === 'vaapi' && t.encoders.vaapi && !t.dri ? ' · no GPU passed in' : ''}` })));
   const maxH = h('select', { class: 'input', 'aria-label': 'Highest quality when converting' }, d.heights.map((x) => h('option', { value: x, selected: x === s.maxHeight, text: `${x}p` })));
   const maxS = h('select', { class: 'input', 'aria-label': 'Conversions at once' }, [1, 2, 3, 4, 6, 8].map((x) => h('option', { value: x, selected: x === s.maxSessions, text: String(x) })));
-  const ahead = h('input', { type: 'checkbox', checked: s.previewsAhead !== false });
+  const ahead = h('input', { type: 'checkbox', checked: s.previewsAhead === true });
   const pv = d.previews || {};
   const pvText = pv.on ? `Working through your library: ${pv.checked} of ${pv.total} checked, ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.`
-    : pv.at ? `Last pass finished ${ago(pv.at)}: ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.` : 'The first pass starts a few minutes after SignalBox starts.';
+    : pv.at ? `Last pass finished ${ago(pv.at)}: ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.` : s.previewsAhead ? 'The first pass starts a few minutes after SignalBox starts.' : '';
+  const pvFull = pv.full ? ` The previews folder is nearly at its ${Math.round((pv.limit || 0) / 1073741824 * 10) / 10} GB limit, so the pass stopped there; the rest are made the first time each one plays.` : '';
   const findMk = h('input', { type: 'checkbox', checked: s.markers !== false });
   const mk = d.markers || {};
   const mkText = `${mk.on ? `Working through your library: ${mk.checked} of ${mk.total} seasons and movies looked at. ` : ''}${mk.files ? `So far: intros in ${mk.intros} and credits in ${mk.credits} of ${mk.files} files.` : 'The first pass starts a few minutes after SignalBox starts.'}`;
@@ -6359,7 +6360,7 @@ async function settingsConvert(box) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Highest quality when converting' }), maxH),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Conversions at the same time' }), maxS, h('p', { class: 'hint', text: 'Each person gets one at a time. Software converting of 1080p takes about one CPU core per stream.' }))),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Make fast-forward previews ahead of time' }),
-      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Without this they're made the first time something plays, so the first watch has none. One file at a time, only while nothing else is being made. ${pvText}` })), ahead),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Off by default: they're made the first time something plays, which takes under a minute for most movies. Turn this on to make them for the whole library in the background instead. One file at a time, at the lowest CPU priority, and it waits while anyone is watching something converted. ${pvText}${pvFull}` })), ahead),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Find intros and credits' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `For Skip intro, Skip credits and Up next. SignalBox listens for the theme song that episodes of a season share, reads chapters named Intro or Credits, and looks for the end credits on screen. Each file is looked at once, in quiet time. ${mkText}` })), findMk),
     d.active.length ? h('div', { style: 'margin-top:14px' }, h('div', { class: 'lbl', style: 'margin-bottom:6px', text: 'Converting right now' }), d.active.map((a) => h('div', { class: 'meta', text: `${a.title || 'Video'} · ${a.mode === 'full' ? `picture + sound (${a.method})` : 'sound only'} · ${ago(a.startedAt)}` }))) : null,

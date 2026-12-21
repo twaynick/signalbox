@@ -17,7 +17,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as store from './store.js';
-import { activeSessions } from './transcode.js';
+import { activeSessions, lowPriority } from './transcode.js';
 
 const FFMPEG = process.env.SB_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.SB_FFPROBE || 'ffprobe';
@@ -84,6 +84,7 @@ export function forPlayer(file) {
 function collect(cmd, args, timeout = 10 * 60000) {
   return new Promise((resolve) => {
     const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    lowPriority(p.pid); // background work: playback and everything else go first
     const out = [];
     let err = '';
     const t = setTimeout(() => p.kill('SIGKILL'), timeout);

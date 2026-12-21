@@ -9,6 +9,7 @@
 
 import { spawn, execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { setPriority } from 'node:os';
 import { extname } from 'node:path';
 import * as store from './store.js';
 import { cached, num, pump, UpstreamError } from './util.js';
@@ -20,12 +21,19 @@ export const METHODS = ['software', 'vaapi', 'nvenc', 'qsv'];
 export const HEIGHTS = [2160, 1080, 720, 480];
 const MBPS = { 2160: 20, 1080: 8, 720: 4, 480: 2 };
 
-const run = (cmd, args, timeout = 20000) => new Promise((resolve) => {
-  execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err }));
+const run = (cmd, args, timeout = 20000, low = false) => new Promise((resolve) => {
+  const p = execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err }));
+  if (low) lowPriority(p.pid);
 });
 
-/** Runs ffmpeg with these arguments (subtitles and preview pictures use it too). */
-export const ffmpeg = (args, timeout = 120000) => run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], timeout);
+/** Background work (previews, intros and credits) gets the CPU only when nothing else wants it. */
+export function lowPriority(pid) {
+  if (!pid) return;
+  try { setPriority(pid, 19); } catch { /* not allowed here: runs at normal priority */ }
+}
+
+/** Runs ffmpeg with these arguments (subtitles and preview pictures use it too). low: lowest CPU priority. */
+export const ffmpeg = (args, timeout = 120000, { low = false } = {}) => run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], timeout, low);
 
 /* ---------- What this machine can do ---------- */
 
@@ -49,7 +57,7 @@ export function settings() {
     method: METHODS.includes(c.method) ? c.method : 'software',
     maxHeight: HEIGHTS.includes(c.maxHeight) ? c.maxHeight : 1080,
     maxSessions: Math.max(1, Math.min(8, Math.floor(num(c.maxSessions, 2)) || 2)),
-    previewsAhead: c.previewsAhead !== false, // make the TV's fast-forward pictures for the whole library in quiet time
+    previewsAhead: c.previewsAhead === true, // make the TV's fast-forward pictures for the whole library in quiet time (off unless turned on: otherwise made on first play)
     markers: c.markers !== false, // find intros and credits (for Skip intro, Skip credits and Up next)
   };
 }

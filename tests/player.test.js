@@ -431,7 +431,7 @@ test('fast-forward previews can be made ahead for the whole library, one file at
   const bif = await import('../src/bif.js');
   const library = await import('../src/library.js');
   const s = (await admin.call('/api/settings/convert')).data;
-  assert.equal(s.settings.previewsAhead, true, 'on unless turned off');
+  assert.equal(s.settings.previewsAhead, false, 'off unless turned on: made the first time something plays');
   assert.ok(s.previews && typeof s.previews.checked === 'number');
   const all = await library.everyFile();
   assert.ok(all.total >= 2);

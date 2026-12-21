@@ -62,17 +62,42 @@ function trimCache() {
   }
 }
 
+/** What the previews folder holds now, in bytes */
+function cacheBytes() {
+  let total = 0;
+  try { for (const n of readdirSync(cacheDir())) if (n.endsWith('.bif')) total += statSync(join(cacheDir(), n)).size; } catch { /* none yet */ }
+  return total;
+}
+
+// Files ffmpeg couldn't make previews for (bif name → when). The library pass doesn't try them again
+// until the file changes (a new file has a new name); a play tries again after a day.
+const failedPath = () => join(cacheDir(), 'failed.json');
+let failed = null;
+function failedList() {
+  if (!failed) { try { failed = JSON.parse(readFileSync(failedPath(), 'utf8')) || {}; } catch { failed = {}; } }
+  return failed;
+}
+function markFailed(out) {
+  const f = failedList();
+  f[out.split('/').pop()] = Date.now();
+  const names = Object.keys(f);
+  if (names.length > 5000) for (const n of names.sort((a, b) => f[a] - f[b]).slice(0, names.length - 5000)) delete f[n];
+  try { mkdirSync(cacheDir(), { recursive: true }); writeFileSync(failedPath(), JSON.stringify(f)); } catch { /* fine */ }
+}
+const failedAt = (out) => failedList()[out.split('/').pop()] || 0;
+
 // One at a time, newest request first: previews are nice to have, never worth slowing playback
 const queue = [];
 const building = new Map(); // bif path → promise
 let busy = false;
 
-async function make(file, out) {
+async function make(file, out, ahead = false) {
   const dir = mkdtempSync(join(tmpdir(), 'sb-bif-'));
   try {
-    // Every keyframe, named by its time in milliseconds; the closest one fills each 10-second slot
-    const r = await transcode.ffmpeg(['-skip_frame', 'nokey', '-i', file.path, '-map', '0:v:0', '-an', '-sn', '-dn', '-fps_mode', 'passthrough',
-      '-vf', `scale=${WIDTH}:-2:flags=fast_bilinear,format=yuvj420p`, '-enc_time_base', '1:1000', '-frame_pts', '1', '-q:v', '6', join(dir, '%d.jpg')], 20 * 60000);
+    // Every keyframe, named by its time in milliseconds; the closest one fills each 10-second slot.
+    // Lowest CPU priority always; the library pass also keeps to one core.
+    const r = await transcode.ffmpeg([...(ahead ? ['-threads', '1', '-filter_threads', '1'] : []), '-skip_frame', 'nokey', '-i', file.path, '-map', '0:v:0', '-an', '-sn', '-dn', '-fps_mode', 'passthrough',
+      '-vf', `scale=${WIDTH}:-2:flags=fast_bilinear,format=yuvj420p`, '-enc_time_base', '1:1000', '-frame_pts', '1', '-q:v', '6', join(dir, '%d.jpg')], 20 * 60000, { low: true });
     const shots = readdirSync(dir).filter((n) => /^\d+\.jpg$/.test(n)).map((n) => ({ ms: Number(n.slice(0, -4)), name: n })).sort((a, b) => a.ms - b.ms);
     if (!r.ok && !shots.length) throw new Error(r.stderr.trim().split('\n').pop() || 'ffmpeg failed');
     if (!shots.length) throw new Error('no pictures came out');
@@ -89,10 +114,14 @@ async function make(file, out) {
     const cache = new Map();
     const jpegs = picked.map((n) => { if (!cache.has(n)) cache.set(n, readFileSync(join(dir, n))); return cache.get(n); });
     mkdirSync(cacheDir(), { recursive: true });
+    const buf = pack(jpegs);
+    // Made ahead and it doesn't fit: keep the ones already made instead of trimming them (they'd only be made again)
+    if (ahead && sweep.bytes + buf.length > CACHE_MAX) throw Object.assign(new Error('the previews folder is full'), { full: true });
     const tmp = `${out}.${process.pid}.tmp`;
-    writeFileSync(tmp, pack(jpegs));
+    writeFileSync(tmp, buf);
     renameSync(tmp, out);
-    trimCache();
+    if (ahead) sweep.bytes += buf.length;
+    else trimCache();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -102,7 +131,14 @@ async function make(file, out) {
 let feed = null;
 const seen = new Set(); // previews the current library pass wants
 let orphans = null; // the last complete pass's list, for pruneMissing()
-const sweep = { on: false, checked: 0, made: 0, failed: 0, skipped: 0, total: 0, at: 0 };
+const sweep = { on: false, checked: 0, made: 0, failed: 0, skipped: 0, total: 0, at: 0, full: false, bytes: 0, limit: CACHE_MAX };
+const FULL_AT = 0.9; // the pass stops when the folder is this full, so it never trims its own work and makes it again
+
+function stopFull() {
+  feed = null;
+  seen.clear();
+  Object.assign(sweep, { on: false, at: Date.now(), full: true });
+}
 
 async function fromFeed() {
   while (feed && !queue.length) {
@@ -121,20 +157,33 @@ async function fromFeed() {
     const out = pathFor(file);
     seen.add(out);
     if (existsSync(out) || building.has(out)) continue;
+    if (failedAt(out)) { sweep.failed++; continue; } // failed before: not again until the file changes
+    // Out of room: stop here. Trimming the oldest to make more would only mean making those again next pass,
+    // forever. The rest are made the first time each one plays.
+    if (sweep.bytes >= CACHE_MAX * FULL_AT) { stopFull(); return null; }
     return { file, out, done: () => {}, ahead: true };
   }
   return null;
 }
 
+let waiting = null;
 async function next() {
   if (busy) return;
+  // The library pass waits while anyone is watching something converted: that needs the CPU more
+  if (!queue.length && feed && transcode.activeSessions().length) {
+    if (!waiting) waiting = setTimeout(() => { waiting = null; next(); }, Number(process.env.SB_AHEAD_WAIT_MS) || 30000);
+    waiting.unref?.();
+    return;
+  }
   busy = true;
   // Someone waiting (a play) always goes first; the library pass only fills quiet time
   const job = queue.shift() || await fromFeed().catch(() => null);
   if (!job) { busy = false; if (queue.length) next(); return; }
   if (job.ahead) building.set(job.out, Promise.resolve(job.out));
-  try { await make(job.file, job.out); if (job.ahead) sweep.made++; job.done(); } catch (err) {
+  try { await make(job.file, job.out, !!job.ahead); if (job.ahead) sweep.made++; job.done(); } catch (err) {
+    if (err.full) { stopFull(); return; }
     if (job.ahead) sweep.failed++;
+    markFailed(job.out);
     console.error(`[signalbox] fast-forward previews for ${job.file.path.split('/').pop()} failed: ${err.message}`);
     job.done(err);
   } finally { busy = false; building.delete(job.out); next(); }
@@ -155,6 +204,7 @@ export function ready(file) {
 export function start(file) {
   const out = pathFor(file);
   if (existsSync(out)) return Promise.resolve(out);
+  if (!building.has(out) && failedAt(out) > Date.now() - 24 * 3600e3) return Promise.resolve(null); // failed in the last day
   if (!building.has(out)) {
     let done;
     const p = new Promise((res, rej) => { done = (err) => (err ? rej(err) : res(out)); });
@@ -170,7 +220,7 @@ export function start(file) {
 /** Works through { total, next() } in the background (next() gives a file, undefined to skip one, or null at the end). */
 export function makeAhead(source) {
   feed = source;
-  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, skipped: 0, total: source.total || 0 });
+  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, skipped: 0, total: source.total || 0, full: false, bytes: cacheBytes(), limit: CACHE_MAX });
   seen.clear();
   next();
 }

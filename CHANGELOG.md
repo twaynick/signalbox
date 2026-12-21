@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.63.1 · 2026-12-21
+- **Fast-forward previews are made when something plays.** "Make fast-forward previews ahead of time" in Settings → Video playback is now off unless you turn it on, so SignalBox no longer works through the whole library in the background. Previews are made the first time something plays, which takes under a minute for most movies. A server where this was saved as on keeps it on; turn it off there to match.
+- Roku app version 0.63.1 (number only).
+
+## 0.63.0 · 2026-12-21
+SignalBox's background work no longer keeps a CPU core busy.
+- **Fast-forward previews stop when their folder is full.** The previews folder has a 2 GB limit. On a big library the pass used to make more than fit, so the oldest were deleted and then made again on the next pass, every 6 hours, forever. Now the pass stops when the folder is nearly full and keeps what it made. The rest are made the first time each one plays. Settings → Video playback says when this happens. To keep more, raise `SB_BIF_CACHE_MB` (in megabytes).
+- **Files that fail aren't tried again and again.** A file ffmpeg can't read used to be tried on every pass. Now it's skipped until the file changes (a new copy is tried). A play tries it again after a day.
+- **Lowest CPU priority.** Previews and the intro and credits search run ffmpeg at the lowest priority, so Plex, Jellyfin, playback and the rest of the server always go first. The previews pass also keeps to one core.
+- **Previews wait while someone watches.** Like the intro and credits search, the previews pass now pauses while anyone is watching something SignalBox converts.
+- Roku app version 0.63.0 (number only).
+
 ## 0.62.3 · 2026-12-21
 - **Recently added scrolls sideways.** It's one row of posters, like Plex. To see the rest, swipe, use a trackpad or Shift + mouse wheel, or press the arrow buttons at the card's top right. The buttons show only when there's more to see.
 - Roku app version 0.62.3 (number only).
