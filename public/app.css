@@ -191,6 +191,9 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px; }
 /* One full row, as many as fit the card's width: the rest wrap into rows of no height and stay hidden */
 .shelf.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
+/* Room around the row so a hovered poster's lift and glow aren't cut off by the hidden overflow; the negative
+   side margins keep the posters lined up with the card's title */
+.card .shelf.one-row { padding: 12px 12px 4px; margin: -2px -12px 0; }
 .shelf .t { font-size: 14px; color: var(--bright); margin-top: 8px; font-weight: 600; }
 .shelf .d { font-size: 13px; color: var(--muted); }
 
@@ -203,7 +206,7 @@ a.linky, a.linky:hover { color: inherit; }
 a.linky { display: block; cursor: pointer; }
 a.li.linky { display: flex; border-radius: 8px; margin: 0 -10px; padding-left: 10px; padding-right: 10px; transition: background .15s; }
 a.li.linky:hover { background: rgba(var(--acc),.04); }
-a.li.linky:hover b, .shelf a.linky:hover .t, .mi h3 a.linky:hover { color: var(--cyan); }
+a.li.linky:hover b, a.req-open:hover b, .shelf a.linky:hover .t, .mi h3 a.linky:hover { color: var(--cyan); }
 a.linky .poster { transition: border-color .15s, box-shadow .15s, transform .15s; }
 a.linky:hover .poster { border-color: var(--cyan); box-shadow: 0 0 16px rgba(var(--acc),.25); }
 .shelf a.linky:hover .poster { transform: translateY(-2px); }
@@ -850,6 +853,12 @@ a.np-row.linky:hover .np-line b { color: var(--cyan); }
 .guest .tag { font-size: 10px; }
 .guest .g-stats { font-size: 12px; white-space: nowrap; }
 .guest .btns { display: flex; gap: 6px; flex: none; }
+/* Running guests: the same four slots on every row (Terminal, ↗, Reboot, Shut down). A VM has no terminal in
+   SignalBox, so its Console button fills the first two slots and Reboot / Shut down line up with the LXCs'. */
+.guest .btns.slots { display: grid; grid-template-columns: 84px 34px auto auto; justify-content: end; }
+.guest .btns.slots > .btn { justify-content: center; text-align: center; }
+.guest .btns.slots > .wide { grid-column: span 2; }
+.guest .btns.slots > .slot1 { grid-column: 1; }
 .dot.off { background: var(--muted); box-shadow: none; }
 .btn.warn { border-color: rgba(255,84,112,.6); color: var(--red); }
 .mon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
@@ -899,12 +908,24 @@ a.np-row.linky:hover .np-line b { color: var(--cyan); }
 .ha-split .btn { text-transform: capitalize; }
 .ha-split .btn.on { border-color: var(--cyan); color: var(--cyan); background: rgba(var(--acc),.08); }
 .ha-activity { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
-.ha-cams { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
-.ha-cam { margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.ha-cam-img { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: #161b22; }
+/* Cameras share the card's full width, up to 4 to a row (2 at least, so one camera isn't huge); each opens a big live view */
+.ha-cams { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 12px; }
+.ha-cam { margin: 0; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ha-cam-img { display: block; position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: #161b22; transition: border-color .15s, box-shadow .15s; }
+.ha-cam:hover .ha-cam-img, .ha-cam:focus-visible .ha-cam-img { border-color: var(--cyan); box-shadow: 0 0 16px rgba(var(--acc),.2); }
+.ha-cam:focus-visible { outline: none; }
+.ha-cam-name { font-size: 13px; color: var(--bright); font-weight: 600; }
+.ha-cam:hover .ha-cam-name { color: var(--cyan); }
 .ha-cam-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .ha-cam-tag { position: absolute; left: 8px; top: 8px; font-family: var(--mono); font-size: 10px; letter-spacing: .1em; color: var(--muted); background: rgba(10,12,16,.75); padding: 2px 6px; border-radius: 4px; }
-.ha-cam figcaption { font-size: 13px; color: var(--bright); font-weight: 600; }
+dialog.sheet.cam-sheet { display: flex; flex-direction: column; gap: 12px; padding: 16px; }
+dialog.sheet.cam-sheet:not([open]) { display: none; }
+@media (min-width: 641px) { dialog.sheet.cam-sheet { width: calc(100vw - 32px); max-width: none; max-height: calc(100vh - 32px); } }
+.cam-head { display: flex; align-items: center; gap: 12px; }
+.cam-head h2 { margin: 0; font-size: 18px; }
+.cam-big { flex: 1; min-height: 0; display: grid; place-items: center; background: #07090d; border-radius: 8px; overflow: hidden; }
+.cam-big img { display: block; width: 100%; height: 100%; max-height: calc(100vh - 150px); object-fit: contain; }
+.cam-sheet .seg { align-self: center; flex-wrap: wrap; }
 @media (max-width: 700px) { .ha-cams { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .ha-cam-tag { display: none; } }
 /* Containers */
 .ct-host { border-top: 1px solid var(--line2); padding: 8px 0; }

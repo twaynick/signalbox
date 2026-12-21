@@ -1118,7 +1118,8 @@ function homeAssistantHandler(state) {
         if (sv[2] === 'lock' || sv[2] === 'unlock') e.state = `${sv[2]}ed`;
         if (sv[2] === 'open_cover') e.state = 'open';
         if (sv[2] === 'close_cover') e.state = 'closed';
-        if (sv[2] === 'set_temperature') e.attributes.temperature = b.temperature;
+        // Like a cloud thermostat (Nest, ecobee): HA answers at once but reports the new set point a few seconds later
+        if (sv[2] === 'set_temperature') setTimeout(() => { e.attributes.temperature = b.temperature; }, state.haLagMs ?? 3000);
         if (sv[2] === 'set_hvac_mode') e.state = b.hvac_mode;
       }
       return json(res, 200, []);

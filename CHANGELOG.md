@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.62.0 · 2026-12-21
+Dashboard card polish from Tanner's feedback.
+- **Cameras open big and live.** On the Home card, click a camera to open it across nearly the whole screen, with a new picture every second (like twaynick-dashboard). Buttons along the bottom switch to the other cameras. The cameras on the card now share the card's full width, up to four to a row.
+- **No more camera flicker.** The card used to rebuild the camera pictures on every refresh, so they went blank for a moment. Each new picture now loads out of sight and replaces the old one only once it's ready.
+- **Smoke detector chip moved up.** Smoke, CO and leak sensors sit with the other chips at the top right of the Home card. With more than two, they share one chip ("3 detectors OK"), and any that's going off is always shown by name.
+- **The thermostat doesn't jump back.** Cloud thermostats take a few seconds to report a new set point, so the card flipped back to the old temperature and the next + or − started from the old number. The card now keeps what you picked (for up to 45 seconds) until Home Assistant reports it. Mode buttons work the same way.
+- **Recently added posters have room to breathe.** A bit more space under the title, and a hovered poster's lift and glow are no longer cut off at the top.
+- **Approved requests open their page.** On the Requests card's Approved tab, click a title or poster to open its movie or show page.
+- **Proxmox buttons line up.** A VM has no terminal inside SignalBox, only Proxmox's own console, so its Console button now takes the space of Terminal and ↗. Reboot and Shut down sit in the same place on every row.
+
 ## 0.61.4 · 2026-12-21
 - **Every chip's text is centred.** On the web and the TV page, chips and tags were spaced letter by letter, which left a gap after the last letter and pushed the words left. They're now balanced and centred both ways. On the Roku, the album badges and the episode Watched chip are centred like the poster badges and the chips on movie pages.
 - Roku app version 0.61.4.

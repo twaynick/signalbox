@@ -1364,6 +1364,19 @@ function termButton(label, target, title) {
   return b;
 }
 
+/* A running guest's first two button slots: an LXC gets Terminal (inside SignalBox) and ↗ (Proxmox's console);
+   a VM has no terminal here, so its Console button (Proxmox's noVNC) takes both slots and the rows line up */
+function guestConsole(web, g) {
+  const link = consoleLink(web, g.node, g);
+  if (g.kind !== 'LXC') {
+    if (link) link.classList.add('wide');
+    return link || h('span', { class: 'wide', 'aria-hidden': 'true' });
+  }
+  const term = termButton('Terminal', { node: g.node, type: 'lxc', vmid: g.vmid }, `Open a terminal in ${g.name}`);
+  term.classList.add('slot1');
+  return [term, link || h('span', { 'aria-hidden': 'true' })];
+}
+
 async function paintServers(body) {
   // "+ New" in the card's head: a new container or VM
   const head = body.closest('.card') && body.closest('.card').querySelector('.card-head');
@@ -1391,7 +1404,7 @@ async function paintServers(body) {
           h('span', { class: 'tag', text: g.kind }),
           h('span', { class: 'grow ellipsis' }, h('b', { text: g.name }), h('span', { class: 'meta', text: ` · ${g.vmid}${d.nodes.length > 1 ? ` · ${g.node}` : ''}` })),
           h('span', { class: 'mono meta g-stats', text: on ? `CPU ${g.cpuPct}% · ${fmtBytes(g.memBytes)} · ${fmtUp(g.uptime)}` : g.status }),
-          h('span', { class: 'btns' }, on ? (g.kind === 'LXC' ? [termButton('Terminal', { node: g.node, type: 'lxc', vmid: g.vmid }, `Open a terminal in ${g.name}`), consoleLink(d.web, g.node, g)] : consoleLink(d.web, g.node, g)) : null, on
+          h('span', { class: `btns${on ? ' slots' : ''}` }, on ? guestConsole(d.web, g) : null, on
             ? [twoStep('Reboot', `Reboot ${g.name}?`, () => act(g, 'reboot')), twoStep('Shut down', `Shut down ${g.name}?`, () => act(g, 'shutdown'))]
             : twoStep('Start', `Start ${g.name}?`, () => act(g, 'start'))));
       })));
@@ -1673,16 +1686,31 @@ async function paintPhotos(body) {
    underneath, and status chips (doors, alarms, batteries) plus "Open HA" in the card's header. */
 async function paintHome(body) {
   let dimming = false;
-  let pendingTemp = null;
+  let pendingTemp = null; // { id, value } while + / − are being pressed
   let tempTimer = null;
+  // What was just sent to a thermostat, shown until Home Assistant reports it (cloud thermostats take a few
+  // seconds), so the card doesn't jump back to the old set point in the meantime. Key: `${entity}:temp|mode`.
+  const held = new Map();
+  const heldValue = (key, actual) => {
+    const x = held.get(key);
+    if (!x) return actual;
+    if (x.value === actual || Date.now() > x.until) { held.delete(key); return actual; }
+    return x.value;
+  };
   const head = body.closest('.card') && body.closest('.card').querySelector('.card-head');
   const chips = h('div', { class: 'ha-chips' });
   if (head) head.append(chips);
-  const doAct = async (payload, el) => {
+  const doAct = async (payload, el, onFail) => {
     if (el) el.disabled = true;
-    try { await api('/home/action', { method: 'POST', body: payload }); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    try { await api('/home/action', { method: 'POST', body: payload }); } catch (err) { if (onFail) onFail(); toast('That didn\'t work', err.message, 'err'); }
     if (el) el.disabled = false;
     load();
+  };
+  const safetyChips = (list) => {
+    const alarms = list.filter((x) => x.alert);
+    const calm = list.filter((x) => !x.alert);
+    return [...alarms.map((x) => chip(`${x.name} ALERT`, 'bad')),
+      ...(calm.length <= 2 ? calm.map((x) => chip(`${x.name} OK`, 'ok')) : [chip(`${calm.length} ${alarms.length ? 'others' : 'detectors'} OK`, 'ok')])];
   };
   const chip = (text, kind) => h('span', { class: `ha-chip ${kind}` }, h('span', { class: `dot${kind === 'ok' ? '' : kind === 'warn' ? ' warn' : ' down'}` }), text);
   const sub = (text, color) => h('small', { style: color ? `color:${color}` : null, text });
@@ -1704,22 +1732,33 @@ async function paintHome(body) {
     return h('div', { class: 'ha-row' }, h('span', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: title }), sub(state, color)), btn);
   }
   function thermostat(c) {
-    const shown = h('span', { class: 'ha-temp', text: c.target != null ? `${Math.round(c.target)}°` : '–' });
+    const target = pendingTemp && pendingTemp.id === c.id ? pendingTemp.value : heldValue(`${c.id}:temp`, c.target);
+    const mode = heldValue(`${c.id}:mode`, c.mode);
+    const shown = h('span', { class: 'ha-temp', text: target != null ? `${Math.round(target)}°` : '–' });
     const nudge = (dir) => () => {
-      const base = pendingTemp != null ? pendingTemp : c.target;
+      const base = pendingTemp && pendingTemp.id === c.id ? pendingTemp.value : heldValue(`${c.id}:temp`, c.target);
       if (base == null) return;
-      pendingTemp = Math.max(c.min, Math.min(c.max, base + dir * c.step));
-      shown.textContent = `${Math.round(pendingTemp)}°`;
+      pendingTemp = { id: c.id, value: Math.max(c.min, Math.min(c.max, base + dir * c.step)) };
+      shown.textContent = `${Math.round(pendingTemp.value)}°`;
       clearTimeout(tempTimer);
-      tempTimer = setTimeout(() => { const v = pendingTemp; pendingTemp = null; doAct({ action: 'climate.temp', entity: c.id, value: v }); }, 900);
+      tempTimer = setTimeout(() => {
+        const v = pendingTemp.value;
+        held.set(`${c.id}:temp`, { value: v, until: Date.now() + 45000 });
+        pendingTemp = null;
+        doAct({ action: 'climate.temp', entity: c.id, value: v }, null, () => held.delete(`${c.id}:temp`));
+      }, 900);
     };
     const minus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Cooler', text: '−', onclick: nudge(-1) });
     const plus = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Warmer', text: '+', onclick: nudge(1) });
-    const doing = c.action === 'heating' ? 'Heating' : c.action === 'cooling' ? 'Cooling' : c.mode === 'off' ? 'Off' : 'Idle';
+    const doing = c.action === 'heating' ? 'Heating' : c.action === 'cooling' ? 'Cooling' : mode === 'off' ? 'Off' : 'Idle';
     const color = c.action === 'heating' ? 'var(--amber)' : c.action === 'cooling' ? 'var(--cyan)' : 'var(--muted)';
     const modes = c.modes.map((m) => {
-      const b = h('button', { class: `btn small${c.mode === m ? ' on' : ''}`, type: 'button', 'aria-pressed': String(c.mode === m), text: m.replace(/_/g, ' ') });
-      b.addEventListener('click', () => doAct({ action: 'climate.mode', entity: c.id, value: m }, b));
+      const b = h('button', { class: `btn small${mode === m ? ' on' : ''}`, type: 'button', 'aria-pressed': String(mode === m), text: m.replace(/_/g, ' ') });
+      b.addEventListener('click', () => {
+        held.set(`${c.id}:mode`, { value: m, until: Date.now() + 45000 });
+        b.parentNode.querySelectorAll('button').forEach((x) => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', String(x === b)); });
+        doAct({ action: 'climate.mode', entity: c.id, value: m }, b, () => held.delete(`${c.id}:mode`));
+      });
       return b;
     });
     return h('div', { class: 'ha-box' },
@@ -1739,6 +1778,75 @@ async function paintHome(body) {
         : h('span', { class: 'meta', text: 'Quiet in the last 24 hours.' }));
     }).catch(() => {});
   }
+  /* Cameras, like twaynick-dashboard: each tile is made once and kept across redraws, and a new snapshot is
+     loaded off-screen and swapped in, so nothing flickers. Tapping one opens a big view that updates every second. */
+  const camTiles = new Map();
+  let camOpen = false;
+  const snap = (cam) => `${cam.image}&t=${Date.now()}`;
+  // Load the next picture, then show it: the old one stays up until the new one is ready
+  const swapIn = (img, url, then) => {
+    const next = new Image();
+    next.onload = () => { img.src = url; if (then) then(true); };
+    next.onerror = () => { if (then) then(false); };
+    next.src = url;
+  };
+  function cameraTile(cam) {
+    const had = camTiles.get(cam.id);
+    if (had) { had.cam = cam; return had.el; }
+    const img = h('img', { src: snap(cam), alt: `${cam.name} camera` });
+    const el = h('button', { class: 'ha-cam', type: 'button', 'aria-label': `Open the ${cam.name} camera` },
+      h('span', { class: 'ha-cam-img' }, img, h('span', { class: 'ha-cam-tag', text: cam.name.toUpperCase() })), h('span', { class: 'ha-cam-name', text: cam.name }));
+    const tile = { el, img, cam };
+    el.addEventListener('click', () => openCamera(tile.cam));
+    camTiles.set(cam.id, tile);
+    return el;
+  }
+  function refreshCameras() {
+    if (camOpen || !body.isConnected) return;
+    const r = body.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > window.innerHeight) return; // scrolled away
+    for (const t of camTiles.values()) swapIn(t.img, snap(t.cam));
+  }
+  function openCamera(cam) {
+    const big = h('img', { src: snap(cam), alt: `${cam.name} camera` });
+    const stamp = h('span', { class: 'lbl', text: 'Live · every second' });
+    const close = h('button', { class: 'btn small', type: 'button', text: 'Close' });
+    const others = [...camTiles.values()].map((t) => t.cam);
+    const pick = others.length > 1 ? h('div', { class: 'seg small' }, others.map((x) => h('button', { type: 'button', 'aria-pressed': String(x.id === cam.id), 'data-id': x.id, text: x.name }))) : null;
+    const dlg = h('dialog', { class: 'sheet cam-sheet', 'aria-label': `${cam.name} camera` },
+      h('div', { class: 'cam-head' }, h('h2', { class: 'grow ellipsis', text: cam.name }), stamp, close),
+      h('div', { class: 'cam-big' }, big), pick);
+    let cur = cam;
+    let timer = null;
+    let failed = 0;
+    const tick = () => {
+      if (!dlg.open) return;
+      if (document.hidden) { timer = setTimeout(tick, 1000); return; }
+      swapIn(big, snap(cur), (ok) => {
+        failed = ok ? 0 : failed + 1;
+        stamp.textContent = failed > 2 ? 'Can\'t reach the camera right now' : 'Live · every second';
+        if (dlg.open) timer = setTimeout(tick, ok ? 1000 : 3000);
+      });
+    };
+    if (pick) pick.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-id]');
+      if (!b) return;
+      cur = others.find((x) => x.id === b.dataset.id) || cur;
+      pick.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      dlg.querySelector('h2').textContent = cur.name;
+      big.alt = `${cur.name} camera`;
+      clearTimeout(timer);
+      tick();
+    });
+    close.addEventListener('click', () => dlg.close());
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // a click on the dark backdrop
+    dlg.addEventListener('close', () => { clearTimeout(timer); camOpen = false; dlg.remove(); });
+    document.body.append(dlg);
+    camOpen = true;
+    dlg.showModal();
+    close.focus();
+    timer = setTimeout(tick, 1000);
+  }
   function load() {
     if (dimming || pendingTemp != null) return;
     if (body.querySelector('button.warn')) return; // don't redraw under an armed "Unlock?"
@@ -1750,6 +1858,9 @@ async function paintHome(body) {
         // Like twaynick-dashboard: one chip for the house's health; alarms first, then sensors reporting trouble
         d.safety.length || d.watched ? chip(d.alerts ? plural(d.alerts, 'alarm') : d.issueCount ? plural(d.issueCount, 'issue') : 'All systems normal', d.alerts || d.issueCount ? 'bad' : 'ok') : null,
         chip(d.lowBatteries.length ? `${d.lowBatteries.length} low batter${d.lowBatteries.length === 1 ? 'y' : 'ies'}` : 'Batteries fine', d.lowBatteries.length ? 'warn' : 'ok'),
+        // Smoke, CO, gas and leak sensors sit with the other chips: each by name when there are a few, or one
+        // chip for all of them, and any that's going off always by name
+        safetyChips(d.safety),
         open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
@@ -1766,7 +1877,6 @@ async function paintHome(body) {
           return row(g.name, g.state.charAt(0).toUpperCase() + g.state.slice(1), closed ? 'var(--green)' : 'var(--amber)', b);
         }),
         d.doors.length ? h('div', { class: 'ha-doors' }, d.doors.map((x) => h('div', { class: 'ha-door' }, h('b', { class: 'ellipsis', text: x.name }), h('span', { style: `color:${x.open ? 'var(--amber)' : 'var(--green)'}`, text: x.open ? 'Open' : 'Closed' })))) : null,
-        d.safety.length ? h('div', { class: 'ha-chiprow' }, d.safety.map((x) => chip(`${x.name} ${x.alert ? 'ALERT' : 'OK'}`, x.alert ? 'bad' : 'ok'))) : null,
         // Malfunction / trouble sensors show up only while they report a problem
         d.issues && d.issues.length ? h('div', { class: 'ha-chiprow' }, d.issues.map((x) => chip(x.name, 'bad'))) : null,
         d.lowBatteries.length ? h('p', { class: 'meta', text: `Low: ${d.lowBatteries.map((x) => `${x.name} ${x.percent}%`).join(', ')}` }) : null,
@@ -1780,12 +1890,13 @@ async function paintHome(body) {
           h('div', { class: 'ha-col' }, d.climate.length ? [h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)] : null,
             h('p', { class: 'lbl', style: d.climate.length ? 'margin-top:8px' : null, text: 'Recent activity' }), activity)),
         d.cameras.length ? [h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Cameras' }),
-          h('div', { class: 'ha-cams' }, d.cameras.map((cam) => h('figure', { class: 'ha-cam' }, h('div', { class: 'ha-cam-img' }, h('img', { src: `${cam.image}&t=${Math.floor(Date.now() / 10000)}`, alt: cam.name, loading: 'lazy' }), h('span', { class: 'ha-cam-tag', text: cam.name.toUpperCase() })), h('figcaption', { text: cam.name }))))] : null);
+          h('div', { class: 'ha-cams', style: `--cols:${Math.max(2, Math.min(4, d.cameras.length))}` }, d.cameras.map(cameraTile))] : null);
+      for (const id of camTiles.keys()) if (!d.cameras.some((x) => x.id === id)) camTiles.delete(id);
       loadActivity();
     }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
   }
-  load();
   every(10000, load);
+  every(5000, refreshCameras);
 }
 
 /* Docker / Portainer: containers on each host */
@@ -2987,8 +3098,11 @@ function addCard(r) {
 /** An approved or denied request: who asked, when it was decided, and the reason if there was one */
 function decidedRow(it) {
   const ok = it.status === 'approved';
-  return h('div', { class: 'li' }, poster(it.poster, it.title),
-    h('div', { class: 'grow' },
+  // Approved ones that Radarr / Sonarr track open their movie or show page (the trailer button stays separate)
+  const href = ok && it.libraryId ? listHref(it) : null;
+  const label = `Open ${it.title}`;
+  return h('div', { class: 'li' }, href ? h('a', { class: 'linky', href, tabindex: '-1', 'aria-hidden': 'true' }, poster(it.poster, it.title)) : poster(it.poster, it.title),
+    h(href ? 'a' : 'div', href ? { class: 'grow linky req-open', href, title: label } : { class: 'grow' },
       h('b', { class: 'ellipsis', style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
       h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null,
         h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ok ? 'approved' : 'denied'} ${ago(it.decidedAt || it.createdAt)}` })),

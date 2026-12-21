@@ -155,6 +155,9 @@ try:
         expect(rq.get_by_role("button", name=re.compile("^Pending"))).to_have_attribute("aria-pressed", "true")
         rq.get_by_role("button", name="Approved").click()
         expect(rq.get_by_role("button", name="Approved")).to_have_attribute("aria-pressed", "true")
+        page.wait_for_timeout(300)
+        # Approved requests that Radarr / Sonarr track open their movie or show page
+        expect(rq.locator("a.req-open").first).to_have_attribute("href", re.compile(r"^#/(movie|show)/\d+$"))
         rq.get_by_role("button", name=re.compile("^Pending")).click()
         # Now playing, styled after twaynick-dashboard: server logo per row, S/E inline, coloured method, paused, times, Live, Mbps
         np = page.locator("#playing")
@@ -282,6 +285,11 @@ try:
         expect(sv.locator(".guest").filter(has_text="signalbox").get_by_role("link", name="signalbox console in Proxmox")).to_have_attribute("href", re.compile(r"/\?console=lxc&xtermjs=1&vmid=110&vmname=signalbox&node=pve"))
         expect(sv.locator(".guest").filter(has_text="homeassistant").get_by_role("link", name="Console")).to_have_attribute("href", re.compile(r"console=kvm&novnc=1"))
         check(sv.locator(".guest").filter(has_text="homeassistant").get_by_role("button", name="Terminal").count() == 0, "VMs keep Proxmox's own console only")
+        # Reboot / Shut down line up on VM and LXC rows (the VM's Console takes the Terminal + ↗ slots)
+        xs = [sv.locator(".guest").filter(has_text=n).get_by_role("button", name="Reboot").bounding_box()["x"] for n in ("homeassistant", "signalbox")]
+        check(abs(xs[0] - xs[1]) < 1, f"Reboot buttons line up on VM and LXC rows {xs}")
+        cw = [sv.locator(".guest").filter(has_text="homeassistant").get_by_role("link", name="Console").bounding_box(), sv.locator(".guest").filter(has_text="signalbox").get_by_role("button", name="Terminal").bounding_box()]
+        check(abs(cw[0]["x"] - cw[1]["x"]) < 1, f"VM Console starts where LXC Terminal does {cw[0]['x']} {cw[1]['x']}")
         expect(sv.locator(".node").get_by_role("link", name="pve shell in Proxmox")).to_have_attribute("href", re.compile(r"console=shell"))
         # The terminal inside SignalBox: an LXC console, typed into for real
         sv.locator(".guest").filter(has_text="signalbox").get_by_role("button", name="Terminal").click()
@@ -427,6 +435,13 @@ try:
         expect(hm.locator(".ha-row").filter(has_text="Front door")).to_contain_text("Unlocked")
         hm.get_by_role("button", name="Warmer").click()
         expect(hm.locator(".ha-temp")).to_have_text("71°")
+        # The mock thermostat reports a new set point 3 s late (like a cloud one): the card keeps 71° meanwhile
+        page.wait_for_timeout(1600)
+        expect(hm.locator(".ha-temp")).to_have_text("71°")
+        hm.get_by_role("button", name="Warmer").click()
+        expect(hm.locator(".ha-temp")).to_have_text("72°")
+        page.wait_for_timeout(1600)
+        expect(hm.locator(".ha-temp")).to_have_text("72°")
         hm.get_by_role("button", name="cool", exact=True).click()
         expect(hm.get_by_role("button", name="cool", exact=True)).to_have_attribute("aria-pressed", "true")
         expect(hm.locator(".ha-door").filter(has_text="Back door")).to_contain_text("Open")
@@ -435,6 +450,23 @@ try:
         expect(hm.locator(".ha-activity")).to_contain_text("Back door was opened")
         check("Not on the card" not in hm.locator(".ha-activity").inner_text(), "activity only lists things on the card")
         expect(hm.locator(".ha-cam img")).to_have_count(1)
+        # Smoke detector chip sits with the other chips in the head, not in the Security column
+        expect(page.locator("#home .ha-chips")).to_contain_text("Hall smoke OK")
+        check(hm.locator(".ha-col").filter(has_text="Hall smoke").count() == 0, "smoke chip moved out of Security")
+        # Camera tiles are kept across redraws (no flicker) and open a big live view
+        hm.locator(".ha-cam img").evaluate("el => { el.dataset.keep = '1' }")
+        page.wait_for_timeout(10500)
+        check(hm.locator(".ha-cam img").get_attribute("data-keep") == "1", "camera tile survives the card's redraw")
+        hm.get_by_role("button", name="Open the Driveway camera").click()
+        cs = page.locator("dialog.cam-sheet")
+        expect(cs).to_be_visible()
+        expect(cs.locator(".cam-big img")).to_have_attribute("src", re.compile(r"camera\.driveway"))
+        box = cs.bounding_box()
+        check(box["width"] >= page.viewport_size["width"] - 40, f"camera view fills the width ({box['width']})")
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(OUT / "14b-camera-live.png"))
+        cs.get_by_role("button", name="Close").click()
+        expect(cs).to_have_count(0)
         # Containers
         ct = page.locator("#containers")
         expect(page.locator("#containers-sum")).to_contain_text("1 unhealthy")
