@@ -119,7 +119,28 @@ Movies/Paddington in Peru (2024)/
 
 The folder names it knows are Trailers, Featurettes, Behind The Scenes, Deleted Scenes, Interviews, Scenes, Shorts, Extras and Other. A file next to the movie whose name ends in `-trailer`, `-featurette`, `-behindthescenes`, `-deleted`, `-interview`, `-scene`, `-short` or `-other` counts too. Files called "sample" are left out. For shows, put them in the show's folder or in a season folder (`Season 01/Featurettes/`).
 
-When a movie has no trailer on disk, the web page's **Trailer** button plays the one Radarr knows about from YouTube instead (through YouTube's privacy-enhanced player). TV apps only play what's on disk.
+When there's no trailer on disk, the **Trailer** button plays one from YouTube instead, through YouTube's privacy-enhanced player. Movie trailers come from Radarr. Show trailers come from Seerr if you've connected it. If you don't use Seerr, you can add a free TMDB key under **Settings → Video playback → Trailers** (make an account at themoviedb.org and copy the key from its Settings → API page).
+
+### Trailers for things you don't have yet
+
+Search results, My list and Requests all have a **Trailer** button too, so you can check something out before you add it or approve it. On the TV apps, picking a title you don't have yet offers **Watch the trailer**.
+
+### Previews behind the page
+
+Stay on a movie or show page for a few seconds and its trailer starts playing behind the artwork, muted, the way Plex does it. A trailer file next to the movie is used first, then the YouTube one. Anyone who finds that distracting can turn it off under **Settings → Account → Playback** on the web, or **Settings → Playback** on a TV. It also stays off on devices set to reduce motion.
+
+### On a Roku
+
+The easiest way to get trailers on every TV is [Trailarr](/docs/services/trailarr/). It downloads trailers for everything in Radarr and Sonarr and saves them next to the files, so they play straight away like any other trailer file. With Trailarr connected, a Roku asks it for a trailer the first time someone presses **Trailer** on a title that doesn't have one yet.
+
+For titles that aren't in Radarr or Sonarr (things from search, or requests), or if you don't use Trailarr: Roku doesn't let one app open another, so a Roku can't play YouTube itself. Instead, the first time someone presses **Trailer** on a YouTube trailer, your server downloads it once with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and keeps it, and the Roku plays it like any other video. That takes a few seconds the first time and is instant after that. Without Trailarr, and with previews on, the server starts getting it as soon as a movie or show page opens, so it's often ready before anyone presses anything.
+
+A few things to know:
+
+- SignalBox downloads yt-dlp from its GitHub page the first time it's needed and keeps it up to date, because YouTube changes often and old copies stop working. It lives in your config folder under `bin/`.
+- Kept trailers go in `cache/trailers` in your config folder, up to 2 GB, oldest cleared first. `SB_TRAILER_CACHE_MB` changes the size.
+- If YouTube won't hand a trailer over, the Roku shows a QR code to watch it on your phone instead.
+- Downloading from YouTube this way goes against YouTube's terms. If you'd rather not, turn off **Play YouTube trailers on Roku TVs** under **Settings → Video playback → Trailers** (or set `SB_YTDLP=off`), and the Roku goes back to the QR code. `SB_YTDLP` can also point at your own copy of yt-dlp.
 
 Kids' limits cover extras too: if a profile can't see a movie or show, it can't see its extras.
 

@@ -17,7 +17,7 @@ import { parseBook, cleanChapter, IMAGE_TYPES } from './epub.js';
 import { num, UpstreamError } from './util.js';
 
 const MAX_FILE = 300 * 1024 * 1024; // one book
-const CACHE_MAX = 1024 * 1024 * 1024; // all cached books together
+export const CACHE_MAX = 1024 * 1024 * 1024; // all cached books together
 const cacheDir = () => join(store.configDir, 'cache', 'books');
 const sha = (s) => createHash('sha256').update(s).digest('hex').slice(0, 24);
 

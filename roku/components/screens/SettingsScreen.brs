@@ -155,7 +155,7 @@ sub handleApi(id as string, r as object)
       return
     end if
     if r.data.play <> invalid then m.play = r.data.play
-    if m.play = invalid then m.play = { skipIntro: "button", skipCredits: "button", autoplay: true, askAfter: 3 }
+    if m.play = invalid then m.play = { skipIntro: "button", skipCredits: "button", autoplay: true, askAfter: 3, previews: true }
     openPlayback()
   end if
   if id = "theme" then
@@ -175,7 +175,16 @@ function playLines() as object
   if m.play.autoplay <> true then auto = "Wait for me"
   ask = "Never"
   if m.play.askAfter > 0 then ask = "After " + m.play.askAfter.ToStr() + " episodes"
-  return ["Intros: " + skip[m.play.skipIntro], "Credits: " + skip[m.play.skipCredits], "Next episode: " + auto, "Are you still watching? " + ask, "Done"]
+  pv = "On"
+  if previewsOff() then pv = "Off"
+  return ["Intros: " + skip[m.play.skipIntro], "Credits: " + skip[m.play.skipCredits], "Next episode: " + auto, "Are you still watching? " + ask, "Trailer previews: " + pv, "Done"]
+end function
+
+' Old servers don't send previews at all
+function previewsOff() as boolean
+  pv = m.play.previews
+  if GetInterface(pv, "ifBoolean") = invalid then return false
+  return not pv
 end function
 
 sub openPlayback()
@@ -207,7 +216,7 @@ end function
 
 sub onPlayPicked()
   i = m.dialog.buttonSelected
-  if i = 4 then
+  if i = 5 then
     closePlayback()
     return
   end if
@@ -217,6 +226,7 @@ sub onPlayPicked()
   if i = 1 then body.skipCredits = nextOf(["button", "auto", "off"], m.play.skipCredits)
   if i = 2 then body.autoplay = not (m.play.autoplay = true)
   if i = 3 then body.askAfter = nextOf([3, 4, 5, 8, 0, 2], m.play.askAfter)
+  if i = 4 then body.previews = previewsOff()
   apiCall("play", "POST", "/api/tv/play", body)
 end sub
 

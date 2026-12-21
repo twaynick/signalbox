@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Someone in the cast: photo, name and part -->
+<!-- Someone in the cast: round photo, name and part -->
 <component name="PersonItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="show" />
@@ -10,12 +10,13 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/PersonItem.brs" />
   <children>
-    <Poster id="ring" uri="pkg:/images/tile_ring.9.png" width="168" height="228" translation="[4,4]" blendColor="0x00E5FFFF" opacity="0" />
-    <MaskGroup id="clip" maskUri="pkg:/images/person_mask.png" maskSize="[160,220]" translation="[8,8]">
-      <Poster id="photo" width="160" height="220" loadWidth="160" loadHeight="220" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+    <!-- Round, like Plex: the ring's inner edge sits 1 px under the photo, and all of it stays inside the 168-wide tile -->
+    <Poster id="ring" uri="pkg:/images/cast_ring.png" width="160" height="160" translation="[4,4]" blendColor="0x00E5FFFF" opacity="0" />
+    <MaskGroup id="clip" maskUri="pkg:/images/cast_mask.png" maskSize="[148,148]" translation="[10,10]">
+      <Poster id="photo" width="148" height="148" loadWidth="148" loadHeight="148" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
     </MaskGroup>
-    <Label id="initials" width="160" height="220" translation="[8,8]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
-    <Label id="name" width="160" translation="[8,240]" color="0xE6EDF5FF" />
-    <Label id="role" width="160" translation="[8,272]" color="0x8798ADFF" />
+    <Label id="initials" width="148" height="148" translation="[10,10]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+    <Label id="name" width="168" translation="[0,172]" horizAlign="center" color="0xE6EDF5FF" />
+    <Label id="role" width="168" translation="[0,202]" horizAlign="center" color="0x8798ADFF" />
   </children>
 </component>

@@ -4,7 +4,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { extname, sep } from 'node:path';
 import * as store from './store.js';
-import { client, poster, picture, clearCaches as arrClear } from './services/arr.js';
+import { client, poster, picture, clearCaches as arrClear, matchScore, rank } from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { cached, isInt, num, UpstreamError } from './util.js';
 
@@ -105,6 +105,44 @@ async function findMovie(id) {
 const castOf = remember(10 * 60000, async (movieId) => ((await client('movie').call('/credit', { params: { movieId } })) || [])
   .filter((c) => c.type === 'cast').sort((a, b) => num(a.order) - num(b.order)).slice(0, 15)
   .map((c) => ({ name: c.personName || '', role: c.character || '', photo: picture(c.images, 'headshot', 'w185') })));
+
+/** Search results from Radarr's and Sonarr's lookup, checked against the library itself. The lookup can miss
+ *  that a title is already in the library, or say a movie has no file when it does, and it only returns
+ *  TMDB's and TheTVDB's first few hits. So each result takes its library id and "on disk" from the
+ *  library's own list, and library titles that match the words but weren't in the lookup are added. */
+export async function withLibrary(term, type, results, connected = {}) {
+  if (String(term || '').length < 2) return results;
+  const out = results.map((x) => ({ ...x }));
+  const add = [];
+  const check = async (kind, list, extKey, shape) => {
+    const byExt = new Map(list.filter((x) => x[extKey]).map((x) => [x[extKey], x]));
+    const used = new Set();
+    for (const r of out.filter((x) => x.type === kind)) {
+      const lib = byExt.get(r.extId) || (r.libraryId ? list.find((x) => x.id === r.libraryId) : null);
+      if (!lib) continue;
+      used.add(lib.id);
+      Object.assign(r, { libraryId: lib.id, hasFile: kind === 'movie' ? !!lib.hasFile : lib.episodesOnDisk > 0 });
+      if (!r.poster && lib.poster) r.poster = lib.poster;
+    }
+    const extra = list.filter((x) => !used.has(x.id) && matchScore(term, x.title) >= 2);
+    add.push(...rank(term, extra.map(shape)).slice(0, 8));
+  };
+  const jobs = [];
+  if (type !== 'show' && connected.radarr) {
+    jobs.push(allMovies().then((list) => check('movie', list, 'tmdbId', (m) => ({
+      type: 'movie', title: m.title, year: m.year, runtime: m.runtime, studio: m.studio, overview: m.overview,
+      extId: m.tmdbId || 0, libraryId: m.id, hasFile: !!m.hasFile, poster: m.poster, rating: m.rating, trailer: m.trailer,
+    }))));
+  }
+  if (type !== 'movie' && connected.sonarr) {
+    jobs.push(allShows().then((list) => check('show', list, 'tvdbId', (s) => ({
+      type: 'show', title: s.title, year: s.year, network: s.network, overview: s.overview, seasons: s.allSeasons.length,
+      extId: s.tvdbId || 0, libraryId: s.id, hasFile: s.episodesOnDisk > 0, poster: s.poster, rating: s.rating, tmdbId: s.tmdbId,
+    }))));
+  }
+  await Promise.allSettled(jobs);
+  return add.length ? rank(term, [...out, ...add]) : out;
+}
 
 /* ---------- Shows ---------- */
 
@@ -545,22 +583,25 @@ export async function folderFor(kind, id) {
  *  (undefined for one that can't be found, null at the end). Used to make fast-forward previews ahead. */
 export async function everyFile() {
   const ids = [];
-  if (svc('radarr')) for (const m of [...await allMovies().catch(() => [])].filter((x) => x.hasFile).sort((a, b) => b.added - a.added)) ids.push(['movie', m.id]);
-  const shows = svc('sonarr') ? [...await allShows().catch(() => [])].filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added) : [];
+  let complete = true; // false once Radarr or Sonarr didn't answer, so nothing is taken as gone
+  const failed = (v) => () => { complete = false; return v; };
+  if (svc('radarr')) for (const m of [...await allMovies().catch(failed([]))].filter((x) => x.hasFile).sort((a, b) => b.added - a.added)) ids.push(['movie', m.id]);
+  const shows = svc('sonarr') ? [...await allShows().catch(failed([]))].filter((x) => x.episodesOnDisk > 0).sort((a, b) => b.added - a.added) : [];
   const total = ids.length + shows.reduce((a, x) => a + x.episodesOnDisk, 0);
   let i = 0;
   let s = 0;
   const eps = [];
   return {
     total,
+    get complete() { return complete; },
     async next() {
       while (i >= ids.length && !eps.length && s < shows.length) {
-        const list = await episodesOf(shows[s++].id).catch(() => []);
+        const list = await episodesOf(shows[s++].id).catch(failed([]));
         eps.push(...list.filter((e) => e.hasFile).map((e) => ['episode', e.id]));
       }
       const pick = i < ids.length ? ids[i++] : eps.shift();
       if (!pick) return null;
-      return fileFor(pick[0], pick[1]).catch(() => undefined);
+      return fileFor(pick[0], pick[1]).catch(failed(undefined));
     },
   };
 }

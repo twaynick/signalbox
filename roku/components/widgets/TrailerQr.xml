@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A trailer for the TV when there's no trailer file yet. For a title in Radarr/Sonarr with Trailarr connected
+     (lib = "movie/12"), Trailarr downloads it next to the title and extra gets its id. Otherwise (a title from
+     search), the server fetches the YouTube video once and keeps it. Either way this panel waits (mode "wait"),
+     then sets ready and the screen opens the player. If that fails, it shows a QR code to watch on a phone
+     (mode "qr"). OK or Back closes it. Set title and lib, then video (which may be "" with lib). -->
+<component name="TrailerQr" extends="Group">
+  <interface>
+    <field id="lib" type="string" />
+    <field id="video" type="string" onChange="onVideo" alwaysNotify="true" />
+    <field id="extra" type="string" />
+    <field id="title" type="string" onChange="onTitle" />
+    <field id="mode" type="string" value="qr" onChange="onMode" />
+    <field id="note" type="string" onChange="onMode" />
+    <field id="closed" type="boolean" alwaysNotify="true" />
+    <field id="ready" type="boolean" alwaysNotify="true" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/widgets/TrailerQr.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x05060ACC" />
+    <Group translation="[560,150]">
+      <Poster uri="pkg:/images/card.9.png" width="800" height="780" />
+      <Poster id="ring" uri="pkg:/images/ring.9.png" width="800" height="780" blendColor="0x00E5FF66" />
+      <Label id="kicker" text="TRAILER" width="800" horizAlign="center" translation="[0,48]" color="0x00E5FFFF" />
+      <Label id="titleLabel" width="700" horizAlign="center" translation="[50,90]" color="0xFFFFFFFF" />
+      <Rectangle id="plate" width="420" height="420" translation="[190,170]" color="0xFFFFFFFF" />
+      <Label id="wait" width="700" horizAlign="center" translation="[50,330]" color="0xC8D6E5FF" visible="false" />
+      <!-- Black-on-white, shown at its own pixel size so it stays sharp -->
+      <Poster id="qr" translation="[190,170]" opacity="0" />
+      <Label id="text" width="700" horizAlign="center" wrap="true" translation="[50,618]" color="0xC8D6E5FF" />
+    </Group>
+  </children>
+</component>

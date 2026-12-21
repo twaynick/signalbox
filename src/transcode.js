@@ -243,6 +243,8 @@ export async function stream(req, res, user, file, p, { mode, start, audio, heig
 
 const thumbs = new Map(); // "path|seconds" → JPEG, oldest first
 let thumbsRunning = 0;
+let thumbBytes = 0;
+const THUMB_BYTES = 16 * 1024 * 1024; // kept in memory, oldest dropped first
 
 /** One small picture from the file at `t` seconds (the page asks in 10-second steps). Kept in memory once made. */
 export async function thumbnail(file, t) {
@@ -269,7 +271,8 @@ export async function thumbnail(file, t) {
       });
     });
     thumbs.set(key, img);
-    if (thumbs.size > 800) thumbs.delete(thumbs.keys().next().value);
+    thumbBytes += img.length;
+    while (thumbs.size > 800 || thumbBytes > THUMB_BYTES) { const k = thumbs.keys().next().value; thumbBytes -= thumbs.get(k).length; thumbs.delete(k); }
     return img;
   } finally {
     thumbsRunning--;
@@ -315,7 +318,18 @@ import { join } from 'node:path';
 export const SEG = 6;
 const clockOf = (sec) => { const h = Math.floor(sec / 3600); const m = Math.floor((sec % 3600) / 60); const x = Math.floor(sec % 60); return `${h ? `${h}:` : ''}${h ? String(m).padStart(2, '0') : m}:${String(x).padStart(2, '0')}`; };
 const hlsSessions = new Map(); // key → { dir, proc, start, last, userId, title, ended }
-const HLS_ROOT = process.env.SB_HLS_DIR || tmpdir();
+export const HLS_ROOT = process.env.SB_HLS_DIR || tmpdir();
+// ffmpeg converts several times faster than people watch. Left alone it would fill the temp folder with the
+// rest of the film, so it's paused once it's this many parts ahead of what was asked for, and woken up again
+// when the viewer gets within half of that.
+const AHEAD = Math.max(4, Number(process.env.SB_HLS_AHEAD) || 30); // parts (6 s each): 3 minutes
+const CAN_PAUSE = process.platform !== 'win32';
+function pauseHls(s, on) {
+  if (!CAN_PAUSE || !s.proc || s.proc.exitCode !== null || s.paused === on) return;
+  try { s.proc.kill(on ? 'SIGSTOP' : 'SIGCONT'); s.paused = on; } catch { /* already gone */ }
+}
+/** Folders of conversions running now (the clean-up leaves these alone) */
+export const hlsDirs = () => [...hlsSessions.values()].map((s) => s.dir);
 
 export function hlsPlaylist(duration, query) {
   const n = Math.max(1, Math.ceil(duration / SEG));
@@ -358,6 +372,8 @@ function stopHls(key) {
 
 // Tidy up sessions nobody has asked for in a while
 setInterval(() => { for (const [k, s] of hlsSessions) if (Date.now() - s.last > 90000) stopHls(k); }, 30000).unref();
+
+function furthestOf(s) { const have = produced(s); return have.length ? Math.max(...have) : s.start - 1; }
 
 function produced(s) {
   try {
@@ -431,6 +447,7 @@ export async function hlsSegment(req, res, { key, user, file, p, n, audio, heigh
     console.log(`[signalbox] HLS: converting "${title || 'a video'}" for ${user.displayName || user.username || user.id} from ${clockOf(n * SEG)} at ${height}p with ${settings().method} (${why})`);
   }
   s.last = Date.now();
+  if (s.paused && furthestOf(s) - n < AHEAD / 2) pauseHls(s, false);
   const path = join(s.dir, `${n}.ts`);
   const deadline = Date.now() + 45000;
   while (true) {
@@ -445,6 +462,7 @@ export async function hlsSegment(req, res, { key, user, file, p, n, audio, heigh
   if (waited > 4000) console.log(`[signalbox] HLS: part ${n} of "${title || 'a video'}" took ${(waited / 1000).toFixed(1)} s to convert`);
   // Older parts aren't needed again unless the viewer seeks back (then ffmpeg restarts), so keep the folder small
   for (const k of produced(s)) if (k < n - 3) { try { rmSync(join(s.dir, `${k}.ts`)); } catch { /* fine */ } }
+  if (furthestOf(s) - n >= AHEAD) pauseHls(s, true);
   const size = statSync(path).size;
   res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': String(size), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
   pump(hlsRead(path), res);

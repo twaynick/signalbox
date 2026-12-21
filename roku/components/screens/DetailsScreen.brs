@@ -17,6 +17,19 @@ sub init()
   m.extras.ObserveField("rowItemSelected", "onExtra")
   m.top.FindNode("extrasLabel").font = fnt("mono", 26)
   m.page = m.top.FindNode("page")
+  m.preview = m.top.FindNode("preview")
+  m.preview.ObserveField("state", "onPreviewState")
+  m.pvTimer = m.top.FindNode("pvTimer")
+  m.pvTimer.ObserveField("fire", "startPreview")
+  m.top.ObserveField("visible", "onVisible")
+  ' Asks the server every 2 seconds while it fetches a YouTube trailer
+  m.ytTimer = m.top.CreateChild("Timer")
+  m.ytTimer.duration = 2
+  m.ytTimer.ObserveField("fire", "askYoutube")
+  m.ytAsks = 0
+  m.ytState = "" ' "", fetching, ready or failed
+  m.trailarr = false ' Trailarr connected: titles here get their trailer from it
+  m.wantsPreview = false
   m.btns = []
   m.actions = []
   m.btnIndex = 0
@@ -34,6 +47,114 @@ sub onResumed()
   load() ' what's watched changed
 end sub
 sub onLeaving()
+  stopPreview()
+end sub
+
+' Another screen on top (the player, a season): the preview stops, and starts again on the way back
+sub onVisible()
+  if m.top.visible then
+    if m.pvPlan <> invalid then m.pvTimer.control = "start"
+  else
+    stopPreview()
+  end if
+end sub
+
+' The trailer file plays muted behind the page, like Plex. Only a file the TV can play as it is:
+' a preview never starts a conversion on the server.
+sub startPreview()
+  if m.pvPlan = invalid or not m.top.visible or m.qrBox <> invalid then return
+  c = CreateObject("roSGNode", "ContentNode")
+  c.url = mediaUrl(m.pvPlan.url)
+  if m.pvPlan.streamFormat <> invalid and m.pvPlan.streamFormat <> "" then c.streamFormat = m.pvPlan.streamFormat
+  m.preview.content = c
+  m.preview.mute = true
+  m.preview.opacity = 0
+  m.preview.visible = true
+  m.preview.control = "play"
+end sub
+
+sub onPreviewState()
+  st = m.preview.state
+  if st = "playing" and m.preview.opacity = 0 then
+    m.top.FindNode("pvFade").control = "start"
+  else if st = "error" then
+    m.pvPlan = invalid ' this TV can't play it: don't try again
+    stopPreview()
+  end if
+end sub
+
+sub stopPreview()
+  m.pvTimer.control = "stop"
+  if m.preview.visible then
+    m.top.FindNode("pvFade").control = "stop"
+    m.preview.control = "stop"
+    m.preview.content = invalid
+    m.preview.visible = false
+    m.preview.opacity = 0
+  end if
+end sub
+
+' A YouTube trailer, on the TV: the server fetches it once and keeps it, then it plays like any file.
+' The panel waits for that (or shows a QR code for the phone if YouTube won't give it).
+sub playYoutube()
+  if m.ytState = "ready" then
+    go("PlayerScreen", { kind: "yt", id: m.youtube, from: 0 })
+    return
+  end if
+  stopPreview()
+  title = ""
+  if m.data <> invalid and m.data.title <> invalid then title = m.data.title
+  m.qrBox = m.top.CreateChild("TrailerQr")
+  m.qrBox.title = title
+  m.qrBox.ObserveField("closed", "closeTrailerQr")
+  m.qrBox.ObserveField("ready", "onTrailerReady")
+  ' In Radarr/Sonarr with Trailarr connected: Trailarr saves it next to the title (YouTube fetching is only for titles from search)
+  if m.trailarr = true then m.qrBox.lib = m.top.args.kind + "/" + idText(m.top.args.id)
+  yt = ""
+  if m.youtube <> invalid then yt = m.youtube
+  m.qrBox.video = yt
+  m.qrBox.SetFocus(true)
+end sub
+
+sub onTrailerReady()
+  extra = m.qrBox.extra
+  closeTrailerQr()
+  if extra <> invalid and extra <> "" then
+    ' Trailarr's file: from now on it's this title's trailer, like any trailer file
+    m.trailer = extra
+    if m.lastButtons <> invalid then setButtons(m.lastButtons)
+    go("PlayerScreen", { kind: "extra", id: extra, from: 0 })
+    return
+  end if
+  m.ytState = "ready"
+  go("PlayerScreen", { kind: "yt", id: m.youtube, from: 0 })
+end sub
+
+' Fetching it ahead (when previews are on and there's no trailer file): it then plays behind the page
+sub askYoutube()
+  if m.youtube = invalid then return
+  m.ytAsks = m.ytAsks + 1
+  apiCall("ytstat", "GET", "/api/tv/trailer/fetch/" + m.youtube)
+end sub
+
+sub onYoutube(r as object)
+  st = "failed"
+  if r.ok and r.data <> invalid then st = orEmpty(r.data.state)
+  if st = "ready" then
+    m.ytState = "ready"
+    if m.trailer = invalid and m.wantsPreview then m.pvPlan = { url: "/api/stream/yt/" + m.youtube, streamFormat: "mp4" }
+    if m.pvPlan <> invalid and m.top.visible and m.qrBox = invalid then m.pvTimer.control = "start"
+  else if st = "fetching" and m.ytAsks < 90 then
+    m.ytTimer.control = "start"
+  end if
+end sub
+
+sub closeTrailerQr()
+  if m.qrBox = invalid then return
+  m.top.RemoveChild(m.qrBox)
+  m.qrBox = invalid
+  focusZone(m.zone)
+  if m.pvPlan <> invalid and m.top.visible then m.pvTimer.control = "start"
 end sub
 
 sub load()
@@ -99,8 +220,12 @@ sub stepZone(dir as integer)
 end sub
 
 sub paintButtons()
+  ' Round icons until focused, like Plex: the focused one grows to show its words, so the rest move along
+  x = 0
   for i = 0 to m.btns.Count() - 1
     m.btns[i].focused = (m.zone = "buttons" and i = m.btnIndex)
+    m.btns[i].translation = [x, 0]
+    x = x + m.btns[i].width + 18
   end for
 end sub
 
@@ -108,21 +233,23 @@ sub setButtons(given as object)
   m.lastButtons = given
   list = []
   list.Append(given)
-  if given.Count() > 0 and m.trailer <> invalid then list.Push({ text: "Trailer", action: { kind: "extra", id: m.trailer, from: 0 } })
-  if given.Count() > 0 then list.Push({ text: subsText(), action: { subs: true } })
+  if given.Count() > 0 and m.trailer <> invalid then
+    list.Push({ text: "Trailer", icon: "trailer", action: { kind: "extra", id: m.trailer, from: 0 } })
+  else if given.Count() > 0 and (m.youtube <> invalid or m.trailarr = true) then
+    list.Push({ text: "Trailer", icon: "trailer", action: { yt: true } })
+  end if
+  if given.Count() > 0 then list.Push({ text: subsText(), icon: "cc", action: { subs: true } })
   ' Admins on their own TV: search the indexers and grab a release, like Find releases on the web
-  if m.global.canReleases = true and m.data <> invalid then list.Push({ text: "Find releases", action: { releases: true } })
+  if m.global.canReleases = true and m.data <> invalid then list.Push({ text: "Find releases", icon: "search", action: { releases: true } })
   m.buttonBox.RemoveChildrenIndex(m.buttonBox.GetChildCount(), 0)
   m.btns = []
   m.actions = []
-  x = 0
   for each b in list
     n = m.buttonBox.CreateChild("SbButton")
+    n.compact = true
     n.icon = orEmpty(b.icon)
     n.primary = b.DoesExist("primary") and b.primary
     n.text = b.text
-    n.translation = [x, 0]
-    x = x + n.width + 20
     m.btns.Push(n)
     m.actions.Push(b.action)
   end for
@@ -161,6 +288,17 @@ sub handleApi(id as string, r as object)
   end if
   if id = "extras" then
     showExtras(r)
+    return
+  end if
+  if id = "ytstat" then
+    onYoutube(r)
+    return
+  end if
+  if id = "pvplan" then
+    if r.ok and r.data <> invalid and r.data.mode = "direct" and r.data.url <> invalid then
+      m.pvPlan = r.data
+      if m.top.visible then m.pvTimer.control = "start"
+    end if
     return
   end if
   if id = "subs" then
@@ -229,7 +367,7 @@ sub handleApi(id as string, r as object)
     p = d.progress
     if p <> invalid and p.done <> true and p.pos > 30 then
       buttons.Push({ text: "Resume " + clockText(p.pos), icon: "play", primary: true, action: { kind: "movie", id: d.id.ToStr(), from: -1 } })
-      buttons.Push({ text: "Start over", action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
+      buttons.Push({ text: "Start over", icon: "restart", action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
       showProgress(p.pct, p.pct.ToStr() + "% watched  ·  " + minutesText(p.dur - p.pos) + " left")
     else
       buttons.Push({ text: "Play", icon: "play", primary: true, action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
@@ -238,9 +376,9 @@ sub handleApi(id as string, r as object)
     ' Mark watched / unwatched, like Plex
     if d.file <> invalid then
       if p <> invalid and p.done = true then
-        buttons.Push({ text: "Mark unwatched", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", false] } })
+        buttons.Push({ text: "Mark unwatched", icon: "checked", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", false] } })
       else
-        buttons.Push({ text: "Mark watched", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", true] } })
+        buttons.Push({ text: "Mark watched", icon: "check", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", true] } })
       end if
     end if
     ' Cast along the bottom
@@ -277,8 +415,8 @@ sub handleApi(id as string, r as object)
       e = d.episodes[0]
       buttons.Push({ text: "Watch again S" + e.season.ToStr() + " · E" + e.number.ToStr(), icon: "play", primary: true, action: { kind: "episode", id: e.id.ToStr(), from: 0 } })
     end if
-    if d.seasonInfo.Count() > 0 then buttons.Push({ text: "Episodes", action: { season: d.seasonInfo[0].number } })
-    if d.episodes.Count() > 0 then buttons.Push({ text: "Watched...", action: { watchedMenu: true } })
+    if d.seasonInfo.Count() > 0 then buttons.Push({ text: "Episodes", icon: "episodes", action: { season: d.seasonInfo[0].number } })
+    if d.episodes.Count() > 0 then buttons.Push({ text: "Watched...", icon: "checked", action: { watchedMenu: true } })
     root = CreateObject("roSGNode", "ContentNode")
     line = root.CreateChild("ContentNode")
     for each s in d.seasonInfo
@@ -322,6 +460,9 @@ sub showExtras(r as object)
   root = CreateObject("roSGNode", "ContentNode")
   line = root.CreateChild("ContentNode")
   m.trailer = invalid
+  m.youtube = invalid
+  y = r.data.youtube
+  if y <> invalid and GetInterface(y, "ifString") <> invalid and Len(y) >= 6 and Len(y) <= 20 then m.youtube = y
   for each x in r.data.items
     sub_ = x.label
     if x.season <> invalid and x.season > 0 then sub_ = sub_ + " · Season " + x.season.ToStr()
@@ -329,6 +470,18 @@ sub showExtras(r as object)
     if m.trailer = invalid and x.type = "trailer" then m.trailer = x.id
   end for
   m.extras.content = root
+  ' The muted preview behind the page: only from a trailer file, and only if this person wants it
+  wants = true
+  if GetInterface(r.data.previews, "ifBoolean") <> invalid then wants = r.data.previews
+  m.wantsPreview = wants
+  m.trailarr = (GetInterface(r.data.trailarr, "ifBoolean") <> invalid and r.data.trailarr = true)
+  if m.trailer <> invalid and wants then
+    apiCall("pvplan", "GET", "/api/tv/play/extra/" + m.trailer)
+  else if m.youtube <> invalid and wants and m.ytState = "" and not m.trailarr then
+    ' No trailer file: the server starts fetching the YouTube one now, so it's ready for a preview (and the Trailer button)
+    m.ytAsks = 0
+    askYoutube()
+  end if
   on = line.GetChildCount() > 0
   m.extras.visible = on
   m.top.FindNode("extrasLabel").visible = on
@@ -375,7 +528,9 @@ sub showProgress(pct as integer, text as string)
 end sub
 
 sub runAction(a as object)
-  if a.mark = true then
+  if a.yt = true then
+    playYoutube()
+  else if a.mark = true then
     apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(a.body))
   else if a.watchedMenu = true then
     watchedMenu()
@@ -563,3 +718,9 @@ sub onMarkPicked()
   closeSubs()
   apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(body))
 end sub
+
+function idText(v as dynamic) as string
+  if GetInterface(v, "ifString") <> invalid then return v
+  if GetInterface(v, "ifInt") <> invalid or GetInterface(v, "ifFloat") <> invalid then return Int(v).ToStr()
+  return ""
+end function

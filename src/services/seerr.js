@@ -46,6 +46,13 @@ const details = cached(24 * 3600e3, async (kind, tmdbId) => {
   return { title: String((kind === 'movie' ? d.title : d.name) || '').slice(0, 200), year: num(String(date || '').slice(0, 4)) || null, poster: TMDB_POSTER(d.posterPath) };
 });
 
+/** TMDB's videos for a movie or show (YouTube trailers, teasers…), for trailers.js. */
+export async function videos(kind, tmdbId) {
+  if (!isInt(tmdbId)) return [];
+  const d = await call(kind === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`);
+  return ((d && d.relatedVideos) || []).map((v) => ({ site: v.site, key: v.key, type: v.type, name: v.name }));
+}
+
 /** Up to 100 requests, newest first, with titles. */
 export const requests = remember(30000, async () => {
   const d = await call('/request?take=100&skip=0&filter=all&sort=added', null, { timeout: 8000 });

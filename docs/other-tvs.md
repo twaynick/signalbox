@@ -34,6 +34,10 @@ Then link the TV with the setup code, the QR code, or **Sign in on the TV**. To 
 
 The **Back** button goes back a screen. On Home it asks whether you want to leave the app.
 
+## Trailers
+
+Movie and show pages have a **Trailer** button, and after a few seconds the trailer plays muted behind the page. YouTube trailers play full screen; **Play/Pause** pauses them and **Back** closes them. In Search or My list, picking something you don't have yet offers **Watch the trailer**. Turn the background previews off under **Settings → Playback**.
+
 ## Updating
 
 When a new SignalBox version comes out, install the new `.apk` the same way. It replaces the old one and keeps the TV linked. If Android says the app "conflicts with an existing package", uninstall SignalBox first and install it again, then link the TV again.

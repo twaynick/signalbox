@@ -50,6 +50,7 @@ import * as files from './files.js';
 import * as network2 from './network2.js';
 import * as monitor2 from './monitor2.js';
 import * as everyday2 from './everyday2.js';
+import * as trailarr from './trailarr.js';
 import * as uponly from './uponly.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
@@ -143,6 +144,7 @@ const TESTS = {
   tandoor: everyday2.testTandoor,
   gotify: everyday2.testGotify,
   minecraft: everyday2.testMinecraft,
+  trailarr: trailarr.test,
   authelia: uponly.testAuthelia,
   pocketid: uponly.testPocketid,
   actual: uponly.testActual,
@@ -151,6 +153,7 @@ const TESTS = {
 
 export function clearAllCaches() {
   arr.clearCaches();
+  trailarr.clearCaches();
   downloads.clearCaches();
   media.clearCaches();
   library.clearCaches();

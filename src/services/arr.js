@@ -50,7 +50,7 @@ async function searchShows(term) {
   return list.slice(0, 8).map((s) => ({
     type: 'show', title: s.title, year: num(s.year) || null, network: s.network || '', overview: blurb(s.overview),
     seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).length || num(s.statistics && s.statistics.seasonCount),
-    extId: num(s.tvdbId), libraryId: num(s.id) || null, poster: poster(s), rating: s.certification || '',
+    extId: num(s.tvdbId), libraryId: num(s.id) || null, poster: poster(s), rating: s.certification || '', tmdbId: num(s.tmdbId) || null,
   })).filter((s) => s.extId);
 }
 
@@ -60,6 +60,7 @@ async function searchMovies(term) {
   return list.slice(0, 8).map((m) => ({
     type: 'movie', title: m.title, year: num(m.year) || null, runtime: num(m.runtime), studio: m.studio || '', overview: blurb(m.overview),
     extId: num(m.tmdbId), libraryId: num(m.id) || null, hasFile: !!m.hasFile, poster: poster(m), rating: m.certification || '',
+    trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,
   })).filter((m) => m.extId);
 }
 
@@ -75,25 +76,28 @@ export async function search(term, type, connected) {
   return { results, errors };
 }
 
+/** How well a title matches what someone typed: 5 exact … 2 has every word, below 2 only some words. */
+export function matchScore(term, name) {
+  const t = words(term);
+  const tw = t.split(' ').filter(Boolean);
+  const title = words(name);
+  const bare = title.replace(/^(the|a|an) /, '');
+  if (title === t || bare === t) return 5;
+  if (title.startsWith(t) || bare.startsWith(t)) return 4;
+  if (` ${title} `.includes(` ${t} `)) return 3;
+  const have = new Set(title.split(' '));
+  if (tw.every((w) => have.has(w))) return 2;
+  // Some of the words: more of them ranks higher (little words like "the" don't count)
+  const real = tw.filter((w) => !['a', 'an', 'the', 'of', 'and'].includes(w));
+  const hits = real.filter((w) => have.has(w)).length;
+  return real.length ? hits / real.length : 0;
+}
+
 /** Best match first: the exact title, then titles that start with it, contain it, or have all its words.
  *  Within a group, movies and shows keep Radarr's and Sonarr's own order, taking turns. */
 const words = (s) => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/['’`]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
 export function rank(term, list) {
-  const t = words(term);
-  const tw = t.split(' ').filter(Boolean);
-  const score = (x) => {
-    const title = words(x.title);
-    const bare = title.replace(/^(the|a|an) /, '');
-    if (title === t || bare === t) return 5;
-    if (title.startsWith(t) || bare.startsWith(t)) return 4;
-    if (` ${title} `.includes(` ${t} `)) return 3;
-    const have = new Set(title.split(' '));
-    if (tw.every((w) => have.has(w))) return 2;
-    // Some of the words: more of them ranks higher (little words like "the" don't count)
-    const real = tw.filter((w) => !['a', 'an', 'the', 'of', 'and'].includes(w));
-    const hits = real.filter((w) => have.has(w)).length;
-    return real.length ? hits / real.length : 0;
-  };
+  const score = (x) => matchScore(term, x.title);
   const seen = { movie: 0, show: 0 };
   return list.map((x) => ({ x, s: score(x), i: seen[x.type] = (seen[x.type] || 0) + 1 }))
     .sort((a, b) => b.s - a.s || a.i - b.i || (b.x.libraryId ? 1 : 0) - (a.x.libraryId ? 1 : 0))

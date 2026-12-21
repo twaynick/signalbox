@@ -45,6 +45,8 @@ export async function request(url, { method = 'GET', headers = {}, body, timeout
   }
 }
 
+const CACHED_MAX = 1000;
+
 /** Remembers a result for `ttl` ms and shares one in-flight request between callers. */
 export function cached(ttl, fn) {
   const store = new Map();
@@ -55,6 +57,7 @@ export function cached(ttl, fn) {
     if (hit && (hit.pending || now - hit.at < ttl)) return hit.value;
     const value = fn(...args);
     store.set(key, { at: now, value, pending: true });
+    if (store.size > 100) sweep(now);
     try {
       await value;
       store.set(key, { at: Date.now(), value, pending: false });
@@ -63,7 +66,14 @@ export function cached(ttl, fn) {
     }
     return value;
   };
+  // Results asked for with many different arguments (one per title, say) would otherwise pile up for good:
+  // past 100, the expired ones go, and past MAX the oldest go too
+  const sweep = (now) => {
+    for (const [k, v] of store) if (!v.pending && now - v.at >= ttl) store.delete(k);
+    for (const [k, v] of store) { if (store.size <= CACHED_MAX) break; if (!v.pending) store.delete(k); }
+  };
   get.clear = () => store.clear();
+  get.size = () => store.size;
   return get;
 }
 

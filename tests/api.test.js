@@ -766,3 +766,49 @@ test('everyone picks their own colour theme, kept on the server for the web and 
   assert.equal((await admin.call('/api/me')).data.theme, 'amber');
   assert.equal((await admin.call('/api/me/theme', { method: 'POST', body: { theme: 'cyan' } })).status, 200);
 });
+
+test('search trusts the library: a movie on disk opens its page even when the lookup says it has no file', async () => {
+  for (const how of [true, 'id']) {
+    mocks.state.lookupForgets = how;
+    try {
+      const r = (await mom.call('/api/search?term=paddington&type=all')).data.results;
+      const p = r.find((x) => x.title === 'Paddington in Peru');
+      assert.equal(p.libraryId, 2, `library id from the library (${how})`);
+      assert.equal(p.hasFile, true, `on disk (${how})`);
+      assert.equal(r.filter((x) => x.title === 'Paddington in Peru').length, 1, 'not listed twice');
+    } finally { delete mocks.state.lookupForgets; }
+  }
+  // A library title the lookup didn't return at all still shows up
+  mocks.state.lookupForgets = 'gone';
+  try {
+    const r = (await mom.call('/api/search?term=wicked&type=movie')).data.results;
+    assert.ok(r.find((x) => x.title === 'Wicked' && x.libraryId === 6 && x.hasFile && x.extId === 402431));
+  } finally { delete mocks.state.lookupForgets; }
+});
+
+test('trailers for titles you don\'t have yet: Radarr for movies, Seerr for shows; TMDB key is admin-only', async () => {
+  const s = await mom.call('/api/search?term=shrinking&type=all');
+  const sh = s.data.results.find((x) => x.title === 'Shrinking');
+  assert.equal(sh.tmdbId, 136315);
+  const dune = (await mom.call('/api/search?term=dune&type=all')).data.results.find((x) => x.title === 'Dune: Part Two');
+  assert.equal(dune.trailer, 'Way9Dexny3w', 'movie search results carry Radarr\'s trailer');
+  assert.deepEqual((await mom.call('/api/trailer/movie/693134')).data, { youtube: 'Way9Dexny3w' });
+  assert.deepEqual((await mom.call(`/api/trailer/show/${sh.extId}`)).data, { youtube: 'trailShrnk22' }, 'Seerr\'s official trailer beats its teaser');
+  const none = (await mom.call('/api/trailer/show/397424')).data;
+  assert.equal(none.youtube, null);
+  assert.ok(none.why);
+  // An owned show gets one on its page too (Sonarr has none of its own)
+  const bear = (await mom.call('/api/library/show/10/extras')).data;
+  assert.equal(bear.youtube, 'bearTrailer1');
+  assert.equal((await mom.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'x'.repeat(32) } })).status, 403);
+  assert.equal((await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'bad key!' } })).status, 400);
+  assert.deepEqual((await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'a'.repeat(32) } })).data, { hasKey: true, fetch: true, fetchOff: false });
+  assert.deepEqual((await admin.call('/api/settings/trailers')).data, { hasKey: true, fetch: true, fetchOff: false }, 'the key never comes back');
+  await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: '' } });
+  // The muted preview can be turned off per person
+  assert.equal((await mom.call('/api/me')).data.play.previews, true);
+  assert.equal((await mom.call('/api/me/play', { method: 'POST', body: { previews: false } })).data.play.previews, false);
+  const qr = await mom.call('/api/tv/trailer/qr.png?v=Way9Dexny3w', { raw: true });
+  assert.equal(qr.headers.get('content-type'), 'image/png');
+  assert.equal((await mom.call('/api/tv/trailer/qr.png?v=../../x', { raw: true })).status, 400);
+});

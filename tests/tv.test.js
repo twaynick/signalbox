@@ -7,6 +7,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startMocks, KEYS } from './mock.js';
 import { makeMediaRoot, hasFfmpeg } from './media.js';
 
@@ -43,6 +44,9 @@ const ROKU = 'hevc=1&ac3=1&eac3=1&maxHeight=1080';
 before(async () => {
   if (skip) return;
   media = makeMediaRoot();
+  // A pretend yt-dlp: "downloads" a YouTube trailer by copying a test video
+  process.env.SB_YTDLP = fileURLToPath(new URL('./fake-ytdlp.mjs', import.meta.url));
+  process.env.SB_FAKE_YT_SRC = join(media.movies, '..', 'outside.mp4');
   mocks = await startMocks({ media });
   process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
   const store = await import('../src/store.js');
@@ -233,6 +237,75 @@ test('the TV API: home rails, details and how to play each file', { skip }, asyn
   // The TV's token only opens the TV API, not the web app's
   assert.equal((await tvGet('/api/people', personal.token)).status, 401);
   assert.equal((await tvGet('/api/settings/services', personal.token)).status, 401);
+});
+
+test('YouTube trailers on a Roku: the server fetches one once, then the TV plays it like any file', { skip }, async () => {
+  assert.equal((await tvGet('/api/tv/trailer/fetch/bad!', personal.token)).status, 404);
+  assert.equal((await tvGet('/api/tv/play/yt/trailShrnk22', personal.token)).status, 409, 'not before it has been fetched');
+  const first = await tvGet('/api/tv/trailer/fetch/trailShrnk22', personal.token);
+  assert.equal(first.data.state, 'fetching');
+  let st = first.data;
+  for (let i = 0; i < 50 && st.state === 'fetching'; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    st = (await tvGet('/api/tv/trailer/fetch/trailShrnk22', personal.token)).data;
+  }
+  assert.equal(st.state, 'ready');
+  const plan = await tvGet('/api/tv/play/yt/trailShrnk22', personal.token);
+  assert.deepEqual([plan.data.mode, plan.data.url, plan.data.streamFormat], ['direct', '/api/stream/yt/trailShrnk22', 'mp4']);
+  const vid = await call(`/api/stream/yt/trailShrnk22?k=${personal.mediaKey}`, { raw: true, headers: { Range: 'bytes=0-99' } });
+  assert.equal(vid.status, 206);
+  assert.equal((await call('/api/stream/yt/trailShrnk22', { raw: true })).status, 401, 'needs the media key');
+  assert.equal((await call(`/api/stream/yt/notFetched1?k=${personal.mediaKey}`, { raw: true })).status, 404);
+  // YouTube took it down: said in plain words, so the TV can offer the QR code instead
+  let gone = (await tvGet('/api/tv/trailer/fetch/goneVideo01', personal.token)).data;
+  for (let i = 0; i < 50 && gone.state === 'fetching'; i++) {
+    await new Promise((r) => setTimeout(r, 100));
+    gone = (await tvGet('/api/tv/trailer/fetch/goneVideo01', personal.token)).data;
+  }
+  assert.equal(gone.state, 'failed');
+  assert.match(gone.why, /isn't available anymore/);
+  // The admin can turn fetching off
+  assert.equal((await call('/api/settings/trailers', { method: 'POST', body: { fetch: false }, cookie: adminCookie })).data.fetch, false);
+  assert.equal((await tvGet('/api/tv/trailer/fetch/another0001', personal.token)).data.state, 'failed');
+  await call('/api/settings/trailers', { method: 'POST', body: { fetch: true }, cookie: adminCookie });
+});
+
+test('Trailarr: a show with no trailer asks Trailarr once, then the TV plays the file it saved', { skip }, async () => {
+  const before = (await tvGet('/api/tv/show/10/extras', personal.token)).data;
+  assert.equal(before.trailarr, false, 'not connected yet');
+  assert.equal((await tvGet('/api/tv/trailer/get/show/10', personal.token)).data.state, 'failed');
+  const bad = await call('/api/settings/services/trailarr/save', { method: 'POST', body: { url: mocks.urls.trailarr, key: 'wrong' }, cookie: adminCookie });
+  assert.notEqual(bad.status, 200, 'a wrong key is refused');
+  const ok = await call('/api/settings/services/trailarr/save', { method: 'POST', body: { url: mocks.urls.trailarr, key: KEYS.trailarr }, cookie: adminCookie });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal((await tvGet('/api/tv/show/10/extras', personal.token)).data.trailarr, true);
+  const first = (await tvGet('/api/tv/trailer/get/show/10?yt=bearTrailer1', personal.token)).data;
+  assert.equal(first.state, 'fetching');
+  assert.deepEqual(mocks.state.trailarr.downloads.map((d) => [d.id, d.profile, d.yt]), [[2, 3, 'bearTrailer1']], 'the shows profile turned on, with the trailer people see on the web');
+  let st = first;
+  for (let i = 0; i < 40 && st.state === 'fetching'; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    st = (await tvGet('/api/tv/trailer/get/show/10', personal.token)).data;
+  }
+  assert.equal(st.state, 'ready');
+  assert.match(st.extra, /^s10-[0-9a-f]{12}$/);
+  assert.equal(mocks.state.trailarr.downloads.length, 0);
+  const plan = await tvGet(`/api/tv/play/extra/${st.extra}?${ROKU}`, personal.token);
+  assert.equal(plan.status, 200);
+  // Paddington already has its trailer file, so Trailarr isn't asked
+  const pad = (await tvGet('/api/tv/trailer/get/movie/2', personal.token)).data;
+  assert.equal(pad.state, 'ready');
+  // The dashboard card, and an admin asking from the web
+  const card = await call('/api/lab/trailarr', { cookie: adminCookie });
+  assert.equal(card.status, 200);
+  assert.match(JSON.stringify(card.data), /830 of 1020 have one/);
+  assert.match(JSON.stringify(card.data), /not a bot/);
+  const got = await call('/api/trailarr/get/movie/6', { method: 'POST', body: { youtube: 'wickedTrl01' }, cookie: adminCookie });
+  assert.equal(got.status, 200);
+  assert.match(got.data.message, /Wicked/);
+  assert.equal((await call('/api/trailarr/get/movie/6', { method: 'POST', body: {}, cookie: momCookie })).status, 403, 'admins only');
+  assert.equal((await call('/api/trailarr/get/movie/999', { method: 'POST', body: {}, cookie: adminCookie })).status, 404);
+  await call('/api/settings/services/trailarr/remove', { method: 'POST', body: {}, cookie: adminCookie });
 });
 
 test('pictures and video open with the media key, and nothing else does', { skip }, async () => {

@@ -101,7 +101,7 @@ function duration() as float
 end function
 
 sub sendProgress(force = false as boolean)
-  if m.plan = invalid or m.top.args.kind = "extra" then return ' trailers and extras keep no place
+  if m.plan = invalid or m.top.args.kind = "extra" or m.top.args.kind = "yt" then return ' trailers and extras keep no place
   at = m.video.position
   if at <= 0 or duration() <= 0 then return
   now = CreateObject("roDateTime").AsSeconds()
@@ -200,7 +200,7 @@ end sub
 sub endIt()
   m.video.control = "pause"
   key = m.top.args.kind + ":" + m.top.args.id
-  if m.top.args.kind <> "extra" then apiCall("done", "POST", "/api/tv/progress", { key: key, pos: duration(), dur: duration() })
+  if m.top.args.kind <> "extra" and m.top.args.kind <> "yt" then apiCall("done", "POST", "/api/tv/progress", { key: key, pos: duration(), dur: duration() })
   if m.plan.next <> invalid then
     startUpNext(true)
   else

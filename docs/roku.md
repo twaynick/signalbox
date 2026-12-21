@@ -30,6 +30,12 @@ Every movie and show page has a **Subtitles** button. It tells you straight away
 
 Fast-forward and rewind show little pictures of where you are. Your server makes them for the whole library in the background, newest first, so most things have them before you ever press play.
 
+## Trailers
+
+When there's a trailer, the movie or show page has a **Trailer** button, and it plays right on the TV. If your server uses [Trailarr](/docs/services/trailarr/), a movie or show that doesn't have a trailer yet gets one the first time you press it (give it a minute). Trailers from YouTube take a few seconds the first time, while your server gets them (Roku can't play YouTube itself, so the server keeps a copy). If YouTube won't give one up, you get a QR code to watch it on your phone instead. You can watch trailers from Search too, before you add something. The [video playback guide](/docs/video-playback/) has the details.
+
+After a few seconds on a page, the trailer also plays quietly behind it. Turn that off under **Settings → Playback → Trailer previews**.
+
 ## Your colour
 
 In **Settings** on the TV you can pick a colour theme: cyan, amber, green, violet or pink. It's yours, not the TV's, so the web app switches to it too (and picking one on the web changes your TVs). You'll find the same choice on the web under **Account → Theme**.

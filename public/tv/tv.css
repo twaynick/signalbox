@@ -66,6 +66,17 @@ img { display: block; }
 /* ---------- Home ---------- */
 .backdrop { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background-size: cover; background-position: center top; opacity: 0; transition: opacity .35s ease-out; }
 .backdrop.show { opacity: 1; }
+/* Muted trailer behind a movie or show page; the picture stays under it until it plays */
+.backdrop { overflow: hidden; }
+.backdrop.pv-in { opacity: 1; }
+.backdrop .pvw { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; object-fit: cover; opacity: 0; transition: opacity 1.2s ease-out; pointer-events: none; }
+.backdrop .pvw.yt { transform: scale(1.18); }
+.backdrop .pvw.in { opacity: 1; }
+/* A YouTube trailer, full screen */
+.ytv { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
+.ytv .yt { position: absolute; top: 0; left: 0; width: 100%; height: 100%; border: 0; }
+.yt-hint { position: absolute; left: 64px; bottom: 48px; padding: 14px 22px; border-radius: 12px; background: rgba(10,12,16,.85); font-size: 24px; color: var(--text); transition: opacity .4s; pointer-events: none; }
+.yt-hint.gone { opacity: 0; }
 .shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: linear-gradient(90deg, var(--bg) 18%, rgba(10,12,16,.75) 48%, rgba(10,12,16,.15) 80%), linear-gradient(0deg, var(--bg) 28%, rgba(10,12,16,0) 70%); }
 .hero { position: relative; padding: 90px 80px 0 64px; height: 470px; max-width: 1180px; }
 .kicker { font-family: var(--mono); font-size: 26px; letter-spacing: .16em; color: var(--cyan); text-transform: uppercase; }
@@ -103,6 +114,13 @@ img { display: block; }
 .btn.primary { background: rgba(var(--acc), .14); border-color: rgba(var(--acc), .5); color: var(--cyan); }
 .btn.sel { border-color: rgba(var(--acc), .7); color: var(--cyan); }
 .btn.on { background: var(--cyan); border-color: var(--cyan); color: var(--on-acc); box-shadow: 0 0 30px rgba(var(--acc), .5); }
+/* Movie and show page buttons, like Plex: a round icon until focused, then the words slide out */
+.btn.ib { min-width: 76px; padding: 0 20px; gap: 0; border-radius: 38px; transition: background .15s, box-shadow .15s; }
+.btn.ib svg { width: 34px; height: 34px; flex: none; }
+.btn.ib .bl { max-width: 0; overflow: hidden; opacity: 0; transition: max-width .2s ease, opacity .15s ease, margin-left .2s ease; }
+.btn.ib.on .bl { max-width: 700px; opacity: 1; margin-left: 14px; }
+.btn.ib.seen { color: var(--cyan); }
+.btn.ib.seen.on { color: var(--on-acc); }
 .btn.danger { color: var(--red); border-color: rgba(255,84,112,.45); }
 .btn.danger.on { background: var(--red); color: #fff; border-color: var(--red); box-shadow: 0 0 30px rgba(255,84,112,.5); }
 .grid { display: grid; grid-template-columns: repeat(6, 236px); gap: 40px 38px; padding: 14px 64px 60px; }
@@ -129,8 +147,8 @@ img { display: block; }
 .ep .ov { margin-top: 10px; font-size: 24px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ep .done { color: var(--green); font-family: var(--mono); font-size: 20px; letter-spacing: .1em; }
 .ep.on { background: rgba(var(--acc), .08); }
-.person { flex: none; width: 190px; text-align: center; }
-.person .face { width: 190px; height: 190px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 40px; color: var(--muted); }
+.person { flex: none; width: 160px; text-align: center; }
+.person .face { width: 160px; height: 160px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 40px; color: var(--muted); }
 .person .face img { width: 100%; height: 100%; object-fit: cover; }
 .person .t { margin-top: 12px; font-size: 24px; font-weight: 600; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person .d { font-size: 20px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -281,6 +299,7 @@ img { display: block; }
 .nofgap .head > :not(:last-child) { margin-right: 30px; }
 .nofgap .tabs > :not(:last-child) { margin-right: 18px; }
 .nofgap .btn > :not(:last-child) { margin-right: 14px; }
+.nofgap .btn.ib > :not(:last-child) { margin-right: 0; }
 .nofgap .seasons > :not(:last-child) { margin-right: 16px; }
 .nofgap .ep > :not(:last-child) { margin-right: 30px; }
 .nofgap .pair .logo > :not(:last-child) { margin-right: 26px; }
@@ -370,3 +389,5 @@ img { display: block; }
 .rel-row.bad h3 { color: var(--text); }
 .dialog .picklist { max-height: 620px; overflow-y: auto; padding: 4px; }
 .nofgap .rel-tools > * { margin: 0 22px 22px 0; }
+.person.f.on { box-shadow: none; }
+.person.on .face { box-shadow: 0 0 0 5px var(--cyan), 0 0 28px rgba(var(--acc), .55); }

@@ -21,6 +21,7 @@ import * as bazarr from './services/bazarr.js';
 import * as tautulli from './services/tautulli.js';
 import * as lidarr from './services/lidarr.js';
 import * as navidrome from './services/navidrome.js';
+import * as trailarr from './services/trailarr.js';
 import * as immich from './services/immich.js';
 import * as dns from './services/dns.js';
 import * as uptimekuma from './services/uptimekuma.js';
@@ -63,6 +64,8 @@ import * as transcode from './transcode.js';
 import * as tv from './tv.js';
 import * as markers from './markers.js';
 import * as extras from './extras.js';
+import * as trailers from './trailers.js';
+import * as ytfetch from './ytfetch.js';
 import * as cast from './cast.js';
 import * as offline from './offline.js';
 import * as music from './music.js';
@@ -75,6 +78,7 @@ import { qrPng } from './qr.js';
 import * as reader from './reader.js';
 import * as subs from './subs.js';
 import * as bif from './bif.js';
+import * as cleanup from './cleanup.js';
 import { isInt, pump, redact, UpstreamError } from './util.js';
 
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
@@ -358,6 +362,12 @@ const routes = [
   ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
   // Trailers and extras next to the files (and Radarr's YouTube trailer, for the web)
   ['GET', /^\/api\/library\/(movie|show)\/(\d{1,10})\/extras$/, ANY, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
+  // A trailer for anything, owned or not (search results, requests): m[2] is the TMDB id (movies) or TVDB id (shows)
+  ['GET', /^\/api\/trailer\/(movie|show)\/(\d{1,10})$/, ANY, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
+  ['GET', /^\/api\/settings\/trailers$/, ADMIN, () => trailers.settings()],
+  ['POST', /^\/api\/settings\/trailers$/, ADMIN, (_m, b) => trailers.save(b)],
+  // Admin: ask Trailarr for this title's trailer now (the ⋯ menu on a movie or show page)
+  ['POST', /^\/api\/trailarr\/get\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => trailarr.getTrailer(m[1], m[2], String(b.youtube || ''))],
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
   ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
@@ -428,6 +438,10 @@ const routes = [
   ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: bif.aheadStatus(), markers: markers.status() })],
   ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const st = transcode.saveSettings(b); previewsAhead(); markersAhead(); return { settings: st }; }],
   ['GET', /^\/api\/library\/(movie|show|episode)\/(\d+)\/subtitles$/, ANY, (m) => subtitlesOf(m[1], m[2])],
+  ['GET', /^\/api\/settings\/cache$/, ADMIN, () => cleanup.status()],
+  ['POST', /^\/api\/settings\/cache$/, ADMIN, (_m, b) => cleanup.save(b)],
+  ['POST', /^\/api\/settings\/cache\/clear$/, ADMIN, (_m, b) => cleanup.clear(String((b && b.id) || ''))],
+  ['POST', /^\/api\/settings\/cache\/run$/, ADMIN, () => ({ removed: cleanup.run(), ...cleanup.status() })],
   ['POST', /^\/api\/settings\/convert\/test$/, ADMIN, (_m, b) => transcode.testMethod(b.method)],
   ['GET', /^\/api\/settings\/playback$/, ADMIN, () => library.playbackSettings()],
   ['POST', /^\/api\/settings\/playback$/, ADMIN, (_m, b) => library.savePlayback(b)],
@@ -512,6 +526,7 @@ const LAB = {
   n8n: [['n8n', everyday2.n8nCard]],
   code: [['gitea', everyday2.giteaCard], ['forgejo', everyday2.forgejoCard]],
   games: [['romm', media2.rommCard], ['minecraft', everyday2.minecraftCard]],
+  trailarr: [['trailarr', trailarr.card]],
 };
 const LAB_ACTS = {
   kodi: (b) => media2.kodiAct(String(b.what || ''), Number(b.id)),
@@ -634,6 +649,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d{1,10})\/extras$/, true, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/trailer\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
   ['GET', /^\/api\/tv\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, _q, u) => extraInfo(u, m[1])],
   // Same list as the web: their requests plus their Plex / Jellyfin watchlist
   ['GET', /^\/api\/tv\/list$/, true, async (_m, _b, _q, u) => {
@@ -670,6 +686,17 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u) => progress.save(u, b)],
   ['POST', /^\/api\/tv\/progress\/mark$/, true, (_m, b, _q, u) => progress.mark(u, b)],
   // How the TV should play something: the file as it is, or converted HLS. URLs are relative; the TV adds its media key.
+  // A YouTube trailer on a TV that can't play YouTube (Roku): the server fetches it once, then the TV plays the file.
+  // The TV asks until it's ready ({state: fetching|ready|failed, why}).
+  ['GET', /^\/api\/tv\/trailer\/fetch\/([\w-]{6,20})$/, true, (m) => ytfetch.status(m[1])],
+  // A title in Radarr/Sonarr with no trailer file yet: Trailarr gets it and saves it next to the title, then the TV plays
+  // it as an extra. Same answers as above, plus extra (the trailer's id) once it's there.
+  ['GET', /^\/api\/tv\/trailer\/get\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q, u) => trailarrTrailer(u, m[1], m[2], q.get('yt'))],
+  ['GET', /^\/api\/tv\/play\/yt\/([\w-]{6,20})$/, true, (m, _b, _q, u) => {
+    const st = ytfetch.status(m[1], { start: false });
+    if (st.state !== 'ready') throw new UpstreamError(st.why || 'The trailer isn\'t on the server yet', 409);
+    return { mode: 'direct', url: `/api/stream/yt/${m[1]}`, streamFormat: 'mp4', resume: 0, duration: 0, why: [], title: 'Trailer', next: null, markers: null, prefs: auth.playPrefsOf(u.id), subtitles: [], previews: null, audioTracks: [] };
+  }],
   ['GET', /^\/api\/tv\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
     const file = await library.fileFor(m[1], m[2]);
@@ -739,7 +766,41 @@ async function extrasOf(u, kind, id) {
   if (!x) throw new UpstreamError(`That ${kind} isn't in ${kind === 'movie' ? 'Radarr' : 'Sonarr'}`, 404);
   if (!library.ratingOk(u, x.rating)) throw new UpstreamError('That one isn\'t available on this profile', 403);
   const items = (await extras.list(kind, id)).map(extras.shape);
-  return { items, youtube: x.trailer || null, thumbs: true };
+  // No trailer from Radarr (or a show): look one up, but don't hold the page up for long
+  let youtube = x.trailer || null;
+  const extId = kind === 'movie' ? x.tmdbId : x.tvdbId;
+  if (!youtube && extId) youtube = (await Promise.race([trailers.find(kind, extId, x.tmdbId).catch(() => ({})), new Promise((r) => { setTimeout(() => r({}), 4000).unref?.(); })])).youtube || null;
+  // previews: this person's "play trailers behind the page" choice, so a TV needn't ask separately
+  return { items, youtube, thumbs: true, previews: auth.playPrefsOf(u.id).previews, trailarr: !!catalog.svc('trailarr') };
+}
+
+const asked = new Map(); // "movie:12" → when we asked Trailarr for it
+
+/** {state: ready, extra} when a trailer file is next to the title; otherwise asks Trailarr once and answers fetching,
+ *  or failed (with Trailarr's own reason when it has one) if nothing turns up in 10 minutes. */
+async function trailarrTrailer(u, kind, id, yt) {
+  const x = (kind === 'movie' ? await library.allMovies() : await library.allShows()).find((y) => y.id === Number(id));
+  if (!x) throw new UpstreamError(`That ${kind} isn't in ${kind === 'movie' ? 'Radarr' : 'Sonarr'}`, 404);
+  if (!library.ratingOk(u, x.rating)) throw new UpstreamError('That one isn\'t available on this profile', 403);
+  extras.forget(kind, id);
+  const t = (await extras.list(kind, id)).find((x) => x.type === 'trailer' && x.season == null);
+  const key = `${kind}:${Number(id)}`;
+  if (t) { asked.delete(key); return { state: 'ready', extra: t.id }; }
+  if (!catalog.svc('trailarr')) return { state: 'failed', why: 'Trailarr isn\'t connected to SignalBox' };
+  const at = asked.get(key);
+  if (at && at > Date.now() - 10 * 60000) return { state: 'fetching' };
+  if (at) {
+    asked.delete(key);
+    return { state: 'failed', why: (await trailarr.whyFailed(kind, id).catch(() => '')) || 'Trailarr couldn\'t get the trailer' };
+  }
+  try {
+    await trailarr.getTrailer(kind, id, yt);
+  } catch (err) {
+    return { state: 'failed', why: err.message };
+  }
+  asked.set(key, Date.now());
+  if (asked.size > 200) asked.delete(asked.keys().next().value);
+  return { state: 'fetching' };
 }
 
 async function extraInfo(u, token) {
@@ -774,7 +835,10 @@ async function keepAllowed(u, items) {
 
 /** Search for something to add: a limited profile only sees titles rated within its limit. */
 async function searchFor(u, q) {
-  const r = await arr.search(q.get('term'), q.get('type'), services.connected());
+  const conn = services.connected();
+  const r = await arr.search(q.get('term'), q.get('type'), conn);
+  // What's really in the library wins over what the lookup says (and library titles it missed are added)
+  r.results = await library.withLibrary(String(q.get('term') || '').trim(), q.get('type'), r.results, conn).catch(() => r.results);
   if (library.limitAge(u) == null) return r;
   return { ...r, results: r.results.filter((x) => library.ratingOk(u, x.rating)) };
 }
@@ -937,6 +1001,16 @@ async function api(req, res, url) {
     return res.end(img);
   }
 
+  // A QR code for a YouTube trailer, for TVs that can't play YouTube themselves (Roku): scan it to watch on a phone.
+  // It only ever holds a YouTube link, so it needs no sign-in (a Roku Poster can't send one).
+  if (p === '/api/tv/trailer/qr.png' && req.method === 'GET') {
+    const v = url.searchParams.get('v') || '';
+    if (!/^[\w-]{6,20}$/.test(v)) return send(res, 400, { error: 'Bad video' });
+    const img = qrPng(`https://www.youtube.com/watch?v=${v}`, { scale: Math.max(2, Math.min(16, Number(url.searchParams.get('scale')) || 8)) });
+    res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': String(img.length), 'Cache-Control': 'public, max-age=86400' }));
+    return res.end(img);
+  }
+
   // A linked TV
   if (p.startsWith('/api/tv/') && req.headers.authorization) {
     const t = tv.fromRequest(req);
@@ -1012,6 +1086,8 @@ async function api(req, res, url) {
     const f = await offline.fileToSend(await library.fileFor(off[1], off[2]), { height: url.searchParams.get('height'), audio: url.searchParams.get('audio') });
     return streamFile(req, res, f);
   }
+  const ytv = /^\/api\/stream\/yt\/([\w-]{6,20})$/.exec(p);
+  if (ytv && (req.method === 'GET' || req.method === 'HEAD')) return streamFile(req, res, ytfetch.file(ytv[1]), { cache: 'private, max-age=86400' });
   const vid = /^\/api\/stream\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/.exec(p);
   if (vid && (req.method === 'GET' || req.method === 'HEAD')) { await library.guard(user, vid[1], vid[2]); return streamFile(req, res, await library.fileFor(vid[1], vid[2])); }
   const hls = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/hls\/(master\.m3u8|index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
@@ -1266,6 +1342,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     startPreviewsAhead();
     startMarkersAhead();
     photos.start();
+    cleanup.start();
     const code = auth.setupCode();
     if (code) {
       console.log('');

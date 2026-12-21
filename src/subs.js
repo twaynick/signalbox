@@ -13,7 +13,7 @@ import { UpstreamError } from './util.js';
 
 const SIDE_EXTS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
 const MAX_SIDE = 10 * 1024 * 1024; // a subtitle file bigger than this isn't one
-const CACHE_MAX = 300 * 1024 * 1024;
+export const CACHE_MAX = 300 * 1024 * 1024;
 const cacheDir = () => join(store.configDir, 'cache', 'subs');
 
 // ISO 639-1 → 639-2 (what Roku wants), for the languages people actually have

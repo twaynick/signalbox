@@ -300,6 +300,39 @@ try:
         page.keyboard.press("Backspace")
         page.keyboard.press("Enter")
         expect(tv).to_contain_text("uptim: pretend output")
+        # Copy and paste: the selection (or the whole screen) out, the clipboard in
+        ctx.grant_permissions(["clipboard-read", "clipboard-write"])
+        page.evaluate("""() => {
+          const row = [...document.querySelectorAll('.term-row')].find((r) => r.textContent.includes('notes.txt'));
+          const r = document.createRange(); r.selectNodeContents(row);
+          getSelection().removeAllRanges(); getSelection().addRange(r);
+        }""")
+        dlg.get_by_role("button", name="Copy the selection, or the whole screen").click()
+        expect(page.locator(".toast").filter(has_text="Copied")).to_be_visible()
+        clip = page.evaluate("navigator.clipboard.readText()")
+        check("notes.txt" in clip and not clip.endswith(" ") and "\n" not in clip, f"Copy takes the selected line, trimmed: {clip!r}")
+        check(page.evaluate("getSelection().isCollapsed"), "the selection is cleared after copying")
+        dlg.get_by_role("button", name="Copy the selection, or the whole screen").click()
+        expect(page.locator(".toast").filter(has_text="Copied the screen")).to_be_visible()
+        clip = page.evaluate("navigator.clipboard.readText()")
+        check("root@signalbox:~#" in clip and "uptim: pretend output" in clip, "with nothing selected, Copy takes the whole screen")
+        # Ctrl+C with text selected copies it instead of interrupting the shell
+        page.evaluate("""() => {
+          const row = [...document.querySelectorAll('.term-row')].find((r) => r.textContent.includes('uptim: pretend'));
+          const r = document.createRange(); r.selectNodeContents(row);
+          getSelection().removeAllRanges(); getSelection().addRange(r);
+          document.querySelector('.term-view').focus();
+        }""")
+        page.evaluate("navigator.clipboard.writeText('')")
+        page.keyboard.press("Control+c")
+        page.wait_for_timeout(200)
+        check(page.evaluate("navigator.clipboard.readText()") == "uptim: pretend output", "Ctrl+C copies the selection")
+        page.keyboard.type("x")
+        check(page.evaluate("document.activeElement.className") == "term-input" and page.evaluate("getSelection().isCollapsed"), "typing after a copy goes back to the shell")
+        page.keyboard.press("Backspace")
+        page.evaluate("navigator.clipboard.writeText('hostname -f\\n')")
+        dlg.get_by_role("button", name="Paste into the terminal").click()
+        expect(tv).to_contain_text("hostname: pretend output")
         page.wait_for_timeout(300)
         dlg.screenshot(path=str(OUT / "04r-terminal.png"))
         dlg.get_by_role("button", name="Close terminal").click()
@@ -869,6 +902,21 @@ try:
         expect(tdlg.locator(".term-view")).to_contain_text("df: pretend output")
         p3.wait_for_timeout(300)
         p3.screenshot(path=str(OUT / "14-phone-terminal.png"))
+        # A phone on a plain address can't read the clipboard: Paste asks for the text in a box instead
+        tdlg.get_by_role("button", name="Paste into the terminal").click()
+        ps = p3.locator("dialog.paste-sheet")
+        expect(ps).to_be_visible()
+        ps.get_by_label("Text to paste").fill("whoami")
+        p3.wait_for_timeout(200)
+        p3.screenshot(path=str(OUT / "14c-phone-paste.png"))
+        ps.get_by_role("button", name="Send to the terminal").click()
+        expect(ps).to_have_count(0)
+        p3.keyboard.press("Enter")
+        expect(tdlg.locator(".term-view")).to_contain_text("whoami: pretend output")
+        tdlg.get_by_role("button", name="Copy the selection, or the whole screen").click()
+        expect(p3.locator(".toast").filter(has_text="Copied the screen").or_(p3.locator("dialog.paste-sheet"))).to_be_visible()
+        if p3.locator("dialog.paste-sheet").count():
+            p3.locator("dialog.paste-sheet").get_by_role("button", name="Done").click()
         tdlg.get_by_role("button", name="Close terminal").click()
         expect(tdlg).to_have_count(0)
         # Every sheet fills a phone screen edge to edge, including the narrower ones (New container, Delete files)

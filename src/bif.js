@@ -12,7 +12,7 @@ import * as transcode from './transcode.js';
 
 export const INTERVAL = 10; // seconds between pictures
 const WIDTH = 320; // Roku's size for HD previews (320×180 for 16:9)
-const CACHE_MAX = Number(process.env.SB_BIF_CACHE_MB || 2048) * 1024 * 1024;
+export const CACHE_MAX = Number(process.env.SB_BIF_CACHE_MB || 2048) * 1024 * 1024;
 const cacheDir = () => join(store.configDir, 'cache', 'bif');
 const MAGIC = Buffer.from([0x89, 0x42, 0x49, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -100,16 +100,26 @@ async function make(file, out) {
 
 // Made ahead of time: when nobody is waiting on one, the library is worked through, newest first
 let feed = null;
-const sweep = { on: false, checked: 0, made: 0, failed: 0, total: 0, at: 0 };
+const seen = new Set(); // previews the current library pass wants
+let orphans = null; // the last complete pass's list, for pruneMissing()
+const sweep = { on: false, checked: 0, made: 0, failed: 0, skipped: 0, total: 0, at: 0 };
 
 async function fromFeed() {
   while (feed && !queue.length) {
     let file;
     try { file = await feed.next(); } catch { file = undefined; } // one that can't be read is skipped
-    if (file === null) { feed = null; Object.assign(sweep, { on: false, at: Date.now(), total: sweep.checked }); return null; }
+    if (file === null) {
+      const complete = feed.complete !== false;
+      feed = null;
+      Object.assign(sweep, { on: false, at: Date.now(), total: sweep.checked });
+      // A full pass with every file read: previews for files that are gone (deleted, or replaced by a better copy) can go
+      if (complete && !sweep.skipped && seen.size) { orphans = new Set(seen); seen.clear(); }
+      return null;
+    }
     sweep.checked++;
-    if (!file) continue;
+    if (!file) { sweep.skipped++; continue; }
     const out = pathFor(file);
+    seen.add(out);
     if (existsSync(out) || building.has(out)) continue;
     return { file, out, done: () => {}, ahead: true };
   }
@@ -160,11 +170,35 @@ export function start(file) {
 /** Works through { total, next() } in the background (next() gives a file, undefined to skip one, or null at the end). */
 export function makeAhead(source) {
   feed = source;
-  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, total: source.total || 0 });
+  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, skipped: 0, total: source.total || 0 });
+  seen.clear();
   next();
 }
 
-export function stopAhead() { feed = null; sweep.on = false; }
+export function stopAhead() { feed = null; sweep.on = false; seen.clear(); }
 
 /** How the made-ahead pass is going, for Settings → Video playback */
 export const aheadStatus = () => ({ ...sweep, building: busy });
+
+/** After a complete library pass: removes previews of files the library no longer has (older than a day,
+ *  so one made for a just-added file before the pass reached it stays). Called by the clean-up. */
+export function pruneMissing(tally = { files: 0, bytes: 0 }, now = Date.now()) {
+  const want = orphans;
+  if (!want) return tally;
+  orphans = null;
+  let names = [];
+  try { names = readdirSync(cacheDir()); } catch { return tally; }
+  for (const n of names) {
+    if (!n.endsWith('.bif')) continue;
+    const p = join(cacheDir(), n);
+    if (want.has(p) || building.has(p)) continue;
+    try {
+      const st = statSync(p);
+      if (now - Math.max(st.mtimeMs, st.atimeMs) < 24 * 3600e3) continue;
+      rmSync(p, { force: true });
+      tally.files++;
+      tally.bytes += st.size;
+    } catch { /* gone already */ }
+  }
+  return tally;
+}

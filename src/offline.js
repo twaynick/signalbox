@@ -16,7 +16,7 @@ import { UpstreamError } from './util.js';
 
 export const HEIGHTS = [1080, 720, 480];
 const dir = () => join(store.configDir, 'cache', 'offline');
-const capBytes = () => (Number(process.env.SB_OFFLINE_CACHE_MB) || 20 * 1024) * 1024 * 1024;
+export const capBytes = () => (Number(process.env.SB_OFFLINE_CACHE_MB) || 20 * 1024) * 1024 * 1024;
 const jobs = new Map(); // name → { state: 'queued'|'converting'|'failed', pct, error, run() }
 const queue = [];
 let running = null;

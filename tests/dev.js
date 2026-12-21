@@ -4,10 +4,11 @@
 
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { startMocks, KEYS, QB, LOGINS } from './mock.js';
 import { KEYS2, LOGINS2, CF_ACCOUNT } from './mock2.js';
-import { makeMediaRoot, hasFfmpeg } from './media.js';
+import { makeMediaRoot, hasFfmpeg, MOVIE_FILES } from './media.js';
 import { makeDemoPhotos } from './photofix.js';
 
 const blank = process.argv.includes('--blank');
@@ -15,6 +16,11 @@ process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-dev-'));
 const port = Number(process.env.PORT) || 0;
 
 const media = hasFfmpeg() ? makeMediaRoot() : null;
+// YouTube trailers for the TVs come from a pretend yt-dlp that hands back one of the test videos
+if (media && !process.env.SB_YTDLP) {
+  process.env.SB_YTDLP = fileURLToPath(new URL('./fake-ytdlp.mjs', import.meta.url));
+  process.env.SB_FAKE_YT_SRC = join(media.root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''), 'Trailers', 'Official Trailer.mp4');
+}
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
@@ -56,7 +62,7 @@ if (!blank) {
     jellyfin: { url: mocks.urls.jellyfin, key: KEYS.jellyfin }, plex: { url: mocks.urls.plex, key: KEYS.plex },
     audiobookshelf: { url: mocks.urls.audiobookshelf, key: KEYS.audiobookshelf },
     seerr: { url: mocks.urls.seerr, key: KEYS.seerr }, pulsarr: { url: mocks.urls.pulsarr, key: KEYS.pulsarr },
-    prowlarr: { url: mocks.urls.prowlarr, key: KEYS.prowlarr }, bazarr: { url: mocks.urls.bazarr, key: KEYS.bazarr },
+    prowlarr: { url: mocks.urls.prowlarr, key: KEYS.prowlarr }, bazarr: { url: mocks.urls.bazarr, key: KEYS.bazarr }, trailarr: { url: mocks.urls.trailarr, key: KEYS.trailarr },
     emby: { url: mocks.urls.emby, key: KEYS.emby }, tautulli: { url: mocks.urls.tautulli, key: KEYS.tautulli },
     nzbget: { url: mocks.urls.nzbget, ...LOGINS.nzbget }, transmission: { url: mocks.urls.transmission, ...LOGINS.transmission }, deluge: { url: mocks.urls.deluge, ...LOGINS.deluge },
     lidarr: { url: mocks.urls.lidarr, key: KEYS.lidarr }, navidrome: { url: mocks.urls.navidrome, ...LOGINS.navidrome },

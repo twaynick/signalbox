@@ -371,6 +371,30 @@ test('an old XviD file is fully converted, starting from where you skip to', { s
   assert.ok(dur > 10 && dur < 14, `about 12 seconds left after skipping to 0:08 (got ${dur})`);
 });
 
+test('Settings → Cached files is for admins, and empties what it says', { skip }, async () => {
+  for (const [m, path] of [['GET', '/api/settings/cache'], ['POST', '/api/settings/cache/clear'], ['POST', '/api/settings/cache/run'], ['POST', '/api/settings/cache']]) {
+    assert.equal((await kid.call(path, { method: m, body: m === 'POST' ? {} : undefined })).status, 403, path);
+  }
+  const s = await admin.call('/api/settings/cache');
+  assert.equal(s.status, 200);
+  assert.equal(s.data.days, 60);
+  assert.ok(s.data.areas.length >= 6);
+  // Subtitles taken out of a file land in the cache; emptying it removes them, and they come back when asked for
+  const subs = await admin.call('/api/play/movie/6/subs/e0.vtt', { raw: true });
+  assert.equal(subs.status, 200);
+  assert.ok((await admin.call('/api/settings/cache')).data.areas.find((a) => a.id === 'subs').files >= 1);
+  const r = await admin.call('/api/settings/cache/clear', { method: 'POST', body: { id: 'subs' } });
+  assert.ok(r.data.removed.files >= 1);
+  assert.equal(r.data.areas.find((a) => a.id === 'subs').files, 0);
+  assert.match(await (await admin.call('/api/play/movie/6/subs/e0.vtt', { raw: true })).text(), /^WEBVTT/, 'made again when asked for');
+  assert.equal((await admin.call('/api/settings/cache/clear', { method: 'POST', body: { id: 'media' } })).status, 404);
+  assert.equal((await admin.call('/api/settings/cache', { method: 'POST', body: { days: 5 } })).status, 400);
+  assert.equal((await admin.call('/api/settings/cache', { method: 'POST', body: { days: 30 } })).data.days, 30);
+  const run = await admin.call('/api/settings/cache/run', { method: 'POST' });
+  assert.equal(run.status, 200);
+  assert.ok(run.data.last && run.data.last.at);
+});
+
 test('conversion settings are for admins, and the test encode really runs', { skip }, async () => {
   assert.equal((await kid.call('/api/settings/convert')).status, 403);
   const s = await admin.call('/api/settings/convert');
@@ -429,10 +453,10 @@ test('fast-forward previews can be made ahead for the whole library, one file at
 test('each person picks how intros, credits and the next episode work; the player gets it with the plan', { skip }, async () => {
   const before = await kid.call('/api/play/episode/301');
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3 });
+  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3, previews: true });
   assert.ok('markers' in before.data, 'markers are part of the plan (null until the season has been looked at)');
   const saved = await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'auto', autoplay: false, askAfter: 0 } });
-  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0 });
+  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0, previews: true });
   assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'sometimes' } })).status, 400);
   assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { askAfter: 7 } })).status, 400);
   assert.equal((await kid.call('/api/me')).data.play.skipIntro, 'auto');

@@ -16,6 +16,12 @@
   <children>
     <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Backdrop id="backdrop" />
+    <!-- The trailer file, muted, behind the page after a few seconds (Settings > Playback turns it off) -->
+    <Video id="preview" width="1920" height="1080" enableUI="false" mute="true" loop="true" visible="false" opacity="0" />
+    <Timer id="pvTimer" duration="4" />
+    <Animation id="pvFade" duration="1.2" easeFunction="outQuad">
+      <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="preview.opacity" />
+    </Animation>
     <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
     <Group id="page">
     <Group id="info" translation="[140,96]">
@@ -31,7 +37,7 @@
     </Group>
     <Label id="rowLabel" translation="[140,606]" color="0x00E5FFFF" />
     <RowList id="seasons" translation="[132,640]" itemComponentName="PosterItem" numRows="1" itemSize="[1760,436]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
-    <RowList id="cast" translation="[132,660]" itemComponentName="PersonItem" numRows="1" itemSize="[1760,310]" rowItemSize="[[176,310]]" rowItemSpacing="[[16,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
+    <RowList id="cast" translation="[132,660]" itemComponentName="PersonItem" numRows="1" itemSize="[1760,240]" rowItemSize="[[168,240]]" rowItemSpacing="[[18,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
     <Label id="extrasLabel" translation="[140,1110]" color="0x00E5FFFF" text="TRAILERS AND EXTRAS" visible="false" />
     <RowList id="extras" translation="[132,1144]" itemComponentName="ExtraItem" numRows="1" itemSize="[1760,320]" rowItemSize="[[400,320]]" rowItemSpacing="[[12,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
     <Label id="moreLabel" translation="[140,1110]" color="0x00E5FFFF" text="MORE LIKE THIS" visible="false" />

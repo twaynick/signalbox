@@ -5,11 +5,11 @@
 import http from 'node:http';
 import https from 'node:https';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { deflateSync, crc32 } from 'node:zlib';
 import { createReadStream, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MOVIE_FILES, EPISODE_FILES, SEV_FILES } from './media.js';
 import * as ws from '../src/ws.js';
 import { handlers2, makeState2, minecraftServer, SECURE2 } from './mock2.js';
@@ -46,7 +46,7 @@ function png(res, seed, square = false) {
   res.end(posterPng(seed, 60, square ? 60 : 90));
 }
 
-export const KEYS = { radarr: 'radarr-key', sonarr: 'sonarr-key', sabnzbd: 'sab-key', jellyfin: 'jf-key', plex: 'plex-token', audiobookshelf: 'abs-token', seerr: 'seerr-key', pulsarr: 'pulsarr-key', prowlarr: 'prowlarr-key', bazarr: 'bazarr-key', emby: 'emby-key', tautulli: 'tautulli-key', lidarr: 'lidarr-key', immich: 'immich-key', uptimekuma: 'uk_kuma-key', proxmox: 'root@pam!signalbox=0f4a3c1e-7d2b-4b8e-9a51-2c6d8e9f0a1b', portainer: 'ptr_portainer-key', homeassistant: 'ha-long-lived-token', paperless: 'paperless-token', speedtest: 'speedtest-token', syncthing: 'st-api-key', tdarr: 'tapi_tdarr-key', gluetun: 'gluetunApiKey22chars0x', kavita: 'kavita-api-key', komga: 'komga-api-key', bookorbit: 'bok_bookorbit-key', unifi: 'unifi-integration-key', unraid: 'unraid-api-key', truenas: '1-truenasApiKeyAbc', tailscale: 'tskey-client-kXYZ123CNTRL-secretpart', ntfy: 'tk_ntfyaccesstoken123', mealie: 'mealie-api-token', authentik: 'ak-api-token' };
+export const KEYS = { trailarr: 'trailarr-api-key', radarr: 'radarr-key', sonarr: 'sonarr-key', sabnzbd: 'sab-key', jellyfin: 'jf-key', plex: 'plex-token', audiobookshelf: 'abs-token', seerr: 'seerr-key', pulsarr: 'pulsarr-key', prowlarr: 'prowlarr-key', bazarr: 'bazarr-key', emby: 'emby-key', tautulli: 'tautulli-key', lidarr: 'lidarr-key', immich: 'immich-key', uptimekuma: 'uk_kuma-key', proxmox: 'root@pam!signalbox=0f4a3c1e-7d2b-4b8e-9a51-2c6d8e9f0a1b', portainer: 'ptr_portainer-key', homeassistant: 'ha-long-lived-token', paperless: 'paperless-token', speedtest: 'speedtest-token', syncthing: 'st-api-key', tdarr: 'tapi_tdarr-key', gluetun: 'gluetunApiKey22chars0x', kavita: 'kavita-api-key', komga: 'komga-api-key', bookorbit: 'bok_bookorbit-key', unifi: 'unifi-integration-key', unraid: 'unraid-api-key', truenas: '1-truenasApiKeyAbc', tailscale: 'tskey-client-kXYZ123CNTRL-secretpart', ntfy: 'tk_ntfyaccesstoken123', mealie: 'mealie-api-token', authentik: 'ak-api-token' };
 export const LOGINS = { transmission: { username: 'tr', password: 'tr-pass' }, deluge: { username: '', password: 'deluge-pass' }, nzbget: { username: 'nzbget', password: 'tegbzn6789' }, navidrome: { username: 'tanner', password: 'nd-pass' }, pihole: { username: '', password: 'pihole-app-pass' }, adguard: { username: 'admin', password: 'adguard-pass' }, glances: { username: '', password: '' }, beszel: { username: 'tanner@example.com', password: 'beszel-pass' }, nextcloud: { username: 'admin', password: 'nc-app-pass-12345' }, npm: { username: 'admin@example.com', password: 'npm-password' }, gatus: { username: 'gatus', password: 'gatus-password' }, grimmory: { username: 'tanner', password: 'grimmory-pass' }, frigate: { username: 'tanner', password: 'frigate-pass' }, calibreweb: { username: 'tanner', password: 'cw-pass' }, synology: { username: 'signalbox', password: 'syno-pass' }, rtorrent: { username: 'rt', password: 'rt-pass' }, dockge: { username: 'admin', password: 'dockge-pass' }, komodo: { username: 'K-komodokey', password: 'S-komodosecret' }, freshrss: { username: 'tanner', password: 'fresh-api-pass' } };
 export const QB = { username: 'admin', password: 'qb-pass' };
 
@@ -112,16 +112,16 @@ export function makeState({ hostile = false } = {}) {
     ],
     // Not in Radarr yet: only found by search
     movieCatalog: [
-      { tmdbId: 693134, certification: 'PG-13', title: 'Dune: Part Two', year: 2024, runtime: 166, overview: 'Paul Atreides unites with the Fremen.' },
+      { tmdbId: 693134, certification: 'PG-13', title: 'Dune: Part Two', year: 2024, runtime: 166, overview: 'Paul Atreides unites with the Fremen.', youTubeTrailerId: 'Way9Dexny3w' },
       { tmdbId: 1184918, certification: 'PG', title: 'The Wild Robot', year: 2024, runtime: 102, overview: 'A robot shipwrecked on an island learns to adapt.' },
       { tmdbId: 1064213, certification: 'R', title: 'Anora', year: 2024, runtime: 139, overview: 'A young woman from Brooklyn meets the son of an oligarch.' },
     ],
     series: [
-      { id: 10, tvdbId: 422598, certification: 'TV-MA', title: 'The Bear', titleSlug: 'the-bear', year: 2022, path: '/data/tv/The Bear', network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
+      { id: 10, tvdbId: 422598, tmdbId: 136316, certification: 'TV-MA', title: 'The Bear', titleSlug: 'the-bear', year: 2022, path: '/data/tv/The Bear', network: 'FX', monitored: true, overview: 'A young chef returns home to run his family\'s sandwich shop.', statistics: { episodeFileCount: 3, episodeCount: 8, totalEpisodeCount: 38, lastAired: iso(now - 3 * DAY) }, seasons: [{ seasonNumber: 4, statistics: { episodeFileCount: 3 } }], nextAiring: null },
       { id: 11, tvdbId: 371980, certification: 'TV-MA', title: 'Severance', year: 2022, network: 'Apple TV+', monitored: true, overview: 'Mark leads a team of office workers whose memories have been surgically divided.', statistics: { episodeFileCount: 19, episodeCount: 19, totalEpisodeCount: 19, lastAired: iso(now - 30 * DAY) }, seasons: [{ seasonNumber: 2, statistics: { episodeFileCount: 4 } }], nextAiring: iso(now + 40 * DAY) },
     ],
     seriesCatalog: [
-      { tvdbId: 403245, title: 'Shrinking', year: 2023, network: 'Apple TV+', overview: 'A grieving therapist starts telling his clients exactly what he thinks.' },
+      { tvdbId: 403245, tmdbId: 136315, title: 'Shrinking', year: 2023, network: 'Apple TV+', overview: 'A grieving therapist starts telling his clients exactly what he thinks.' },
       { tvdbId: 397424, title: 'Only Murders in the Building', year: 2021, network: 'Hulu', overview: 'Three strangers share an obsession with true crime.' },
       { tvdbId: 450001, title: 'Pluribus', year: 2025, network: 'Apple TV+', overview: 'The most miserable person on Earth must save the world from happiness.' },
     ],
@@ -156,7 +156,7 @@ export function makeState({ hostile = false } = {}) {
       { id: 42, status: 2, type: 'movie', createdAt: iso(now - 26 * 3600e3), media: { mediaType: 'movie', tmdbId: 426063, status: 3 }, requestedBy: { id: 4, displayName: 'Grandpa Joe', plexUsername: 'grandpajoe' }, seasons: [] },
       { id: 43, status: 3, type: 'tv', createdAt: iso(now - 50 * 3600e3), media: { mediaType: 'tv', tmdbId: 136315, tvdbId: 403245, status: 1 }, requestedBy: { id: 4, displayName: 'Grandpa Joe' }, seasons: [{ seasonNumber: 1 }] },
     ],
-    seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg' } },
+    seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg', relatedVideos: [{ site: 'YouTube', key: 'teaserShrnk1', type: 'Teaser', name: 'Teaser' }, { site: 'YouTube', key: 'trailShrnk22', type: 'Trailer', name: 'Official Trailer' }] }, 'tv:136316': { name: 'The Bear', firstAirDate: '2022-06-23', posterPath: '/bear.jpg', relatedVideos: [{ site: 'YouTube', key: 'bearTrailer1', type: 'Trailer', name: 'Season 4 Trailer' }] } },
     seerrDecisions: [],
     pulsarrUsers: [
       { id: 1, name: 'tannerplex', alias: null, display_name: 'Tanner', is_primary_token: true },
@@ -286,12 +286,15 @@ function arrHandler(state, kind) {
         const all = [...state.movies, ...state.movieCatalog];
         const m = /^tmdb:(\d+)$/.exec(term);
         const hits = m ? all.filter((x) => x.tmdbId === Number(m[1])) : all.filter((x) => x.title.toLowerCase().includes(term.toLowerCase()));
+        // state.lookupForgets: like the Radarr Tanner hit, the lookup says a library movie has no file (or isn't in the library)
+        if (state.lookupForgets === 'gone') return json(res, 200, []);
+        if (state.lookupForgets) return json(res, 200, hits.map(lookupMovie).map((x) => ({ ...x, hasFile: false, id: state.lookupForgets === 'id' ? 0 : x.id })));
         return json(res, 200, hits.map(lookupMovie));
       }
       if (p === '/movie' && req.method === 'GET') return json(res, 200, state.movies.filter((x) => !q.get('tmdbId') || x.tmdbId === Number(q.get('tmdbId'))));
       if (p === '/movie' && req.method === 'POST') {
         const b = JSON.parse(await body(req));
-        const added = { id: 100 + state.movies.length, tmdbId: b.tmdbId, title: b.title, year: b.year, hasFile: false, isAvailable: true, monitored: true, qualityProfileId: b.qualityProfileId, rootFolderPath: b.rootFolderPath, addOptions: b.addOptions };
+        const added = { id: 100 + state.movies.length, tmdbId: b.tmdbId, youTubeTrailerId: (state.movieCatalog.find((x) => x.tmdbId === b.tmdbId) || {}).youTubeTrailerId, title: b.title, year: b.year, hasFile: false, isAvailable: true, monitored: true, qualityProfileId: b.qualityProfileId, rootFolderPath: b.rootFolderPath, addOptions: b.addOptions };
         state.movies.push(added);
         return json(res, 201, added);
       }
@@ -331,7 +334,7 @@ function arrHandler(state, kind) {
       if (p === '/series' && req.method === 'GET') return json(res, 200, state.series.filter((x) => !q.get('tvdbId') || x.tvdbId === Number(q.get('tvdbId'))));
       if (p === '/series' && req.method === 'POST') {
         const b = JSON.parse(await body(req));
-        const added = { id: 100 + state.series.length, tvdbId: b.tvdbId, title: b.title, year: b.year, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 10, totalEpisodeCount: 10 }, addOptions: b.addOptions, seasons: (b.seasons || []).map((x) => ({ seasonNumber: x.seasonNumber, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 5 } })) };
+        const added = { id: 100 + state.series.length, tvdbId: b.tvdbId, tmdbId: (state.seriesCatalog.find((x) => x.tvdbId === b.tvdbId) || {}).tmdbId, title: b.title, year: b.year, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 10, totalEpisodeCount: 10 }, addOptions: b.addOptions, seasons: (b.seasons || []).map((x) => ({ seasonNumber: x.seasonNumber, monitored: true, statistics: { episodeFileCount: 0, episodeCount: 5 } })) };
         state.series.push(added);
         return json(res, 201, added);
       }
@@ -1900,8 +1903,53 @@ function authentikHandler() {
   };
 }
 
+/* ---------- Trailarr: /api/v1 with X-API-KEY. A download "saves" a trailer into the title's folder a moment later ---------- */
+function trailarrHandler(state, media) {
+  const items = [
+    { id: 1, arr_id: 2, is_movie: true, title: 'Paddington in Peru', year: 2024, txdb_id: '516729', monitor: false, downloaded_at: '2026-12-01T10:00:00' },
+    { id: 2, arr_id: 10, is_movie: false, title: 'The Bear', year: 2022, txdb_id: '422598', monitor: true, downloaded_at: null },
+    { id: 3, arr_id: 6, is_movie: true, title: 'Wicked', year: 2024, txdb_id: '402431', monitor: true, downloaded_at: null },
+  ];
+  const profiles = [
+    { id: 1, enabled: true, for_movies: true, per_season: false, video_type: 'trailer', priority: 0, customfilter: { filter_name: 'Movies' } },
+    { id: 2, enabled: false, for_movies: false, per_season: false, video_type: 'trailer', priority: 5, customfilter: { filter_name: 'Old shows' } },
+    { id: 3, enabled: true, for_movies: false, per_season: false, video_type: 'trailer', priority: 1, customfilter: { filter_name: 'Shows' } },
+    { id: 4, enabled: true, for_movies: false, per_season: false, video_type: 'featurette', priority: 9, customfilter: { filter_name: 'Featurettes' } },
+  ];
+  return (req, res, url) => {
+    if (req.headers['x-api-key'] !== KEYS.trailarr) return json(res, 401, { detail: 'Invalid API Key' });
+    const p = url.pathname.replace(/^\/api\/v1/, '');
+    if (p === '/settings/') return json(res, 200, { api_key: KEYS.trailarr, version: '0.15.2', ytdlp_version: '2026.12.01' });
+    if (p === '/settings/stats') return json(res, 200, { trailers_downloaded: 812, trailers_detected: 830, movies_count: 900, movies_monitored: 70, series_count: 120, series_monitored: 18 });
+    if (p === '/media/all_raw') return json(res, 200, items);
+    if (p === '/media/downloading') return json(res, 200, state.trailarr.downloads.map((d) => ({ media_id: d.id, profile_id: d.profile, queued: false })));
+    if (p === '/media/failing') return json(res, 200, [{ media_id: 3, title: 'Wicked', is_movie: true, profile_id: 1, profile_name: 'Movies', attempt_count: 3, last_error: 'Sign in to confirm you\'re not a bot. Add cookies in Settings > Connections.', next_eligible_at: '2026-12-21T10:00:00', upgrade: false }]);
+    if (p === '/trailerprofiles/') return json(res, 200, profiles);
+    const dl = /^\/media\/(\d+)\/download$/.exec(p);
+    if (dl && req.method === 'POST') {
+      const it = items.find((x) => x.id === Number(dl[1]));
+      if (!it) return json(res, 404, { detail: 'Media not found' });
+      const profile = profiles.find((x) => x.id === Number(url.searchParams.get('profile_id')));
+      if (!profile || profile.for_movies !== it.is_movie) return json(res, 409, { detail: 'The profile does not suit the media item' });
+      state.trailarr.downloads.push({ id: it.id, profile: profile.id, yt: url.searchParams.get('yt_id') || '' });
+      // Like Trailarr: "{title} ({year})-trailer.mkv" next to the title, a little later
+      if (media && !it.is_movie) {
+        setTimeout(() => {
+          const dir = join(media.tv, it.title);
+          const src = join(media.root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''), 'Trailers', 'Official Trailer.mp4');
+          if (existsSync(dir) && existsSync(src)) copyFileSync(src, join(dir, `${it.title} (${it.year})-trailer.mp4`));
+          state.trailarr.downloads = state.trailarr.downloads.filter((d) => d.id !== it.id);
+        }, Number(process.env.SB_MOCK_TRAILARR_MS || 1200)).unref?.();
+      }
+      return json(res, 200, 'Downloading trailer for media');
+    }
+    return json(res, 404, { detail: 'Not Found' });
+  };
+}
+
 export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
+  state.trailarr = { downloads: [] };
   state.v2 = makeState2();
   if (art) addArt(state);
   const handlers = {
@@ -1919,6 +1967,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     truenas: (req, res) => json(res, 404, {}), truenasold: truenasOldHandler(state), tailscale: tailscaleHandler(state),
     synology: synologyHandler(state), rtorrent: rtorrentHandler(state), dockge: (req, res) => json(res, 404, {}), komodo: komodoHandler(state),
     ntfy: ntfyHandler(state), mealie: mealieHandler(state), freshrss: freshrssHandler(state), authentik: authentikHandler(state),
+    trailarr: trailarrHandler(state, media),
     // Stands in for the dashboard-icons site: a square PNG for every name, except "missing" and names
     // that site doesn't use (it has home-assistant.png, not homeassistant.png)
     ...handlers2(state.v2),

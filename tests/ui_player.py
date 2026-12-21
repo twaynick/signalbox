@@ -160,7 +160,7 @@ try:
         page.get_by_role("button", name="Converts while playing").click()
         expect(page.locator(".tipbox")).to_contain_text("Dolby Digital Plus")
         page.goto(base + "/#/movie/2")
-        expect(page.get_by_role("link", name="▶ Resume at 41:40")).to_be_visible()
+        expect(page.get_by_role("link", name="Resume at 41:40")).to_be_visible()
         expect(page.get_by_role("heading", name="Paddington in Peru")).to_be_visible()
         expect(page.locator(".drow .person")).to_have_count(7)  # the cast row
         expect(page.get_by_role("button", name="More actions")).to_have_count(0)  # members get no admin menu
@@ -204,7 +204,7 @@ try:
 
         # A show: the next episode after the one she finished, then "Up next"
         page.goto(base + "/#/show/10")
-        expect(page.get_by_role("link", name="▶ Play S4 · E2")).to_be_visible()
+        expect(page.get_by_role("link", name="Play S4 · E2")).to_be_visible()
         page.screenshot(path=str(OUT / "24-show.png"), full_page=True)
         # Show → season → episodes
         page.locator(".drow .pcard").filter(has_text="Season 4").click()
@@ -216,7 +216,7 @@ try:
         expect(rows.nth(1)).to_have_attribute("href", "#/watch/episode/302")
         page.screenshot(path=str(OUT / "24b-season.png"), full_page=True)
         page.get_by_role("link", name="← The Bear").click()
-        page.get_by_role("link", name="▶ Play S4 · E2").click()
+        page.get_by_role("link", name="Play S4 · E2").click()
         wait_js(page, "document.querySelector('video') && document.querySelector('video').readyState >= 1", 15000)
         page.evaluate("const v=document.querySelector('video'); v.currentTime = v.duration - 3")
         expect(page.locator(".upnext")).to_contain_text("S4 · E3")
@@ -263,7 +263,7 @@ try:
         # Converting: Dolby Digital Plus audio (Chrome can't), then an old XviD .avi
         page.goto(base + "/#/movie/6")
         expect(page.locator(".chip.tip")).to_contain_text("Converts while playing")
-        page.get_by_role("link", name="▶ Play").click()
+        page.get_by_role("link", name="Play", exact=True).click()
         expect(page.locator(".watch .chip")).to_have_text("Converting audio")
         wait_js(page, "document.querySelector('video') && document.querySelector('video').currentTime > 1.5", 20000)
         check(True, "Dolby Digital Plus file plays with converted audio")
@@ -731,7 +731,7 @@ try:
         dlg.get_by_text("Small (480p)").click()
         dlg.get_by_role("button", name="Download").click()
         expect(page.locator(".toast").filter(has_text="ready to watch offline")).to_be_visible(timeout=30000)
-        expect(page.locator(".dbtns").get_by_text("Downloaded")).to_be_visible()
+        expect(page.locator(".dbtns [data-offline]")).to_have_attribute("aria-label", "Downloaded")
         # An MKV episode is converted for the phone first
         page.goto(base + "/#/show/10/season/4")
         page.get_by_role("button", name="Download episode 2").click()

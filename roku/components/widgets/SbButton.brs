@@ -6,7 +6,26 @@ sub init()
   m.label.font = fnt("mono", 28)
 end sub
 
+sub onFocused()
+  if m.top.compact then layout() else paint()
+end sub
+
 sub layout()
+  ' Round and icon only until focused
+  if m.top.compact and m.top.icon <> "" and not m.top.focused then
+    m.ic.uri = "pkg:/images/nav_" + m.top.icon + ".png"
+    m.ic.visible = true
+    m.ic.translation = [23, 23]
+    m.logos.RemoveChildrenIndex(m.logos.GetChildCount(), 0)
+    m.label.text = ""
+    m.label.visible = false
+    m.bg.width = 80
+    m.top.width = 80
+    paint()
+    return
+  end if
+  m.label.visible = true
+  m.ic.translation = [30, 23]
   x = 34
   if m.top.icon <> "" then
     m.ic.uri = "pkg:/images/nav_" + m.top.icon + ".png"
@@ -32,7 +51,7 @@ sub layout()
   m.label.text = UCase(m.top.text)
   m.label.translation = [x, 0]
   w = x + Len(m.top.text) * 16 + 38
-  if w < m.top.minWidth then w = m.top.minWidth
+  if w < m.top.minWidth and not m.top.compact then w = m.top.minWidth
   ' Centred in the space after the icon or logos, with the same padding on the right as on the left
   m.label.width = w - x - 34
   m.bg.width = w
@@ -42,12 +61,15 @@ end sub
 
 sub paint()
   t = theme()
+  round = m.top.compact and m.top.icon <> ""
   if m.top.focused then
     m.bg.uri = accentImg("btn_focus")
+    if round then m.bg.uri = accentImg("rbtn_focus")
     m.label.color = t.bg
     m.ic.blendColor = t.bg
   else
     m.bg.uri = "pkg:/images/btn.9.png"
+    if round then m.bg.uri = "pkg:/images/rbtn.9.png"
     m.label.color = t.cyan
     if not m.top.primary then m.label.color = t.bright
     m.ic.blendColor = t.cyan

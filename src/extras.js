@@ -108,3 +108,10 @@ export async function fileOf(id) {
 }
 
 export const clear = () => cache.clear();
+
+/** Look again next time (a trailer Trailarr just saved), but not more than every few seconds */
+export function forget(kind, id) {
+  const key = `${kind === 'movie' ? 'm' : 's'}${Number(id)}`;
+  const hit = cache.get(key);
+  if (hit && hit.at < Date.now() - 4000) cache.delete(key);
+}

@@ -38,4 +38,4 @@ docker cp ./signalbox-backup.json signalbox:/config/signalbox.json
 docker start signalbox
 ```
 
-You don't need to back up the service logos or the converted-video cache. SignalBox rebuilds those on its own.
+You don't need to back up the service logos or anything in the `cache` folder inside the config folder. SignalBox makes those again when it needs them. If your backup tool lets you leave a folder out, leaving out `cache` keeps your backups much smaller.

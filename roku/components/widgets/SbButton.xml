@@ -1,12 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A button the screen moves between itself: label, optional icon (tinted) or logo (full colour, comma-separated for two), cyan when focused -->
+<!-- A button the screen moves between itself: label, optional icon (tinted) or logo (full colour, comma-separated for two), cyan when focused.
+     compact: round, icon only, until focused (the screen moves the buttons after it when its width changes) -->
 <component name="SbButton" extends="Group">
   <interface>
     <field id="text" type="string" onChange="layout" />
     <field id="icon" type="string" onChange="layout" />
     <field id="logo" type="string" onChange="layout" />
     <field id="primary" type="boolean" onChange="paint" />
-    <field id="focused" type="boolean" onChange="paint" />
+    <field id="focused" type="boolean" onChange="onFocused" />
+    <!-- Like Plex: only the icon in a round button until it's focused, then the words show -->
+    <field id="compact" type="boolean" onChange="layout" />
     <field id="width" type="integer" />
     <field id="minWidth" type="integer" value="220" onChange="layout" />
   </interface>

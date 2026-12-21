@@ -458,7 +458,7 @@ function card(title, right, ...body) {
   return h('section', { class: 'card' }, h('div', { class: 'card-head' },
     h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id] || id, 22))) : null, t.title), right), body);
 }
-const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
+const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', trailarr: 'Trailarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
 const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent', 'jdownloader'];
 const USENET = new Set(['sabnzbd', 'nzbget']);
 const anyDl = (c) => DL_CLIENTS.some((id) => c[id]);
@@ -1185,11 +1185,37 @@ async function openTerminal(target, label, btn) {
   const again = h('button', { class: 'btn small', type: 'button', text: 'Reconnect', hidden: true });
   const close = () => { if (dlg.open) dlg.close(); };
   const keys = h('div', { class: 'term-keys', role: 'toolbar', 'aria-label': 'Terminal keys' });
+  // Copy and Paste: mousedown is cancelled so pressing them doesn't drop the selection or the phone's keyboard
+  const clipBtn = (text, label, fn) => {
+    const b = h('button', { class: 'btn small term-clip', type: 'button', text, title: label, 'aria-label': label, tabindex: '-1' });
+    b.addEventListener('mousedown', (e) => e.preventDefault());
+    b.addEventListener('click', fn);
+    return b;
+  };
+  const doCopy = async () => {
+    const sel = !!term.selectedText();
+    const t = term.copyText();
+    if (!t) { toast('Nothing to copy yet'); return; }
+    const ok = await copyText(t);
+    getSelection().removeAllRanges();
+    term.focus();
+    if (ok) toast(sel ? 'Copied' : 'Copied the screen', sel ? `${t.length} characters` : 'Select some text first to copy just that.');
+    else showCopyBox(t);
+  };
+  const doPaste = async () => {
+    const t = await readClipboard();
+    if (t) { term.paste(t); term.focus(); return; }
+    const typed = await askPaste();
+    if (typed) term.paste(typed);
+    term.focus();
+  };
+  const copyBtn = clipBtn('Copy', 'Copy the selection, or the whole screen', doCopy);
+  const pasteBtn = clipBtn('Paste', 'Paste into the terminal', doPaste);
   const dlg = h('dialog', { class: 'sheet term-sheet', 'aria-label': `Terminal: ${ticket.title}` },
     h('div', { class: 'term-head' },
       svcLogo('proxmox', 'Proxmox', 22),
       h('div', { class: 'grow ellipsis' }, h('b', { text: ticket.title }), ' ', sub),
-      status, again,
+      status, again, copyBtn, pasteBtn,
       h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close terminal', text: '✕', onclick: close })),
     screen, keys);
   // Escape belongs to the shell (vim, less), not to the dialog
@@ -1202,6 +1228,8 @@ async function openTerminal(target, label, btn) {
   const send = (m) => { if (sock && ready && sock.readyState === 1) sock.send(m); };
   const term = new Terminal(screen, { onData: (d) => send(`i${d}`), onResize: (c, r) => send(`r${c}x${r}`), onTitle: (t) => { sub.textContent = t; } });
   term.onCtrl = (on) => ctrlBtn && ctrlBtn.classList.toggle('on', on);
+  term.onCopy = () => toast('Copied');
+  term.onCopyKey = (t) => { copyText(t).then((ok) => { if (ok) toast('Copied'); else showCopyBox(t); }); };
   let ctrlBtn = null;
   for (const [k, seq] of TERM_KEYS) {
     const b = h('button', { class: 'btn small', type: 'button', text: k, tabindex: '-1' });
@@ -1249,6 +1277,62 @@ async function openTerminal(target, label, btn) {
   });
   dlg.addEventListener('close', () => { ro.disconnect(); if (vv) vv.removeEventListener('resize', fitKeyboard); if (sock) sock.close(); dlg.remove(); });
   connect(ticket.ticket);
+}
+/* The clipboard. navigator.clipboard only works on https (or localhost), and SignalBox is often opened
+   at a plain http LAN address, so each has a fallback: copying through a hidden text box, and pasting
+   through a small box the person pastes into themselves (long-press → Paste on a phone). */
+async function copyText(t) {
+  try { if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) { await navigator.clipboard.writeText(t); return true; } } catch { /* fall through */ }
+  const ta = h('textarea', { class: 'clip-tmp', readonly: true, 'aria-hidden': 'true' });
+  ta.value = t;
+  (document.querySelector('dialog[open]') || document.body).append(ta);
+  ta.select();
+  ta.setSelectionRange(0, t.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch { ok = false; }
+  ta.remove();
+  return ok;
+}
+async function readClipboard() {
+  try { if (window.isSecureContext && navigator.clipboard && navigator.clipboard.readText) return await navigator.clipboard.readText(); } catch { /* not allowed: ask instead */ }
+  return '';
+}
+/** A box to paste into, when the page can't read the clipboard itself. Resolves with the text, or '' if cancelled. */
+function askPaste() {
+  return new Promise((resolve) => {
+    const box = h('textarea', { class: 'input mono', rows: 5, spellcheck: false, autocapitalize: 'off', 'aria-label': 'Text to paste', placeholder: 'Paste here' });
+    box.setAttribute('autocorrect', 'off');
+    const send = h('button', { class: 'btn primary', type: 'submit', text: 'Send to the terminal' });
+    const cancel = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+    let done = false;
+    const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    const form = h('form', { class: 'stack' },
+      h('h2', { text: 'Paste into the terminal' }),
+      h('p', { class: 'hint', text: 'Paste here (long-press and Paste on a phone, or Ctrl+V / Cmd+V), then send it. Your browser only lets SignalBox read the clipboard by itself on an https address.' }),
+      box, h('div', { class: 'btns' }, send, cancel));
+    const dlg = h('dialog', { class: 'sheet paste-sheet' }, form);
+    form.addEventListener('submit', (e) => { e.preventDefault(); finish(box.value); });
+    cancel.addEventListener('click', () => finish(''));
+    dlg.addEventListener('close', () => finish(''));
+    document.body.append(dlg);
+    dlg.showModal();
+    box.focus();
+  });
+}
+/** When copying is blocked too: show the text selected in a box, ready for the person to copy. */
+function showCopyBox(t) {
+  const box = h('textarea', { class: 'input mono', rows: 8, readonly: true, spellcheck: false, 'aria-label': 'Text to copy' });
+  box.value = t;
+  const dlg = h('dialog', { class: 'sheet paste-sheet' },
+    h('div', { class: 'stack' },
+      h('h2', { text: 'Copy from the terminal' }),
+      h('p', { class: 'hint', text: 'Your browser didn\'t let SignalBox copy this by itself. It\'s selected below, so press Ctrl+C / Cmd+C, or long-press and Copy on a phone.' }),
+      box, h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Done', onclick: () => dlg.close() }))));
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  box.focus();
+  box.select();
 }
 /** A small sheet asking for the Proxmox two-factor code. Resolves with the code, or '' if cancelled. */
 function askTfa(why) {
@@ -2114,6 +2198,7 @@ const LAB_CARDS = [
   ['n8n', 'Automations', ['n8n']],
   ['code', 'Code', ['gitea', 'forgejo']],
   ['games', 'Games', ['romm', 'minecraft']],
+  ['trailarr', 'Trailers', ['trailarr']],
 ];
 const TONE = { ok: 'var(--green)', warn: 'var(--amber)', bad: 'var(--red)', muted: 'var(--muted)' };
 async function paintLab(body, key) {
@@ -2661,6 +2746,8 @@ function listItem(it, { onRemove, showWho, onGet } = {}) {
     });
     acts.append(get);
   }
+  // Not watchable yet: the trailer is the next best thing
+  if (p.state !== 'ready') { const tb = trailerBtn(it); if (tb) acts.append(tb); }
   const href = it.libraryId ? listHref(it) : null;
   const chips = sourceChips(it);
   const kind = it.type === 'movie' ? 'Movie' : `Show${it.seasons ? ` · season ${it.seasons.join(', ')}` : ''}`;
@@ -2757,7 +2844,7 @@ function renderList() {
       return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'),
         h('div', null, h('div', { class: 't', text: r.title }), h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : `Show${r.seasons ? ` · ${r.seasons} season${r.seasons === 1 ? '' : 's'}` : ''}`].filter(Boolean).join(' · ') }),
           r.libraryId ? h('div', { class: 'd', style: 'color:var(--green)', text: r.type === 'movie' && r.hasFile ? 'In the library' : 'Already being tracked' }) : null),
-        quiet ? h('div', { class: 'res-btns' }, btn, quiet) : btn);
+        h('div', { class: 'res-btns' }, btn, quiet, trailerBtn(r)));
     })));
   }
 
@@ -2856,6 +2943,26 @@ function renderSearch(q) {
   }
 }
 
+/** A Trailer button for a title you may not have yet (search results, My list, Requests).
+ *  Movies usually bring Radarr's trailer id along; otherwise the server looks one up when it's pressed. */
+function trailerBtn(r, cls = 'btn small ghost') {
+  if (!r || !r.extId || !['movie', 'show'].includes(r.type)) return null;
+  const b = h('button', { class: `${cls} tbtn`, type: 'button', 'aria-label': `Watch the trailer for ${r.title || 'this'}` }, icon('play'), h('span', { text: 'Trailer' }));
+  let yt = r.trailer || null;
+  b.addEventListener('click', async () => {
+    if (!yt) {
+      b.disabled = true;
+      try {
+        const d = await api(`/trailer/${r.type}/${r.extId}${r.tmdbId ? `?tmdb=${r.tmdbId}` : ''}`);
+        if (!d.youtube) { toast('No trailer yet', d.why || 'Couldn\'t find one for this title.'); return; }
+        yt = d.youtube;
+      } catch (err) { toast('Couldn\'t get the trailer', err.message, 'err'); return; } finally { b.disabled = false; }
+    }
+    youtubeTrailer(yt);
+  });
+  return b;
+}
+
 /** A title from TMDB you could put on your list (or open, when it's already being tracked) */
 function addCard(r) {
   const open = r.libraryId ? `#/${r.type}/${r.libraryId}` : null;
@@ -2872,7 +2979,7 @@ function addCard(r) {
     });
   }
   return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title }),
-    h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }), btn);
+    h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }), h('div', { class: 'res-btns' }, btn, trailerBtn(r)));
 }
 
 /* ================= Requests (admin) ================= */
@@ -2886,7 +2993,8 @@ function decidedRow(it) {
       h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null,
         h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ok ? 'approved' : 'denied'} ${ago(it.decidedAt || it.createdAt)}` })),
       it.note ? h('div', { class: 'meta', style: 'margin-top:4px', text: it.note }) : null),
-    ok && it.progress ? h('span', { class: 'chip', style: `color:${STATE_COLOR[it.progress.state] || 'var(--muted)'}`, text: it.progress.label }) : null);
+    ok && it.progress ? h('span', { class: 'chip', style: `color:${STATE_COLOR[it.progress.state] || 'var(--muted)'}`, text: it.progress.label }) : null,
+    trailerBtn(it));
 }
 
 /** Small tabs in a card's header area: [[value, label]], with an optional count on each */
@@ -2932,7 +3040,7 @@ function pendingRow(it, after) {
       h('b', { style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
       h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
       it.error ? h('p', { class: 'err-line', style: 'margin-bottom:8px', text: `Last try: ${it.error}` }) : null,
-      h('div', { class: 'btns' }, approve, deny), denyRow, out));
+      h('div', { class: 'btns' }, approve, deny, trailerBtn(it)), denyRow, out));
 }
 
 function renderRequests() {
@@ -3008,7 +3116,7 @@ function renderDownloads() {
 /* ================= Settings ================= */
 
 const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)', Requests: 'var(--pink)', Music: 'var(--red)', Photos: 'var(--pink)', Network: 'var(--green)', Monitoring: 'var(--green)', Servers: 'var(--violet)', Home: 'var(--cyan)', Everyday: 'var(--amber)', Files: 'var(--cyan)', Security: 'var(--red)' };
-const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security', kodi: 'Watch', jellystat: 'Watch', maintainerr: 'Library', storyteller: 'Books', lazylibrarian: 'Books', autobrr: 'Downloads', ombi: 'Requests', jdownloader: 'Downloads', photoprism: 'Photos', filebrowser: 'Files', seafile: 'Files', scrypted: 'Home', technitium: 'Network', opnsense: 'Network', pfsense: 'Network', wgeasy: 'Network', caddy: 'Network', cloudflared: 'Network', pangolin: 'Network', netdata: 'Monitoring', healthchecks: 'Monitoring', authelia: 'Security', pocketid: 'Security', crowdsec: 'Security', tandoor: 'Everyday', karakeep: 'Everyday', linkwarden: 'Everyday', actual: 'Everyday', gitea: 'Code', forgejo: 'Code', n8n: 'Everyday', gotify: 'Everyday', romm: 'Games', minecraft: 'Games' };
+const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', trailarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security', kodi: 'Watch', jellystat: 'Watch', maintainerr: 'Library', storyteller: 'Books', lazylibrarian: 'Books', autobrr: 'Downloads', ombi: 'Requests', jdownloader: 'Downloads', photoprism: 'Photos', filebrowser: 'Files', seafile: 'Files', scrypted: 'Home', technitium: 'Network', opnsense: 'Network', pfsense: 'Network', wgeasy: 'Network', caddy: 'Network', cloudflared: 'Network', pangolin: 'Network', netdata: 'Monitoring', healthchecks: 'Monitoring', authelia: 'Security', pocketid: 'Security', crowdsec: 'Security', tandoor: 'Everyday', karakeep: 'Everyday', linkwarden: 'Everyday', actual: 'Everyday', gitea: 'Code', forgejo: 'Code', n8n: 'Everyday', gotify: 'Everyday', romm: 'Games', minecraft: 'Games' };
 
 /** A service's logo (downloaded by the server), or its first two letters if there isn't one. */
 function svcLogo(id, name, size = 40, labelled = false) {
@@ -3022,7 +3130,7 @@ function svcLogo(id, name, size = 40, labelled = false) {
 
 function renderSettings(tab, q = new URLSearchParams()) {
   const admin = S.me.role === 'admin';
-  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['photos', 'Photos'], ['tvs', 'TVs'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
+  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['photos', 'Photos'], ['tvs', 'TVs'], ['cache', 'Cached files'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
   if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
   document.title = `${tabs.find(([k]) => k === tab)[1]} · Settings · SignalBox`;
   const body = h('div');
@@ -3039,6 +3147,7 @@ function renderSettings(tab, q = new URLSearchParams()) {
   if (tab === 'playback') return settingsPlayback(body);
   if (tab === 'photos') return settingsPhotos(body);
   if (tab === 'tvs') return settingsTvs(body, q);
+  if (tab === 'cache') return settingsCache(body);
   return settingsAccount(body);
 }
 
@@ -3409,11 +3518,12 @@ function playCard() {
   const intro = h('select', { class: 'input', 'aria-label': 'Intros' }, skipOpts(p.skipIntro));
   const credits = h('select', { class: 'input', 'aria-label': 'Credits' }, skipOpts(p.skipCredits));
   const auto = h('input', { type: 'checkbox', checked: p.autoplay });
+  const prev = h('input', { type: 'checkbox', checked: p.previews !== false });
   const ask = h('select', { class: 'input', 'aria-label': 'Ask if you are still watching' }, [[2, 'After 2 episodes'], [3, 'After 3 episodes'], [4, 'After 4 episodes'], [5, 'After 5 episodes'], [8, 'After 8 episodes'], [0, 'Never']].map(([k, t]) => h('option', { value: k, text: t, selected: k === p.askAfter })));
   const saveIt = async () => {
-    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value) } })).play; msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
+    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value), previews: prev.checked } })).play; msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
   };
-  [intro, credits, auto, ask].forEach((el) => el.addEventListener('change', saveIt));
+  [intro, credits, auto, ask, prev].forEach((el) => el.addEventListener('change', saveIt));
   return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Playback' })),
     h('div', { class: 'form-grid' },
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Intros' }), intro),
@@ -3421,6 +3531,8 @@ function playCard() {
     h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play the next episode by itself' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'A short countdown when the credits start, then the next one plays.' })), auto),
     h('label', { class: 'f', style: 'margin-top:12px;max-width:320px' }, h('span', { class: 'lbl', text: 'Ask "Are you still watching?"' }), ask, h('p', { class: 'hint', text: 'Counts episodes that played one after another with no button pressed.' })),
+    h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play trailers behind movie and show pages' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Muted, after a few seconds on the page.' })), prev),
     out);
 }
 
@@ -3499,7 +3611,10 @@ const ICON = {
   saved: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v14h10V5zM11 7h2v5h2.5L12 15.5 8.5 12H11z',
   search: 'M10.5 3a7.5 7.5 0 0 1 6 12l4.75 4.75-1.75 1.75-4.75-4.75A7.5 7.5 0 1 1 10.5 3zm0 2.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
   check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6L20.5 8.8 18.7 7z',
-  more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
+  more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
+  restart: 'M12 4a8 8 0 1 1-7.9 9.3h2.05A6 6 0 1 0 7.76 7.76L10.5 10.5H3.5v-7l2.85 2.85A7.96 7.96 0 0 1 12 4z',
+  trailer: 'M4 10h16v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM3.4 8.6 2.9 6.7a1.5 1.5 0 0 1 1.05-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.5 1.9zM6.6 4.7l3.2 2.9 2.4-.65-3.2-2.9zM12.4 3.15l3.2 2.9 2.4-.65-3.2-2.9z',
+  checked: 'M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm5 6.2-1.4-1.4-5.1 5.1-2.6-2.6L6.5 11.2l4 4z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
 };
 function icon(name) {
   const s = document.createElementNS(SVG, 'svg');
@@ -3507,8 +3622,17 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', ICON[name]);
+  if (name === 'trailer' || name === 'checked') p.setAttribute('fill-rule', 'evenodd');
   s.append(p);
   return s;
+}
+
+/** A page button like Plex's: just its icon until it's hovered or focused, then its words slide out.
+ *  The words are its accessible name too, so screen readers always hear them. */
+function ibtn(tag, ic, label, attrs = {}) {
+  const b = h(tag, { ...attrs, class: `btn big ib${attrs.class ? ` ${attrs.class}` : ''}`, 'aria-label': label }, icon(ic), h('span', { class: 'bl', 'aria-hidden': 'true', text: label }));
+  if (tag === 'button' && !attrs.type) b.type = 'button';
+  return b;
 }
 const clock = (sec) => {
   sec = Math.max(0, Math.floor(sec || 0));
@@ -3690,7 +3814,8 @@ function adminMenu(items) {
   items = items.filter(Boolean);
   if (!items.length) return null;
   const menuId = `menu-${Math.random().toString(36).slice(2, 8)}`;
-  const btn = h('button', { class: 'btn big more', type: 'button', 'aria-label': 'More actions', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId }, h('span', { 'aria-hidden': 'true', text: '⋯' }), h('span', { class: 'lab', 'aria-hidden': 'true', text: 'More' }));
+  const btn = ibtn('button', 'more', 'More', { class: 'more', 'aria-haspopup': 'menu', 'aria-expanded': 'false', 'aria-controls': menuId });
+  btn.setAttribute('aria-label', 'More actions');
   const close = () => { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); document.removeEventListener('keydown', esc); };
   const outside = (e) => { if (!wrap.contains(e.target)) close(); };
   const esc = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
@@ -3762,16 +3887,17 @@ async function renderMovie(id) {
       subtitleChips('movie', m.id),
       m.overview ? h('p', { class: 'dsum', text: m.overview }) : null,
       !m.file ? h('p', { class: 'muted', text: 'There\'s no file for this yet. Once it downloads, it plays here.' }) : null,
-      h('div', { class: 'dbtns' },
-        h('a', { class: `btn play big${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null, text: resume ? `▶ Resume at ${clock(p.pos)}` : '▶ Play' }),
-        resume ? h('a', { class: 'btn big', href: `#/watch/movie/${m.id}?from=0`, text: 'Start over' }) : null,
-        h('button', { class: 'btn big', type: 'button', text: p && p.done ? 'Mark unwatched' : 'Mark watched', onclick: toggleWatched }),
+      h('div', { class: 'dbtns ibtns' },
+        ibtn('a', 'play', resume ? `Resume at ${clock(p.pos)}` : 'Play', { class: `play${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null }),
+        resume ? ibtn('a', 'restart', 'Start over', { href: `#/watch/movie/${m.id}?from=0` }) : null,
+        ibtn('button', p && p.done ? 'checked' : 'check', p && p.done ? 'Mark unwatched' : 'Mark watched', { class: p && p.done ? 'seen' : '', onclick: toggleWatched }),
         m.file ? offlineButton(() => [{ kind: 'movie', id: m.id, title: m.title, sub: m.year ? String(m.year) : '', duration: (m.runtime || 0) * 60, back: `#/movie/${m.id}` }]) : null,
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', runtime: m.runtime }) },
           { label: 'Search automatically', post: `/library/movie/${m.id}/search`, sub: 'It grabs a better copy if it finds one.' },
           { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           S.connected.bazarr && m.file ? { label: 'Find subtitles', post: `/subtitles/movie/${m.id}/search`, sub: 'Reload the page to see what it found.' } : null,
+          S.connected.trailarr ? { label: 'Get the trailer (Trailarr)', post: `/trailarr/get/movie/${m.id}`, sub: 'Trailarr saves it next to the movie. It shows up here in a minute or two.' } : null,
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', options: [
             m.file ? { what: 'file', head: 'Delete the file, keep the movie', text: 'Frees the space. It stays in Radarr, so Find releases can grab a smaller copy later.', size: m.file.size, unmonitor: true } : null,
             { what: 'all', head: 'Remove the movie and its file', text: 'Gone from Radarr and the library. You can add it again any time.', size: m.file ? m.file.size : 0 },
@@ -3794,10 +3920,11 @@ function extrasRow(kind, id, btns) {
     const buttons = btns || document.querySelector('.dbtns');
     const local = d.items.find((x) => x.type === 'trailer');
     if (buttons && (local || d.youtube)) {
-      const tb = local ? h('a', { class: 'btn big', href: `#/watch/extra/${local.id}`, text: 'Trailer' }) : h('button', { class: 'btn big', type: 'button', text: 'Trailer', onclick: () => youtubeTrailer(d.youtube) });
+      const tb = local ? ibtn('a', 'trailer', 'Trailer', { href: `#/watch/extra/${local.id}` }) : ibtn('button', 'trailer', 'Trailer', { onclick: () => youtubeTrailer(d.youtube) });
       const menu = buttons.querySelector('.more') ? buttons.querySelector('.more').closest('.dbtns > *') : null;
       if (menu) buttons.insertBefore(tb, menu); else buttons.append(tb);
     }
+    preview(local, d.youtube);
     if (!d.items.length) return;
     clear(row, d.items.map((x) => h('a', { class: 'xcard', href: `#/watch/extra/${x.id}`, 'aria-label': `Play ${x.label}: ${x.title}` },
       h('div', { class: 'xthumb' }, h('img', { src: `/api/play/extra/${x.id}/thumb?t=20`, alt: '', loading: 'lazy', onerror: (e) => { e.currentTarget.remove(); } }), h('span', { class: 'go', text: '▶' })),
@@ -3805,6 +3932,35 @@ function extrasRow(kind, id, btns) {
     sec.hidden = false;
   }).catch(() => {});
   return sec;
+}
+
+/** After a few seconds on a movie or show page, the trailer plays muted behind the artwork, like Plex.
+ *  A trailer file next to the movie comes first; YouTube's is the fallback. Off in Settings → Playback,
+ *  and never when the device asks for less motion. It goes away with the page. */
+const PREVIEW_WAIT = 4000;
+function preview(local, yt) {
+  if ((S.play && S.play.previews === false) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (!local && !/^[\w-]{6,20}$/.test(yt || '')) return;
+  const box = document.querySelector('.dback');
+  if (!box || box.querySelector('.pvw')) return;
+  setTimeout(() => {
+    if (!box.isConnected || document.hidden) return;
+    const show = (el) => { box.append(el); box.classList.add('pv-on'); };
+    const tube = () => {
+      if (!/^[\w-]{6,20}$/.test(yt || '')) { box.classList.remove('pv-on'); return; }
+      const f = h('iframe', { class: 'pvw yt', tabindex: '-1', title: 'Trailer preview', allow: 'autoplay; encrypted-media', referrerpolicy: 'strict-origin-when-cross-origin',
+        src: `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&mute=1&controls=0&loop=1&playlist=${yt}&playsinline=1&rel=0&disablekb=1&iv_load_policy=3&modestbranding=1` });
+      // YouTube's own title bar shows for a moment at the start, so fade in after it
+      f.addEventListener('load', () => setTimeout(() => f.classList.add('in'), 1800));
+      show(f);
+    };
+    if (!local) { tube(); return; }
+    const v = h('video', { class: 'pvw', muted: true, autoplay: true, loop: true, playsinline: true, preload: 'auto', tabindex: '-1', src: `/api/stream/extra/${local.id}` });
+    v.muted = true;
+    v.addEventListener('playing', () => v.classList.add('in'), { once: true });
+    v.addEventListener('error', () => { v.remove(); tube(); }, { once: true });
+    show(v);
+  }, PREVIEW_WAIT);
 }
 
 /** Radarr's trailer, from YouTube's privacy-friendly player, in a pop-up over the page. */
@@ -3872,12 +4028,12 @@ async function renderShow(id) {
       subtitleChips('show', s.id),
       s.overview ? h('p', { class: 'dsum', text: s.overview }) : null,
       !start ? h('p', { class: 'muted', text: 'No episodes have downloaded yet. They show up here as soon as they do.' }) : null,
-      h('div', { class: 'dbtns' },
-        start ? h('a', { class: 'btn play big', href: `#/watch/episode/${start.ep.id}`, text: `▶ ${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}` }) : null,
-        start && !start.again ? h('a', { class: 'btn big', href: `#/show/${s.id}/season/${start.ep.season}`, text: `Season ${start.ep.season}` }) : null,
+      h('div', { class: 'dbtns ibtns' },
+        start ? ibtn('a', 'play', `${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}`, { class: 'play', href: `#/watch/episode/${start.ep.id}` }) : null,
+        start && !start.again ? ibtn('a', 'list', `Season ${start.ep.season}`, { href: `#/show/${s.id}/season/${start.ep.season}` }) : null,
         start ? (() => {
           const all = seasons.every((x) => x.watched === x.episodes);
-          const b = h('button', { class: 'btn big', type: 'button', text: all ? 'Mark unwatched' : 'Mark watched', title: all ? 'Forget what you\'ve watched of this show' : 'Mark every episode watched' });
+          const b = ibtn('button', all ? 'checked' : 'check', all ? 'Mark unwatched' : 'Mark watched', { class: all ? 'seen' : '', title: all ? 'Forget what you\'ve watched of this show' : 'Mark every episode watched' });
           b.addEventListener('click', () => markWatched({ kind: 'show', id: s.id, watched: !all }, b, () => { const y = window.scrollY; return renderShow(id).then(() => window.scrollTo(0, y)); }));
           return b;
         })() : null,
@@ -3885,6 +4041,7 @@ async function renderShow(id) {
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
           S.connected.bazarr && start ? { label: 'Find subtitles', post: `/subtitles/show/${s.id}/search`, sub: 'Bazarr looks for every missing episode subtitle.' } : null,
+          S.connected.trailarr ? { label: 'Get the trailer (Trailarr)', post: `/trailarr/get/show/${s.id}`, sub: 'Trailarr saves it next to the show. It shows up here in a minute or two.' } : null,
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: s.title, app: 'Sonarr', options: [
             ...seasons.map((x) => ({ what: 'season', season: x.number, head: `Delete season ${x.number}`, text: `${plural(x.episodes, 'episode')}. The show stays in Sonarr.`, size: seasonSize(s, x.number), unmonitor: true })),
@@ -3960,11 +4117,11 @@ async function renderSeason(id, n) {
     h('section', { class: 'dhero short', 'aria-label': `${s.title} season ${num}` },
       h('h1', { text: `Season ${num}` }),
       facts([plural(eps.length, 'episode'), watched ? `${watched} watched` : null]),
-      h('div', { class: 'dbtns' },
-        h('a', { class: 'btn play big', href: `#/watch/episode/${playFirst.id}`, text: `▶ ${fp && !fp.done && fp.pos > 30 ? 'Resume' : 'Play'} E${playFirst.number}` }),
+      h('div', { class: 'dbtns ibtns' },
+        ibtn('a', 'play', `${fp && !fp.done && fp.pos > 30 ? 'Resume' : 'Play'} E${playFirst.number}`, { class: 'play', href: `#/watch/episode/${playFirst.id}` }),
         (() => {
           const all = watched === eps.length;
-          const b = h('button', { class: 'btn big', type: 'button', text: all ? 'Mark unwatched' : 'Mark season watched' });
+          const b = ibtn('button', all ? 'checked' : 'check', all ? 'Mark unwatched' : 'Mark season watched', { class: all ? 'seen' : '' });
           b.addEventListener('click', () => markWatched({ kind: 'season', id: s.id, season: num, watched: !all }, b, () => reloadSeason(s.id, num, main)));
           return b;
         })(),
@@ -4967,7 +5124,7 @@ const epMeta = (s, e) => ({ kind: 'episode', id: e.id, title: s.title, sub: `S${
 /** A Download button for one or more movies/episodes (`items()` gives them when pressed). */
 function offlineButton(items, label = 'Download', small = false, aria = null) {
   if (!offlineCan()) return null;
-  const b = h('button', { class: small ? 'vbtn edl' : 'btn big', type: 'button', 'data-offline': '1', 'aria-label': aria || label });
+  const b = h('button', { class: small ? 'vbtn edl' : 'btn big ib', type: 'button', 'data-offline': '1', 'aria-label': aria || label });
   const list = () => items();
   b._paint = () => {
     const xs = list();
@@ -4977,7 +5134,7 @@ function offlineButton(items, label = 'Download', small = false, aria = null) {
     const job = keys.length === 1 ? OFF.jobs.get(keys[0]) : null;
     const text = !xs.length ? 'All downloaded' : busyN ? (job ? `${job.pct}%` : `Downloading ${busyN}…`) : have === xs.length ? 'Downloaded' : label;
     if (small) { clear(b, icon('saved')); b.title = text; b.classList.toggle('on', have === xs.length && !!xs.length); b.dataset.pct = job ? `${job.pct}%` : ''; }
-    else clear(b, h('span', { text: text === label ? `⤓ ${label}` : text }));
+    else { clear(b, icon(have === xs.length && xs.length ? 'saved' : 'down'), h('span', { class: 'bl', 'aria-hidden': 'true', text })); b.setAttribute('aria-label', text === label ? aria || label : text); b.classList.toggle('busy', !!busyN); }
   };
   b.addEventListener('click', (e) => {
     e.preventDefault();
@@ -5953,8 +6110,84 @@ async function settingsPlayback(body) {
     } catch (err) { msg(out, err.message); }
     busy(save, false, 'Save and check');
   });
-  clear(body, form, h('div', { id: 'convert-card' }));
+  clear(body, form, h('div', { id: 'convert-card' }), h('div', { id: 'trailers-card' }));
   settingsConvert(document.getElementById('convert-card'));
+  settingsTrailers(document.getElementById('trailers-card'));
+}
+
+/** Where trailers come from: Radarr has movie trailers already. Shows need Seerr, or a free TMDB key here. */
+/** What the server keeps to save work later, how big it is, and emptying it */
+async function settingsCache(body, note) {
+  let d;
+  try { d = await api('/settings/cache'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+  const out = h('div');
+  if (note) msg(out, note, 'ok');
+  const done = (r, what) => { const n = r.removed.files; settingsCache(body, n ? `${what}: removed ${n} file${n === 1 ? '' : 's'} (${fmtBytes(r.removed.bytes)}).` : `${what}: nothing to remove.`); };
+  const clearBtn = (id, label, what) => {
+    const b = h('button', { class: 'btn ghost small', type: 'button', text: label });
+    b.addEventListener('click', async () => {
+      busy(b, true, 'Emptying…');
+      try { done(await api('/settings/cache/clear', { method: 'POST', body: { id } }), what); } catch (err) { msg(out, err.message); busy(b, false, label); }
+    });
+    return b;
+  };
+  const rows = d.areas.map((a) => h('div', { class: 'cache-row', 'data-cache': a.id },
+    // A full cache is normal (the oldest go first), so the bar stays one colour
+    h('div', { class: 'meter' }, h('div', { class: 'row' }, h('span', { class: 'lbl grow', text: a.label }), h('span', { class: 'mono meta', text: `${fmtBytes(a.bytes)} of ${fmtBytes(a.cap)}` })),
+      bar(a.cap ? Math.min(100, (a.bytes / a.cap) * 100) : 0, 'var(--cyan)')),
+    h('div', { class: 'row', style: 'gap:12px;margin-top:4px;align-items:flex-start' },
+      h('p', { class: 'hint grow', style: 'margin:0', text: `${a.files} file${a.files === 1 ? '' : 's'}. ${a.about}` }),
+      a.files ? clearBtn(a.id, 'Empty', a.label) : null)));
+  const days = h('select', { class: 'input', 'aria-label': 'Remove cached files not used for' }, d.choices.map((x) => h('option', { value: x, selected: x === d.days, text: x ? `${x} days` : 'Never' })));
+  days.addEventListener('change', async () => {
+    try { await api('/settings/cache', { method: 'POST', body: { days: Number(days.value) } }); msg(out, 'Saved.', 'ok'); } catch (err) { msg(out, err.message); }
+  });
+  const now = h('button', { class: 'btn primary', type: 'button', text: 'Clean up now' });
+  now.addEventListener('click', async () => {
+    busy(now, true, 'Cleaning up…');
+    try { done(await api('/settings/cache/run', { method: 'POST' }), 'Clean-up'); } catch (err) { msg(out, err.message); busy(now, false, 'Clean up now'); }
+  });
+  const last = d.last ? `Last clean-up ${ago(d.last.at)}: ${d.last.files ? `removed ${d.last.files} file${d.last.files === 1 ? '' : 's'} (${fmtBytes(d.last.bytes)})` : 'nothing needed removing'}.` : 'No clean-up has run yet. The first one runs a minute after SignalBox starts.';
+  clear(body,
+    h('section', { class: 'card' },
+      h('div', { class: 'card-head' }, h('h2', { text: 'Cached files' }), h('span', { class: 'lbl', text: `${fmtBytes(d.total)} in all` })),
+      h('p', { class: 'muted', text: 'SignalBox keeps some files so it doesn\'t have to make or download them again. Each kind has a size limit, and the oldest go first when it\'s full. Every 6 hours SignalBox also removes half-made files left by a restart and anything nobody has used in a while. Your own media, photos and books are never touched.' }),
+      h('div', { class: 'stack', style: 'margin-top:8px' }, rows),
+      d.converting ? h('p', { class: 'hint', style: 'margin-top:14px', text: `Videos being converted right now use ${fmtBytes(d.converting)}. That goes away when they stop.` }) : null,
+      h('label', { class: 'f', style: 'margin-top:18px;max-width:320px' }, h('span', { class: 'lbl', text: 'Remove cached files not used for' }), days,
+        h('p', { class: 'hint', text: 'Fast-forward previews are only removed when their video is gone from your library, or to stay under the limit.' })),
+      h('p', { class: 'hint', style: 'margin-top:12px', text: last }),
+      h('p', { class: 'hint', text: `The server is using ${fmtBytes(d.memory.rss)} of memory right now.` }),
+      out,
+      h('div', { class: 'btns', style: 'margin-top:10px' }, now, d.areas.some((a) => a.files) ? clearBtn('all', 'Empty all', 'Every cache') : null)));
+}
+
+async function settingsTrailers(box) {
+  let d;
+  try { d = await api('/settings/trailers'); } catch (err) { return clear(box, h('p', { class: 'err-line', text: err.message })); }
+  const out = h('div');
+  const key = h('input', { class: 'input mono', id: 'tmdb-key', type: 'password', autocomplete: 'off', spellcheck: false, placeholder: d.hasKey ? 'Saved. Type a new one to change it' : 'API key or read access token', 'aria-label': 'TMDB key' });
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
+  const remove = d.hasKey ? h('button', { class: 'btn ghost', type: 'button', text: 'Remove key' }) : null;
+  const send = async (v, btn, label) => {
+    busy(btn, true, 'Saving…');
+    try { await api('/settings/trailers', { method: 'POST', body: { tmdbKey: v } }); settingsTrailers(box); toast(v ? 'TMDB key saved' : 'TMDB key removed'); } catch (err) { msg(out, err.message); busy(btn, false, label); }
+  };
+  if (remove) remove.addEventListener('click', () => send('', remove, 'Remove key'));
+  // Roku can't play YouTube, so the server fetches those trailers for it
+  const fetchIt = h('input', { type: 'checkbox', checked: d.fetch && !d.fetchOff, disabled: d.fetchOff });
+  fetchIt.addEventListener('change', async () => {
+    try { await api('/settings/trailers', { method: 'POST', body: { fetch: fetchIt.checked } }); msg(out, 'Saved.', 'ok'); } catch (err) { msg(out, err.message); fetchIt.checked = !fetchIt.checked; }
+  });
+  const form = h('form', { class: 'card', style: 'margin-top:20px', onsubmit: (e) => { e.preventDefault(); if (key.value.trim()) send(key.value.trim(), save, 'Save'); } },
+    h('div', { class: 'card-head' }, h('h2', { text: 'Trailers' }), h('span', { class: 'lbl', text: d.hasKey ? 'TMDB key saved' : 'No TMDB key' })),
+    h('p', { class: 'muted', text: 'Trailer files next to your movies and shows play everywhere, Roku included. Trailarr saves those for you: connect it under Services. For anything else (search results, requests), movie trailers come from Radarr and show trailers from Seerr. Without Seerr, a free TMDB key finds them.' }),
+    h('label', { class: 'f', style: 'margin-top:14px;max-width:520px' }, h('span', { class: 'lbl', text: 'TMDB key (optional)' }), key,
+      h('p', { class: 'hint' }, 'Make a free account at themoviedb.org, then copy the API key from ', h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer', text: 'Settings → API' }), '.')),
+    h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play YouTube trailers on Roku TVs' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone.' })), fetchIt),
+    out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, remove));
+  clear(box, form);
 }
 
 async function settingsConvert(box) {

@@ -564,6 +564,20 @@ export class Terminal {
   /** The visible screen as plain text (for tests and copying). */
   text() { return this.lines.map((l) => l.c.join('').replace(/\s+$/, '')).join('\n'); }
 
+  /** The text selected in the terminal, with each line's trailing padding taken off, or '' when nothing is. */
+  selectedText() {
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return '';
+    const r = sel.getRangeAt(0);
+    if (!this.view.contains(r.commonAncestorContainer)) return '';
+    return sel.toString().split('\n').map((l) => l.replace(/\s+$/, '')).join('\n').replace(/\n+$/, '');
+  }
+
+  /** What Copy takes: the selection, or else the whole screen (trailing blank lines left out). */
+  copyText() {
+    return this.selectedText() || this.text().replace(/\n+$/, '');
+  }
+
   /* ── input ── */
 
   focus() { this.input.focus({ preventScroll: true }); }
@@ -662,7 +676,39 @@ export class Terminal {
     inp.addEventListener('focus', () => { this.el.classList.add('focused'); this.dirty.add(this.y); this.#schedule(); });
     inp.addEventListener('blur', () => { this.el.classList.remove('focused'); });
     // A click focuses the terminal, unless it ends a text selection (to copy)
-    this.view.addEventListener('mouseup', () => { const sel = getSelection(); if (!sel || sel.isCollapsed) this.focus(); });
-    this.view.addEventListener('touchend', () => this.focus());
+    const selecting = () => !!this.selectedText();
+    this.view.addEventListener('mouseup', () => { if (!selecting()) this.focus(); });
+    // Phones: a long press selects text; the selection settles just after the finger lifts, so look then
+    this.view.addEventListener('touchend', () => { setTimeout(() => { if (!selecting()) this.focus(); }, 350); });
+    // While text is selected the view has the focus (not the hidden input), so keys land here.
+    // Ctrl+C, Ctrl+Shift+C or Cmd+C copy it, like other terminals; any other key goes to the shell as usual.
+    this.view.tabIndex = -1;
+    this.view.addEventListener('copy', (e) => {
+      const t = this.selectedText();
+      if (!t || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData('text/plain', t);
+      this.onCopy && this.onCopy(t);
+    });
+    this.view.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if ((e.ctrlKey || e.metaKey) && k === 'c' && selecting()) {
+        // Ctrl+Shift+C would open the browser's inspector in some browsers, so copy here instead
+        if (e.ctrlKey && e.shiftKey) { e.preventDefault(); this.onCopyKey && this.onCopyKey(this.selectedText()); }
+        return; // Ctrl+C / Cmd+C: the browser copies, and the 'copy' listener above cleans it up
+      }
+      if ((e.ctrlKey || e.metaKey) && k === 'v') { this.focus(); return; } // the paste lands in the input, which sends it
+      if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+      getSelection().removeAllRanges();
+      this.focus();
+      const seq = this.keySeq(e);
+      if (seq != null) { e.preventDefault(); this.onData(seq); } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey) { e.preventDefault(); this.#typed(e.key); }
+    });
+    this.view.addEventListener('paste', (e) => {
+      e.preventDefault();
+      const t = (e.clipboardData && e.clipboardData.getData('text/plain')) || '';
+      if (t) this.paste(t);
+      this.focus();
+    });
   }
 }

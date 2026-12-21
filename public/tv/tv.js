@@ -42,6 +42,9 @@ const ICON = {
   pause: { f: 'M6.5 5h4v14h-4zM13.5 5h4v14h-4z' },
   back: { s: 'M15 5l-7 7 7 7' },
   plus: { s: 'M12 5v14M5 12h14' },
+  restart: { s: 'M4.5 12.5A7.5 7.5 0 1 0 7 6.6M4.5 3.5v4h4' },
+  checked: { s: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM8 12.3l2.8 2.7L16.2 9.6' },
+  episodes: { s: 'M4.5 6.5h15M4.5 12h15M4.5 17.5h9' },
   cc: { f: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z' },
 };
 const VERSION_KEY = 'sbtv';
@@ -84,6 +87,10 @@ function icon(name) {
     s.append(p);
   }
   return s;
+}
+/** A page button like Plex's: only its icon until the remote lands on it, then its words slide out */
+function ibtn(ic, label, attrs) {
+  return h('button', { type: 'button', ...attrs, class: `btn ib f${attrs.class ? ` ${attrs.class}` : ''}`, 'aria-label': label }, icon(ic), h('span', { class: 'bl', text: label }));
 }
 const clock = (sec) => {
   sec = Math.max(0, Math.floor(sec || 0));
@@ -874,7 +881,76 @@ function alerts(list) {
 }
 
 function listOpen(x) {
-  if (x.libraryId && (x.type === 'movie' || x.type === 'show')) show(detailsScreen, x.type, x.libraryId);
+  if (x.libraryId && (x.type === 'movie' || x.type === 'show')) { show(detailsScreen, x.type, x.libraryId); return; }
+  // Not here yet: what's happening, and its trailer while you wait
+  if (x.extId && (x.type === 'movie' || x.type === 'show')) {
+    ask({ kicker: x.type === 'movie' ? 'Movie' : 'Show', title: `${x.title}${x.year ? ` (${x.year})` : ''}`, text: (x.progress && x.progress.why) || '', buttons: ['Watch the trailer', 'Close'] })
+      .then((i) => { if (i === 0) trailerFor(x); });
+  }
+}
+
+/* ---------- Trailers ---------- */
+
+const YT_ID = /^[\w-]{6,20}$/;
+
+/** Finds the YouTube trailer for a title you may not have (search, My list) and plays it. */
+async function trailerFor(x) {
+  let yt = x.trailer || null;
+  if (!yt) {
+    try {
+      const d = await api(`/api/tv/trailer/${x.type === 'movie' ? 'movie' : 'show'}/${x.extId}${x.tmdbId ? `?tmdb=${x.tmdbId}` : ''}`);
+      yt = d.youtube;
+      if (!yt) { toast('No trailer yet', d.why || 'Couldn\'t find one for this title.', 'warn'); return; }
+    } catch (err) { toast('Couldn\'t get the trailer', err.message, 'bad'); return; }
+  }
+  show(youtubeScreen, yt);
+}
+
+/** A YouTube trailer, full screen. Play/Pause and OK pause it; Back leaves. */
+function youtubeScreen(sc, yt) {
+  if (!YT_ID.test(yt || '')) { setTimeout(back, 0); return; }
+  muStop(); // the trailer has sound; music would play over it
+  const f = h('iframe', { class: 'yt', tabindex: '-1', title: 'Trailer', allow: 'autoplay; encrypted-media; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin',
+    src: `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&origin=${encodeURIComponent(location.origin)}` });
+  let paused = false;
+  const hint = h('div', { class: 'yt-hint', text: 'Play/Pause to pause · Back to leave' });
+  sc.el.append(h('div', { class: 'ytv' }, f, hint));
+  setTimeout(() => hint.classList.add('gone'), 4000);
+  const cmd = (func) => { try { f.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args: [] }), '*'); } catch { /* not loaded yet */ } };
+  sc.key = (k) => {
+    if (k === 'play' || k === 'ok') { paused = !paused; cmd(paused ? 'pauseVideo' : 'playVideo'); return true; }
+    return k === 'up' || k === 'down' || k === 'left' || k === 'right';
+  };
+  // Keep the remote's keys here, not in YouTube's player
+  f.addEventListener('load', () => { if (document.activeElement === f) f.blur(); });
+}
+
+/** After a few seconds on a movie or show page, its trailer plays muted behind the artwork (a trailer file first, then YouTube).
+ *  Off under Settings → Playback. Gone when the player opens or the page closes. */
+function startPreview(sc, bd, local, yt) {
+  if ((S.me.play && S.me.play.previews === false) || bd.querySelector('.pvw') || (!local && !YT_ID.test(yt || ''))) return;
+  clearTimeout(sc.pvTimer);
+  sc.pvTimer = setTimeout(() => {
+    if (!bd.isConnected || sc.el.hidden || bd.querySelector('.pvw')) return;
+    const tube = () => {
+      if (!YT_ID.test(yt || '')) return;
+      const f = h('iframe', { class: 'pvw yt', tabindex: '-1', title: '', allow: 'autoplay; encrypted-media', referrerpolicy: 'strict-origin-when-cross-origin',
+        src: `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&mute=1&controls=0&loop=1&playlist=${yt}&playsinline=1&rel=0&disablekb=1&iv_load_policy=3` });
+      f.addEventListener('load', () => setTimeout(() => { f.classList.add('in'); bd.classList.add('pv-in'); }, 1800));
+      bd.append(f);
+    };
+    if (!local) { tube(); return; }
+    const v = h('video', { class: 'pvw', autoplay: true, loop: true, playsinline: true, tabindex: '-1', src: media(`/api/stream/extra/${local.id}`) });
+    v.muted = true;
+    v.addEventListener('playing', () => { v.classList.add('in'); bd.classList.add('pv-in'); }, { once: true });
+    v.addEventListener('error', () => { v.remove(); tube(); }, { once: true });
+    bd.append(v);
+  }, 4000);
+}
+function stopPreview(sc, bd) {
+  clearTimeout(sc.pvTimer);
+  bd.querySelectorAll('.pvw').forEach((x) => { if (x.tagName === 'VIDEO') { x.pause(); x.removeAttribute('src'); x.load(); } x.remove(); });
+  bd.classList.remove('pv-in');
 }
 
 /* ---------- Search ---------- */
@@ -917,7 +993,9 @@ function searchSection(main, sec) {
 
 async function addToList(x, kind) {
   const pickToo = !!S.me.releases;
-  const i = await ask({ kicker: kind === 'movie' ? 'Movie' : 'Show', title: `${x.title}${x.year ? ` (${x.year})` : ''}`, text: x.overview ? x.overview.slice(0, 260) : '', buttons: pickToo ? ['Add to my list', 'Add and pick a release', 'Cancel'] : ['Add to my list', 'Cancel'] });
+  const buttons = pickToo ? ['Add to my list', 'Add and pick a release', 'Watch the trailer', 'Cancel'] : ['Add to my list', 'Watch the trailer', 'Cancel'];
+  const i = await ask({ kicker: kind === 'movie' ? 'Movie' : 'Show', title: `${x.title}${x.year ? ` (${x.year})` : ''}`, text: x.overview ? x.overview.slice(0, 260) : '', buttons });
+  if (buttons[i] === 'Watch the trailer') { trailerFor(x); return; }
   if (pickToo && i === 1) {
     // Added without searching, so the admin picks the release themselves
     try {
@@ -1398,6 +1476,7 @@ function settingsSection(main) {
     ['Credits', () => SKIP[pf.skipCredits], () => ({ skipCredits: nextOf(['button', 'auto', 'off'], pf.skipCredits) })],
     ['Next episode', () => (pf.autoplay ? 'Plays by itself' : 'Waits for me'), () => ({ autoplay: !pf.autoplay })],
     ['Still watching?', () => (pf.askAfter ? `Ask after ${pf.askAfter}` : 'Never ask'), () => ({ askAfter: nextOf([3, 4, 5, 8, 0, 2], pf.askAfter) })],
+    ['Trailer previews', () => (pf.previews !== false ? 'On' : 'Off'), () => ({ previews: pf.previews === false })],
   ];
   const playBtns = lines.map(([name, val, change]) => {
     const v = h('b', { text: val() });
@@ -1452,8 +1531,8 @@ function detailsScreen(sc, kind, id) {
       const p = info.progress;
       const resume = p && !p.done && p.pos > 30;
       if (info.file) {
-        actions.append(h('button', { class: 'btn primary f', type: 'button', 'data-key': 'play', onclick: () => play('movie', info.id, { start: resume ? null : 0 }) }, icon('play'), resume ? `Resume ${clock(p.pos)}` : 'Play'));
-        if (resume) actions.append(h('button', { class: 'btn f', type: 'button', 'data-key': 'over', text: 'Start over', onclick: () => play('movie', info.id, { start: 0 }) }));
+        actions.append(ibtn('play', resume ? `Resume ${clock(p.pos)}` : 'Play', { class: 'primary', 'data-key': 'play', onclick: () => play('movie', info.id, { start: resume ? null : 0 }) }));
+        if (resume) actions.append(ibtn('restart', 'Start over', { 'data-key': 'over', onclick: () => play('movie', info.id, { start: 0 }) }));
         if (resume && p.dur) progress = h('div', { class: 'progress' }, h('i', { style: `width:${Math.min(100, (p.pos / p.dur) * 100)}%` }));
       } else actions.append(h('span', { class: 'chip', text: 'Not downloaded yet' }));
     } else {
@@ -1461,22 +1540,22 @@ function detailsScreen(sc, kind, id) {
       if (next) {
         const p = next.progress;
         const resume = p && !p.done && p.pos > 30;
-        actions.append(h('button', { class: 'btn primary f', type: 'button', 'data-key': 'play', onclick: () => play('episode', next.id) }, icon('play'), `${resume ? 'Resume' : 'Play'} S${next.season} · E${next.number}`));
+        actions.append(ibtn('play', `${resume ? 'Resume' : 'Play'} S${next.season} · E${next.number}`, { class: 'primary', 'data-key': 'play', onclick: () => play('episode', next.id) }));
       } else if ((info.episodes || []).length) {
         // Seen it all: start again from the first episode
         const first = info.episodes[0];
-        actions.append(h('button', { class: 'btn primary f', type: 'button', 'data-key': 'play', onclick: () => play('episode', first.id, { start: 0 }) }, icon('play'), `Watch again S${first.season} · E${first.number}`));
+        actions.append(ibtn('play', `Watch again S${first.season} · E${first.number}`, { class: 'primary', 'data-key': 'play', onclick: () => play('episode', first.id, { start: 0 }) }));
       }
     }
     // Mark watched / unwatched, like Plex: the movie, or this season or the whole show
     if (kind === 'movie' && info.file) {
       const done = !!(info.progress && info.progress.done);
-      actions.append(h('button', { class: 'btn f', type: 'button', 'data-key': 'watched', text: done ? 'Mark unwatched' : 'Mark watched', onclick: () => markWatched({ kind: 'movie', id: info.id, watched: !done }) }));
+      actions.append(ibtn(done ? 'checked' : 'check', done ? 'Mark unwatched' : 'Mark watched', { class: done ? 'seen' : '', 'data-key': 'watched', onclick: () => markWatched({ kind: 'movie', id: info.id, watched: !done }) }));
     } else if (kind === 'show' && (info.episodes || []).length) {
-      actions.append(h('button', { class: 'btn f', type: 'button', 'data-key': 'watched', text: 'Watched…', onclick: watchedMenu }));
+      actions.append(ibtn('checked', 'Watched…', { 'data-key': 'watched', onclick: watchedMenu }));
     }
     // Admins on their own TV: search the indexers and grab a release, like Find releases on the web
-    if (S.me.releases) actions.append(h('button', { class: 'btn f', type: 'button', 'data-key': 'releases', text: 'Find releases', onclick: () => show(releasesScreen, kind, info.id) }));
+    if (S.me.releases) actions.append(ibtn('search', 'Find releases', { 'data-key': 'releases', onclick: () => show(releasesScreen, kind, info.id) }));
     let chips = null;
     if (info.file) {
       const pl = info.file.play || {};
@@ -1503,9 +1582,11 @@ function detailsScreen(sc, kind, id) {
     // Trailers and extras from the movie's folder: a Trailer button up top, and a row of the rest
     api(`/api/tv/${kind}/${id}/extras`).then((d) => {
       const items = d.items || [];
-      if (!items.length) return;
       const trailer = items.find((x) => x.type === 'trailer');
-      if (trailer && !actions.querySelector('[data-key="trailer"]')) actions.append(h('button', { class: 'btn f', type: 'button', 'data-key': 'trailer', text: 'Trailer', onclick: () => play('extra', trailer.id) }));
+      const yt = YT_ID.test(d.youtube || '') ? d.youtube : null;
+      if ((trailer || yt) && !actions.querySelector('[data-key="trailer"]')) actions.append(ibtn('movie', 'Trailer', { 'data-key': 'trailer', onclick: () => (trailer ? play('extra', trailer.id) : show(youtubeScreen, yt)) }));
+      startPreview(sc, bd, trailer, yt);
+      if (!items.length) return;
       const r = row('Trailers and extras', items.map((x) => {
         const el = card({ title: x.title, poster: `/api/play/extra/${x.id}/thumb?t=20` }, { sub: x.season ? `${x.label} · Season ${x.season}` : x.label, onclick: () => play('extra', x.id) });
         el.classList.add('wide');
@@ -1582,6 +1663,8 @@ function detailsScreen(sc, kind, id) {
     return true;
   };
   sc.resume = () => load(); // back from the player: fresh progress
+  sc.pause = () => stopPreview(sc, bd);
+  sc.close = () => stopPreview(sc, bd);
   load();
 }
 

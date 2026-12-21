@@ -1,5 +1,48 @@
 # Changelog
 
+## 0.61.0 · 2026-12-21
+Search finds what's on disk, and movie and show pages look more like Plex.
+- **Search knows what's in your library.** Radarr's search sometimes says a movie in your library has no file (or isn't in the library at all), so the Roku said "It's in Radarr but nothing has downloaded" for titles you do have, like A Charlie Brown Christmas. Search results are now checked against the library itself, so anything on disk opens its page and plays. Library titles that match what you typed show up even when Radarr or Sonarr's search leaves them out.
+- **Icon buttons, like Plex.** On movie, show and season pages the buttons are round icons (play, start over, mark watched, trailer, subtitles, find releases and so on). The words slide out when you hover over one on the web, or land on it with the remote on a TV. On phones, Play keeps its words and the rest sit in a row of round icons.
+- **Round, smaller cast photos** on the Roku, and a bit smaller on the web and other TVs.
+- Roku app version 0.61.0.
+
+## 0.60.1 · 2026-12-21
+Cached files are kept tidy.
+- **Regular clean-up.** A minute after SignalBox starts, then every 6 hours, it removes half-made files left behind by a restart (trailer downloads, phone conversions, preview pictures, conversion folders in `/tmp`), and cached files nobody has used in 60 days. Each cache is also trimmed back to its size limit, so a lowered limit takes effect.
+- **Settings → Cached files** (admins) shows how much room YouTube trailers for Roku, phone downloads, fast-forward previews, photo thumbnails, subtitles and books take, with an **Empty** button for each, **Empty all**, **Clean up now**, and how long unused files are kept (14, 30, 60 or 90 days, or never).
+- **Conversions for TVs and iPhones stay just ahead.** ffmpeg used to keep converting to the end of the film while you watched, filling `/tmp` with gigabytes and keeping the CPU or GPU busy. Now it pauses once it's about 3 minutes ahead of the viewer and carries on as they catch up.
+- **Fast-forward previews for files that left your library** (deleted, or replaced by a better copy) are removed after the next full pass over the library. Nothing is removed if Radarr or Sonarr didn't answer during the pass.
+- **Less memory over time.** Remembered answers from services (trailer lookups, titles and so on) no longer pile up for good: expired ones are dropped and there's a ceiling. Seek-bar preview pictures kept in memory are capped at 16 MB.
+- Backups: anything in the config folder's `cache` folder can be left out. The docs say so now.
+- Includes 0.59.0 (terminal copy and paste). 0.60.0 was the same clean-up built without it, so skip that one.
+- Roku app version 0.60.1 (no changes besides the number).
+
+## 0.59.0 · 2026-12-20
+- **Copy and paste in the terminal** (node shells and container consoles).
+  - Copy: select text and press **Copy**, or use Ctrl+C or Cmd+C. While text is selected, Ctrl+C copies it instead of interrupting the shell, and Ctrl+Shift+C works too. With nothing selected, **Copy** takes the whole screen. The spaces that pad each line are trimmed off.
+  - Paste: press **Paste**, or use Ctrl+V or Cmd+V (or Ctrl+Shift+V). Editors like vim and nano get it as one paste, so it isn't auto-indented.
+  - On phones, long-press to select, then use **Copy**. Browsers only let a page read the clipboard on https, so on a plain http address or a phone, **Paste** opens a small box: paste into it, then send it to the terminal. If a browser won't let SignalBox copy, it shows the text selected in a box so you can copy it yourself.
+- Roku app version 0.59.0.
+
+## 0.58.0 · 2026-12-20
+Trailarr.
+- **Trailarr as a service.** Connect it under Settings → Services → Library. Trailarr saves trailers next to your movies and shows, so they play straight away on the web and every TV, Roku included.
+- **Trailer on a Roku asks Trailarr.** For a movie or show in Radarr or Sonarr that has no trailer yet, pressing Trailer asks Trailarr for it, waits while it downloads, then plays it. After that it's there for everyone. If Trailarr can't get one, the TV says why and shows the QR code.
+- **YouTube fetching only for the rest.** With Trailarr connected, the Roku only fetches YouTube trailers itself for titles that aren't in Radarr or Sonarr (search results, requests).
+- **Trailers card on the dashboard:** how many titles have a trailer, what Trailarr is downloading, and anything that keeps failing, with Trailarr's reason.
+- Admins get **Get the trailer (Trailarr)** in the ⋯ menu on movie and show pages.
+- Roku app version 0.58.0.
+
+## 0.57.0 · 2026-12-20
+Trailers and previews.
+- **Trailers for everything.** Movies and shows get a Trailer button even with no trailer file. Movie trailers come from Radarr. Show trailers come from Seerr, or from a free TMDB key you can add under Settings → Video playback → Trailers.
+- **Trailers before you add something.** Search results, My list and Requests have a Trailer button on the web. On the TV apps, picking something you don't have yet offers Watch the trailer.
+- **Previews behind the page.** After a few seconds on a movie or show page, the trailer plays muted behind the artwork, like Plex. A trailer file is used first, then YouTube. Turn it off under Settings → Account → Playback on the web, or Settings → Playback on a TV.
+- **YouTube trailers on the TV page** (LG, Samsung, Android TV and Fire TV): they play full screen, Play/Pause pauses, Back closes.
+- **YouTube trailers on the Roku, right on the TV.** Roku can't play YouTube itself, so the first time someone presses Trailer your server fetches it once with yt-dlp and keeps it, and the Roku plays it like any video. Previews behind the page work the same way, and Search has Watch the trailer too. If YouTube won't give a trailer up, the Roku shows a QR code to watch it on your phone. Admins can turn this off under Settings → Video playback → Trailers.
+- Roku app version 0.57.0.
+
 ## 0.56.5 · 2026-12-20
 - **Keep just your first letter.** It's now the first choice on the TV's picture screen too (the web already had it), drawn on your colour.
 - **Pick the colour behind your picture.** A row of 12 colours sits under the pictures on the TVs and on the web's Account page. Pick one and every picture (and your letter) is drawn on it. The rainbow one goes back to each picture's own colour. Who's watching, the web header, People and Requests all use it.

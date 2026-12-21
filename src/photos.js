@@ -29,7 +29,7 @@ const FFPROBE = process.env.SB_FFPROBE || 'ffprobe';
 
 const cacheDir = () => join(store.configDir, 'cache', 'photos');
 const thumbDir = () => join(cacheDir(), 'thumbs');
-const capBytes = () => (Number(process.env.SB_PHOTO_CACHE_MB) || 4096) * 1024 * 1024;
+export const capBytes = () => (Number(process.env.SB_PHOTO_CACHE_MB) || 4096) * 1024 * 1024;
 
 /* ---------- Settings ---------- */
 

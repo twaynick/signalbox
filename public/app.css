@@ -229,6 +229,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .res .d { font-size: 13px; color: var(--muted); }
 .res .btn { width: 100%; }
 .res-btns { display: flex; flex-direction: column; gap: 6px; }
+.tbtn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.tbtn svg { width: 14px; height: 14px; fill: currentColor; flex: none; }
 .searchbar { display: flex; gap: 10px; flex-wrap: wrap; }
 .searchbar .input { flex: 1; min-width: 220px; min-height: 48px; font-size: 16px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
@@ -447,6 +449,12 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .dback.in img { opacity: .9; }
 .dback.soft img { filter: blur(28px) saturate(1.2); transform: scale(1.15); }
 .dback.soft.in img { opacity: .45; }
+/* The muted trailer behind the artwork: covers the box like the picture does, then the picture fades away */
+.dback .pvw { position: absolute; top: 50%; left: 50%; width: max(100%, calc(min(80vh, 780px) * 16 / 9)); aspect-ratio: 16 / 9; height: auto; border: 0; transform: translate(-50%, -50%); object-fit: cover; opacity: 0; transition: opacity 1.2s ease-out; }
+.dback .pvw.yt { transform: translate(-50%, -50%) scale(1.18); }
+.dback .pvw.in { opacity: .9; }
+.dback.pv-on:has(.pvw.in) img { opacity: 0; transition-duration: 1.2s; }
+.dback::after { z-index: 1; }
 .dback::after { content: ''; position: absolute; inset: 0;
   background: linear-gradient(90deg, var(--bg) 0%, rgba(10,12,16,.9) 28%, rgba(10,12,16,.45) 62%, rgba(10,12,16,.15) 100%), linear-gradient(0deg, var(--bg) 0%, rgba(10,12,16,.6) 22%, rgba(10,12,16,0) 55%); }
 .back { display: inline-block; color: var(--cyan); padding: 6px 0; }
@@ -463,6 +471,17 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .btn.disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
 .btn.more { font-size: 20px; letter-spacing: 0; padding: 0 16px; }
 .btn.more .lab { display: none; font-size: 12px; letter-spacing: .08em; }
+/* Page buttons like Plex's: a round icon until hovered or focused, then the words slide out */
+.btn.ib { min-width: 48px; min-height: 48px; padding: 0 13px; gap: 0; border-radius: 24px; background: rgba(24,28,36,.82); backdrop-filter: blur(6px); transition: border-color .15s, background .15s, color .15s; }
+.btn.ib svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
+.btn.ib.play svg { width: 22px; height: 22px; margin: 0 -1px 0 1px; }
+.btn.ib .bl { max-width: 0; overflow: hidden; opacity: 0; transition: max-width .22s ease, opacity .18s ease, margin-left .22s ease; }
+.btn.ib:hover .bl, .btn.ib:focus-visible .bl, .btn.ib.busy .bl, .btn.ib[aria-expanded="true"] .bl { max-width: 340px; opacity: 1; margin-left: 9px; }
+.btn.ib.play { background: var(--cyan); }
+.btn.ib.play:hover { background: var(--cyan2); }
+.btn.ib.seen { color: var(--cyan); }
+.btn.ib.more { padding: 0 13px; font-size: 13px; }
+@media (prefers-reduced-motion: reduce) { .btn.ib, .btn.ib .bl { transition: none; } }
 .dprog { display: flex; align-items: center; gap: 14px; max-width: 560px; }
 .dprog .trk { flex: 1; }
 .dprog .hint { margin: 0; white-space: nowrap; }
@@ -483,9 +502,9 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .person { min-width: 0; text-align: center; }
 .person .face { width: 100%; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); border: 1px solid #2a3242; display: grid; place-items: center; color: var(--muted); font-family: var(--mono); font-size: 20px; }
 .person .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.person .t { font-size: 14px; color: var(--bright); margin-top: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.person .d { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row-scroll.people { grid-auto-columns: minmax(110px, 120px); }
+.person .t { font-size: 13px; color: var(--bright); margin-top: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.person .d { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row-scroll.people { grid-auto-columns: minmax(92px, 100px); }
 .row-scroll.seasons { grid-auto-columns: minmax(150px, 170px); }
 .seasonpick { margin: 22px 0 6px; flex-wrap: wrap; }
 .seg a { min-height: 46px; padding: 0 14px; display: inline-flex; align-items: center; background: #0c0f14; border-right: 1px solid var(--line); font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
@@ -611,12 +630,18 @@ body.has-player .toasts { bottom: 110px; }
   .dhero.short { min-height: 0; }
   .dhero h1 { font-size: 32px; }
   .facts, .dsum { font-size: 15px; }
-  .dbtns { flex-direction: column; align-items: stretch; }
-  .dbtns > .btn, .dbtns > .menu-wrap > .btn { width: 100%; }
+  .dbtns:not(.ibtns) { flex-direction: column; align-items: stretch; }
+  .dbtns:not(.ibtns) > .btn, .dbtns:not(.ibtns) > .menu-wrap > .btn { width: 100%; }
+  /* Phones have no hover: Play keeps its words across the full width, the rest are a row of round icons */
+  .dbtns.ibtns > .btn.play { flex: 1 0 100%; }
+  .dbtns.ibtns > .btn.play .bl { max-width: none; opacity: 1; margin-left: 9px; }
+  .dbtns.ibtns .btn.ib:not(.play):not(.busy) .bl { max-width: 0; opacity: 0; margin-left: 0; }
+  .dbtns.ibtns .menu-wrap { position: static; }
+  .dbtns.ibtns { position: relative; }
   .menu { left: 0; right: 0; min-width: 0; }
   .btn.more .lab { display: inline; }
   .dprog .hint { white-space: normal; }
-  .row-scroll.people { grid-auto-columns: minmax(92px, 100px); }
+  .row-scroll.people { grid-auto-columns: minmax(78px, 84px); }
   .row-scroll.seasons { grid-auto-columns: minmax(128px, 140px); }
   .seasonpick { display: flex; flex-wrap: nowrap; overflow-x: auto; }
   .seasonpick a { flex: none; }
@@ -1258,4 +1283,14 @@ body.noscroll { overflow: hidden; }
   .phnav { display: none; }
   .phset { grid-template-columns: 1fr; }
   .phbar { padding: 10px 12px 24px; }
+}
+
+/* Terminal copy and paste */
+.clip-tmp { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
+.term-view:focus { outline: none; }
+@media (min-width: 641px) { dialog.sheet.paste-sheet { width: min(560px, calc(100vw - 32px)); } }
+dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
+@media (max-width: 640px) {
+  .term-head { gap: 6px; padding: 8px 8px 8px 10px; }
+  .term-head .term-clip { padding: 0 9px; }
 }
