@@ -455,7 +455,7 @@ async function signOut() {
 
 /** Services that go together share one logo: overlapping circles, each in its own colour. Alone, each keeps its usual logo. */
 const COMBOS = [['radarr', 'sonarr'], ['plex', 'jellyfin', 'emby', 'kodi']];
-const comboLogo = (ids) => h('span', { class: 'combo', 'aria-hidden': 'true' }, ids.map((id) => h('span', { class: `c-${id}` }, svcLogo(id, SVC_NAME[id] || id, 14))));
+const comboLogo = (ids) => h('span', { class: 'combo', 'aria-hidden': 'true' }, ids.map((id) => svcLogo(id, SVC_NAME[id] || id, 26)));
 /** Logos for a list of services, each group in COMBOS as one. */
 function logoRow(ids, size = 22) {
   const out = [];
@@ -3526,13 +3526,35 @@ const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: '
 const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', trailarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security', kodi: 'Watch', jellystat: 'Watch', maintainerr: 'Library', storyteller: 'Books', lazylibrarian: 'Books', autobrr: 'Downloads', ombi: 'Requests', jdownloader: 'Downloads', photoprism: 'Photos', filebrowser: 'Files', seafile: 'Files', scrypted: 'Home', technitium: 'Network', opnsense: 'Network', pfsense: 'Network', wgeasy: 'Network', caddy: 'Network', cloudflared: 'Network', pangolin: 'Network', netdata: 'Monitoring', healthchecks: 'Monitoring', authelia: 'Security', pocketid: 'Security', crowdsec: 'Security', tandoor: 'Everyday', karakeep: 'Everyday', linkwarden: 'Everyday', actual: 'Everyday', gitea: 'Code', forgejo: 'Code', n8n: 'Everyday', gotify: 'Everyday', romm: 'Games', minecraft: 'Games' };
 
 /** A service's logo (downloaded by the server), or its first two letters if there isn't one. */
+/* Every service logo sits in a circle in its own colour (picked from the logo; grey when it has none). A new service needs
+   a line here, and in ROUND_LOGOS if its logo is already round, so it fills its circle. tests/docs.test.js checks the first. */
+const LOGO_COLOR = {
+  radarr: '#ffc230', sonarr: '#35c5f4', prowlarr: '#e76f25', bazarr: '#9aa6bd', trailarr: '#f7591e', sabnzbd: '#f7be1e', qbittorrent: '#518dd6',
+  nzbget: '#38cd35', transmission: '#c91818', deluge: '#3d7dcf', rtorrent: '#3536c7', jellyfin: '#aa5cc3', plex: '#e5a00d', emby: '#52b54b',
+  tautulli: '#d5991a', audiobookshelf: '#c7984b', kavita: '#4bc795', komga: '#1865c7', grimmory: '#818cf9', bookorbit: '#9aa6bd',
+  calibreweb: '#4dc7af', lidarr: '#1fc77d', navidrome: '#1d8cf0', seerr: '#b290fa', pulsarr: '#5cc7c3', immich: '#ffbe1f', pihole: '#e0382a',
+  adguard: '#6ec778', uptimekuma: '#87e4a8', proxmox: '#e77f1c', docker: '#2496ed', portainer: '#ff81f3', homeassistant: '#1dbef3',
+  paperless: '#36c749', glances: '#57cb6a', beszel: '#41c796', syncthing: '#1d9fd3', nextcloud: '#3785ca', tdarr: '#2cecef', speedtest: '#df8e85',
+  gluetun: '#1e99fc', scrutiny: '#c74343', gatus: '#29c733', traefik: '#25a6c7', npm: '#f36834', frigate: '#9aa6bd', unifi: '#1864ca',
+  tailscale: '#9aa6bd', unraid: '#fa762f', truenas: '#1baae1', synology: '#44aafe', dockge: '#8fcdfb', komodo: '#85c7aa', ntfy: '#57c7b1',
+  mealie: '#e78425', freshrss: '#1872c7', authentik: '#fd4b2d', vaultwarden: '#9aa6bd', kodi: '#17b2e7', jellystat: '#5c8bdf', maintainerr: '#f6b240',
+  storyteller: '#d24319', lazylibrarian: '#9aa6bd', autobrr: '#5492ce', ombi: '#e48220', jdownloader: '#dcab1a', photoprism: '#bce5fe',
+  filebrowser: '#2e7dff', seafile: '#fdba2e', scrypted: '#7547c7', technitium: '#6b9cff', opnsense: '#c74318', pfsense: '#4a76d4', wgeasy: '#c7282c',
+  caddy: '#208dc7', cloudflared: '#f48221', pangolin: '#f4651d', netdata: '#18c75d', healthchecks: '#63c767', authelia: '#3c61c7', pocketid: '#9aa6bd',
+  crowdsec: '#f8ab1e', tandoor: '#f6c367', karakeep: '#9aa6bd', linkwarden: '#2690c7', actual: '#815bd5', gitea: '#7ec734', forgejo: '#d61a1a',
+  n8n: '#ed4c73', gotify: '#6dc2e4', romm: '#7b5ac7', minecraft: '#c78f61',
+};
+const ROUND_LOGOS = new Set(['sonarr', 'prowlarr', 'bazarr', 'qbittorrent', 'nzbget', 'rtorrent', 'tautulli', 'audiobookshelf', 'kavita', 'komga', 'lidarr', 'navidrome', 'seerr', 'pulsarr', 'syncthing', 'tdarr', 'gatus', 'unifi', 'vaultwarden', 'jellystat', 'maintainerr', 'lazylibrarian', 'ombi', 'photoprism', 'filebrowser', 'wgeasy', 'pocketid', 'actual', 'romm', 'minecraft']);
+// Black logos would vanish on a dark circle, so theirs is light
+const DARK_LOGOS = new Set(['tailscale', 'docker', 'frigate', 'scrutiny', 'vaultwarden']);
+const letterTile = (id, name, size, labelled) => h('span', { class: 'mono-logo', style: `background:${MONO_COLOR[CATEGORY[id]] || 'var(--cyan)'};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px`, text: name.slice(0, 2),
+  ...(labelled ? { role: 'img', 'aria-label': name, title: name } : { 'aria-hidden': 'true' }) });
 function svcLogo(id, name, size = 40, labelled = false) {
-  const tile = h('span', { class: 'mono-logo', style: `background:${MONO_COLOR[CATEGORY[id]] || 'var(--cyan)'};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px`, text: name.slice(0, 2),
-    ...(labelled ? { role: 'img', 'aria-label': name, title: name } : { 'aria-hidden': 'true' }) });
-  if (!S.logos || !CATEGORY[id]) return tile;
-  const img = h('img', { class: 'svc-logo', src: `/api/logo/${id}.png`, alt: labelled ? name : '', title: labelled ? name : null, width: size, height: size, decoding: 'async' });
-  img.addEventListener('error', () => img.replaceWith(tile), { once: true });
-  return img;
+  if (!S.logos || !CATEGORY[id]) return letterTile(id, name, size, labelled);
+  const img = h('img', { src: `/api/logo/${id}.png`, alt: labelled ? name : '', title: labelled ? name : null, decoding: 'async' });
+  const ring = h('span', { class: `svc-logo${ROUND_LOGOS.has(id) ? ' round' : ''}${DARK_LOGOS.has(id) ? ' dark' : ''}`, style: `--c:${LOGO_COLOR[id] || '#9aa6bd'}` }, img);
+  img.addEventListener('error', () => ring.replaceWith(letterTile(id, name, size, labelled)), { once: true });
+  return ring;
 }
 
 function renderSettings(tab, q = new URLSearchParams()) {

@@ -603,7 +603,7 @@ try:
         expect(page.locator("#news-sum")).to_have_text("142 unread")
         expect(page.locator("#news")).to_contain_text("Self-hosting tips & tricks")
         expect(ns.locator(".nas").filter(has_text="Volume 2")).to_contain_text("Drive 3: Crashed")
-        expect(page.locator(".svc-tile").filter(has_text="Frigate").locator("img.svc-logo")).to_have_count(1)
+        expect(page.locator(".svc-tile").filter(has_text="Frigate").locator(".svc-logo img")).to_have_count(1)
         page.wait_for_function("() => [...document.querySelectorAll('#reading .rd-cover img')].every((i) => i.complete && i.naturalWidth > 0)")
         # ---------- 0.28 cards ----------
         kd = page.locator("#kodi")

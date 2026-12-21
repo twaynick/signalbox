@@ -27,6 +27,12 @@ test('every service and guide has a page', () => {
   for (const [slug] of GUIDES) assert.ok(existsSync(join(DEFAULT_OUT, slug === 'index' ? '' : slug, 'index.html')), `no guide ${slug}`);
 });
 
+test('every service has a colour for the circle around its logo', () => {
+  const app = readFileSync(join(SITE, '..', 'public', 'app.js'), 'utf8');
+  const map = /const LOGO_COLOR = \{([\s\S]*?)\n\};/.exec(app)[1];
+  for (const c of CATALOG) assert.match(map, new RegExp(`\\b${c.id}: '#[0-9a-f]{6}'`), `no LOGO_COLOR for ${c.id} in public/app.js`);
+});
+
 test('links inside the docs point at pages that exist', () => {
   const bad = [];
   for (const f of files(DEFAULT_OUT).filter((x) => x.endsWith('.html'))) {

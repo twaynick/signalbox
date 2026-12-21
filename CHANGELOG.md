@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.70.3 · 2026-12-21
+- **Every service logo is in a circle,** in the logo's own colour: dashboard cards, Services tiles, Settings, and the small ones in lists. They're all the same shape now and match the stacked Radarr and Sonarr logo.
+- Roku app version 0.70.3 (number only).
+
 ## 0.70.2 · 2026-12-21
 - **One logo for your media servers.** Recently added shows Plex, Jellyfin, Emby and Kodi as one logo, a stack of overlapping circles in each one's colour. Radarr and Sonarr's combined logo now has the same look.
 - **Kodi in Recently added.** New movies and episodes in Kodi's own library show up there too. If the Kodi box is off, the row just leaves them out.
