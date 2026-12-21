@@ -9,6 +9,16 @@ There are two kinds of people:
 - **Members** can search, add things to their own list and watch what's in the library. They never see downloads, settings, anyone else's list, or any service address or key.
 - **Admins** can do all of that plus approve requests, see downloads and change settings.
 
+## Names
+
+Everyone can change the name people see, under **Account → Name** on the web or **Settings** on their own TV. It's what shows on "Who's watching?" and next to their requests. Their username, the one they sign in with, stays the same. Two people can't pick the same name, and names can't be changed from a Shared TV, because anyone in the room could do it.
+
+As an admin you can change anyone's name under **Settings → People → Change name**. If somebody keeps picking something you don't want on your server, turn on **Only admins can change this name** there and it stays the way you set it.
+
+A name someone picks for themselves doesn't affect which Plex or Jellyfin account they're matched with. Only their username and a name you gave them count for that. If you rename someone and the match goes away, pick their account by hand on the same page.
+
+## Passwords
+
 If you change someone's password, they're signed out on every other device. And if someone gets a password wrong 5 times, that username is locked out from that address for 15 minutes.
 
 ## Kids' limits
@@ -61,6 +71,12 @@ Everyone has their own list. Each item shows where it's up to, in plain words, s
 - Ready, with a pop-up when it finishes
 
 It's also the place to remember things for later. Movies and shows that are already in your library have an **Add to Watchlist** button next to **Play** (the bookmark), on the web and on the TV apps. Press it again to take the title off. That only changes your list and never deletes anything.
+
+## Cast
+
+Click someone in the **Cast** row (or press OK on them on a TV) and you get a page for that person. It starts with what you already have with them in it. Below that are other movies and shows they've been in, best known first, and each one opens a page where you can add it to your Watchlist. Profiles with a rating limit only see titles within it.
+
+The most complete list comes from TMDB, through Seerr if you've connected it or with a free TMDB key saved under **Settings → Video playback**. Without either, SignalBox asks [Wikidata](https://www.wikidata.org) instead, which needs no account. You still get the well-known titles, but no life story, and smaller parts can be missing.
 
 ## Trending
 

@@ -104,7 +104,40 @@ async function findMovie(id) {
 /** Who's in it, from Radarr's credits (TMDB): name, part and photo, top billing first. */
 const castOf = remember(10 * 60000, async (movieId) => ((await client('movie').call('/credit', { params: { movieId } })) || [])
   .filter((c) => c.type === 'cast').sort((a, b) => num(a.order) - num(b.order)).slice(0, 15)
-  .map((c) => ({ name: c.personName || '', role: c.character || '', photo: picture(c.images, 'headshot', 'w185') })));
+  .map((c) => ({ id: num(c.personTmdbId) || null, name: c.personName || '', role: c.character || '', photo: picture(c.images, 'headshot', 'w185') })));
+
+/* Who's in which of your movies, for people's pages when there's no Seerr or TMDB key. Radarr only answers one movie
+ * at a time, so the lists are read once, a few at a time, and after that only for movies that are new. */
+const casts = new Map(); // movie id -> [[person id, part]]
+const faces = new Map(); // person id -> { name, photo }
+let reading = null;
+export const forgetCasts = () => { casts.clear(); faces.clear(); };
+async function readCasts() {
+  const ids = (await allMovies()).filter((m) => m.hasFile).map((m) => m.id);
+  const now = new Set(ids);
+  for (const id of casts.keys()) if (!now.has(id)) casts.delete(id);
+  const todo = ids.filter((id) => !casts.has(id));
+  for (let i = 0; i < todo.length; i += 4) {
+    const got = await Promise.all(todo.slice(i, i + 4).map(async (movieId) => {
+      const list = await client('movie').call('/credit', { params: { movieId } }).catch(() => null);
+      if (!list) return false; // tried again next time
+      const cast = list.filter((c) => c.type === 'cast' && num(c.personTmdbId));
+      for (const c of cast) if (!faces.has(c.personTmdbId)) faces.set(c.personTmdbId, { name: c.personName || '', photo: picture(c.images, 'headshot', 'h632') });
+      casts.set(movieId, cast.map((c) => [c.personTmdbId, c.character || '']));
+      return true;
+    }));
+    if (!got.some(Boolean)) return; // Radarr isn't answering
+  }
+}
+/** One person's name, photo and your movies with them. A big library's first read goes on in the background after `wait` ms. */
+export async function castIndex(personId, { wait = 4000 } = {}) {
+  if (!svc('radarr')) return { name: '', photo: null, movies: [] };
+  reading ||= readCasts().catch(() => {}).finally(() => { reading = null; });
+  await Promise.race([reading, new Promise((r) => { setTimeout(r, wait).unref?.(); })]);
+  const movies = [];
+  for (const [id, cast] of casts) { const c = cast.find(([p]) => p === personId); if (c) movies.push({ id, role: c[1] }); }
+  return { ...(faces.get(personId) || { name: '', photo: null }), movies };
+}
 
 /** Search results from Radarr's and Sonarr's lookup, checked against the library itself. The lookup can miss
  *  that a title is already in the library, or say a movie has no file when it does, and it only returns

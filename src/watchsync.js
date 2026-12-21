@@ -6,6 +6,7 @@
 // `from`; `refs` holds its id there, to notice when it's marked unwatched.
 
 import * as store from './store.js';
+import { matchNames } from './auth.js';
 import * as library from './library.js';
 import * as media from './services/media.js';
 import { SERVERS, same, clearCaches as clearWatch } from './services/watch.js';
@@ -41,7 +42,7 @@ async function sources(u) {
   else if (svc('plex') && (p === 'owner' || (p === 'auto' && (firstAdmin() || {}).id === u.id))) out.push({ server: 'plex', who: 'owner', as: null, name: 'Plex account of the saved token' });
   const j = linkOf(u, 'watchJellyfin');
   if (svc('jellyfin') && j !== 'off') {
-    const names = [low(u.username), low(u.displayName)].filter(Boolean);
+    const names = matchNames(u);
     const hit = (await media.jfUsers()).find((x) => (j === 'auto' ? names.includes(low(x.name)) : x.id === j));
     if (hit) out.push({ server: 'jellyfin', who: hit.id, as: hit.id, name: hit.name });
   }

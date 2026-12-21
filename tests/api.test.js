@@ -820,3 +820,43 @@ test('trailers for titles you don\'t have yet: Radarr for movies, Seerr for show
   assert.equal(qr.headers.get('content-type'), 'image/png');
   assert.equal((await mom.call('/api/tv/trailer/qr.png?v=../../x', { raw: true })).status, 400);
 });
+
+test('people change their own name; an admin can change it back and lock it', async () => {
+  // Runs on its own two people, so the names other tests look for stay put
+  for (const n of ['nina', 'omar']) assert.equal((await admin.call('/api/people', { method: 'POST', body: { displayName: n === 'nina' ? 'Nina' : 'Omar', username: n, password: `${n}-password-1` } })).status, 200);
+  const nina = client();
+  const signedIn = await nina.call('/api/login', { method: 'POST', body: { username: 'nina', password: 'nina-password-1' } });
+  const id = signedIn.data.user.id;
+  const rename = (name) => nina.call('/api/me/name', { method: 'POST', body: { name } });
+  const nameNow = async () => (await nina.call('/api/me')).data.user.displayName;
+
+  // Extra spaces, line breaks and text-reversing characters don't make it in
+  const ok = await rename('  Nina \n the\u202e  Great ');
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.displayName, 'Nina the Great');
+  assert.equal(await nameNow(), 'Nina the Great');
+  assert.equal((await rename('Zoë 👩‍🚀')).data.displayName, 'Zoë 👩‍🚀');
+
+  for (const bad of ['', '   ', '\u200b\u200d', null, 5, 'x'.repeat(41)]) assert.equal((await rename(bad)).status, 400, JSON.stringify(bad));
+  // Nobody can go by someone else's name or username, however it's spelled
+  for (const taken of ['Omar', 'OMAR', 'o\u200dmar', 'tanner', 'Ｏｍａｒ']) assert.equal((await rename(taken)).status, 409, taken);
+  assert.equal(await nameNow(), 'Zoë 👩‍🚀');
+  // Still the same sign-in
+  assert.equal((await client().call('/api/login', { method: 'POST', body: { username: 'nina', password: 'nina-password-1' } })).status, 200);
+
+  // The admin overrides it and locks it
+  assert.equal((await nina.call(`/api/people/${id}`, { method: 'POST', body: { nameLocked: false } })).status, 403);
+  const over = await admin.call(`/api/people/${id}`, { method: 'POST', body: { displayName: 'Nina', nameLocked: true } });
+  assert.equal(over.data.person.displayName, 'Nina');
+  assert.equal(over.data.person.canRename, false);
+  const no = await rename('Zoë');
+  assert.equal(no.status, 403);
+  assert.match(no.data.error, /admin set your name/);
+  assert.equal(await nameNow(), 'Nina');
+  assert.equal((await admin.call(`/api/people/${id}`, { method: 'POST', body: { nameLocked: false } })).data.person.canRename, true);
+  assert.equal((await rename('Zoë')).status, 200);
+
+  // Someone who isn't signed in can't
+  assert.equal((await client().call('/api/me/name', { method: 'POST', body: { name: 'X' } })).status, 401);
+  for (const p of (await admin.call('/api/people')).data.people) if (['nina', 'omar'].includes(p.username)) await admin.call(`/api/people/${p.id}/remove`, { method: 'POST', body: {} });
+});

@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -255,6 +255,10 @@ sub onNav(event as object)
     apiCall("who", "GET", "/api/tv/me")
   else if n.dest = "useTheme" then
     useTheme(args.theme)
+  else if n.dest = "renamed" then
+    ' Their name is on Home and in the menu: draw those again and come back to Settings
+    showHome()
+    push("SettingsScreen", {})
   else if n.dest = "theme" then
     ' Picked in Settings: saved on SignalBox by the screen; draw everything again and come back to Settings
     useTheme(args.theme)
@@ -334,6 +338,8 @@ function welcomeOrHome(me as object) as boolean
   av = ""
   if me.user <> invalid and me.user.avatar <> invalid then av = me.user.avatar
   m.global.avatar = av
+  m.global.canRename = false
+  if me.user <> invalid and me.user.rename = true then m.global.canRename = true
   m.global.avatarBg = ""
   if me.user <> invalid then
     m.global.userColor = hexColor(me.user.color)

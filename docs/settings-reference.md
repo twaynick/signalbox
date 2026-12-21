@@ -7,7 +7,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - `TZ` is your time zone, like `America/Chicago`. Release dates, air times and what counts as "today" on the dashboard all use it.
 - `PORT` is the port SignalBox listens on inside the container. It's `1111` unless you change it.
 - `SB_TRUST_PROXY=1` tells SignalBox it's behind a reverse proxy. It'll take the visitor's address from the proxy and mark cookies `Secure` over HTTPS. Only set this if the port can't be reached without the proxy. [Remote access](/docs/remote-access/) has the details.
-- `SB_LOCKED_USERS` is a comma-separated list of usernames whose password can't be changed from the app. It's meant for a public demo server where many people share one test account.
+- `SB_LOCKED_USERS` is a comma-separated list of usernames whose password and name can't be changed from the app. It's meant for a public demo server where many people share one test account.
 - `SB_PUBLIC_URL` is the address phones should open when they scan a TV's QR code, like `https://signalbox.example.com`.
 - `SB_BIF_CACHE_MB=2048` sets how much room the TV's fast-forward previews may use in the config folder, in megabytes. The oldest are cleared past it.
 - `SB_TRAILER_CACHE_MB=2048` sets how much room YouTube trailers kept for Roku TVs may use in the config folder, in megabytes. The oldest are cleared past it.
@@ -24,9 +24,9 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 ## Inside SignalBox
 
 - **Settings → Services** is where you connect services, each with an address, a key and an optional remote address.
-- **Settings → People** is for adding people, making them an admin or a member, and turning on automatic approval for someone.
+- **Settings → People** is for adding people, making them an admin or a member, changing their name, and turning on automatic approval for someone.
 - **Settings → Requests** sets the quality profile, root folder and which episodes to get for Radarr and Sonarr, plus the **Approve everyone's requests automatically** switch and the one for the **Trending** row.
 - **Settings → Video playback** is where you map your media folders and choose how to convert (software, VA-API or NVIDIA), with a button to test it.
 - **Settings → TVs** lists your Roku TVs. You can link or remove one here, or make it a shared TV.
 - **Settings → Cached files** shows how much room each kind of kept file uses (trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles and books), with a button to empty each one. You can also pick how long unused files are kept. It's 60 days unless you change it. SignalBox cleans up on its own every 6 hours, so you don't need to visit this page.
-- **Account** is where you pick your picture and colors, change your password or sign out. Your picture at the top right of every page takes you there.
+- **Account** is where you change your name, pick your picture and colors, change your password or sign out. Your picture at the top right of every page takes you there.

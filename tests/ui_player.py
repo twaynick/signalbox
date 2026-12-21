@@ -166,6 +166,21 @@ try:
         expect(page.get_by_role("button", name="More actions")).to_have_count(0)  # members get no admin menu
         page.screenshot(path=str(OUT / "22-movie.png"), full_page=True)
 
+        # Someone in the cast: a page with what else they're in, in the library or not
+        page.locator(".drow .person").first.click()
+        expect(page.get_by_role("heading", name="Ada Brooks")).to_be_visible()
+        expect(page.locator("section[aria-label='In your library'] .pcard")).to_have_count(4)
+        expect(page.locator("section[aria-label='Movies'] .pcard")).to_have_count(3)
+        page.screenshot(path=str(OUT / "22b-person.png"), full_page=True)
+        page.locator("section[aria-label='Shows'] .pcard").first.click()
+        expect(page.get_by_role("heading", name="Shrinking")).to_be_visible()
+        expect(page.get_by_role("button", name="Add to Watchlist")).to_be_visible()
+        page.locator(".drow a.person").first.click()
+        expect(page.get_by_role("heading", name="Ada Brooks")).to_be_visible()
+        check(True, "cast members open their page, and its titles open theirs")
+        page.goto(base + "/#/movie/2")
+        expect(page.get_by_role("heading", name="Paddington in Peru")).to_be_visible()
+
         # Play from the start (the test clip is 20 seconds)
         page.get_by_role("link", name="Start over").click()
         video = page.locator("video")

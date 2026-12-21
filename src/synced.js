@@ -14,7 +14,7 @@ import * as plexwatch from './services/plexwatch.js';
 import * as media from './services/media.js';
 import { svc } from './services/catalog.js';
 import { allMovies, allShows } from './library.js';
-import { avatarOf, avatarBgOf } from './auth.js';
+import { avatarOf, avatarBgOf, matchNames } from './auth.js';
 import { cached, isInt, UpstreamError } from './util.js';
 
 const SOURCE = { seerr: 'Seerr', pulsarr: 'Pulsarr', ombi: 'Ombi', plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist' };
@@ -23,7 +23,6 @@ const low = (s) => String(s || '').trim().toLowerCase();
 /* ---------- Who is who in the other apps ---------- */
 
 const firstAdmin = () => store.get().users.filter((u) => u.role === 'admin').sort((a, b) => a.id - b.id)[0] || null;
-const namesOf = (u) => [low(u.username), low(u.displayName)].filter(Boolean);
 
 /** Where this person's Plex watchlist comes from: { kind: 'pulsarr', id, name } | { kind: 'owner' } | null.
  *  links.plex: 'auto' (default), 'off', 'owner', or 'p:<Pulsarr user id>'. */
@@ -40,7 +39,7 @@ async function plexSource(u) {
   // auto: same name in Pulsarr, or the token owner for the first admin
   if (svc('pulsarr')) {
     const list = await pulsarr.users().catch(() => []);
-    const names = namesOf(u);
+    const names = matchNames(u);
     const hit = list.find((x) => [x.plexName, x.alias, x.displayName].map(low).some((n) => n && names.includes(n)))
       || (firstAdmin() && firstAdmin().id === u.id ? list.find((x) => x.primary) : null);
     if (hit) return { kind: 'pulsarr', id: hit.id, name: hit.name, auto: true };
@@ -58,7 +57,7 @@ async function jellyfinSource(u) {
   if (pick === 'off') return null;
   const list = await media.jfUsers().catch(() => []);
   if (pick !== 'auto') { const hit = list.find((x) => x.id === pick); return hit ? { id: hit.id, name: hit.name, plugin: plugin.name } : null; }
-  const names = namesOf(u);
+  const names = matchNames(u);
   const hit = list.find((x) => names.includes(low(x.name)));
   return hit ? { id: hit.id, name: hit.name, plugin: plugin.name, auto: true } : null;
 }
@@ -213,7 +212,7 @@ async function whoFor(it) {
   if (it.who.pulsarrId) {
     for (const x of users) { const p = await plexSource(x).catch(() => null); if (p && p.kind === 'pulsarr' && p.id === it.who.pulsarrId) { u = x; break; } }
   }
-  if (!u) u = users.find((x) => namesOf(x).includes(low(it.who.name))) || null;
+  if (!u) u = users.find((x) => matchNames(x).includes(low(it.who.name))) || null;
   return u ? { id: u.id, name: u.displayName, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u) } : { id: null, name: it.who.name || 'Someone', color: '#8798ad' };
 }
 

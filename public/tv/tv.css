@@ -150,6 +150,12 @@ img { display: block; }
 .person { flex: none; width: 160px; text-align: center; }
 .person .face { width: 160px; height: 160px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 40px; color: var(--muted); }
 .person .face img { width: 100%; height: 100%; object-fit: cover; }
+/* Someone's own page */
+.who { display: flex; align-items: center; padding: 70px 80px 44px 64px; }
+.who .face { flex: none; width: 260px; height: 260px; margin-right: 48px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 80px; color: var(--muted); }
+.who .face img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.who h1 { font-size: 72px; font-weight: 800; margin: 0 0 8px; }
+.who .text { margin-top: 16px; max-width: 1240px; font-size: 26px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .person .t { margin-top: 12px; font-size: 24px; font-weight: 600; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person .d { font-size: 20px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 

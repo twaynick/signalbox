@@ -51,6 +51,7 @@ sub init()
   list = []
   list.Push({ text: "Playback", id: "playback" })
   list.Push({ text: "Picture", id: "picture" })
+  if m.global.canRename then list.Push({ text: "Name", id: "name" })
   if m.global.shared then list.Push({ text: "Switch profile", id: "profiles" })
   list.Push({ text: "Unlink this TV", id: "unlink" })
   list.Push({ text: "Change server", id: "changeServer" })
@@ -132,6 +133,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
         apiCall("me", "GET", "/api/tv/me")
       else if choice = "picture" then
         go("WelcomeScreen", { pic: true, fromSettings: true, avatar: orEmpty(m.global.avatar), avatarBg: orEmpty(m.global.avatarBg), color: m.global.userColor })
+      else if choice = "name" then
+        askName(orEmpty(m.global.profileName), "")
       else if choice = "unlink" or choice = "changeServer" then
         ' Tell SignalBox first, so this TV's keys stop working there too
         m.after = choice
@@ -147,7 +150,52 @@ function onKeyEvent(key as string, press as boolean) as boolean
   return true
 end function
 
+' Their own name, typed with Roku's keyboard. The username they sign in with stays the same.
+sub askName(text as string, problem as string)
+  d = CreateObject("roSGNode", "StandardKeyboardDialog")
+  d.title = "Your name"
+  d.message = ["Shown on your profile and next to your requests. You still sign in with the same username."]
+  if problem <> "" then d.message = [problem]
+  d.keyboardDomain = "generic"
+  d.text = text
+  if d.textEditBox <> invalid then
+    d.textEditBox.maxTextLength = 40
+    d.textEditBox.cursorPosition = Len(text)
+  end if
+  d.buttons = ["Save", "Cancel"]
+  d.ObserveField("buttonSelected", "onNameButton")
+  d.ObserveField("wasClosed", "onNameClosed")
+  m.nameDialog = d
+  m.top.GetScene().dialog = d
+end sub
+
+sub onNameButton()
+  d = m.nameDialog
+  if d = invalid then return
+  choice = d.buttonSelected
+  m.typedName = d.text.Trim()
+  d.close = true
+  m.nameDialog = invalid
+  m.top.SetFocus(true)
+  if choice <> 0 or m.typedName = "" or m.typedName = m.global.profileName then return
+  apiCall("name", "POST", "/api/tv/name", { name: m.typedName })
+end sub
+
+sub onNameClosed()
+  m.nameDialog = invalid
+  m.top.SetFocus(true)
+end sub
+
 sub handleApi(id as string, r as object)
+  if id = "name" then
+    if r.ok then
+      m.global.profileName = r.data.name
+      showToast("Saved", "You're " + r.data.name + " now")
+      go("renamed")
+    else
+      askName(m.typedName, errorText(r))
+    end if
+  end if
   if id = "unlink" then go(m.after)
   if id = "me" or id = "play" then
     if not r.ok then

@@ -72,8 +72,15 @@ export const tmdb = {
   /** Who's in it: name, part and photo, top billing first */
   async cast(kind, tmdbId) {
     const d = await askTmdb(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdbId}/credits`);
-    return ((d && d.cast) || []).slice(0, 15).map((c) => ({ name: String(c.name || ''), role: String(c.character || ''), photo: seerr.TMDB_FACE(c.profile_path) }));
+    return ((d && d.cast) || []).slice(0, 15).map((c) => ({ id: num(c.id) || null, name: String(c.name || ''), role: String(c.character || ''), photo: seerr.TMDB_FACE(c.profile_path) }));
   },
+  /** Someone's details and everything they've been in */
+  async person(id) {
+    const d = await askTmdb(`/person/${id}?append_to_response=combined_credits`);
+    if (!d || !d.name) throw new UpstreamError('Couldn\'t find that person', 404);
+    return { person: d, credits: d.combined_credits };
+  },
+  tvdbOf: (tmdbId) => askTmdb(`/tv/${tmdbId}/external_ids`).then((d) => num(d && d.tvdb_id)),
   /** Trending this week: TMDB ids for movies, TheTVDB ids for shows */
   async trending(kind) {
     const pages = await Promise.all([1, 2].map((n) => askTmdb(`/trending/${kind === 'movie' ? 'movie' : 'tv'}/week?page=${n}`)));
@@ -81,7 +88,7 @@ export const tmdb = {
     if (kind === 'movie') return [...new Set(ids)];
     const out = [];
     for (let i = 0; i < ids.length; i += 6) {
-      out.push(...await Promise.all(ids.slice(i, i + 6).map((id) => askTmdb(`/tv/${id}/external_ids`).then((d) => num(d && d.tvdb_id), () => 0))));
+      out.push(...await Promise.all(ids.slice(i, i + 6).map((id) => tmdb.tvdbOf(id).catch(() => 0))));
     }
     return [...new Set(out.filter(Boolean))];
   },

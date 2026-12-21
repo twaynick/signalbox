@@ -68,6 +68,7 @@ import * as markers from './markers.js';
 import * as extras from './extras.js';
 import * as trailers from './trailers.js';
 import * as discover from './discover.js';
+import * as people from './people.js';
 import * as ytfetch from './ytfetch.js';
 import * as cast from './cast.js';
 import * as offline from './offline.js';
@@ -178,6 +179,7 @@ const routes = [
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
+  ['POST', /^\/api\/me\/name$/, ANY, (_m, b, _q, u) => auth.setOwnName(u, b.name)],
   ['POST', /^\/api\/me\/avatar$/, ANY, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
   // Connect Plex: their own Plex account, for their own watch progress
   ['GET', /^\/api\/me\/plex$/, ANY, async (_m, _b, _q, u) => ({ ...plexlink.status(u), sync: await watchsync.mine(u, 'plex') })],
@@ -233,7 +235,8 @@ const routes = [
   // Popular movies and shows, in the library or not
   ['GET', /^\/api\/discover$/, ANY, (_m, _b, _q, u) => discover.forUser(u, { wait: 8000 })],
   // The page for a movie or show that isn't in the library: m[2] is its TMDB id (movies) or TVDB id (shows)
-  ['GET', /^\/api\/title\/(movie|show)\/(\d{1,10})$/, ANY, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
+  ['GET', /^\/api\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/, ANY, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
+  ['GET', /^\/api\/person\/(\d{1,10})$/, ANY, (m, _b, _q, u) => people.person(u, m[1])],
   // Their own requests plus their Plex / Jellyfin watchlists
   ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => synced.myList(u)],
   ['POST', /^\/api\/list$/, ANY, (_m, b, _q, u) => requests.create(u, b)],
@@ -620,7 +623,7 @@ async function meals() {
 const tvRoutes = [
   ['POST', /^\/api\/tv\/hello$/, false, (_m, b, _q, _u, t) => tv.hello(t, b)],
   ['GET', /^\/api\/tv\/me$/, false, (_m, _b, _q, u, t) => ({
-    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, avatar: auth.avatarOf(u), avatarBg: auth.avatarBgOf(u), role: u.role, limit: u.limit || null } : null,
+    tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, avatar: auth.avatarOf(u), avatarBg: auth.avatarBgOf(u), role: u.role, limit: u.limit || null, rename: !t.shared && auth.canRename(auth.userById(u.id)) } : null,
     profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
     downloads: !!u && u.role === 'admin' && !t.shared,
     // On a Shared TV only for an admin profile with a PIN (anyone in the room can pick a profile without one)
@@ -645,6 +648,11 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/play$/, true, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // The colour theme, picked on the TV: the person's own, so the web app follows it too
   ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
+  // Their own name, on their own TV only (on a Shared TV anyone could rename anyone)
+  ['POST', /^\/api\/tv\/name$/, true, (_m, b, _q, u, t) => {
+    if (t.shared) throw new UpstreamError('On a Shared TV names can\'t be changed. Do it under Account on the web.', 403);
+    return { name: auth.setOwnName(u, b.name).displayName };
+  }],
   ['POST', /^\/api\/tv\/avatar$/, true, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
   // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
@@ -691,7 +699,8 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
-  ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/person\/(\d{1,10})$/, true, (m, _b, _q, u) => people.person(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],

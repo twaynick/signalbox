@@ -11,6 +11,7 @@ sub init()
   m.buttonBox = m.top.FindNode("buttons")
   m.page = m.top.FindNode("page")
   m.cast = m.top.FindNode("cast")
+  m.cast.ObserveField("rowItemSelected", "onPerson")
   m.similar = m.top.FindNode("similar")
   m.similar.ObserveField("rowItemSelected", "onSimilar")
   m.btns = []
@@ -136,7 +137,7 @@ sub showTitle(r as object)
   root = CreateObject("roSGNode", "ContentNode")
   line = root.CreateChild("ContentNode")
   for each c in d.cast
-    item(line, { title: c.name, ShortDescriptionLine1: c.role, HDPosterUrl: mediaUrl(c.photo) })
+    item(line, { title: c.name, ShortDescriptionLine1: c.role, HDPosterUrl: mediaUrl(c.photo), pid: orEmpty(c.id) })
   end for
   m.cast.content = root
   m.cast.visible = line.GetChildCount() > 0
@@ -225,6 +226,12 @@ sub stepZone(dir as integer)
   focusZone(list[at])
 end sub
 
+' Someone in the cast: everything else they're in
+sub onPerson()
+  x = m.cast.content.GetChild(0).GetChild(m.cast.rowItemSelected[1])
+  if x.pid <> "" then go("PersonScreen", { id: x.pid })
+end sub
+
 sub onSimilar()
   x = m.similar.content.GetChild(0).GetChild(m.similar.rowItemSelected[1])
   go("DetailsScreen", { kind: x.mkind, id: x.sid })
@@ -235,7 +242,7 @@ sub runAction(a as string)
   if a = "add" or a = "pick" then
     if m.adding = true then return
     m.adding = true
-    body = keepCase(["type", kind, "extId", m.top.args.ext.ToInt()])
+    body = keepCase(["type", kind, "extId", m.data.extId])
     if a = "add" then
       apiCall("add", "POST", "/api/tv/list", body)
     else
@@ -254,7 +261,7 @@ sub runAction(a as string)
     else
       q = ""
       if m.data.tmdbId <> invalid then q = "?tmdb=" + m.data.tmdbId.ToStr()
-      apiCall("trailer", "GET", "/api/tv/trailer/" + kind + "/" + m.top.args.ext + q)
+      apiCall("trailer", "GET", "/api/tv/trailer/" + kind + "/" + m.data.extId.ToStr() + q)
     end if
   end if
 end sub

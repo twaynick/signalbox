@@ -561,6 +561,17 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .person .face img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .person .t { font-size: 13px; color: var(--bright); margin-top: 8px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person .d { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+a.person { display: block; color: var(--text); }
+a.person .face { transition: border-color .15s, box-shadow .15s; }
+a.person:hover .face, a.person:focus-visible .face { border-color: var(--cyan); box-shadow: 0 0 18px rgba(var(--acc),.25); }
+a.person:hover .t { color: var(--cyan); }
+/* Someone's own page */
+.phero { display: flex; gap: 28px; align-items: flex-start; padding: 24px 0 4px; }
+.phero .face { flex: none; width: 180px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); border: 1px solid #2a3242; display: grid; place-items: center; color: var(--muted); font-family: var(--mono); font-size: 40px; }
+.phero .face img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; display: block; }
+.phero h1 { font-size: 44px; font-weight: 800; line-height: 1.1; margin-bottom: 10px; }
+.pbio { max-width: 72ch; margin-top: 14px; white-space: pre-line; }
+.pbio.clip { white-space: normal; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .row-scroll.people { grid-auto-columns: minmax(92px, 100px); }
 .row-scroll.seasons { grid-auto-columns: minmax(150px, 170px); }
 .seasonpick { margin: 22px 0 6px; flex-wrap: wrap; }
@@ -686,6 +697,9 @@ body.has-player .toasts { bottom: 110px; }
   .dhero { min-height: 40vh; padding-top: 24px; gap: 12px; }
   .dhero.short { min-height: 0; }
   .dhero h1 { font-size: 32px; }
+  .phero { gap: 16px; }
+  .phero .face { width: 96px; font-size: 24px; }
+  .phero h1 { font-size: 28px; }
   .facts, .dsum { font-size: 15px; }
   .dbtns:not(.ibtns) { flex-direction: column; align-items: stretch; }
   .dbtns:not(.ibtns) > .btn, .dbtns:not(.ibtns) > .menu-wrap > .btn { width: 100%; }
@@ -1405,6 +1419,13 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
   .cam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .dl-queue-lbl, .dl-none { display: none; }
+/* A card narrower than the page keeps to a sensible height and scrolls inside. Full-width cards show everything, and so do
+   phones, where a box that scrolls inside the page would get in the way of your thumb. The box reaches a little past the
+   text on both sides, so hover glows aren't cut off and the scroll bar sits in the card's margin (--bar is its width). */
+@media (min-width: 901px) {
+  .g:not(.editing) > .card:not(.s12) > .card-scroll { max-height: 420px; overflow: hidden auto; margin: 0 -18px 0 -12px; padding: 0 calc(18px - var(--bar, 0px)) 0 12px; border-radius: 6px; }
+  .card-scroll.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
+}
 .card[data-off~='unpacking'] .dl-none { display: block; }
 @container card (min-width: 640px) {
   /* Downloads: the numbers beside the speed; the queue on the left and unpacking on the right */

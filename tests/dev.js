@@ -31,6 +31,7 @@ if (process.env.SB_MOCK_WATCH === '1') addWatch(mocks.state); // progress in Ple
   mocks.state.tags = [{ name: `v${v[0]}.${v[1] + 1}.0` }, { name: `v${v.join('.')}` }];
   mocks.state.disk = { free: 500e9, total: 8e12 };
 }
+process.env.SB_WIKIDATA_URL ||= mocks.urls.wikidata;
 process.env.SB_PLEX_TV ||= mocks.urls.plexTv;
 process.env.SB_PLEX_DISCOVER ||= mocks.urls.plexDiscover;
 const store = await import('../src/store.js');

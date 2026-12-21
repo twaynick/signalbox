@@ -10,6 +10,7 @@ sub init()
   m.seasons = m.top.FindNode("seasons")
   m.seasons.ObserveField("rowItemSelected", "onSeason")
   m.cast = m.top.FindNode("cast")
+  m.cast.ObserveField("rowItemSelected", "onPerson")
   m.similar = m.top.FindNode("similar")
   m.similar.ObserveField("rowItemSelected", "onSimilar")
   m.top.FindNode("moreLabel").font = fnt("mono", 26)
@@ -409,7 +410,7 @@ sub handleApi(id as string, r as object)
     line = root.CreateChild("ContentNode")
     if d.cast <> invalid then
       for each c in d.cast
-        item(line, { title: c.name, ShortDescriptionLine1: c.role, HDPosterUrl: mediaUrl(c.photo) })
+        item(line, { title: c.name, ShortDescriptionLine1: c.role, HDPosterUrl: mediaUrl(c.photo), pid: orEmpty(c.id) })
       end for
     end if
     m.cast.content = root
@@ -530,6 +531,12 @@ sub placeSimilar()
   end if
   m.top.FindNode("moreLabel").translation = [140, y]
   m.similar.translation = [132, y + 34]
+end sub
+
+' Someone in the cast: everything else they're in
+sub onPerson()
+  x = m.cast.content.GetChild(0).GetChild(m.cast.rowItemSelected[1])
+  if x.pid <> "" then go("PersonScreen", { id: x.pid })
 end sub
 
 sub onSimilar()

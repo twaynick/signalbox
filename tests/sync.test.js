@@ -226,6 +226,28 @@ test('Watchlist shows each person\'s Plex watchlist (through Pulsarr) and Jellyf
   assert.ok(!t.data.items.some((x) => x.source === 'jellyfin'));
 });
 
+test('picking your own name never shows you someone else\'s watchlist, or loses yours', async () => {
+  // "tannerplex" is the admin's name in Pulsarr
+  assert.equal((await mom('/api/me/name', { name: 'tannerplex' })).status, 200);
+  const l = (await mom('/api/list')).data;
+  assert.equal(l.linked.plex, 'Mom');
+  assert.ok(!l.items.some((x) => x.title === 'Pluribus'));
+  assert.equal((await mom('/api/me/name', { name: 'Mom' })).status, 200);
+  // Matched by the name the admin gave them: still matched after they change it
+  const p = (await admin('/api/people', { displayName: 'momflix', username: 'kid1', password: 'kid1-password-1' })).data.person;
+  const plexOf = async () => (await admin('/api/people/links')).data.people.find((x) => x.id === p.id).plexNow;
+  assert.equal(await plexOf(), 'Mom');
+  const store = await import('../src/store.js');
+  const auth = await import('../src/auth.js');
+  auth.setOwnName({ id: p.id }, 'Ziggy');
+  assert.equal(await plexOf(), 'Mom');
+  // A new name from the admin counts again
+  await admin(`/api/people/${p.id}`, { displayName: 'Nobody' });
+  assert.equal(await plexOf(), '');
+  assert.equal(store.get().users.find((x) => x.id === p.id).matchName, undefined);
+  await admin(`/api/people/${p.id}/remove`, {});
+});
+
 test('the TV gets the same synced Watchlist, with where each title came from', async () => {
   const raw = async (path, opts = {}) => { const r = await fetch(base + path, opts); return { status: r.status, data: r.headers.get('content-type').includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') }; };
   const post = (path, body) => raw(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(body) });

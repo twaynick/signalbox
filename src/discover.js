@@ -12,6 +12,7 @@ import * as seerr from './services/seerr.js';
 import * as library from './library.js';
 import { tmdb } from './trailers.js';
 import * as requests from './requests.js';
+import { tvdbOf, clearCaches as forgetPeople } from './people.js';
 import { cached, isInt, num, request, UpstreamError } from './util.js';
 
 const KEEP = 6 * 3600e3; // how long a list is good for
@@ -33,7 +34,7 @@ async function moviesFromRadarr() {
 }
 
 /** Seerr and TMDB only give an id, so Radarr fills in the rest (its rating is what kids' limits go by). */
-const movieInfo = cached(DAY, async (tmdbId) => {
+export const movieInfo = cached(DAY, async (tmdbId) => {
   const m = ((await client('movie').call('/movie/lookup', { params: { term: `tmdb:${tmdbId}` } })) || [])[0];
   return m ? { ...movieShape(m), libraryId: null, hasFile: false, fanart: picture(m.images, 'fanart', 'w1280') } : null;
 });
@@ -70,7 +71,7 @@ async function showsFromTvmaze() {
     .map((s) => num(s.externals.thetvdb));
 }
 
-const showInfo = cached(DAY, async (tvdbId) => {
+export const showInfo = cached(DAY, async (tvdbId) => {
   const s = ((await client('show').call('/series/lookup', { params: { term: `tvdb:${tvdbId}` } })) || [])[0];
   return s && num(s.tvdbId) ? { ...showShape(s), libraryId: null, fanart: picture(s.images, 'fanart', 'w1280'), poster: poster(s) } : null;
 });
@@ -116,7 +117,7 @@ const make = {
 const fresh = () => ({ movie: { at: 0, items: [], source: null, busy: null }, show: { at: 0, items: [], source: null, busy: null } });
 let lists = fresh();
 /** A service was connected, changed or removed: start over with what's connected now. */
-export const clearCaches = () => { lists = fresh(); movieInfo.clear(); showInfo.clear(); };
+export const clearCaches = () => { lists = fresh(); movieInfo.clear(); showInfo.clear(); forgetPeople(); };
 
 function update(kind) {
   const l = lists[kind];
@@ -182,10 +183,13 @@ const cast = cached(DAY, async (kind, tmdbId) => {
   return tmdb.ready() ? tmdb.cast(kind, tmdbId) : [];
 });
 
+/** `id` is what Radarr or Sonarr goes by, or "tmdb-123" for a show that's only known by its TMDB id (from someone's page). */
 export async function title(user, kind, id) {
-  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
-  const extId = Number(id);
+  const byTmdb = kind === 'show' && /^tmdb-(\d{1,10})$/.exec(id);
+  if (!byTmdb && !isInt(id)) throw new UpstreamError('Bad id', 400);
   if (!svc(kind === 'movie' ? 'radarr' : 'sonarr')) throw new UpstreamError(`${kind === 'movie' ? 'Radarr' : 'Sonarr'} isn't connected`, 400);
+  const extId = byTmdb ? await tvdbOf(Number(byTmdb[1])) : Number(id);
+  if (!extId) throw new UpstreamError('This show isn\'t on TheTVDB, which Sonarr needs to add it', 404);
   const list = await (kind === 'movie' ? library.allMovies() : library.allShows()).catch(() => []);
   const lib = list.find((x) => (kind === 'movie' ? x.tmdbId : x.tvdbId) === extId);
   const x = await lookup(kind, extId);

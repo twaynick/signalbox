@@ -986,6 +986,44 @@ function searchSection(main, sec) {
   sec.close = () => clearTimeout(timer);
 }
 
+/** A face in the Cast row; OK opens everything else they're in */
+function personTile(c) {
+  return h('div', { class: 'person f', tabindex: '-1', 'data-key': c.id ? `person-${c.id}` : null, onclick: c.id ? () => show(personScreen, c.id) : null },
+    h('div', { class: 'face' }, c.photo ? h('img', { src: media(c.photo), alt: '', loading: 'lazy' }) : (c.name || '?').slice(0, 1)),
+    h('div', { class: 't', text: c.name }), h('div', { class: 'd', text: c.role || '' }));
+}
+
+/** Someone from the cast: who they are, what they're in that you have, then the movies and shows you don't */
+function personScreen(sc, id) {
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  sc.el.append(h('div', { class: 'screen who-page' }, vs));
+  const load = async () => {
+    let p;
+    try { p = await api(`/api/tv/person/${id}`); } catch (err) {
+      if (!sc.el.isConnected) return;
+      vs.replaceChildren(h('div', { class: 'hero' }, h('h1', { text: 'Couldn\'t open this' }), h('p', { class: 'facts', text: err.message }),
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: 'Try again', onclick: load }))));
+      if (!sc.el.hidden) focus(focusables()[0]);
+      return;
+    }
+    if (!sc.el.isConnected) return;
+    const tile = (x) => card(x, {
+      sub: [x.year, x.role].filter(Boolean).join(' · '),
+      badge: x.hasFile ? null : x.libraryId ? { text: 'Tracked', color: 'amber' } : x.listed ? { text: 'On Watchlist', color: 'amber' } : null,
+      onclick: () => (x.libraryId ? show(detailsScreen, x.type, x.libraryId) : show(titleScreen, x.type, x.extId)),
+    });
+    const rows = [row('In your library', p.library.map(tile)), row('Movies', p.movies.map(tile)), row('Shows', p.shows.map(tile))].filter(Boolean);
+    if (rows[0]) rows[0].querySelector('.hs').dataset.top = ''; // the top row keeps the name and photo in view
+    vs.replaceChildren(h('div', { class: 'who' },
+      h('div', { class: 'face' }, p.photo ? h('img', { src: media(p.photo), alt: '' }) : (p.name || '?').slice(0, 1)),
+      h('div', {}, h('h1', { text: p.name }), h('div', { class: 'facts', text: p.facts.join(' · ') }), p.bio || p.note ? h('div', { class: 'text', text: p.note || p.bio }) : null)),
+    ...rows);
+    if (!rows.length) vs.append(h('p', { class: 'empty', text: 'Nothing else found for them.' }));
+    if (!sc.el.hidden) focus(focusables(vs)[0]);
+  };
+  load();
+}
+
 /** A movie or show that isn't in the library: the same page as one that is, with Add to Watchlist where Play would be */
 function titleScreen(sc, kind, extId) {
   const bd = h('div', { class: 'backdrop' });
@@ -1011,7 +1049,7 @@ function titleScreen(sc, kind, extId) {
     paint();
     if (yt) return;
     const q = info.tmdbId ? `?tmdb=${info.tmdbId}` : '';
-    yt = info.trailer || await api(`/api/tv/trailer/${kind}/${extId}${q}`).then((d) => d.youtube, () => null);
+    yt = info.trailer || await api(`/api/tv/trailer/${kind}/${info.extId}${q}`).then((d) => d.youtube, () => null);
     if (yt && sc.el.isConnected) { trailerButton(); startPreview(sc, bd, null, yt); }
   };
   const trailerButton = () => {
@@ -1045,9 +1083,7 @@ function titleScreen(sc, kind, extId) {
       h('div', { class: 'chips' }, h('span', { class: 'chip', text: info.progress ? info.progress.label : 'Not in your library' })), actions)];
     if (info.cast.length) {
       parts.push(h('section', { class: 'row section' }, h('h2', { text: 'Cast' }), h('div', { class: 'hs', 'data-group': 'cast' },
-        info.cast.map((c) => h('div', { class: 'person f', tabindex: '-1' },
-          h('div', { class: 'face' }, c.photo ? h('img', { src: media(c.photo), alt: '', loading: 'lazy' }) : (c.name || '?').slice(0, 1)),
-          h('div', { class: 't', text: c.name }), h('div', { class: 'd', text: c.role || '' }))))));
+        info.cast.map(personTile))));
     }
     const like = row('Like this, in your library', info.similar.map((x) => card(x, { onclick: () => show(detailsScreen, x.kind, x.id) })));
     if (like) { like.classList.add('section'); parts.push(like); }
@@ -1538,7 +1574,8 @@ function settingsSection(main) {
   main.append(h('div', { class: 'vs' },
     h('div', { class: 'head' }, h('h1', { text: 'Settings' })),
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Colour' }), h('div', { class: 'themes', 'data-group': 'themes' }, themeBtns)) : null,
-    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Picture' }), h('div', { class: 'themes', 'data-group': 'pic' },
+    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: me.user.rename ? 'Name and picture' : 'Picture' }), h('div', { class: 'themes', 'data-group': 'pic' },
+      me.user.rename ? h('button', { class: 'btn f namebtn', type: 'button', onclick: () => show(nameScreen) }, 'Name: ', h('b', { text: me.user.name })) : null,
       h('button', { class: 'btn f picbtn', type: 'button', onclick: () => replace(welcomeScreen, 'pic') }, face(me.user, 'wav'), me.user.avatar ? 'Change picture' : 'Pick a picture'))) : null,
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Playback' }), h('div', { class: 'themes', 'data-group': 'play' }, playBtns)) : null,
     h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'This TV' }),
@@ -1549,6 +1586,33 @@ function settingsSection(main) {
     h('div', { class: 'actions', style: 'margin:0 64px' },
       shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null,
       h('button', { class: 'btn danger f', type: 'button', text: 'Unlink this TV', onclick: unlink }))));
+}
+
+// Settings → Name: what everyone here sees; the username they sign in with stays the same
+function nameScreen(sc) {
+  const name = h('input', { class: 'f', id: 'tv-name', type: 'text', maxlength: '40', autocomplete: 'off', spellcheck: 'false' });
+  name.value = S.me.user.name;
+  const err = h('div', { class: 'err' });
+  const go = h('button', { class: 'btn primary f', type: 'button', text: 'Save', onclick: () => save() });
+  name.addEventListener('done', () => save());
+  let busy = false;
+  const save = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await api('/api/tv/name', { method: 'POST', body: { name: name.value } });
+      S.me.user.name = r.name;
+      back();
+      replace(mainScreen, 'settings');
+      toast('Saved', `You're ${r.name} now`);
+    } catch (e) { err.textContent = e.message; busy = false; }
+  };
+  sc.el.append(h('div', { class: 'signin' },
+    h('h1', { text: 'Your name' }),
+    h('p', { class: 'note', text: 'Shown on your profile and next to your requests. You still sign in with the same username.' }),
+    h('div', { class: 'field' }, h('label', { for: 'tv-name', text: 'Name' }), name),
+    err, h('div', { class: 'actions' }, go, h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() }))));
+  focus(name);
 }
 
 /* ---------- Movie and show pages ---------- */
@@ -1645,9 +1709,7 @@ function detailsScreen(sc, kind, id) {
     if (kind === 'show') parts.push(seasonsPart());
     if ((info.cast || []).length) {
       parts.push(h('section', { class: 'row section' }, h('h2', { text: 'Cast' }), h('div', { class: 'hs', 'data-group': 'cast' },
-        info.cast.map((c) => h('div', { class: 'person f', tabindex: '-1' },
-          h('div', { class: 'face' }, c.photo ? h('img', { src: media(c.photo), alt: '', loading: 'lazy' }) : (c.name || '?').slice(0, 1)),
-          h('div', { class: 't', text: c.name }), h('div', { class: 'd', text: c.role || '' }))))));
+        info.cast.map(personTile))));
     }
     const extrasSlot = h('div');
     const similar = h('div');

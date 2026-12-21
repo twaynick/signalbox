@@ -157,8 +157,27 @@ export function makeState({ hostile = false } = {}) {
       { id: 42, status: 2, type: 'movie', createdAt: iso(now - 26 * 3600e3), media: { mediaType: 'movie', tmdbId: 426063, status: 3 }, requestedBy: { id: 4, displayName: 'Grandpa Joe', plexUsername: 'grandpajoe' }, seasons: [] },
       { id: 43, status: 3, type: 'tv', createdAt: iso(now - 50 * 3600e3), media: { mediaType: 'tv', tmdbId: 136315, tvdbId: 403245, status: 1 }, requestedBy: { id: 4, displayName: 'Grandpa Joe' }, seasons: [{ seasonNumber: 1 }] },
     ],
-    seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg', relatedVideos: [{ site: 'YouTube', key: 'teaserShrnk1', type: 'Teaser', name: 'Teaser' }, { site: 'YouTube', key: 'trailShrnk22', type: 'Trailer', name: 'Official Trailer' }] }, 'tv:136316': { name: 'The Bear', firstAirDate: '2022-06-23', posterPath: '/bear.jpg', relatedVideos: [{ site: 'YouTube', key: 'bearTrailer1', type: 'Trailer', name: 'Season 4 Trailer' }] } },
+    seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg', externalIds: { tvdbId: 403245 }, credits: { cast: [{ id: 9001, name: 'Ada Brooks', character: 'Dana', profilePath: '/mock-person-0.jpg' }] }, relatedVideos: [{ site: 'YouTube', key: 'teaserShrnk1', type: 'Teaser', name: 'Teaser' }, { site: 'YouTube', key: 'trailShrnk22', type: 'Trailer', name: 'Official Trailer' }] }, 'tv:136316': { name: 'The Bear', firstAirDate: '2022-06-23', posterPath: '/bear.jpg', relatedVideos: [{ site: 'YouTube', key: 'bearTrailer1', type: 'Trailer', name: 'Season 4 Trailer' }] } },
     seerrDecisions: [],
+    // Ada Brooks from the mock cast lists, as Seerr knows her
+    seerrPeople: { 9001: {
+      id: 9001, name: 'Ada Brooks', birthday: '1984-05-02', placeOfBirth: 'Leeds, England', profilePath: '/mock-person-0.jpg',
+      biography: 'Ada Brooks started out in a touring theatre company before her first film role in 2006. She has since moved between big adventures and small dramas, and won over critics as the ship\'s captain in Conclave.\n\nShe lives in Yorkshire and restores old radios.',
+      cast: [
+        { id: 516729, mediaType: 'movie', title: 'Paddington in Peru', releaseDate: '2024-11-08', character: 'Captain Reyes', voteCount: 900, popularity: 30, posterPath: '/pad.jpg' },
+        { id: 105, mediaType: 'movie', title: 'Back to the Future', releaseDate: '1985-07-03', character: 'Diner Waitress', voteCount: 19000, popularity: 60, posterPath: '/bttf.jpg' },
+        { id: 974576, mediaType: 'movie', title: 'Conclave', releaseDate: '2024-10-25', character: 'Sister Agnes', voteCount: 2500, popularity: 20, posterPath: '/con.jpg' },
+        { id: 693134, mediaType: 'movie', title: 'Dune: Part Two', releaseDate: '2024-02-27', character: 'Fremen Guard', voteCount: 6000, popularity: 90, posterPath: '/dune.jpg' },
+        { id: 1184918, mediaType: 'movie', title: 'The Wild Robot', releaseDate: '2024-09-12', character: 'Roz (voice)', voteCount: 4000, popularity: 80, posterPath: '/wild.jpg' },
+        { id: 1184918, mediaType: 'movie', title: 'The Wild Robot', releaseDate: '2024-09-12', character: 'Rummage (voice)', voteCount: 4000, popularity: 80, posterPath: '/wild.jpg' },
+        { id: 136316, mediaType: 'tv', name: 'The Bear', firstAirDate: '2022-06-23', character: 'Health Inspector', episodeCount: 3, voteCount: 900, popularity: 50, posterPath: '/bear.jpg' },
+        { id: 95396, mediaType: 'tv', name: 'Severance', firstAirDate: '2022-02-17', character: 'Ms. Doyle', episodeCount: 10, voteCount: 2000, popularity: 70, posterPath: '/sev.jpg' },
+        { id: 136315, mediaType: 'tv', name: 'Shrinking', firstAirDate: '2023-01-26', character: 'Dana', episodeCount: 1, voteCount: 500, popularity: 40, posterPath: '/shr.jpg' },
+        { id: 777, mediaType: 'tv', name: 'The Late Chat', firstAirDate: '2015-01-01', character: 'Self - Guest', episodeCount: 4, voteCount: 300, popularity: 90, posterPath: '/chat.jpg', genreIds: [10767] },
+      ],
+    } },
+    // …and as Wikidata does: well-known titles only
+    wikidata: { 9001: { name: 'Ada Brooks', about: 'English actress', born: '1984-05-02T00:00:00Z', works: [{ movie: 693134, known: 60 }, { show: 403245, known: 40 }, { movie: 1064213, known: 30 }, { show: 422598, known: 20 }, { movie: 424242, known: 2 }] } },
     pulsarrUsers: [
       { id: 1, name: 'tannerplex', alias: null, display_name: 'Tanner', is_primary_token: true },
       { id: 2, name: 'momflix', alias: 'Mom', display_name: null, is_primary_token: false },
@@ -282,7 +301,7 @@ function arrHandler(state, kind) {
     if (kind === 'movie') {
       if (p === '/credit') {
         const names = [['Ada Brooks', 'Captain Reyes'], ['Milo Grant', 'Jonah'], ['Priya Shah', 'Dr. Lane'], ['Owen Hale', 'The Mayor'], ['Lena Ortiz', 'Sam'], ['Theo King', 'Officer Park'], ['Rosa Vance', 'Grandma June']];
-        return json(res, 200, names.map(([personName, character], i) => ({ personName, character, type: 'cast', order: i, images: state.art ? [{ coverType: 'headshot', remoteUrl: TMDB(`person-${i}`) }] : [] })));
+        return json(res, 200, names.map(([personName, character], i) => ({ personName, personTmdbId: 9001 + i, character, type: 'cast', order: i, images: state.art ? [{ coverType: 'headshot', remoteUrl: TMDB(`person-${i}`) }] : [] })));
       }
       // Radarr's Discover page: TMDB's trending and popular movies, plus whatever the admin's import lists hold
       if (p === '/importlist/movie') {
@@ -605,6 +624,18 @@ function tvmazeHandler(state) {
   };
 }
 
+/** Wikidata's query service: someone's details, then the ids of what they're in (state.wikidata = { name, …, works: [{ movie|show, known }] }) */
+function wikidataHandler(state) {
+  return (req, res) => {
+    const q = new URL(req.url, 'http://x').searchParams.get('query') || '';
+    state.wikidataCalls = (state.wikidataCalls || 0) + 1;
+    if (state.wikidataDown) return json(res, 500, {});
+    const p = state.wikidata[(/P4985 "(\d+)"/.exec(q) || [])[1]];
+    const rows = !p ? [] : /wdt:P161/.test(q) ? p.works : [{ name: p.name, about: p.about, born: p.born }];
+    return json(res, 200, { results: { bindings: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { type: 'literal', value: String(v) }]))) } });
+  };
+}
+
 function seerrHandler(state) {
   return async (req, res, url) => {
     const p = url.pathname;
@@ -625,6 +656,8 @@ function seerrHandler(state) {
       state.seerrDecisions.push([r.id, d[2]]);
       return json(res, 200, r);
     }
+    const who = /^\/api\/v1\/person\/(\d+)(\/combined_credits)?$/.exec(p);
+    if (who) { const hit = state.seerrPeople[who[1]]; return hit ? json(res, 200, who[2] ? { id: hit.id, cast: hit.cast, crew: [] } : { ...hit, cast: undefined }) : json(res, 500, { message: 'Unable to retrieve person.' }); }
     const t = /^\/api\/v1\/(movie|tv)\/(\d+)$/.exec(p);
     if (t) { const hit = state.seerrTitles[`${t[1]}:${t[2]}`]; return hit ? json(res, 200, hit) : json(res, 404, {}); }
     return json(res, 404, {});
@@ -2107,7 +2140,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
     jellyfin: jfHandler(state), plex: plexHandler(state), audiobookshelf: absHandler(state, media),
-    tvmaze: tvmazeHandler(state), seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state), plexTv: plexTvHandler(state),
+    tvmaze: tvmazeHandler(state), wikidata: wikidataHandler(state), seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state), plexTv: plexTvHandler(state),
     prowlarr: prowlarrHandler(state), bazarr: bazarrHandler(state), emby: embyHandler(state), tautulli: tautulliHandler(state),
     transmission: transmissionHandler(state), deluge: delugeHandler(state), nzbget: nzbgetHandler(state), lidarr: lidarrHandler(state), navidrome: navidromeHandler(state),
     immich: immichHandler(state), pihole: piholeHandler(state), adguard: adguardHandler(state), uptimekuma: uptimeKumaHandler(state), proxmox: proxmoxHandler(state),

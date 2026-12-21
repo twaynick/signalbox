@@ -112,13 +112,13 @@ test('Seerr\'s trending shows are used when it\'s connected, and TheTVDB ids are
     { id: 1184918, mediaType: 'movie', title: 'The Wild Robot' },
   ];
   mocks.state.seerrTitles['tv:95396'] = { name: 'Severance', externalIds: { tvdbId: 371980 }, credits: { cast: [{ name: 'Adam Scott', character: 'Mark', profilePath: '/face.jpg' }] } };
-  mocks.state.seerrTitles['tv:136315'].credits = { cast: [{ name: 'Jason Segel', character: 'Jimmy', profilePath: '/face.jpg' }] };
+  mocks.state.seerrTitles['tv:136315'].credits = { cast: [{ id: 41088, name: 'Jason Segel', character: 'Jimmy', profilePath: '/face.jpg' }] };
   assert.equal((await save('seerr')).status, 200);
   const { data } = await admin('/api/discover');
   assert.deepEqual(data.sources, { movie: 'radarr', show: 'seerr' });
   assert.deepEqual(titles(data).filter((_t, i) => data.items[i].type === 'show'), ['Shrinking', 'Severance']);
   const page = (await admin('/api/title/show/403245')).data;
-  assert.deepEqual(page.cast, [{ name: 'Jason Segel', role: 'Jimmy', photo: 'https://image.tmdb.org/t/p/w185/face.jpg' }]);
+  assert.deepEqual(page.cast, [{ id: 41088, name: 'Jason Segel', role: 'Jimmy', photo: 'https://image.tmdb.org/t/p/w185/face.jpg' }]);
   // A Radarr too old to know what's trending: Seerr's movies instead of its import lists
   mocks.state.oldRadarr = true;
   discover.clearCaches();

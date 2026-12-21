@@ -20,7 +20,7 @@ No phone nearby? Pick **Sign in on the TV** and type your SignalBox username and
 
 Whoever links the TV decides whose TV it is. If a member links it, it opens straight into their profile. An admin can turn any TV into a **Shared TV**, which shows "Who's watching?" when it starts, and everyone keeps their own place and their own list. To switch later, open the side menu, go down past Settings to the name in the bottom corner and press OK.
 
-The first time someone uses a TV, it asks them to pick a profile picture, then their colour and how they like subtitles. The picture shows on "Who's watching?" and next to their requests. The first choice is just the first letter of their name, and the row of colours under the pictures changes the colour behind them. Press Back to skip. To change it later, open **Settings → Picture** on the TV, or **Account** on the web.
+The first time someone uses a TV, it asks them to pick a profile picture, then their colour and how they like subtitles. The picture shows on "Who's watching?" and next to their requests. The first choice is just the first letter of their name, and the row of colours under the pictures changes the colour behind them. Press Back to skip. To change it later, open **Settings → Picture** on the TV, or **Account** on the web. **Settings → Name** changes your name, on a TV that's your own.
 
 > If the QR code opens an address your phone can't get to (for example the TV uses a LAN IP and you'd rather use your HTTPS name), set `SB_PUBLIC_URL`. It's in the [settings reference](/docs/settings-reference/).
 

@@ -207,7 +207,8 @@ function route() {
   if (path === '/library') return renderLibrary(new URLSearchParams(query || ''));
   let mm;
   if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
-  if ((mm = /^\/title\/(movie|show)\/(\d{1,10})$/.exec(path))) return renderTitle(mm[1], mm[2]);
+  if ((mm = /^\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/.exec(path))) return renderTitle(mm[1], mm[2]);
+  if ((mm = /^\/person\/(\d{1,10})$/.exec(path))) return renderPerson(mm[1]);
   if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
   if ((mm = /^\/show\/(\d+)\/season\/(\d{1,3})$/.exec(path))) return renderSeason(mm[1], mm[2]);
   if ((mm = /^\/watch\/(movie|episode|extra)\/(\d+|[ms]\d+-[0-9a-f]{12})$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
@@ -560,10 +561,30 @@ function applyChoices(sec) {
   if (c.off && c.off.length) sec.dataset.off = c.off.join(' '); else delete sec.dataset.off;
 }
 
+/* Everything under a card's title sits in a box that scrolls once a card narrower than the page gets too tall
+   (.card-scroll in app.css), so one long list doesn't stretch its whole row. The bottom fades while there's more. */
+const cardSizes = 'ResizeObserver' in window ? new ResizeObserver((all) => new Set(all.map((x) => x.target.closest('.card-scroll'))).forEach((box) => box && scrollEdge(box))) : null;
+function scrollEdge(box) {
+  const more = box.scrollHeight - box.clientHeight;
+  const scrolls = more > 2 && getComputedStyle(box).overflowY === 'auto';
+  box.style.setProperty('--bar', `${box.offsetWidth - box.clientWidth}px`);
+  box.classList.toggle('more', scrolls && box.scrollTop < more - 2);
+  // Reachable with Tab, so the arrow keys can scroll it
+  if (scrolls) { box.tabIndex = 0; box.setAttribute('role', 'group'); box.setAttribute('aria-label', cardTitle(box.parentElement)); } else for (const x of ['tabindex', 'role', 'aria-label']) box.removeAttribute(x);
+}
+function scrollBody(sec) {
+  if (sec.querySelector('.card-scroll')) return;
+  const inner = h('div', { class: 'card-in' }, [...sec.children].filter((x) => !x.matches('.card-head')));
+  const box = h('div', { class: 'card-scroll' }, inner);
+  sec.append(box);
+  box.addEventListener('scroll', () => scrollEdge(box), { passive: true });
+  if (cardSizes) { cardSizes.observe(box); cardSizes.observe(inner); onLeave(() => { cardSizes.unobserve(box); cardSizes.unobserve(inner); }); }
+}
+
 /** Apply this person's layout to the grid. Hidden cards come out of the page (and their loaders never start). */
 function arrangeCards(grid, editing) {
   const cards = [...grid.children].filter((el) => el.matches('section.card'));
-  cards.forEach((sec) => { cardKey(sec); if (!sec.dataset.span) sec.dataset.span = SPANS.find((x) => sec.classList.contains(x)) || 's12'; applyChoices(sec); });
+  cards.forEach((sec) => { cardKey(sec); if (!sec.dataset.span) sec.dataset.span = SPANS.find((x) => sec.classList.contains(x)) || 's12'; applyChoices(sec); scrollBody(sec); });
   const byKey = new Map(cards.map((sec) => [sec.dataset.card, sec]));
   const hidden = new Set(S.dash.hidden);
   const keys = orderedKeys(cards.map((sec) => sec.dataset.card), S.dash.order);
@@ -869,7 +890,7 @@ function renderDashboard() {
   let recentBody;
   if (c.plex || c.jellyfin || c.emby) {
     recentBody = h('div', { class: 'shelf shelf-x' });
-    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, recentBody);
+    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, null, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
@@ -880,7 +901,7 @@ function renderDashboard() {
   if (S.discover && (c.radarr || c.sonarr)) {
     trendBody = h('div', { class: 'shelf shelf-x' }, h('p', { class: 'muted', text: 'Looking up what\'s popular…' }));
     trendNote = h('p', { class: 'hint trend-note', hidden: true });
-    const sec = card('Trending', trendBody, trendNote);
+    const sec = card('Trending', null, trendBody, trendNote);
     sec.id = 'trending';
     sec.classList.add('s12');
     grid.append(sec);
@@ -3831,6 +3852,23 @@ function personRow(p, reload, links) {
     busy(setPw, false, 'Set');
   });
   const pwBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Reset password', onclick: () => { pwRow.hidden = !pwRow.hidden; if (!pwRow.hidden) newPw.focus(); } });
+  // Their name, and whether they can change it themselves (admins always can)
+  const nameIn = h('input', { class: 'input', type: 'text', maxlength: 40, autocomplete: 'off', value: p.displayName, style: 'min-height:34px', 'aria-label': `New name for ${p.displayName}` });
+  const nameLock = h('input', { type: 'checkbox', checked: p.nameLocked, 'aria-label': `Stop ${p.displayName} from changing their name` });
+  const nameSet = h('button', { class: 'btn small', type: 'submit', text: 'Save' });
+  const nameRow = h('form', { hidden: true, style: 'margin-top:8px' }, h('div', { class: 'row' }, nameIn, nameSet),
+    p.role === 'admin' ? null : h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, nameLock), 'Only admins can change this name'));
+  nameRow.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(nameSet, true);
+    try {
+      const r = await api(`/people/${p.id}`, { method: 'POST', body: { displayName: nameIn.value, ...(p.role === 'admin' ? {} : { nameLocked: nameLock.checked }) } });
+      if (self) { S.me.displayName = r.person.displayName; showMe(); }
+      toast(r.person.displayName !== p.displayName ? `${p.displayName} is now ${r.person.displayName}` : `Saved ${p.displayName}'s name`);
+      reload();
+    } catch (err) { msg(out, err.message); busy(nameSet, false, 'Save'); }
+  });
+  const nameBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Change name', 'aria-label': `Change ${p.displayName}'s name`, onclick: () => { nameRow.hidden = !nameRow.hidden; if (!nameRow.hidden) nameIn.select(); } });
   // Kids' limit: members only. Little kids G / TV-Y7, Kids PG / TV-PG, Teens PG-13 / TV-14. Unrated things are hidden too.
   const limit = p.role === 'admin' ? null : h('select', { class: 'input', style: 'width:auto;min-height:34px', 'aria-label': `What ${p.displayName} can watch` },
     [['', 'Can watch anything'], ['teens', 'Teens: up to PG-13 and TV-14'], ['kids', 'Kids: up to PG and TV-PG'], ['little', 'Little kids: G, TV-Y7 and TV-G']].map(([v, t]) => h('option', { value: v, text: t, selected: (p.limit || '') === v })));
@@ -3859,12 +3897,13 @@ function personRow(p, reload, links) {
   return h('div', { class: 'li', style: 'align-items:flex-start;padding:16px 0' }, avatar(p.displayName, p.color, 38, p.avatar, p.avatarBg),
     h('div', { class: 'grow' },
       h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null,
-        p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null),
+        p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null,
+        p.nameLocked && p.role !== 'admin' ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'Name locked' }) : null),
       h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
       watchlistPickers(p, links, out),
       watchPickers(p, links, out),
       limit ? h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:10px' }, h('span', { class: 'muted', text: 'Can watch' }), limit) : null,
-      h('div', { class: 'btns', style: 'margin-top:10px' }, role, pwBtn, pinBtn, rm), pwRow, pinRow, out));
+      h('div', { class: 'btns', style: 'margin-top:10px' }, role, nameBtn, pwBtn, pinBtn, rm), nameRow, pwRow, pinRow, out));
 }
 
 async function settingsRequests(body) {
@@ -3938,6 +3977,7 @@ function settingsAccount(body) {
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'li acct-top' }, avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg),
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
+    nameCard(),
     avatarCard(),
     themeCard(),
     playCard(),
@@ -4057,6 +4097,41 @@ function playCard() {
     out);
 }
 
+/** Their new name or picture, in the header and at the top of the Account page. */
+function showMe() {
+  const me = document.querySelector('header .me');
+  if (me) { me.title = `${S.me.displayName} · your account`; me.querySelector('.avatar').replaceWith(avatar(S.me.displayName, S.me.color, 34, S.me.avatar, S.me.avatarBg)); }
+  const top = document.querySelector('.acct-top');
+  if (top) { top.querySelector('.avatar').replaceWith(avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg)); top.querySelector('b').textContent = S.me.displayName; }
+}
+
+/** Their name, as everyone here sees it. The username they sign in with stays the same. */
+function nameCard() {
+  const card = (...rest) => h('section', { class: 'card', id: 'my-name', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Name' })), ...rest);
+  if (S.me.canRename === false) return card(h('p', { class: 'muted', text: S.me.nameLocked ? 'An admin set your name, so only an admin can change it.' : 'This is a shared demo account, so its name can\'t be changed.' }));
+  const out = h('div', { role: 'status' });
+  const name = h('input', { class: 'input', type: 'text', maxlength: 40, required: true, autocomplete: 'name', value: S.me.displayName });
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save name' });
+  const form = h('form', { class: 'stack', style: 'max-width:420px' },
+    h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Your name' }), name, h('p', { class: 'hint', text: `Shown on your profile and next to your requests. You still sign in as “${S.me.username}”.` })),
+    out, h('div', { class: 'btns' }, save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(save, true, 'Saving…');
+    try {
+      S.me.displayName = (await api('/me/name', { method: 'POST', body: { name: name.value } })).displayName;
+      name.value = S.me.displayName;
+      showMe();
+      // The first choice there is the first letter of their name
+      const pics = document.getElementById('my-picture');
+      if (pics) pics.replaceWith(avatarCard());
+      msg(out, 'Saved. Your TVs show it the next time they open.', 'ok');
+    } catch (err) { msg(out, err.message); }
+    busy(save, false, 'Save name');
+  });
+  return card(form);
+}
+
 /** Their profile picture: shown on the TV's Who's watching screen, the header and requests. */
 function avatarCard() {
   const out = h('div');
@@ -4069,10 +4144,7 @@ function avatarCard() {
       S.me.avatarBg = r.avatarBg || null;
       paint();
       out.textContent = '';
-      const me = document.querySelector('header .me .avatar');
-      if (me) me.replaceWith(avatar(S.me.displayName, S.me.color, 30, S.me.avatar, S.me.avatarBg));
-      const big = document.querySelector('.acct-top .avatar');
-      if (big) big.replaceWith(avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg));
+      showMe();
     } catch (err) { msg(out, err.message); }
   };
   // The pictures are drawn on the colour picked below, so they show how they'll look
@@ -4088,7 +4160,7 @@ function avatarCard() {
     ]);
   };
   paint();
-  return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Profile picture' })),
+  return h('section', { class: 'card', id: 'my-picture', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Profile picture' })),
     h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Shown when someone picks a profile on a shared TV, and next to your requests. The first one is just the first letter of your name.' }), pics,
     h('div', { class: 'lbl', style: 'margin:18px 0 10px', text: 'Background colour' }), bgs, out);
 }
@@ -4373,14 +4445,48 @@ const failedPage = (main, err, back, backText) => clear(main, h('section', { cla
 const facts = (list) => h('div', { class: 'facts' }, list.filter(Boolean).map((x, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: '·' }) : null, h('span', { text: String(x) })]));
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function personCard(c) {
+function face(c) {
   const ph = h('div', { class: 'face', 'aria-hidden': 'true' });
   if (c.photo && SAFE_IMG.test(c.photo)) {
     const img = h('img', { src: c.photo, alt: '', loading: 'lazy' });
     img.addEventListener('error', () => clear(ph, initials(c.name)));
     ph.append(img);
   } else ph.append(initials(c.name));
-  return h('div', { class: 'person' }, ph, h('div', { class: 't', text: c.name }), c.role ? h('div', { class: 'd', text: c.role }) : null);
+  return ph;
+}
+/** Someone in the Cast row: opens the page with everything else they're in */
+function personCard(c) {
+  return h(c.id ? 'a' : 'div', c.id ? { class: 'person', href: `#/person/${c.id}`, title: `More with ${c.name}` } : { class: 'person' },
+    face(c), h('div', { class: 't', text: c.name }), c.role ? h('div', { class: 'd', text: c.role }) : null);
+}
+
+/** Someone from the cast: who they are, what they're in that you have, then the movies and shows you don't */
+async function renderPerson(id) {
+  const main = loadingPage('/library');
+  let p;
+  try { p = await api(`/person/${id}`); } catch (err) { if (main.isConnected) failedPage(main, err, '#/library', 'Back to Library'); return; }
+  if (!main.isConnected) return; // they've gone to another page already
+  document.title = `${p.name} · SignalBox`;
+  const card = (x) => {
+    const badge = x.hasFile ? null : x.libraryId ? 'Tracked' : x.listed ? 'On Watchlist' : null;
+    return pcard(titleHref(x), x.poster, x.title, [x.year, x.role].filter(Boolean).join(' · '), { badge });
+  };
+  const part = (title, list) => (list.length ? h('section', { class: 'drow', 'aria-label': title }, h('h2', { class: 'lbl', text: title }), h('div', { class: 'pgrid' }, list.map(card))) : null);
+  const bio = p.bio ? h('p', { class: 'pbio clip', text: p.bio }) : null;
+  const more = h('button', { class: 'linkbtn', type: 'button', hidden: true, 'aria-expanded': 'false', text: 'Read more', onclick: () => {
+    const open = !bio.classList.toggle('clip');
+    more.textContent = open ? 'Show less' : 'Read more';
+    more.setAttribute('aria-expanded', String(open));
+  } });
+  const none = !p.library.length && !p.movies.length && !p.shows.length;
+  clear(main,
+    h('a', { class: 'lbl back', href: '#/library', text: '← Back', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }),
+    h('section', { class: 'phero', 'aria-label': p.name }, face(p),
+      h('div', { class: 'grow' }, h('h1', { text: p.name }), facts(p.facts), bio, more)),
+    p.note ? h('p', { class: 'muted', text: p.note }) : null,
+    none ? h('p', { class: 'muted', text: 'Nothing else found for them.' }) : null,
+    part('In your library', p.library), part('Movies', p.movies), part('Shows', p.shows));
+  if (bio) more.hidden = bio.scrollHeight <= bio.clientHeight + 2;
 }
 
 /** Add to Watchlist on a movie or show that's in the library, to remember it for later. Pressing it again takes it off. */

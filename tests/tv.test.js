@@ -178,6 +178,12 @@ test('a TV can also sign in on the TV itself with a username and password', { sk
   assert.equal((await tvGet('/api/tv/me', tok)).data.user.avatarBg, 'teal');
   assert.deepEqual((await tvPost('/api/tv/avatar', { avatar: '', bg: '' })).data, { avatar: null, avatarBg: null });
   assert.equal((await tvPost('/api/tv/avatar', { avatar: 'fox' })).status, 200);
+  // Their own name, typed on the TV: the web has it too
+  assert.equal(meNow.user.rename, true);
+  assert.deepEqual((await tvPost('/api/tv/name', { name: 'Mama' })).data, { name: 'Mama' });
+  assert.equal((await call('/api/me', { cookie: momCookie })).data.user.displayName, 'Mama');
+  assert.equal((await tvPost('/api/tv/name', { name: 'tanner' })).status, 409);
+  assert.equal((await tvPost('/api/tv/name', { name: 'Mom' })).status, 200);
   const line = await call('/avatars/line/fox.png', { raw: true });
   assert.equal(line.status, 200);
   const pic = await call('/avatars/fox.png', { raw: true });
@@ -360,6 +366,9 @@ test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { s
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}`, { raw: true })).status, 401, 'shared TV media needs a profile');
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true, headers: { Range: 'bytes=0-9' } })).status, 206);
 
+  // Anyone can pick any profile here, so names can't be changed on it
+  assert.equal((await tvGet('/api/tv/me', t.token, momId)).data.user.rename, false);
+  assert.equal((await call('/api/tv/name', { method: 'POST', headers: { Authorization: `Bearer ${t.token}`, 'X-SignalBox-Profile': String(momId) }, body: { name: 'Oops' } })).status, 403);
   // A PIN on Mom's profile: picking it on a shared TV needs the PIN, and the key it gives works only on this TV
   assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '12a4' }, cookie: momCookie })).status, 400);
   assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '2468' }, cookie: momCookie })).status, 200);

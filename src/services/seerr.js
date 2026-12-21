@@ -70,11 +70,19 @@ export async function trending(kind) {
 export async function cast(kind, tmdbId) {
   if (!isInt(tmdbId)) return [];
   const d = await call(kind === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`);
-  return ((d && d.credits && d.credits.cast) || []).slice(0, 15).map((c) => ({ name: String(c.name || ''), role: String(c.character || ''), photo: TMDB_FACE(c.profilePath) }));
+  return ((d && d.credits && d.credits.cast) || []).slice(0, 15).map((c) => ({ id: num(c.id) || null, name: String(c.name || ''), role: String(c.character || ''), photo: TMDB_FACE(c.profilePath) }));
 }
-const tvdbOf = cached(24 * 3600e3, async (tmdbId) => {
+/** Someone's details and everything they've been in, as Seerr gives them (people.js sorts it out) */
+export async function person(id) {
+  const [who, credits] = await Promise.all([call(`/person/${id}`, null, { timeout: 10000 }), call(`/person/${id}/combined_credits`, null, { timeout: 10000 })]);
+  if (!who || !who.name) throw new UpstreamError('Couldn\'t find that person', 404);
+  return { person: who, credits };
+}
+export const tvdbOf = cached(24 * 3600e3, async (tmdbId) => {
   const d = await call(`/tv/${tmdbId}`);
-  return num(d && d.externalIds && d.externalIds.tvdbId);
+  const id = num(d && d.externalIds && d.externalIds.tvdbId);
+  if (!id) throw new UpstreamError('No TheTVDB id', 404); // not kept, so it's found once Seerr has one
+  return id;
 });
 
 /** Up to 100 requests, newest first, with titles. */

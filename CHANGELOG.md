@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.70.0 · 2026-12-21
+People can change their own name.
+- **Your name, your choice.** Account has a Name box, and so does Settings on your own TV (Roku and the other TV apps). It's the name on Who's watching and next to your requests. The username you sign in with stays the same.
+- **Admins have the last word.** Settings → People has Change name for everyone, with a switch so that only admins can change it from then on.
+- **No pretending.** Nobody can pick a name someone else here already goes by, and a name you pick yourself never changes which Plex or Jellyfin account you're matched with. Names can't be changed from a Shared TV.
+- Roku app version 0.70.0.
+
+## 0.69.0 · 2026-12-21
+Click someone in the cast to see what else they're in.
+- **A page for everyone in the cast.** Pick a face in a Cast row, on the web, the Roku app or the other TV apps. The page starts with the movies and shows in your library, with the part they play, then lists the rest of their work, best known first. Titles you don't have open their own page, with the trailer and **Add to Watchlist**.
+- **Works without extra services.** With Seerr or a TMDB key you also get their life story and the most complete list. Without either, the list comes from Wikidata and the cast lists in your own Radarr.
+- **Rating limits count here too.** A limited profile only sees titles within its limit.
+- Roku app version 0.69.0.
+
+## 0.68.3 · 2026-12-21
+- **Narrow cards stay a sensible height.** A dashboard card that isn't full width now scrolls inside when its list is long, so Services or Tailnet no longer stretches the whole row. The bottom fades while there's more below. Full-width cards, and every card on a phone, still show everything.
+- **Fixed: Recently added and Trending** had their posters squeezed in beside the title since 0.68.1. They're back underneath it.
+- Roku app version 0.68.3 (number only).
+
 ## 0.68.2 · 2026-12-21
 - **The Watchlist button sits right next to Play** on movie and show pages, on the web, the Roku app and the other TV apps.
 - Roku app version 0.68.2.

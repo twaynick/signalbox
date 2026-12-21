@@ -88,13 +88,50 @@ export async function createFirstAdmin({ code, username, password, displayName }
 
 /* ---------- People ---------- */
 
+// Names are shown to everyone, so: no line breaks, no invisible or text-reversing characters, single spaces.
+// (The two joiners that emoji like 👩‍🚀 and some languages need stay, but don't count as something you can see.)
+const MAX_NAME = 40;
+const cleanName = (s) => String(s ?? '').normalize('NFC').replace(/[\s\p{Cc}]+/gu, ' ').replace(/(?![\u200c\u200d])[\p{Cf}\p{Co}\p{Cs}]/gu, '').replace(/ +/g, ' ').trim();
+const cutName = (s) => [...s].slice(0, MAX_NAME).join('').trim();
+const nameKey = (s) => String(s || '').normalize('NFKC').replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}\s]/gu, '').toLowerCase();
+
+/** The names Plex, Jellyfin, Pulsarr and Seerr accounts are matched to this person by: their username and the name an
+ *  admin gave them. Never one they picked themselves, or calling yourself "Dad" would show you Dad's watchlist. */
+export function matchNames(who) {
+  const u = userById(who.id) || who; // the signed-in person's copy doesn't carry matchName
+  return [u.username, u.matchName || u.displayName].map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
+}
+
+/** Whether they can change their own name: not when an admin locked it, and not on a public demo's shared account. */
+export const canRename = (u) => !!u && !isLocked(u) && !(u.nameLocked && u.role !== 'admin');
+
+/** Someone changing their own name. Their username, which they sign in with, stays the same. */
+export function setOwnName(actor, name) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (isLocked(u)) throw new UpstreamError('This is a shared demo account, so its name can\'t be changed', 403);
+  if (!canRename(u)) throw new UpstreamError('An admin set your name, so only an admin can change it', 403);
+  const next = typeof name === 'string' ? cleanName(name) : '';
+  const key = nameKey(next);
+  if (!key) throw new UpstreamError('Type a name', 400);
+  if ([...next].length > MAX_NAME) throw new UpstreamError(`Names can be up to ${MAX_NAME} characters`, 400);
+  // Nobody can pass themselves off as someone else here
+  if (store.get().users.some((x) => x.id !== u.id && [x.displayName, x.username, x.matchName].some((n) => n && nameKey(n) === key))) throw new UpstreamError('Someone else here goes by that name', 409);
+  if (next !== u.displayName) {
+    if (!u.matchName) u.matchName = u.displayName;
+    u.displayName = next;
+    store.saveNow();
+  }
+  return { displayName: u.displayName };
+}
+
 async function newUser({ username, password, displayName, role, autoApprove = false }) {
   const db = store.get();
   if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) throw new UpstreamError('Someone already has that username', 409);
   const user = {
     id: store.nextId(),
     username,
-    displayName: String(displayName || username).trim().slice(0, 40) || username,
+    displayName: cutName(cleanName(displayName)) || username,
     role: role === 'admin' ? 'admin' : 'member',
     pass: await hashPassword(password),
     autoApprove: !!autoApprove,
@@ -110,6 +147,7 @@ export const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), createdAt: u.createdAt,
   links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
   limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash,
+  nameLocked: !!u.nameLocked, canRename: canRename(u),
 });
 
 /* ---------- Kids' limits and profile PINs ---------- */
@@ -169,7 +207,12 @@ export async function updateUser(actor, id, body) {
   const db = store.get();
   const u = db.users.find((x) => x.id === id);
   if (!u) throw new UpstreamError('No one with that id', 404);
-  if (body.displayName !== undefined) u.displayName = String(body.displayName).trim().slice(0, 40) || u.username;
+  if (body.displayName !== undefined) {
+    const next = cutName(cleanName(body.displayName)) || u.username;
+    // A name from an admin is one to match accounts by again (see matchNames)
+    if (next !== u.displayName) { u.displayName = next; delete u.matchName; }
+  }
+  if (body.nameLocked !== undefined) { if (body.nameLocked === true) u.nameLocked = true; else delete u.nameLocked; }
   if (body.autoApprove !== undefined) u.autoApprove = !!body.autoApprove;
   // Kids' limit (members only) and the PIN for their profile on shared TVs (an admin can set or clear anyone's)
   if (body.limit !== undefined) {

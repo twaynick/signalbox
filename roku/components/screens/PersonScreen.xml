@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Someone from the cast: photo and life story on top, then rows of what they're in: in your library, movies, shows -->
+<component name="PersonScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/PersonScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
+    <Group id="who" visible="false">
+      <MaskGroup maskUri="pkg:/images/cast_mask.png" maskSize="[260,260]" translation="[140,72]">
+        <Poster id="photo" width="260" height="260" loadWidth="260" loadHeight="390" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+      </MaskGroup>
+      <Label id="initials" width="260" height="260" translation="[140,72]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+      <Label id="name" translation="[448,72]" width="1330" color="0xFFFFFFFF" />
+      <Label id="facts" translation="[448,164]" width="1330" color="0x8798ADFF" />
+      <Label id="bio" translation="[448,216]" width="1240" wrap="true" maxLines="3" lineSpacing="6" color="0xC8D6E5FF" />
+    </Group>
+    <RowList id="rows" translation="[132,380]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,486]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" itemSpacing="[0,24]" showRowLabel="[true]" rowLabelOffset="[[8,6]]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
+    <Label id="status" translation="[140,430]" width="1400" wrap="true" color="0x8798ADFF" />
+  </children>
+</component>
