@@ -725,7 +725,7 @@ test('the Library sorts by size, and admins can delete files to free space; memb
 
 test('each person keeps their own dashboard layout, and the guide ticks off what is set up', async () => {
   const before = (await admin.call('/api/me')).data.dashboard;
-  assert.deepEqual(before, { order: [], hidden: [], guide: 'open' });
+  assert.deepEqual(before, { order: [], hidden: [], cards: {}, guide: 'open' });
   const saved = await admin.call('/api/me/dashboard', { method: 'POST', body: { order: ['servers', 'playing', 'playing'], hidden: ['photos'] } });
   assert.equal(saved.status, 200);
   assert.deepEqual(saved.data.order, ['servers', 'playing'], 'duplicates dropped');
@@ -734,6 +734,14 @@ test('each person keeps their own dashboard layout, and the guide ticks off what
   assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { hidden: 'photos' } })).status, 400);
   assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { guide: 'maybe' } })).status, 400);
   assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { order: [] }, headers: { 'X-SignalBox': undefined } })).status, 403, 'needs the app header');
+
+  // Card sizes and the parts turned off
+  const sized = await admin.call('/api/me/dashboard', { method: 'POST', body: { cards: { home: { size: 'half', off: ['cameras', 'cameras'], junk: 1 }, vpn: { size: 'third' }, speed: { off: [] } } } });
+  assert.deepEqual(sized.data.cards, { home: { size: 'half', off: ['cameras'] }, vpn: { size: 'third' } });
+  assert.deepEqual(sized.data.order, ['servers', 'playing'], 'the order is left alone');
+  for (const cards of [[], null, 'x', { home: null }, { home: { size: 'huge' } }, { home: { off: 'cameras' } }, { home: { off: ['<b>'] } }, { '<b>': {} }, Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`c${i}`, {}]))]) {
+    assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { cards } })).status, 400, JSON.stringify(cards).slice(0, 60));
+  }
 
   // Someone else's layout is theirs
   const m = client();

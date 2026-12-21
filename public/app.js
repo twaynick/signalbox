@@ -178,7 +178,7 @@ async function loadMe() {
   S.play = d.play || null;
   S.logos = !!d.logos;
   S.discover = d.discover !== false;
-  S.dash = d.dashboard || { order: [], hidden: [], guide: 'open' };
+  S.dash = { order: [], hidden: [], cards: {}, guide: 'open', ...d.dashboard };
   setTheme(d.theme);
 }
 
@@ -319,14 +319,14 @@ function shell(active, ...content) {
   const healthPill = h('a', { class: 'pill', href: '#/settings/services', hidden: true, 'aria-label': 'Services' });
   const nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
     links.map(([href, label]) => h('a', { class: `nl${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null }, label, href === '/requests' ? pendingBadge : null)),
-    admin ? healthPill : null,
-    h('span', { class: 'me' }, avatar(S.me.displayName, S.me.color, 30, S.me.avatar, S.me.avatarBg),
-      h('button', { class: 'btn small ghost', type: 'button', text: 'Sign out', onclick: signOut })));
+    admin ? healthPill : null);
+  // Their picture opens the account page, where Sign out is
+  const me = h('a', { class: 'me', href: '#/account', 'aria-label': 'Your account', title: `${S.me.displayName} · your account` }, avatar(S.me.displayName, S.me.color, 34, S.me.avatar, S.me.avatarBg));
   const tabCount = h('span', { class: 'count', hidden: true });
   const bell = admin ? alertBell() : null;
   const find = h('a', { class: `find${active === '/search' ? ' on' : ''}`, href: '#/search', 'aria-label': 'Search everything', title: 'Search (press /)' },
     icon('search'), h('span', { class: 'find-t', text: 'Search' }), h('kbd', { text: '/' }));
-  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), find, bell ? bell.el : null, nav),
+  clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), find, nav, bell ? bell.el : null, me),
     h('main', { class: 'page', id: 'main' }, content),
     tabBar(links, active, tabCount));
   if (admin) {
@@ -426,8 +426,7 @@ function tabBar(links, active, count) {
   if (extra.length) {
     const sheet = h('div', { class: 'more-sheet', id: 'more-sheet', hidden: true },
       extra.map((href) => h('a', { class: active === href ? 'on' : '', href: `#${href}` }, icon(TAB[href][1]), TAB[href][0])),
-      h('button', { type: 'button', class: 'more-out' }, icon('person'), 'Sign out'));
-    sheet.querySelector('.more-out').addEventListener('click', signOut);
+      extra.includes('/account') ? null : h('a', { href: '#/account' }, icon(TAB['/account'][1]), TAB['/account'][0]));
     const btn = h('button', { type: 'button', class: `tab${extra.includes(active) ? ' on' : ''}`, 'aria-expanded': 'false', 'aria-controls': 'more-sheet' }, icon('more'), h('span', { text: 'More' }));
     const close = () => { sheet.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
     btn.addEventListener('click', (e) => {
@@ -476,7 +475,8 @@ function cardKey(sec) {
   sec.dataset.card = key;
   return key;
 }
-const cardTitle = (sec) => { const h2 = sec.querySelector('.card-head h2'); return (h2 && h2.lastChild ? h2.lastChild.textContent : '') || sec.dataset.card; };
+// The words of the title itself, not the logos before it or a tag after it ("Live")
+const cardTitle = (sec) => { const h2 = sec.querySelector('.card-head h2'); return (h2 ? [...h2.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '') || sec.dataset.card; };
 const SPANS = ['s12', 's8', 's7', 's6', 's5', 's4'];
 
 /** Put saved order first; a card they've never placed (a newly connected service) stays after the card it follows by default. */
@@ -490,30 +490,75 @@ function orderedKeys(defaults, saved) {
   return out;
 }
 
-/** Two half-width cards side by side make a row; a half-width card left alone goes full width. */
+// Sizes a person can pick. A card without one is "auto": it has its usual width and stretches to fill its row.
+const SIZES = [['third', '1/3', 'a third', 4], ['half', '1/2', 'half', 6], ['wide', '2/3', 'two thirds', 8], ['full', 'Full', 'full width', 12]];
+const SIZE_COLS = Object.fromEntries(SIZES.map(([k, , , n]) => [k, n]));
+
+/* What each card can leave out. The painters mark these pieces with data-part, and app.css hides the ones named in
+   the card's data-off (add new names there too). `all`: the parts are everything on the card, so one has to stay. */
+const LAB_PARTS = { all: true, parts: [['stats', 'Numbers'], ['lists', 'Lists']] };
+const CARD_PARTS = {
+  home: { all: true, parts: [['security', 'Locks & doors'], ['lights', 'Lights & fans'], ['climate', 'Climate'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
+  downloads: { parts: [['numbers', 'Totals'], ['unpacking', 'Unpacking'], ['beside', 'Unpacking on the right'], ['limit', 'Speed buttons']] },
+  playing: { parts: [['idle', 'Recently added when idle']] },
+  servers: { all: true, parts: [['nodes', 'Nodes'], ['guests', 'VMs & containers'], ['stopped', 'Stopped ones']] },
+  uptime: { parts: [['healthy', 'Monitors that are up']] },
+  adblock: { parts: [['servers', 'Blockers'], ['top', 'Most blocked']] },
+  'plex-week': { parts: [['chart', 'Chart'], ['who', 'Who watched'], ['most', 'Most watched']] },
+  music: { parts: [['soon', 'Coming out'], ['missing', 'Missing'], ['newest', 'Newest albums']] },
+  photos: { parts: [['disk', 'Disk & jobs'], ['who', 'By person'], ['newest', 'Latest uploads']] },
+  cameras: { parts: [['events', 'Recent detections'], ['disk', 'Recordings & version']] },
+  speed: { parts: [['chart', 'Chart']] },
+  documents: { parts: [['lists', 'Inbox'], ['newest', 'Latest']] },
+  tailnet: { parts: [['offline', 'Offline machines']] },
+  network: { parts: [['lists', 'Devices']] },
+  meals: { parts: [['newest', 'Newest recipes']] },
+  reading: { parts: [['newest', 'Recently added']] },
+};
+
+/** Work out each card's columns, a row of 12 at a time. A size somebody picked is kept exactly; auto cards make room
+ *  for their neighbour, or stretch when they'd be left next to a gap. */
 function fitSpans(cards) {
-  const half = (el) => el.dataset.span !== 's12';
-  for (let i = 0; i < cards.length; i++) {
-    const a = cards[i];
-    const b = cards[i + 1];
-    SPANS.forEach((x) => a.classList.remove(x));
-    if (!half(a)) { a.classList.add('s12'); continue; }
-    if (b && half(b)) {
-      SPANS.forEach((x) => b.classList.remove(x));
-      const n = Number(a.dataset.span.slice(1));
-      const m = Number(b.dataset.span.slice(1));
-      const [x, y] = n + m === 12 ? [n, m] : [6, 6];
-      a.classList.add(`s${x}`);
-      b.classList.add(`s${y}`);
-      i++;
-    } else a.classList.add('s12');
+  let row = [];
+  const flex = (el) => !el.dataset.size && el.dataset.span !== 's12';
+  const cols = (el) => (el.dataset.size ? SIZE_COLS[el.dataset.size] : Number(el.dataset.span.slice(1)));
+  const least = (el) => (flex(el) ? 4 : cols(el));
+  const close = () => {
+    const free = row.filter(flex);
+    const left = 12 - row.filter((x) => !flex(x)).reduce((a, x) => a + cols(x), 0);
+    for (const el of row) {
+      const usual = free.length === 2 && cols(free[0]) + cols(free[1]) === left;
+      const n = flex(el) && !usual ? left / free.length : cols(el);
+      SPANS.forEach((x) => el.classList.remove(x));
+      el.classList.add(`s${n}`);
+    }
+    row = [];
+  };
+  for (const el of cards) {
+    const fits = row.reduce((a, x) => a + least(x), least(el)) <= 12;
+    if (row.length && (!fits || (flex(el) && row.length > 1 && row.some(flex)))) close();
+    row.push(el);
   }
+  close();
+}
+
+/** Rows past the first `n` only show when the card is wide enough for two columns (see .if-wide in app.css). */
+function wideOnly(n, rows) {
+  rows.slice(n).forEach((r) => r.classList.add('if-wide'));
+  return rows;
+}
+
+/** Put a person's choices for one card (size, parts turned off) on the card itself. */
+function applyChoices(sec) {
+  const c = S.dash.cards[sec.dataset.card] || {};
+  if (c.size) sec.dataset.size = c.size; else delete sec.dataset.size;
+  if (c.off && c.off.length) sec.dataset.off = c.off.join(' '); else delete sec.dataset.off;
 }
 
 /** Apply this person's layout to the grid. Hidden cards come out of the page (and their loaders never start). */
 function arrangeCards(grid, editing) {
   const cards = [...grid.children].filter((el) => el.matches('section.card'));
-  cards.forEach((sec) => { cardKey(sec); if (!sec.dataset.span) sec.dataset.span = SPANS.find((x) => sec.classList.contains(x)) || 's12'; });
+  cards.forEach((sec) => { cardKey(sec); if (!sec.dataset.span) sec.dataset.span = SPANS.find((x) => sec.classList.contains(x)) || 's12'; applyChoices(sec); });
   const byKey = new Map(cards.map((sec) => [sec.dataset.card, sec]));
   const hidden = new Set(S.dash.hidden);
   const keys = orderedKeys(cards.map((sec) => sec.dataset.card), S.dash.order);
@@ -538,7 +583,19 @@ function editCards(grid) {
   const cards = () => [...grid.children].filter((el) => el.matches('section.card'));
   const save = () => {
     fitSpans(cards());
-    saveLayout({ order: cards().map((x) => x.dataset.card), hidden: cards().filter((x) => x.classList.contains('card-off')).map((x) => x.dataset.card) });
+    // Saved one after another, so a slower earlier save can't land on top of a newer one
+    const body = { order: cards().map((x) => x.dataset.card), hidden: cards().filter((x) => x.classList.contains('card-off')).map((x) => x.dataset.card), cards: S.dash.cards };
+    S.dashSaving = (S.dashSaving || Promise.resolve()).then(() => api('/me/dashboard', { method: 'POST', body })).catch((err) => toast('Couldn\'t save your layout', err.message, 'err'));
+    S.dash = { ...S.dash, ...body };
+  };
+  const choose = (sec, change) => {
+    const { size, off = [] } = { ...S.dash.cards[sec.dataset.card], ...change };
+    const all = { ...S.dash.cards };
+    delete all[sec.dataset.card];
+    if (size || off.length) all[sec.dataset.card] = { ...(size ? { size } : {}), ...(off.length ? { off } : {}) };
+    S.dash.cards = all;
+    applyChoices(sec);
+    save();
   };
   let dragging = null;
   for (const sec of cards()) {
@@ -556,7 +613,62 @@ function editCards(grid) {
     up.addEventListener('click', () => { const p = sec.previousElementSibling; if (p && p.matches('section.card')) { grid.insertBefore(sec, p); save(); up.focus(); } });
     down.addEventListener('click', () => { const n = sec.nextElementSibling; if (n && n.matches('section.card')) { grid.insertBefore(n, sec); save(); down.focus(); } });
     eye.addEventListener('click', () => { sec.classList.toggle('card-off'); paintEye(); save(); });
-    sec.prepend(h('div', { class: 'card-edit' }, h('span', { class: 'grip', 'aria-hidden': 'true', text: '⠿' }), h('b', { class: 'grow ellipsis', text: name }), up, down, eye));
+    // Size: auto, or a width they pick
+    const sizes = [['', 'Auto', 'automatic'], ...SIZES].map(([k, text, label]) => h('button', { type: 'button', 'data-size': k, 'aria-label': `Make ${name} ${label}`, title: k ? label[0].toUpperCase() + label.slice(1) : 'Automatic: fills its row', text }));
+    const paintSize = () => sizes.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === (sec.dataset.size || ''))));
+    const setSize = (size) => { choose(sec, { size: size || undefined }); paintSize(); };
+    sizes.forEach((b) => b.addEventListener('click', () => setSize(b.dataset.size)));
+    paintSize();
+    // Parts: tap one to leave it out
+    const { parts = [], all = false } = CARD_PARTS[sec.dataset.card] || (LAB_CARDS.some(([k]) => k === sec.dataset.card) ? LAB_PARTS : {});
+    const off = () => (S.dash.cards[sec.dataset.card] || {}).off || [];
+    const chips = parts.map(([k, label]) => {
+      const b = h('button', { class: 'part', type: 'button', 'data-k': k, 'aria-pressed': String(!off().includes(k)), text: label });
+      b.addEventListener('click', () => {
+        const next = off().includes(k) ? off().filter((x) => x !== k) : [...off(), k];
+        // "Stopped ones" and the status chips can't stand on their own
+        if (all && !parts.some(([x]) => x !== 'stopped' && x !== 'chips' && !next.includes(x))) return toast('One part has to stay', `To take the whole card away, press Hide on ${name}.`);
+        choose(sec, { off: next });
+        b.setAttribute('aria-pressed', String(!next.includes(k)));
+      });
+      return b;
+    });
+    sec.prepend(h('div', { class: 'card-edit' }, h('div', { class: 'ce-top' }, h('span', { class: 'grip', 'aria-hidden': 'true', text: '⠿' }), h('b', { class: 'grow ellipsis', text: name }), up, down, eye),
+      h('div', { class: 'seg small ce-size', role: 'group', 'aria-label': `Size of ${name}` }, sizes),
+      chips.length ? h('div', { class: 'ce-parts', role: 'group', 'aria-label': `What ${name} shows` }, chips) : null));
+    // The right edge: pull it to resize. It snaps to the sizes above (which are also the keyboard's way to do this).
+    const edge = h('div', { class: 'card-edge', 'aria-hidden': 'true', title: 'Pull to resize' });
+    edge.addEventListener('pointerdown', (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      sec.draggable = false;
+      edge.setPointerCapture(e.pointerId);
+      const left = sec.getBoundingClientRect().left;
+      const col = (grid.clientWidth + 20) / 12;
+      const was = sec.dataset.size || '';
+      sec.classList.add('sizing');
+      const move = (ev) => {
+        const want = (ev.clientX - left) / col;
+        const [k] = SIZES.reduce((a, x) => (Math.abs(x[3] - want) < Math.abs(a[3] - want) ? x : a));
+        if (Math.abs(ev.clientX - e.clientX) < 12 || k === sec.dataset.size) return;
+        sec.dataset.size = k;
+        fitSpans(cards());
+        paintSize();
+      };
+      const done = (ev) => {
+        edge.removeEventListener('pointermove', move);
+        edge.removeEventListener('pointerup', done);
+        edge.removeEventListener('pointercancel', done);
+        sec.classList.remove('sizing');
+        sec.draggable = true;
+        const now = ev.type === 'pointercancel' ? was : sec.dataset.size || '';
+        if (now !== was) setSize(now); else { applyChoices(sec); fitSpans(cards()); paintSize(); }
+      };
+      edge.addEventListener('pointermove', move);
+      edge.addEventListener('pointerup', done);
+      edge.addEventListener('pointercancel', done);
+    });
+    sec.append(edge);
     sec.draggable = true;
     sec.addEventListener('dragstart', (e) => { dragging = sec; sec.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', sec.dataset.card); });
     sec.addEventListener('dragend', () => { sec.classList.remove('dragging'); if (dragging) { dragging = null; save(); } });
@@ -687,7 +799,7 @@ function renderDashboard() {
   // Now playing (admin)
   let playingBody, downBody, pauseBtn;
   if (admin && (c.plex || c.jellyfin || c.emby || c.navidrome || c.radarr || c.sonarr)) {
-    playingBody = h('div', { class: 'divided' });
+    playingBody = h('div', { class: 'divided cols2' });
     const sec = card('Now playing', h('span', { class: 'lbl', id: 'playing-sum' }), playingBody);
     sec.querySelector('h2').append(h('span', { class: 'lbl live-tag', text: 'Live' }));
     sec.id = 'playing';
@@ -714,7 +826,7 @@ function renderDashboard() {
   // My list (everyone)
   let listBody;
   if (c.radarr || c.sonarr) {
-    listBody = h('div', { class: 'divided' });
+    listBody = h('div', { class: 'divided cols2' });
     const sec = card({ title: 'My list', logos: ['radarr', 'sonarr'] }, h('a', { class: 'lbl', href: '#/list', style: 'color:var(--cyan)', text: 'Open my list →' }), listBody);
     sec.classList.add(admin ? 's7' : 's12');
     grid.append(sec);
@@ -736,10 +848,10 @@ function renderDashboard() {
       const EMPTY = { pending: ['All caught up', 'New requests from your people show up here.'], approved: ['None yet', 'Requests you approve show up here.'], denied: ['None', 'Requests you turn down show up here.'] };
       return clear(waitBody, h('div', { class: 'empty' }, h('b', { text: EMPTY[tab][0] }), EMPTY[tab][1]));
     }
-    clear(waitBody, list.slice(0, 4).map((it) => (tab === 'pending' ? pendingRow(it, () => {}) : decidedRow(it))));
+    clear(waitBody, wideOnly(4, list.slice(0, 8).map((it) => (tab === 'pending' ? pendingRow(it, () => {}) : decidedRow(it)))));
   };
   if (admin && (c.radarr || c.sonarr)) {
-    waitBody = h('div', { class: 'divided' });
+    waitBody = h('div', { class: 'divided cols2' });
     const sec = card('Requests', h('a', { class: 'lbl', href: '#/requests', style: 'color:var(--cyan)', text: 'All requests →' }), reqTabs.el, waitBody);
     sec.dataset.card = 'waiting-for-your-ok'; // its key from before it had tabs, so saved layouts keep it
     sec.classList.add('s5');
@@ -774,7 +886,7 @@ function renderDashboard() {
   // Coming up
   let calBody;
   if (c.radarr || c.sonarr) {
-    calBody = h('div', { class: 'divided' });
+    calBody = h('div', { class: 'divided cols2' });
     const sec = card({ title: 'Coming up', logos: ['radarr', 'sonarr'] }, h('span', { class: 'lbl', text: 'Next 7 days' }), calBody);
     sec.classList.add(c.audiobookshelf ? 's5' : 's12');
     grid.append(sec);
@@ -855,11 +967,11 @@ function renderDashboard() {
   // 0.28.0: the simpler services share one card shape (paintLab)
   for (const [key, title, ids] of LAB_CARDS) {
     const on = ids.filter((x) => c[x]);
-    if (admin && on.length) labCard(key, { title, logos: on }, h('span', { class: 'lbl', id: `${key}-sum` }), 's12');
+    if (admin && on.length) labCard(key, { title, logos: on }, h('span', { class: 'lbl', id: `${key}-sum` }), key === 'trailarr' ? 's6' : 's12');
   }
+  if (admin && c.gluetun) labCard('vpn', { title: 'VPN', logos: ['gluetun'] }, null, 's6'); // short, like Trailers above it, so they share a row
   if (admin && c.unifi) labCard('network', { title: 'Network', logos: ['unifi'] }, h('span', { class: 'lbl', id: 'network-sum' }), c.tailscale ? 's6' : 's12');
   if (admin && c.tailscale) labCard('tailnet', { title: 'Tailnet', logos: ['tailscale'] }, h('span', { class: 'lbl', id: 'tailnet-sum' }), c.unifi ? 's6' : 's12');
-  if (admin && c.gluetun) labCard('vpn', { title: 'VPN', logos: ['gluetun'] }, null, c.scrutiny ? 's5' : 's12');
   if (admin && c.homeassistant) labCard('home', { title: 'Home', logos: ['homeassistant'] }, null, 's12');
   if (admin && (c.docker || c.portainer)) labCard('containers', { title: 'Containers', logos: ['docker', 'portainer'] }, h('span', { class: 'lbl', id: 'containers-sum' }), 's12');
   if (admin && c.immich) labCard('photos', { title: 'Photos', logos: ['immich'] }, null, 's12');
@@ -887,11 +999,11 @@ function renderDashboard() {
     grid.classList.add('editing');
     const done = h('button', { class: 'btn primary small', type: 'button', text: 'Done' });
     const reset = h('button', { class: 'btn small', type: 'button', text: 'Reset to default' });
-    done.addEventListener('click', () => { S.dashEdit = false; route(); });
-    reset.addEventListener('click', async () => { await saveLayout({ reset: true }); route(); });
+    done.addEventListener('click', async () => { await S.dashSaving; S.dashEdit = false; route(); });
+    reset.addEventListener('click', async () => { await S.dashSaving; await saveLayout({ reset: true }); route(); });
     const guideBtn = S.dash.guide === 'hidden' ? h('button', { class: 'btn small', type: 'button', text: 'Show the getting-started guide' }) : null;
     if (guideBtn) guideBtn.addEventListener('click', async () => { await saveLayout({ guide: 'open' }); route(); });
-    add(layoutBar, [h('p', { class: 'grow muted', text: 'Drag cards, or use the arrows, to put them in the order you like. Hidden cards stay hidden only for you.' }), guideBtn, reset, done]);
+    add(layoutBar, [h('p', { class: 'grow muted', text: 'Drag cards, or use the arrows, to put them in order. Pick a size for each one, or pull its right edge, and tap the parts you don\'t need. This only changes your own dashboard.' }), guideBtn, reset, done]);
     layoutBar.classList.add('card', 'editing');
     editCards(grid);
   } else {
@@ -976,14 +1088,14 @@ function renderDashboard() {
         clear(listBody, h('div', { class: 'empty' }, h('b', { text: 'Nothing on your list yet' }), 'Add a movie or show and watch it come in here.', h('div', { style: 'margin-top:14px' }, h('a', { class: 'btn primary', href: '#/list', text: 'Find something' }))));
         return;
       }
-      clear(listBody, d.items.slice(0, admin ? 4 : 6).map((it) => {
+      clear(listBody, wideOnly(admin ? 4 : 6, d.items.slice(0, 8).map((it) => {
         const color = STATE_COLOR[it.progress.state] || 'var(--cyan)';
         return maybeLink(listHref(it), { class: 'li' }, poster(it.poster, it.title),
           h('div', { class: 'grow' },
             h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: it.title }), h('span', { class: 'mono', style: `color:${color};font-size:12px;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap`, text: it.progress.label })),
             h('div', { style: 'margin:8px 0 6px' }, bar(it.progress.pct, color)),
             h('div', { class: 'meta', text: it.progress.why })));
-      }));
+      })));
     });
   }
   if (shown(waitBody)) {
@@ -1021,10 +1133,10 @@ function renderDashboard() {
     api('/calendar').then((d) => {
       if (d.error) return clear(calBody, h('p', { class: 'err-line', text: d.error }));
       if (!d.items || !d.items.length) return clear(calBody, h('p', { class: 'muted', text: 'Nothing airing or releasing in the next week.' }));
-      clear(calBody, d.items.slice(0, 6).map((it) => maybeLink(it.link, { class: 'li', style: 'padding:10px 0' },
+      clear(calBody, wideOnly(6, d.items.slice(0, 12).map((it) => maybeLink(it.link, { class: 'li', style: 'padding:10px 0' },
         h('div', { class: 'mono', style: 'width:92px;flex:none;color:var(--cyan);font-size:13px', text: whenDay(it.at) }),
         h('div', { class: 'grow' }, h('b', { class: 'ellipsis', style: 'display:block', text: it.title }), h('div', { class: 'meta', text: `${it.detail}${it.type === 'episode' ? ` · ${whenTime(it.at)}` : ''}` })),
-        it.hasFile ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Ready' }) : null)));
+        it.hasFile ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Ready' }) : null))));
     }).catch(() => {});
   }
   if (shown(booksBody)) {
@@ -1101,14 +1213,14 @@ async function paintWeek(body) {
         statBox(d.plays, plural(d.plays, 'play').replace(/^\d+ /, '')),
         statBox(Math.round(hours * 10) / 10, 'Hours'),
         statBox(d.users.length, plural(d.users.length, 'person').replace(/^\d+ /, '').replace('persons', 'people'))),
-      d.perDay.length ? h('div', { class: 'week-bars', role: 'img', 'aria-label': d.perDay.map((x) => `${x.day}: ${x.plays}`).join(', ') },
+      d.perDay.length ? h('div', { class: 'week-bars', 'data-part': 'chart', role: 'img', 'aria-label': d.perDay.map((x) => `${x.day}: ${x.plays}`).join(', ') },
         d.perDay.map((x) => h('div', { class: 'wb', title: `${x.day}: ${plural(x.plays, 'play')}` },
           h('i', { style: `height:${Math.round((x.plays / most) * 100)}%` }), h('span', { text: weekday(x.day) })))) : null,
       h('div', { class: 'week-cols' },
-        h('div', {}, h('p', { class: 'lbl', text: 'Who watched' }),
+        h('div', { 'data-part': 'who' }, h('p', { class: 'lbl', text: 'Who watched' }),
           d.users.length ? h('div', { class: 'divided' }, d.users.map((u) => h('div', { class: 'li', style: 'padding:6px 0' }, h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'meta', text: `${plural(u.plays, 'play')} · ${u.hours} h` }))))
             : h('p', { class: 'meta', text: 'Nobody yet.' })),
-        h('div', {}, h('p', { class: 'lbl', text: 'Most watched' }),
+        h('div', { 'data-part': 'most' }, h('p', { class: 'lbl', text: 'Most watched' }),
           d.topShow ? h('p', { class: 'meta' }, 'Show: ', h('b', { text: d.topShow.title }), ` · ${plural(d.topShow.plays, 'play')}`) : null,
           d.topMovie ? h('p', { class: 'meta' }, 'Movie: ', h('b', { text: `${d.topMovie.title}${d.topMovie.year ? ` (${d.topMovie.year})` : ''}` }), ` · ${plural(d.topMovie.plays, 'play')}`) : null,
           !d.topShow && !d.topMovie ? h('p', { class: 'meta', text: 'Nothing yet.' }) : null,
@@ -1145,15 +1257,15 @@ async function paintMusic(body) {
         l.missing != null ? statBox(l.missing, 'Missing', l.missing ? 'var(--amber)' : 'var(--green)') : null,
         statBox(fmtBytes(l.sizeBytes), 'On disk')),
       h('div', { class: 'week-cols' },
-        h('div', {}, h('p', { class: 'lbl', text: 'Coming out · 30 days' }),
+        h('div', { 'data-part': 'soon' }, h('p', { class: 'lbl', text: 'Coming out · 30 days' }),
           l.upcoming.length ? h('div', { class: 'divided' }, l.upcoming.map((a) => albumRow(a, shortDate(a.date)))) : h('p', { class: 'meta', text: 'Nothing announced.' }),
           l.downloading.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Downloading' }), h('div', { class: 'divided' }, l.downloading.map((q) => albumRow({ title: q.title }, q.state === 'importing' || q.state === 'importpending' ? 'Importing' : `${q.percent}%`)))] : null),
-        h('div', {}, h('p', { class: 'lbl', text: 'Missing' }),
+        h('div', { 'data-part': 'missing' }, h('p', { class: 'lbl', text: 'Missing' }),
           l.missingList.length ? h('div', { class: 'divided' }, l.missingList.map((a) => albumRow(a, a.date ? String(new Date(a.date).getFullYear()) : ''))) : h('p', { class: 'meta', text: 'Nothing missing.' }),
           l.missing ? h('div', { class: 'btns', style: 'margin-top:10px' }, searchBtn) : null))];
-    const ndPart = !nd ? null : nd.error ? h('p', { class: 'err-line', text: `Navidrome: ${nd.error}` }) : nd.albums.length ? [
+    const ndPart = !nd ? null : nd.error ? h('p', { class: 'err-line', text: `Navidrome: ${nd.error}` }) : nd.albums.length ? h('div', { 'data-part': 'newest' },
       h('p', { class: 'lbl', style: 'margin-top:16px', text: 'Newest in Navidrome' }),
-      h('div', { class: 'recent-grid album-grid' }, nd.albums.slice(0, 6).map((a) => h('div', { class: 'pcard' }, h('div', { class: 'pwrap' }, poster(a.poster, a.title, 'lg book')), h('div', { class: 't', text: a.title }), h('div', { class: 'd', text: [a.artist, a.year].filter(Boolean).join(' · ') }))))] : null;
+      h('div', { class: 'recent-grid album-grid' }, nd.albums.slice(0, 6).map((a) => h('div', { class: 'pcard' }, h('div', { class: 'pwrap' }, poster(a.poster, a.title, 'lg book')), h('div', { class: 't', text: a.title }), h('div', { class: 'd', text: [a.artist, a.year].filter(Boolean).join(' · ') }))))) : null;
     clear(body, lidarrPart, ndPart);
   }
   load();
@@ -1423,15 +1535,15 @@ async function paintServers(body) {
     try { d = await api('/servers'); } catch (err) { d = { error: err.message }; }
     if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
     clear(body,
-      h('div', { class: 'node-grid' }, d.nodes.map((n) => h('div', { class: 'node' },
+      h('div', { class: 'node-grid', 'data-part': 'nodes' }, d.nodes.map((n) => h('div', { class: 'node' },
         h('div', { class: 'node-head' }, h('span', { class: `dot${n.online ? '' : ' down'}` }),
           h('div', { class: 'grow node-name' }, h('b', { class: 'ellipsis', text: n.name, title: n.name }), h('span', { class: 'meta mono', text: n.online ? fmtUp(n.uptime) : 'offline' })),
           n.online ? h('span', { class: 'btns' }, termButton('Shell', { node: n.name, type: 'node' }, `Open ${n.name}'s shell here`), consoleLink(d.web, n.name)) : null),
         n.online ? [meter('CPU', n.cpuPct, `${n.cpuPct}% of ${n.cores}`), meter('Memory', n.memPct, `${fmtBytes(n.memBytes)} / ${fmtBytes(n.memTotal)}`), meter('Root disk', n.diskPct)] : null))),
-      h('p', { class: 'lbl', style: 'margin-top:14px', text: `VMs and containers · ${d.running} of ${d.total} running` }),
-      h('div', { class: 'divided guests' }, d.guests.map((g) => {
+      h('p', { class: 'lbl', 'data-part': 'guests', style: 'margin-top:14px', text: `VMs and containers · ${d.running} of ${d.total} running` }),
+      h('div', { class: 'divided guests', 'data-part': 'guests' }, d.guests.map((g) => {
         const on = g.status === 'running';
-        return h('div', { class: 'li guest', 'data-id': g.id },
+        return h('div', { class: 'li guest', 'data-id': g.id, 'data-part': on ? null : 'stopped' },
           h('span', { class: `dot${on ? '' : ' off'}` }),
           h('span', { class: 'tag', text: g.kind }),
           h('span', { class: 'grow ellipsis' }, h('b', { text: g.name }), h('span', { class: 'meta', text: ` · ${g.vmid}${d.nodes.length > 1 ? ` · ${g.node}` : ''}` })),
@@ -1651,7 +1763,7 @@ async function paintUptime(body) {
     const both = new Set(d.monitors.map((m) => m.source)).size > 1;
     clear(body, (d.errors || []).map((e) => h('p', { class: 'err-line', text: e })),
       d.certsSoon.length ? h('p', { class: 'meta', style: 'color:var(--amber);margin-bottom:8px', text: `Certificates expiring soon: ${d.certsSoon.map((x) => `${x.name} (${x.days} d)`).join(', ')}` }) : null,
-      d.monitors.length ? h('div', { class: 'mon-grid' }, d.monitors.map((m) => h('div', { class: `mon ${m.status}`, title: `${m.name}: ${m.status}${m.error ? ` · ${m.error}` : ''}${both ? ` (${SVC_NAME[m.source] || ''})` : ''}` },
+      d.monitors.length ? h('div', { class: 'mon-grid' }, d.monitors.map((m) => h('div', { class: `mon ${m.status}`, 'data-part': m.status === 'up' ? 'healthy' : null, title: `${m.name}: ${m.status}${m.error ? ` · ${m.error}` : ''}${both ? ` (${SVC_NAME[m.source] || ''})` : ''}` },
         h('span', { class: `dot${m.status === 'up' ? '' : m.status === 'down' ? ' down' : ' off'}` }),
         h('span', { class: 'grow ellipsis', text: m.name }),
         h('span', { class: 'mono meta', text: m.status === 'up' ? [m.ms != null ? `${m.ms} ms` : '', m.uptime24h != null ? `${m.uptime24h}%` : ''].filter(Boolean).join(' · ') : m.status })))) : h('p', { class: 'meta', text: 'No monitors yet.' }));
@@ -1679,10 +1791,10 @@ async function paintAdblock(body) {
     const top = [...merged].map(([domain, count]) => ({ domain, count })).sort((a, b) => b.count - a.count).slice(0, 4);
     clear(body, (d.errors || []).map((e) => h('p', { class: 'err-line', text: e })),
       h('div', { class: 'stats' }, statBox(d.queries.toLocaleString(), 'Queries'), statBox(d.blocked.toLocaleString(), 'Blocked', 'var(--green)'), statBox(`${d.pct}%`, 'Blocked share')),
-      h('div', { class: 'divided', style: 'margin-top:10px' }, d.servers.map((x) => h('div', { class: 'li', style: 'padding:7px 0' },
+      h('div', { class: 'divided', 'data-part': 'servers', style: 'margin-top:10px' }, d.servers.map((x) => h('div', { class: 'li', style: 'padding:7px 0' },
         svcLogo(x.id, x.name, 20, true), h('b', { class: 'grow', text: x.name }),
         h('span', { class: 'meta', style: x.on ? 'color:var(--green)' : 'color:var(--amber)', text: x.on ? 'Blocking' : x.resumeIn ? `Paused · back in ${fmtLeft(x.resumeIn)}` : 'Off' })))),
-      top.length ? h('p', { class: 'meta', style: 'margin-top:8px', text: `Most blocked: ${top.map((t) => t.domain).join(', ')}` }) : null,
+      top.length ? h('p', { class: 'meta', 'data-part': 'top', style: 'margin-top:8px', text: `Most blocked: ${top.map((t) => t.domain).join(', ')}` }) : null,
       h('div', { class: 'btns', style: 'margin-top:12px' }, btn));
   }
   load();
@@ -1699,15 +1811,15 @@ async function paintPhotos(body) {
       h('div', { class: 'stats' }, statBox(d.photos.toLocaleString(), 'Photos'), statBox(d.videos.toLocaleString(), 'Videos'), statBox(fmtBytes(d.usageBytes), 'Library'),
         d.jobs.failed ? statBox(d.jobs.failed, 'Failed jobs', 'var(--red)') : null),
       h('div', { class: 'week-cols' },
-        h('div', {},
+        h('div', { 'data-part': 'disk' },
           d.disk ? meter('Disk', d.disk.pct, `${fmtBytes(d.disk.usedBytes)} / ${fmtBytes(d.disk.sizeBytes)}`) : null,
           h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Background jobs' }),
           d.jobs.busy.length ? h('div', { class: 'divided' }, d.jobs.busy.map((j) => h('div', { class: 'li', style: 'padding:6px 0' }, h('span', { class: 'grow', text: j.label }), h('span', { class: 'meta', text: `${j.active} running · ${j.waiting} waiting${j.paused ? ' · paused' : ''}` }))))
             : h('p', { class: 'meta', text: 'All caught up.' })),
-        h('div', {}, h('p', { class: 'lbl', text: 'By person' }),
+        h('div', { 'data-part': 'who' }, h('p', { class: 'lbl', text: 'By person' }),
           h('div', { class: 'divided' }, d.users.slice(0, 5).map((u) => h('div', { class: 'li', style: 'padding:6px 0' }, h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'meta', text: `${u.photos.toLocaleString()} photos · ${fmtBytes(u.usageBytes)}` })))))),
-      d.recent.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Latest uploads' }),
-        h('div', { class: 'thumbs' }, d.recent.map((a) => h('div', { class: 'thumb' }, h('img', { src: a.thumb, alt: '', loading: 'lazy' }), a.video ? h('span', { class: 'vid', text: '▶' }) : null)))] : null);
+      d.recent.length ? h('div', { 'data-part': 'newest' }, h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Latest uploads' }),
+        h('div', { class: 'thumbs' }, d.recent.map((a) => h('div', { class: 'thumb' }, h('img', { src: a.thumb, alt: '', loading: 'lazy' }), a.video ? h('span', { class: 'vid', text: '▶' }) : null)))) : null);
   }
   load();
   every(60000, load);
@@ -1748,8 +1860,9 @@ async function paintHome(body) {
     return x.value;
   };
   const head = body.closest('.card') && body.closest('.card').querySelector('.card-head');
-  const chips = h('div', { class: 'ha-chips' });
-  if (head) head.append(chips);
+  const chips = h('span', { class: 'ha-chipset', 'data-part': 'chips' });
+  const openHa = h('span');
+  if (head) head.append(h('div', { class: 'ha-chips' }, chips, openHa));
   const doAct = async (payload, el, onFail) => {
     if (el) el.disabled = true;
     try { await api('/home/action', { method: 'POST', body: payload }); } catch (err) { if (onFail) onFail(); toast('That didn\'t work', err.message, 'err'); }
@@ -1831,6 +1944,7 @@ async function paintHome(body) {
   /* Cameras, like twaynick-dashboard: each tile is made once and kept across redraws, and a new snapshot is
      loaded off-screen and swapped in, so nothing flickers. Tapping one opens a big view that updates every second. */
   const camTiles = new Map();
+  const camsOff = () => { const x = body.closest('.card'); return !!x && (x.dataset.off || '').split(' ').includes('cameras'); };
   let camOpen = false;
   const snap = (cam) => `${cam.image}&t=${Date.now()}`;
   // Load the next picture, then show it: the old one stays up until the new one is ready
@@ -1852,7 +1966,7 @@ async function paintHome(body) {
     return el;
   }
   function refreshCameras() {
-    if (camOpen || !body.isConnected) return;
+    if (camOpen || !body.isConnected || camsOff()) return;
     const r = body.getBoundingClientRect();
     if (r.bottom < 0 || r.top > window.innerHeight) return; // scrolled away
     for (const t of camTiles.values()) swapIn(t.img, snap(t.cam));
@@ -1910,8 +2024,8 @@ async function paintHome(body) {
         chip(d.lowBatteries.length ? `${d.lowBatteries.length} low batter${d.lowBatteries.length === 1 ? 'y' : 'ies'}` : 'Batteries fine', d.lowBatteries.length ? 'warn' : 'ok'),
         // Smoke, CO, gas and leak sensors sit with the other chips: each by name when there are a few, or one
         // chip for all of them, and any that's going off always by name
-        safetyChips(d.safety),
-        open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
+        safetyChips(d.safety));
+      clear(openHa, open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
       const security = [
@@ -1934,13 +2048,14 @@ async function paintHome(body) {
       const toggles = [...d.lights, ...d.fans];
       clear(body,
         h('div', { class: 'ha-grid' },
-          security.length ? h('div', { class: 'ha-col' }, h('p', { class: 'lbl', text: 'Security' }), security) : null,
-          h('div', { class: 'ha-col' }, h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
+          security.length ? h('div', { class: 'ha-col', 'data-part': 'security' }, h('p', { class: 'lbl', text: 'Security' }), security) : null,
+          h('div', { class: 'ha-col', 'data-part': 'lights' }, h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
             toggles.length ? h('div', { class: 'ha-toggles' }, toggles.map(toggleTile)) : h('p', { class: 'meta', text: 'No lights.' })),
-          h('div', { class: 'ha-col' }, d.climate.length ? [h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)] : null,
-            h('p', { class: 'lbl', style: d.climate.length ? 'margin-top:8px' : null, text: 'Recent activity' }), activity)),
-        d.cameras.length ? [h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Cameras' }),
-          h('div', { class: 'ha-cams', style: `--cols:${Math.max(2, Math.min(4, d.cameras.length))}` }, d.cameras.map(cameraTile))] : null);
+          h('div', { class: 'ha-col ha-more' }, d.climate.length ? h('div', { class: 'ha-col', 'data-part': 'climate' }, h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)) : null,
+            h('div', { class: 'ha-col', 'data-part': 'activity' }, h('p', { class: 'lbl', style: d.climate.length ? 'margin-top:8px' : null, text: 'Recent activity' }), activity))),
+        // Turned off: no pictures are loaded either (while editing they are, so the card can show them again)
+        d.cameras.length && (S.dashEdit || !camsOff()) ? h('div', { 'data-part': 'cameras' }, h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Cameras' }),
+          h('div', { class: 'ha-cams', style: `--cols:${Math.max(2, Math.min(4, d.cameras.length))}` }, d.cameras.map(cameraTile))) : null);
       for (const id of camTiles.keys()) if (!d.cameras.some((x) => x.id === id)) camTiles.delete(id);
       loadActivity();
     }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
@@ -2003,7 +2118,7 @@ async function paintSpeed(body) {
       l ? [h('div', { class: 'stats' }, statBox(l.down, 'Down Mbps', 'var(--cyan)'), statBox(l.up, 'Up Mbps', 'var(--green)'), statBox(l.ping, 'Ping ms')),
         h('p', { class: 'meta', style: 'margin-top:6px', text: [ago(Date.parse(l.at)), l.isp, l.server].filter(Boolean).join(' · ') })] : h('p', { class: 'meta', text: 'No tests yet.' }),
       d.lastFailed ? h('p', { class: 'err-line', text: `The last test failed (${ago(Date.parse(d.lastFailed.at))}).` }) : null,
-      d.recent.length > 1 ? h('div', { class: 'week-bars speed-bars', role: 'img', 'aria-label': `Last ${d.recent.length} tests: ${d.recent.map((r) => r.down).join(', ')} Mbps down` },
+      d.recent.length > 1 ? h('div', { class: 'week-bars speed-bars', 'data-part': 'chart', role: 'img', 'aria-label': `Last ${d.recent.length} tests: ${d.recent.map((r) => r.down).join(', ')} Mbps down` },
         d.recent.map((r) => h('div', { class: 'wb', title: `${new Date(r.at).toLocaleString()} · ${r.down} down / ${r.up} up` }, h('i', { style: `height:${Math.round((r.down / most) * 100)}%` })))) : null,
       d.avgDown != null ? h('p', { class: 'meta', text: `Average of the last ${d.recent.length}: ${d.avgDown} down · ${d.avgUp} up` }) : null,
       h('div', { class: 'btns', style: 'margin-top:12px' }, d.running ? h('span', { class: 'meta', text: 'A test is running…' }) : runBtn));
@@ -2021,8 +2136,8 @@ async function paintDocuments(body) {
     const row = (x) => h('div', { class: 'li', style: 'padding:6px 0' }, h('span', { class: 'grow ellipsis' }, h('b', { text: x.title }), x.correspondent ? h('span', { class: 'meta', text: ` · ${x.correspondent}` }) : null), h('span', { class: 'meta', text: x.added ? ago(Date.parse(x.added)) : '' }));
     clear(body,
       h('div', { class: 'stats' }, statBox(d.total.toLocaleString(), 'Documents'), statBox(d.inbox, 'In the inbox', d.inbox ? 'var(--amber)' : 'var(--green)'), statBox(d.correspondents, 'Correspondents')),
-      d.inboxList.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Waiting in the inbox' }), h('div', { class: 'divided' }, d.inboxList.map(row))] : null,
-      d.latest.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Latest' }), h('div', { class: 'doc-thumbs' }, d.latest.map((x) => h('figure', { class: 'doc' }, h('img', { src: x.thumb, alt: '', loading: 'lazy' }), h('figcaption', { class: 'ellipsis', text: x.title }))))] : null);
+      d.inboxList.length ? h('div', { 'data-part': 'lists' }, h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Waiting in the inbox' }), h('div', { class: 'divided' }, d.inboxList.map(row))) : null,
+      d.latest.length ? h('div', { 'data-part': 'newest' }, h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Latest' }), h('div', { class: 'doc-thumbs' }, d.latest.map((x) => h('figure', { class: 'doc' }, h('img', { src: x.thumb, alt: '', loading: 'lazy' }), h('figcaption', { class: 'ellipsis', text: x.title }))))) : null);
   }
   load();
   every(2 * 60000, load);
@@ -2174,9 +2289,9 @@ async function paintCameras(body) {
       h('span', { class: 'mono meta', text: e.live ? 'now' : ago(e.at) }));
     clear(body,
       d.cameras.length ? h('div', { class: 'cam-grid' }, d.cameras.map(cam)) : h('p', { class: 'meta', text: 'Frigate has no cameras set up yet.' }),
-      d.events.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Recent detections' }), h('div', { class: 'divided' }, d.events.slice(0, 6).map(ev))] : null,
-      d.storage ? meter(`Recordings · ${fmtBytes(d.storage.usedBytes)} of ${fmtBytes(d.storage.totalBytes)}`, d.storage.pct) : null,
-      h('p', { class: 'meta', style: 'margin-top:10px', text: [d.detectors.map((x) => `${x.name} ${x.ms} ms`).join(', '), d.version ? `v${d.version}` : '', d.update ? `${d.update} available` : '', fmtUp(d.uptime)].filter(Boolean).join(' · ') }));
+      d.events.length ? h('div', { 'data-part': 'events' }, h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Recent detections' }), h('div', { class: 'divided cols2' }, d.events.slice(0, 6).map(ev))) : null,
+      h('div', { 'data-part': 'disk' }, d.storage ? meter(`Recordings · ${fmtBytes(d.storage.usedBytes)} of ${fmtBytes(d.storage.totalBytes)}`, d.storage.pct) : null,
+      h('p', { class: 'meta', style: 'margin-top:10px', text: [d.detectors.map((x) => `${x.name} ${x.ms} ms`).join(', '), d.version ? `v${d.version}` : '', d.update ? `${d.update} available` : '', fmtUp(d.uptime)].filter(Boolean).join(' · ') })));
   }
   load();
   every(15000, load);
@@ -2195,7 +2310,7 @@ async function paintNetwork(body) {
       h('div', { class: 'stats' }, statBox(`${d.online}/${d.devices}`, 'Devices online', d.offline ? 'var(--amber)' : 'var(--green)'), statBox(d.clients, d.clients === 1 ? 'Client' : 'Clients', 'var(--cyan)'),
         d.sites.length === 1 && d.sites[0].clients ? [statBox(d.sites[0].clients.wireless, 'Wi-Fi'), statBox(d.sites[0].clients.wired, 'Wired')] : null),
       d.sites.map((s) => [many ? h('p', { class: 'lbl', style: 'margin-top:12px', text: `${s.name}${s.clients ? ` · ${plural(s.clients.total, 'client')}` : ''}` }) : null,
-        h('div', { class: 'divided', style: many ? null : 'margin-top:10px' }, s.devices.map((x) => h('div', { class: 'li net-dev' },
+        h('div', { class: 'divided cols2', 'data-part': 'lists', style: many ? null : 'margin-top:10px' }, s.devices.map((x) => h('div', { class: 'li net-dev' },
           h('span', { class: `dot${x.online ? '' : x.busy ? ' warn' : ' down'}` }),
           h('span', { class: 'grow ellipsis' }, h('b', { text: x.name }), h('span', { class: 'meta', text: [x.model && x.model !== x.name ? ` · ${x.model}` : '', x.ip ? ` · ${x.ip}` : ''].join('') })),
           x.update ? h('span', { class: 'meta warn-text', text: 'Update' }) : null,
@@ -2246,7 +2361,7 @@ async function paintTailnet(body) {
     const notes = (x) => [x.waiting ? 'needs approval' : '', x.expired ? 'key expired' : x.expiring ? `key expires ${new Date(x.expires).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '', x.update ? 'update available' : ''].filter(Boolean);
     clear(body,
       d.expiring || d.updates || d.waiting ? h('p', { class: 'meta warn-text', style: 'margin-bottom:8px', text: [d.waiting ? `${plural(d.waiting, 'machine')} waiting for approval` : '', d.expiring ? `${plural(d.expiring, 'key')} expiring soon` : '', d.updates ? `${plural(d.updates, 'update')} available` : ''].filter(Boolean).join(' · ') }) : null,
-      h('div', { class: 'mon-grid ts-grid' }, d.devices.map((x) => h('div', { class: `mon ts${x.online ? '' : ' off'}`, title: [x.host, x.os, x.user, x.version].filter(Boolean).join(' · ') },
+      h('div', { class: 'mon-grid ts-grid' }, d.devices.map((x) => h('div', { class: `mon ts${x.online ? '' : ' off'}`, 'data-part': x.online ? null : 'offline', title: [x.host, x.os, x.user, x.version].filter(Boolean).join(' · ') },
         h('span', { class: `dot${x.online ? '' : ' off'}` }),
         h('span', { class: 'grow ellipsis' }, h('b', { text: x.name }), h('span', { class: 'meta', text: ` ${x.os}` }), notes(x).length ? h('span', { class: 'meta warn-text', text: ` · ${notes(x).join(', ')}` }) : null),
         h('span', { class: 'mono meta', text: x.online ? x.ip : x.seen ? ago(x.seen) : 'offline' })))));
@@ -2297,7 +2412,7 @@ async function paintNotify(body) {
     if (sum) { sum.textContent = d.healthy === false ? 'unhealthy' : d.topics.length ? d.topics.join(' · ') : ''; sum.classList.toggle('bad', d.healthy === false); }
     clear(body,
       !d.topics.length ? h('p', { class: 'meta', text: 'Pick the topics to show in Settings → Services → ntfy.' })
-        : d.messages.length ? h('div', { class: 'divided' }, d.messages.slice(0, 8).map((m) => h('div', { class: `li ntfy p${m.priority}` },
+        : d.messages.length ? h('div', { class: 'divided cols2' }, d.messages.slice(0, 8).map((m) => h('div', { class: `li ntfy p${m.priority}` },
           h('span', { class: `dot${m.priority >= 5 ? ' down' : m.priority === 4 ? ' warn' : ' off'}` }),
           h('span', { class: 'grow', style: 'min-width:0' },
             h('span', { class: 'ellipsis', style: 'display:block' }, h('b', { text: m.title || m.message.split('\n')[0] }), h('span', { class: 'meta', text: ` · ${m.topic}` })),
@@ -2331,8 +2446,8 @@ async function paintMeals(body) {
         h('b', { class: 'meal-when', text: dayName(day.date) }),
         h('span', { class: 'grow' }, day.meals.map((m, i) => [i ? ' · ' : '', m.type !== 'dinner' ? h('span', { class: 'meta', text: `${m.type[0].toUpperCase()}${m.type.slice(1)}: ` }) : null, link(m.recipe, m.title, 'meal-name')])))))
         : h('p', { class: 'meta', text: 'Nothing planned this week yet.' }),
-      d.recent.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Newest recipes' }), h('div', { class: 'rd-row meal-row' }, d.recent.map((r) => link(r,
-        [h('span', { class: 'rd-cover' }, r.image ? h('img', { src: r.image, alt: '', loading: 'lazy' }) : h('span', { class: 'rd-nocover', text: r.name.slice(0, 1) })), h('span', { class: 't ellipsis', text: r.name }), r.time ? h('span', { class: 'd ellipsis', text: r.time }) : null], 'rd-book')))] : null);
+      d.recent.length ? h('div', { 'data-part': 'newest' }, h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Newest recipes' }), h('div', { class: 'rd-row meal-row' }, d.recent.map((r) => link(r,
+        [h('span', { class: 'rd-cover' }, r.image ? h('img', { src: r.image, alt: '', loading: 'lazy' }) : h('span', { class: 'rd-nocover', text: r.name.slice(0, 1) })), h('span', { class: 't ellipsis', text: r.name }), r.time ? h('span', { class: 'd ellipsis', text: r.time }) : null], 'rd-book')))) : null);
   }
   load();
   every(10 * 60000, load);
@@ -2390,9 +2505,9 @@ async function paintLab(body, key) {
       (x.rows || []).length ? h('div', { class: 'divided' }, x.rows.map(row)) : x.empty ? h('p', { class: 'meta', text: x.empty }) : null);
     clear(body,
       (d.errors || []).map((e) => h('p', { class: 'err-line', text: e })),
-      (d.stats || []).length ? h('div', { class: 'stats lab-stats' }, d.stats.map((x) => statBox(x.value, x.label, TONE[x.tone]))) : null,
-      sections.filter((x) => !x.half).map(sec),
-      halves.length ? h('div', { class: 'lab-halves' }, halves.map(sec)) : null,
+      (d.stats || []).length ? h('div', { class: 'stats lab-stats', 'data-part': 'stats' }, d.stats.map((x) => statBox(x.value, x.label, TONE[x.tone]))) : null,
+      sections.length > halves.length ? h('div', { class: 'lab-secs', 'data-part': 'lists' }, sections.filter((x) => !x.half).map(sec)) : null,
+      halves.length ? h('div', { class: 'lab-halves', 'data-part': 'lists' }, halves.map(sec)) : null,
       (d.actions || []).length ? h('div', { class: 'btns', style: 'margin-top:12px' }, d.actions.map(button)) : null);
   }
   load();
@@ -2407,7 +2522,7 @@ async function paintNews(body) {
     const sum = document.getElementById('news-sum');
     if (d.error) { if (sum) sum.textContent = ''; return clear(body, h('p', { class: 'err-line', text: d.error })); }
     if (sum) sum.textContent = `${d.unread.toLocaleString()} unread`;
-    clear(body, d.items.length ? h('div', { class: 'divided' }, d.items.slice(0, 8).map((x) => h('div', { class: 'li news' },
+    clear(body, d.items.length ? h('div', { class: 'divided cols2' }, d.items.slice(0, 8).map((x) => h('div', { class: 'li news' },
       h('span', { class: 'grow ellipsis' }, x.url ? h('a', { href: x.url, target: '_blank', rel: 'noopener noreferrer', text: x.title }) : h('b', { text: x.title }), x.feed ? h('span', { class: 'meta', text: ` · ${x.feed}` }) : null),
       x.at ? h('span', { class: 'mono meta', style: 'flex:none', text: ago(x.at) }) : null))) : h('p', { class: 'meta', text: 'All caught up.' }));
   }
@@ -2467,7 +2582,7 @@ async function paintReading(body) {
     clear(body, (d.errors || []).map((e) => h('p', { class: 'err-line', text: e })),
       h('p', { class: 'lbl', text: 'Continue reading' }),
       reading.length ? h('div', { class: 'rd-row' }, reading.map(({ x, src }) => book(x, src))) : h('p', { class: 'meta', text: 'Nothing in progress on this account.' }),
-      recent.length ? [h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Recently added' }), h('div', { class: 'rd-row' }, recent.map(({ x, src }) => book(x, src)))] : null,
+      recent.length ? h('div', { 'data-part': 'newest' }, h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Recently added' }), h('div', { class: 'rd-row' }, recent.map(({ x, src }) => book(x, src)))) : null,
       totals.length ? h('p', { class: 'meta rd-totals', style: 'margin-top:12px' }, totals.map(([n, t], i) => [i ? ' · ' : '', h('b', { text: n }), t ? ` ${t}` : ''])) : null);
   }
   load();
@@ -2628,7 +2743,7 @@ function paintPlaying(body, p, t) {
     body.dataset.sig = '';
     const strip = h('div', { class: 'recent-grid' });
     clear(body, h('div', { class: 'empty', style: 'padding-bottom:14px' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex, Jellyfin, Emby and Navidrome show up here.'),
-      h('div', { class: 'idle-strip', hidden: true }, h('p', { class: 'lbl', text: 'Recently added · tap to check' }), strip));
+      h('div', { class: 'idle-strip', 'data-part': 'idle', hidden: true }, h('p', { class: 'lbl', text: 'Recently added · tap to check' }), strip));
     recentlyAdded().then((items) => {
       if (!items.length || !strip.isConnected) return;
       strip.parentNode.hidden = false;
@@ -2670,20 +2785,21 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
   const stat = (label, value) => (value == null ? null : h('div', { class: 'dl-stat' }, h('div', { class: 'lbl', text: label }), h('b', { text: value })));
   const head = h('div', { class: 'dl-hero' },
     h('div', { class: 'dl-speed' }, h('span', { class: 'big', text: paused ? 'Paused' : n }), paused ? null : h('span', { class: 'unit', text: u })),
-    h('div', { class: 'dl-stats' },
+    h('div', { class: 'dl-stats', 'data-part': 'numbers' },
       stat('Left', d.leftBytes ? fmtBytes(d.leftBytes) : d.items.length ? '0 B' : null),
       stat('Time left', d.secondsLeft != null && !paused ? fmtLeft(d.secondsLeft) : null),
       stat('Free disk', d.freeBytes != null ? fmtBytes(d.freeBytes) : null),
       stat('Today', d.today != null ? fmtBytes(d.today) : null),
       stat('This month', d.month != null ? fmtBytes(d.month) : null)));
-  const pp = postRows(d, 3);
-  const ppBox = pp.length ? h('div', { class: 'pp-box' }, h('p', { class: 'lbl', text: 'Unpacking & moving' }), h('div', { class: 'divided' }, pp)) : null;
-  if (!d.items.length) return clear(body, errs, head, pp.length ? null : h('div', { class: 'empty', style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'), ppBox);
-  clear(body, errs, head, h('div', { class: 'divided' }, d.items.slice(0, 3).map((it) => h('a', { class: 'linky', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
+  const pp = wideOnly(3, postRows(d, 6));
+  const ppBox = pp.length ? h('div', { class: 'pp-box', 'data-part': 'unpacking' }, h('p', { class: 'lbl', text: 'Unpacking & moving' }), h('div', { class: 'divided' }, pp)) : null;
+  if (!d.items.length) return clear(body, errs, head, h('div', { class: `empty${pp.length ? ' dl-none' : ''}`, style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'), ppBox);
+  // On a wide card with something unpacking: the queue on the left, unpacking on the right. Otherwise the bars run right across.
+  clear(body, errs, head, h('div', { class: `dl-cols${ppBox ? ' both' : ''}` }, h('div', { class: 'divided dl-queue' }, h('p', { class: 'lbl dl-queue-lbl', text: 'Downloading' }), wideOnly(3, d.items.slice(0, 6).map((it) => h('a', { class: 'linky dl-item', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
     h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${USENET.has(it.client) ? 'var(--amber)' : 'var(--green)'}`, text: USENET.has(it.client) ? 'NZB' : 'TOR' }),
       h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
       h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),
-    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)'))))), ppBox);
+    h('div', { style: 'margin-top:8px' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')))))), ppBox));
 }
 
 /** Finished downloads that aren't done yet: SABnzbd unpacking or repairing, qBittorrent moving files,
@@ -2756,7 +2872,7 @@ function speedLimits() {
     } catch (err) { toast('Couldn\'t change the speed', err.message, 'err'); }
     btns.forEach((x) => { x.disabled = false; });
   } }));
-  const el = h('div', { class: 'dl-limit', hidden: true }, h('span', { class: 'lbl', text: 'SABnzbd speed' }), h('div', { class: 'seg', role: 'group', 'aria-label': 'Download speed' }, btns));
+  const el = h('div', { class: 'dl-limit', 'data-part': 'limit', hidden: true }, h('span', { class: 'lbl', text: 'SABnzbd speed' }), h('div', { class: 'seg', role: 'group', 'aria-label': 'Download speed' }, btns));
   return {
     el,
     show(limit) {

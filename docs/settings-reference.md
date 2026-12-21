@@ -29,4 +29,4 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - **Settings → Video playback** is where you map your media folders and choose how to convert (software, VA-API or NVIDIA), with a button to test it.
 - **Settings → TVs** lists your Roku TVs. You can link or remove one here, or make it a shared TV.
 - **Settings → Cached files** shows how much room each kind of kept file uses (trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles and books), with a button to empty each one. You can also pick how long unused files are kept. It's 60 days unless you change it. SignalBox cleans up on its own every 6 hours, so you don't need to visit this page.
-- **Account** lets you change your password or sign out.
+- **Account** is where you pick your picture and colors, change your password or sign out. Your picture at the top right of every page takes you there.

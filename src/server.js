@@ -506,7 +506,7 @@ function guide(u) {
     tv: tvs.length > 0,
     away: !!process.env.SB_PUBLIC_URL || catalog.CATALOG.some((x) => { const s = catalog.svc(x.id); return !!(s && s.publicUrl); }),
     alerts: !!(ntfyConn && ntfyConn.alertTopic) || !!catalog.svc('gotify'),
-    layout: (() => { const d = auth.dashboardOf(u.id); return d.order.length > 0 || d.hidden.length > 0; })(),
+    layout: (() => { const d = auth.dashboardOf(u.id); return d.order.length > 0 || d.hidden.length > 0 || Object.keys(d.cards).length > 0; })(),
   };
 }
 

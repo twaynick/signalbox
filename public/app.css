@@ -111,7 +111,8 @@ label.f > span { display: block; margin-bottom: 6px; }
 .nl:hover { color: var(--bright); }
 .nl.on { color: var(--cyan); }
 .nl .count { position: absolute; top: 2px; right: -12px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--amber); color: #111; font-size: 11px; display: grid; place-items: center; padding: 0 5px; letter-spacing: 0; }
-.me { display: inline-flex; align-items: center; gap: 8px; }
+.me { order: 4; display: inline-flex; border-radius: 50%; transition: box-shadow .15s ease-out; }
+.me:hover, .me:focus-visible { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--cyan); outline: none; }
 .bell-wrap { order: 3; }
 /* Search sits next to the logo, like Plex: a pill on wide screens, a round button on narrow ones */
 .find { order: 1; display: inline-flex; align-items: center; gap: 10px; height: 38px; padding: 0 10px 0 14px; width: 230px; border: 1px solid var(--line); border-radius: 19px; color: var(--muted); background: rgba(255,255,255,.02); transition: color .15s ease-out, border-color .15s ease-out; }
@@ -303,7 +304,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .lab-stats { margin-bottom: 14px; }
-.lab-sec + .lab-sec, .lab-halves { margin-top: 14px; }
+.lab-sec + .lab-sec, .lab-secs + .lab-halves { margin-top: 14px; }
 .lab-halves { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .lab-halves .lab-sec + .lab-sec { margin-top: 0; }
 .lab-row { align-items: center; gap: 12px; }
@@ -315,11 +316,25 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .layout-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -6px 0 14px; }
 .layout-bar.card { justify-content: flex-start; margin: 0 0 20px; padding: 14px 18px; border-color: rgba(var(--acc),.4); flex-wrap: wrap; }
 .layout-bar.card p { margin: 0; min-width: 220px; }
-.g.editing > .card { position: relative; outline: 1px dashed rgba(var(--acc),.35); outline-offset: -1px; cursor: grab; max-height: 260px; overflow: hidden; }
-.g.editing > .card > :not(.card-edit) { pointer-events: none; opacity: .55; }
+.g.editing > .card { position: relative; outline: 1px dashed rgba(var(--acc),.35); outline-offset: -1px; cursor: grab; max-height: 340px; overflow: hidden; }
+.g.editing > .card > :not(.card-edit):not(.card-edge) { pointer-events: none; opacity: .55; }
 .g.editing > .card.card-off { opacity: .45; outline-color: var(--line); }
 .g.editing > .card.dragging { opacity: .3; }
-.card-edit { display: flex; align-items: center; gap: 8px; margin: -8px -8px 14px; padding: 8px; border-radius: 8px; background: var(--card2); border: 1px solid var(--line); }
+.card-edit { display: grid; gap: 8px; margin: -8px -8px 14px; padding: 8px; border-radius: 8px; background: var(--card2); border: 1px solid var(--line); }
+.ce-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ce-size { justify-self: start; }
+.ce-size button { min-height: 32px; padding: 0 12px; }
+.ce-parts { display: flex; flex-wrap: wrap; gap: 6px; }
+.part { font: inherit; font-size: 13px; line-height: 1; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--line); background: none; color: var(--muted); text-decoration: line-through; cursor: pointer; transition: color .15s ease-out, border-color .15s ease-out; }
+.part[aria-pressed='true'] { color: var(--bright); border-color: rgba(var(--acc),.45); background: rgba(var(--acc),.08); text-decoration: none; }
+.part:hover { border-color: var(--cyan); }
+/* The right edge of a card in edit mode: pull it to resize */
+.card-edge { position: absolute; right: 0; top: 0; bottom: 0; width: 14px; cursor: ew-resize; touch-action: none; }
+.card-edge::after { content: ''; position: absolute; right: 4px; top: calc(50% - 22px); width: 4px; height: 44px; border-radius: 2px; background: rgba(var(--acc),.45); transition: background .15s ease-out; }
+.card-edge:hover::after, .sizing .card-edge::after { background: var(--cyan); }
+.g.editing > .card.sizing { outline: 2px solid var(--cyan); }
+/* Everything is one column on phones and small tablets, so there's no size to pick */
+@media (max-width: 900px) { .ce-size, .card-edge { display: none; } }
 .card-edit .grip { color: var(--muted); font-size: 18px; cursor: grab; }
 .card-edit b { color: var(--white); }
 .btn.icon { width: 32px; padding: 0; justify-content: center; font-size: 15px; }
@@ -351,6 +366,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
   .top .nav { display: none; }
   .find { order: 3; margin-left: auto; }
   .bell-wrap { order: 4; }
+  .me { order: 5; }
+  .top { column-gap: 12px; }
   .search-top .big-search { font-size: 17px; padding: 14px 0; }
   .alert-panel { right: 12px; }
   main.page { padding: 24px 16px calc(96px + env(safe-area-inset-bottom)); }
@@ -379,7 +396,6 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
   }
   .more-sheet a.on { color: var(--cyan); }
   .more-sheet svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
-  .more-sheet .more-out { color: var(--muted); border-top: 1px solid var(--line2); border-radius: 0 0 8px 8px; }
   body #player { bottom: calc(60px + env(safe-area-inset-bottom)); }
   html body.has-player main.page { padding-bottom: calc(230px + env(safe-area-inset-bottom)); }
   /* Settings sections as a grid of buttons instead of a row that runs off the screen */
@@ -840,9 +856,8 @@ a.np-row.linky:hover .np-line b { color: var(--cyan); }
 .week-bars .wb { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; }
 .week-bars .wb i { display: block; width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--amber); box-shadow: 0 0 8px rgba(255,194,48,.35); }
 .week-bars .wb span { font-family: var(--mono); font-size: 10px; color: var(--muted); }
-.week-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 12px; }
+.week-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 24px; margin-top: 12px; }
 .week-cols .li .meta { flex: none; white-space: nowrap; }
-@media (max-width: 700px) { .week-cols { grid-template-columns: minmax(0, 1fr); } }
 .np-row.music .poster { height: 56px; }
 .album-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 @media (max-width: 700px) { .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
@@ -886,6 +901,7 @@ a.np-row.linky:hover .np-line b { color: var(--cyan); }
 .ha-col { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .ha-col > .lbl { margin: 0; }
 .ha-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ha-chipset { display: contents; }
 .ha-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
 .ha-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; background: var(--card2); font-size: 13px; color: var(--text); }
 .ha-chiprow { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -1325,3 +1341,84 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
   .term-head { gap: 6px; padding: 8px 8px 8px 10px; }
   .term-head .term-clip { padding: 0 9px; }
 }
+
+/* Dashboard cards lay themselves out by their own width, not the screen's: a third (about 320px inside), a half (510px),
+   two thirds (700px) or full (1090px). On phones every card is full width, which is about the same as a third. */
+.g > .card { container: card / inline-size; position: relative; }
+@container card (max-width: 639px) {
+  .if-wide { display: none !important; }
+  .thumbs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .album-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .doc-thumbs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .ha-cams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .guest .g-stats, .ct .ct-status, .proxy-target, .drive-info { display: none; }
+}
+@container card (max-width: 400px) {
+  .recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .recent-grid:not(.album-grid) > :nth-child(n+4) { display: none; }
+  .lab-halves { grid-template-columns: minmax(0, 1fr); }
+  .lab-row, .guest, .ct, .stack { flex-wrap: wrap; }
+  .guest .grow, .ct .grow, .stack .grow { flex: 1 1 0; min-width: 0; }
+  .guest .btns, .ct .btns, .stack .btns { flex: 1 0 100%; justify-content: flex-end; flex-wrap: wrap; }
+  .stats { gap: 14px 20px; }
+  .stat { min-width: 0; }
+  .stat b { font-size: 24px; }
+  .dl-item .tag { display: none; }
+  .libcard .card-head .seg { width: 100%; }
+  .libcard .card-head .seg button { flex: 1; }
+  .toolbar .seg { width: 100%; }
+  .toolbar .seg button { flex: 1; }
+  .svc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .svc-tiles .tile b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  .ha-chips { margin-left: 0; }
+  .cam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.dl-queue-lbl, .dl-none { display: none; }
+.card[data-off~='unpacking'] .dl-none { display: block; }
+@container card (min-width: 640px) {
+  /* Downloads: the numbers beside the speed; the queue on the left and unpacking on the right */
+  .card:not([data-off~='unpacking']):not([data-off~='beside']) .dl-cols.both { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 32px; }
+  .card:not([data-off~='unpacking']):not([data-off~='beside']) .dl-cols.both .dl-queue-lbl { display: block; margin: 14px 0 2px; }
+  .card:not([data-off~='unpacking']):not([data-off~='beside']) .dl-cols.both .dl-queue-lbl + * { border-top: 0; }
+  .card:not([data-off~='unpacking']):not([data-off~='beside']) .dl-cols.both .pp-box { margin-top: 0; }
+  .card:not([data-off~='unpacking']):not([data-off~='beside']) .dl-cols.both .pp-box .lbl { margin-top: 14px; }
+  /* VPN: the facts side by side */
+  .vpn-facts { grid-template-columns: none; grid-auto-flow: column; grid-template-rows: auto auto; grid-auto-columns: auto; justify-content: start; gap: 2px 36px; }
+}
+@container card (min-width: 900px) {
+  .cols2:has(> :nth-child(2)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
+  .cols2 > :nth-child(2) { border-top: 0; }
+  .lab-secs { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 14px 32px; }
+  .lab-secs > .lab-sec + .lab-sec { margin-top: 0; }
+}
+/* Parts of a card somebody turned off in Edit layout (CARD_PARTS in app.js has the list) */
+[data-off~='security'] [data-part='security'],
+[data-off~='lights'] [data-part='lights'],
+[data-off~='climate'] [data-part='climate'],
+[data-off~='activity'] [data-part='activity'],
+[data-off~='cameras'] [data-part='cameras'],
+[data-off~='chips'] [data-part='chips'],
+[data-off~='numbers'] [data-part='numbers'],
+[data-off~='unpacking'] [data-part='unpacking'],
+[data-off~='limit'] [data-part='limit'],
+[data-off~='idle'] [data-part='idle'],
+[data-off~='nodes'] [data-part='nodes'],
+[data-off~='guests'] [data-part='guests'],
+[data-off~='stopped'] [data-part='stopped'],
+[data-off~='healthy'] [data-part='healthy'],
+[data-off~='servers'] [data-part='servers'],
+[data-off~='top'] [data-part='top'],
+[data-off~='chart'] [data-part='chart'],
+[data-off~='who'] [data-part='who'],
+[data-off~='most'] [data-part='most'],
+[data-off~='soon'] [data-part='soon'],
+[data-off~='missing'] [data-part='missing'],
+[data-off~='newest'] [data-part='newest'],
+[data-off~='disk'] [data-part='disk'],
+[data-off~='events'] [data-part='events'],
+[data-off~='lists'] [data-part='lists'],
+[data-off~='offline'] [data-part='offline'],
+[data-off~='stats'] [data-part='stats'] { display: none !important; }
+[data-off~='climate'][data-off~='activity'] .ha-more { display: none; }
+/* Between a tablet and a desktop a third is too narrow for most cards, so thirds and two thirds become halves */
+@media (min-width: 901px) and (max-width: 1100px) { .s4, .s8 { grid-column: span 6; } }

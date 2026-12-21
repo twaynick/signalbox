@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.65.0 · 2026-12-21
+Resize the dashboard's cards, and choose what each one shows.
+- **Card sizes.** In Edit layout, each card can be a third, half, two thirds or the full width of the page. Pick a size or pull the card's right edge. Auto, the default, keeps a card's usual size and lets it stretch to fill its row.
+- **Cards change with their size.** A wide Downloads card shows more of the queue, with unpacking on the right. Now playing, My list, Requests and Coming up use two columns at full width, the last three with room for more. Small cards stack their contents and drop the extras.
+- **Leave out what you don't need.** Many cards list their parts in Edit layout: tap Cameras on the Home card, or Unpacking on Downloads, to turn it off. Cameras you turn off aren't loaded either.
+- **Trailers and VPN share a row** by default, since neither needs the full width.
+- **Your picture opens your account page,** on phones too, and it now sits at the far top right. Sign out moved there from the top of every page.
+- Roku app version 0.65.0 (number only).
+
 ## 0.64.1 · 2026-12-21
 - **Chip text is centred on Roku.** The words in the small chips on posters, albums, episodes and movie pages sat too high, because the pill behind them was drawn taller than it should be.
 - Roku app version 0.64.1.

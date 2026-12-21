@@ -213,10 +213,29 @@ const CARD_KEY = /^[a-z0-9-]{1,40}$/;
 
 export function dashboardOf(id) {
   const d = (userById(id) || {}).dashboard || {};
-  return { order: d.order || [], hidden: d.hidden || [], guide: d.guide === 'hidden' ? 'hidden' : 'open' };
+  return { order: d.order || [], hidden: d.hidden || [], cards: d.cards || {}, guide: d.guide === 'hidden' ? 'hidden' : 'open' };
 }
 
-/** Save the card order, the hidden cards, and whether the getting-started guide is put away. */
+const CARD_SIZES = new Set(['third', 'half', 'wide', 'full']);
+/** Per card: { size: 'half', off: ['cameras'] }: how wide it is, and the parts of it this person turned off. */
+function cardChoices(v) {
+  const bad = () => new UpstreamError('That layout doesn\'t look right', 400);
+  if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length > 100) throw bad();
+  const out = {};
+  for (const [key, c] of Object.entries(v)) {
+    if (!CARD_KEY.test(key) || !c || typeof c !== 'object') throw bad();
+    const one = {};
+    if (c.size !== undefined) { if (!CARD_SIZES.has(c.size)) throw bad(); one.size = c.size; }
+    if (c.off !== undefined) {
+      if (!Array.isArray(c.off) || c.off.length > 20 || !c.off.every((k) => typeof k === 'string' && CARD_KEY.test(k))) throw bad();
+      if (c.off.length) one.off = [...new Set(c.off)];
+    }
+    if (one.size || one.off) out[key] = one;
+  }
+  return out;
+}
+
+/** Save the card order, the hidden cards, each card's size and parts, and whether the getting-started guide is put away. */
 export function setDashboard(actor, body) {
   const u = userById(actor.id);
   if (!u) throw new UpstreamError('Sign in again', 401);
@@ -225,9 +244,10 @@ export function setDashboard(actor, body) {
     return [...new Set(v)];
   };
   const d = { ...(u.dashboard || {}) };
-  if (body.reset === true) { delete d.order; delete d.hidden; }
+  if (body.reset === true) { delete d.order; delete d.hidden; delete d.cards; }
   if (body.order !== undefined) d.order = keys(body.order);
   if (body.hidden !== undefined) d.hidden = keys(body.hidden);
+  if (body.cards !== undefined) d.cards = cardChoices(body.cards);
   if (body.guide !== undefined) {
     if (body.guide !== 'open' && body.guide !== 'hidden') throw new UpstreamError('That layout doesn\'t look right', 400);
     d.guide = body.guide;
