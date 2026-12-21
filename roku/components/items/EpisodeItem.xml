@@ -17,8 +17,8 @@
     <Rectangle id="fill" translation="[8,160]" width="0" height="8" color="0x00E5FFFF" visible="false" />
     <Group id="done" translation="[20,20]" visible="false">
       <Poster uri="pkg:/images/pill.9.png" width="118" height="34" blendColor="0x0A0C10E6" />
-      <Poster uri="pkg:/images/nav_check.png" width="22" height="22" translation="[12,6]" blendColor="0x00FF9DFF" />
-      <Label id="doneText" text="WATCHED" translation="[40,4]" color="0x00FF9DFF" />
+      <Poster uri="pkg:/images/nav_check.png" width="22" height="22" translation="[14,6]" blendColor="0x00FF9DFF" />
+      <Label id="doneText" text="WATCHED" translation="[36,0]" width="74" height="34" horizAlign="center" vertAlign="center" color="0x00FF9DFF" />
     </Group>
     <Label id="title" translation="[318,14]" width="890" color="0xFFFFFFFF" />
     <Label id="meta" translation="[318,56]" width="890" color="0x00E5FFFF" />

@@ -131,7 +131,7 @@ img { display: block; }
 .details .hero h1 { font-size: 92px; }
 .actions { display: flex; gap: 22px; margin-top: 40px; flex-wrap: wrap; }
 .chips { display: flex; gap: 12px; margin-top: 18px; flex-wrap: wrap; }
-.chip { font-family: var(--mono); font-size: 20px; letter-spacing: .1em; text-transform: uppercase; padding: 4px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); }
+.chip { font-family: var(--mono); font-size: 20px; letter-spacing: .1em; text-transform: uppercase; padding: 4px 12px 4px calc(12px + .1em); border: 1px solid var(--line); border-radius: 8px; color: var(--muted); display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; }
 .progress { width: 520px; height: 8px; border-radius: 4px; background: rgba(255,255,255,.12); margin-top: 26px; overflow: hidden; }
 .progress i { display: block; height: 100%; background: var(--cyan); }
 .section { margin-top: 56px; }

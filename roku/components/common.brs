@@ -254,6 +254,9 @@ end function
 ' The width comes from the font itself (localBoundingRect), with a guess if the TV can't measure yet.
 function centerChip(bg as object, tx as object, pad as integer, height as integer, guessPerChar as integer) as integer
   w = 0
+  ' A label with a width set reports that width, not its words': let it size itself to the text first
+  tx.width = 0
+  tx.height = 0
   r = tx.localBoundingRect()
   if r <> invalid and r.width > 0 then w = Int(r.width + 0.5)
   if w = 0 then w = Len(tx.text) * guessPerChar

@@ -28,8 +28,9 @@ sub show()
   badge = m.top.FindNode("badge")
   if c.badge <> invalid and c.badge <> "" then
     badge.visible = true
-    m.top.FindNode("badgeText").text = c.badge
-    m.top.FindNode("badgeBg").width = Len(c.badge) * 12 + 22
+    bt = m.top.FindNode("badgeText")
+    bt.text = c.badge
+    centerChip(m.top.FindNode("badgeBg"), bt, 11, 30, 12)
   else
     badge.visible = false
   end if

@@ -26,7 +26,7 @@
     </MaskGroup>
     <Group id="badge" translation="[18,18]" visible="false">
       <Poster id="badgeBg" uri="pkg:/images/pill.9.png" width="140" height="34" blendColor="0x0A0C10E6" />
-      <Label id="badgeText" translation="[12,4]" width="200" />
+      <Label id="badgeText" translation="[12,4]" />
     </Group>
     <Label id="title" width="220" translation="[8,354]" color="0xE6EDF5FF" />
     <Label id="sub" width="220" translation="[8,390]" color="0x8798ADFF" />

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.61.4 · 2026-12-21
+- **Every chip's text is centred.** On the web and the TV page, chips and tags were spaced letter by letter, which left a gap after the last letter and pushed the words left. They're now balanced and centred both ways. On the Roku, the album badges and the episode Watched chip are centred like the poster badges and the chips on movie pages.
+- Roku app version 0.61.4.
+
+## 0.61.3 · 2026-12-21
+- Roku: the badges on posters (Watch, Tracked, Downloading and so on) are sized to their words again. On a real Roku a label reports the width it was given, not the width of its text, so 0.61.1 stretched every badge across the poster. The label now sizes itself to the text before the pill is measured.
+- Roku app version 0.61.3.
+
 ## 0.61.2 · 2026-12-21
 - Fixes the release check that failed on 0.61.1: one clean-up test timed a 50 ms cache too tightly, and GitHub's slower runner went past it. Nothing else changed; same app as 0.61.1.
 - Roku app version 0.61.2 (number only).

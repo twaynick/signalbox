@@ -73,7 +73,7 @@ button, input, select { font: inherit; color: inherit; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); flex: none; }
 .dot.down { background: var(--red); box-shadow: 0 0 8px var(--red); }
 .dot.off { background: #3a4556; box-shadow: none; }
-.tag { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; border: 1px solid currentColor; }
+.tag { font-family: var(--mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; padding: 2px 8px 2px calc(8px + .12em); border-radius: 4px; border: 1px solid currentColor; display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; }
 
 .trk { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
 .trk > i { display: block; height: 100%; width: 0; background: var(--cyan); box-shadow: 0 0 10px var(--cyan); transition: width .6s ease; }
@@ -431,7 +431,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .detail h1 { font-size: 38px; font-weight: 800; }
 .detail .meta-line { color: var(--muted); margin: 10px 0 14px; display: flex; gap: 8px 14px; flex-wrap: wrap; font-size: 15px; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
-.chip { font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px; color: var(--text); }
+.chip { font-family: var(--mono); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; border: 1px solid var(--line); border-radius: 4px; padding: 3px 8px 3px calc(8px + .1em); color: var(--text); display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; } /* the extra .1em on the left balances the letter-spacing after the last letter */
 .chip.ok { color: var(--green); border-color: rgba(0,255,157,.4); }
 .chip.maybe { color: var(--amber); border-color: rgba(255,194,48,.45); }
 .chip.no { color: var(--red); border-color: rgba(255,84,112,.45); }
@@ -528,7 +528,7 @@ a.erow:hover .still .go, a.erow:focus-visible .still .go { opacity: 1; }
 .erow .still .seen { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0,255,157,.9); color: #062; display: grid; place-items: center; font-size: 13px; font-weight: 800; }
 .erow .etext { min-width: 0; display: flex; flex-direction: column; gap: 5px; }
 .erow .enum { display: flex; align-items: center; gap: 8px; font-family: var(--mono); font-size: 12px; letter-spacing: .15em; text-transform: uppercase; color: var(--muted); }
-.erow .enum .chip { font-size: 11px; padding: 1px 6px; }
+.erow .enum .chip { font-size: 11px; padding: 1px 6px 1px calc(6px + .1em); }
 .erow .etitle { color: var(--white); font-size: 18px; }
 .erow .facts { font-size: 14px; color: var(--muted); }
 .erow .ov { font-size: 14px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; max-width: 72ch; }
@@ -668,7 +668,7 @@ dialog.sheet::backdrop { background: rgba(5,7,10,.72); }
 .rel-list > * + * { border-top: 1px solid var(--line2); }
 .rel-row { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; }
 .rel-row .chips { margin: 6px 0 0; gap: 6px; }
-.rel-row .chip { font-size: 11px; padding: 2px 6px; }
+.rel-row .chip { font-size: 11px; padding: 2px 6px 2px calc(6px + .1em); }
 .rel-title { font-family: var(--mono); font-size: 13px; color: var(--bright); word-break: break-all; }
 .rel-row.bad .rel-title, .rel-row.bad .chips { opacity: .55; }
 .rel-why { color: var(--amber); font-size: 13px; margin-top: 6px; }
@@ -980,7 +980,7 @@ dialog.sheet.term-sheet:not([open]) { display: none; }
 .sync-state.error { color: var(--red); }
 .sync-state.syncing { color: var(--amber); }
 .sync-devices { margin: 6px 0 0; }
-.sync-devices .chip { display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; color: var(--muted); }
+.sync-devices .chip { display: inline-flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; padding-left: 8px; color: var(--muted); }
 .sync-devices .chip.on { color: var(--text); border-color: rgba(0,255,157,.35); }
 .tdarr-job { padding: 8px 0; }
 .tdarr-job .row { gap: 10px; min-width: 0; margin-bottom: 6px; }
