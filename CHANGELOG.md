@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.62.3 · 2026-12-21
+- **Recently added scrolls sideways.** It's one row of posters, like Plex. To see the rest, swipe, use a trackpad or Shift + mouse wheel, or press the arrow buttons at the card's top right. The buttons show only when there's more to see.
+- Roku app version 0.62.3 (number only).
+
+## 0.62.2 · 2026-12-21
+- The Recently added card no longer shows a thin strip of the next row of posters under the first one (from the extra hover room added in 0.62.0).
+- Roku app version 0.62.2 (number only).
+
 ## 0.62.1 · 2026-12-21
 - Same app as 0.62.0. The 0.62.0 release check stopped because the Roku app's version number wasn't bumped with it. Roku app version 0.62.1 (number only).
 

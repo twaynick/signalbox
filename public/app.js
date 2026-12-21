@@ -746,9 +746,11 @@ function renderDashboard() {
 
   // Recently added (everyone, if a media server is connected)
   let recentBody;
+  let recentArrows;
   if (c.plex || c.jellyfin || c.emby) {
-    recentBody = h('div', { class: 'shelf one-row' });
-    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, null, recentBody);
+    recentBody = h('div', { class: 'shelf shelf-x' });
+    recentArrows = scrollArrows(recentBody);
+    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, recentArrows, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
@@ -983,6 +985,7 @@ function renderDashboard() {
       if (d.error) return clear(recentBody, h('p', { class: 'err-line', text: d.error }));
       if (!d.items || !d.items.length) return clear(recentBody, h('p', { class: 'muted', text: 'Nothing new yet.' }));
       clear(recentBody, d.items.slice(0, 20).map((it) => maybeLink(it.link, { title: it.link ? `Open ${it.title}` : null }, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
+      recentArrows.update();
     }).catch(() => {});
   }
   if (shown(calBody)) {
@@ -1679,6 +1682,24 @@ async function paintPhotos(body) {
   }
   load();
   every(60000, load);
+}
+
+/** Back / forward buttons for a sideways-scrolling row (for mice without a sideways wheel), greyed out at either end */
+function scrollArrows(row) {
+  const step = (dir) => row.scrollBy({ left: dir * Math.max(200, row.clientWidth - 140), behavior: 'smooth' });
+  const back = h('button', { class: 'btn small icon-btn', type: 'button', 'aria-label': 'Scroll back', onclick: () => step(-1) }, icon('back'));
+  const fwd = h('button', { class: 'btn small icon-btn', type: 'button', 'aria-label': 'Scroll forward', onclick: () => step(1) }, icon('fwd'));
+  const wrap = h('span', { class: 'scroll-arrows', hidden: true }, back, fwd);
+  const update = () => {
+    const max = row.scrollWidth - row.clientWidth;
+    wrap.hidden = max <= 2;
+    back.disabled = row.scrollLeft <= 2;
+    fwd.disabled = row.scrollLeft >= max - 2;
+  };
+  row.addEventListener('scroll', update, { passive: true });
+  if ('ResizeObserver' in window) new ResizeObserver(update).observe(row);
+  wrap.update = update;
+  return wrap;
 }
 
 /* Home Assistant: lights, locks, garage, thermostat, cameras */
@@ -3709,7 +3730,7 @@ const ICON = {
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   vol: 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z',
   mute: 'M4 9h4l5-4v14l-5-4H4zM16 9.4l1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1 2.1 2.1-1.4 1.4-2.1-2.1-2.1 2.1L16 14l2.1-2.1z',
-  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z',
+  back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z', fwd: 'M8.6 5.4 10 4l8 8-8 8-1.4-1.4 6.6-6.6z',
   home: 'M12 3 2 11.5h3V20h5.5v-5.5h3V20H19v-8.5h3z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   book: 'M6 2h13v16H7.5a1.5 1.5 0 0 0 0 3H19v1H7.5A3.5 3.5 0 0 1 4 18.5V4a2 2 0 0 1 2-2z',
   list: 'M4 5h2.5v2.5H4zM9 5h11v2.5H9zM4 10.75h2.5v2.5H4zM9 10.75h11v2.5H9zM4 16.5h2.5V19H4zM9 16.5h11V19H9z',

@@ -156,6 +156,10 @@ try:
         rq.get_by_role("button", name="Approved").click()
         expect(rq.get_by_role("button", name="Approved")).to_have_attribute("aria-pressed", "true")
         page.wait_for_timeout(300)
+        # Recently added is one row that scrolls sideways
+        ra = page.locator(".card").filter(has=page.get_by_role("heading", name="Recently added"))
+        expect(ra.locator(".shelf-x a").first).to_be_visible()
+        check(ra.locator(".shelf-x").evaluate("e => new Set([...e.children].map((c) => c.offsetTop)).size") == 1, "recently added stays on one row")
         # Approved requests that Radarr / Sonarr track open their movie or show page
         expect(rq.locator("a.req-open").first).to_have_attribute("href", re.compile(r"^#/(movie|show)/\d+$"))
         rq.get_by_role("button", name=re.compile("^Pending")).click()

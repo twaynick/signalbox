@@ -191,9 +191,15 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px; }
 /* One full row, as many as fit the card's width: the rest wrap into rows of no height and stay hidden */
 .shelf.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
-/* Room around the row so a hovered poster's lift and glow aren't cut off by the hidden overflow; the negative
-   side margins keep the posters lined up with the card's title */
-.card .shelf.one-row { padding: 12px 12px 4px; margin: -2px -12px 0; }
+/* Recently added: one row that scrolls sideways (trackpad, shift + wheel, swipe or the arrow buttons). Padding so a
+   hovered poster's lift and glow aren't cut off; the negative side margins keep the posters lined up with the title. */
+.card .shelf.shelf-x { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(124px, 140px); overflow-x: auto; overflow-y: hidden;
+  padding: 12px 12px 8px; margin: -2px -12px 0; scroll-snap-type: x proximity; scroll-padding-left: 12px; scrollbar-width: thin; scrollbar-color: #2a3242 transparent; }
+.shelf-x > * { scroll-snap-align: start; }
+.scroll-arrows { display: inline-flex; gap: 6px; margin-left: auto; }
+.scroll-arrows[hidden] { display: none; }
+.scroll-arrows .btn { min-width: 34px; padding: 0 8px; }
+.scroll-arrows .btn svg { width: 18px; height: 18px; fill: currentColor; }
 .shelf .t { font-size: 14px; color: var(--bright); margin-top: 8px; font-weight: 600; }
 .shelf .d { font-size: 13px; color: var(--muted); }
 
