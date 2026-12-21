@@ -115,11 +115,12 @@ test('remembered results don\'t pile up: expired ones go, and there is a ceiling
   await new Promise((r) => setTimeout(r, 60));
   await f(1000);
   assert.equal(f.size(), 1, 'the 100 expired ones were swept');
+  // Straight away, before its 50 ms run out (a slow CI runner can take longer than that for the loop below)
+  assert.equal(await f(1000), 2000);
+  assert.equal(calls, 101, 'a fresh result is still answered from memory');
   const g = util.cached(3600e3, async (x) => x);
   for (let i = 0; i < 1100; i++) await g(i);
   assert.ok(g.size() <= 1000, `size ${g.size()}`);
-  assert.equal(await f(1000), 2000);
-  assert.equal(calls, 101, 'a fresh result is still answered from memory');
 });
 
 const skip = !hasFfmpeg() && 'ffmpeg is needed';

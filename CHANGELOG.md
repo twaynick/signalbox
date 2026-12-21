@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.61.2 · 2026-12-21
+- Fixes the release check that failed on 0.61.1: one clean-up test timed a 50 ms cache too tightly, and GitHub's slower runner went past it. Nothing else changed; same app as 0.61.1.
+- Roku app version 0.61.2 (number only).
+
 ## 0.61.1 · 2026-12-21
 Roku fixes from Tanner's TV.
 - **Search on the Roku opens the page for anything in your library.** A title marked Tracked now opens its movie or show page instead of the "nothing has downloaded" pop-up. The page reads your library directly, so a movie with a file plays even when the server is older than 0.61.0. A movie with nothing on disk says "Not downloaded yet" and still has its trailer, and admins get Find releases there.
