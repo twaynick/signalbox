@@ -202,6 +202,9 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 .scroll-arrows .btn svg { width: 18px; height: 18px; fill: currentColor; }
 .shelf .t { font-size: 14px; color: var(--bright); margin-top: 8px; font-weight: 600; }
 .shelf .d { font-size: 13px; color: var(--muted); }
+.trend-pic { position: relative; }
+.trend-tag { position: absolute; left: 6px; top: 6px; padding: 3px 7px; border-radius: 6px; background: rgba(7,9,13,.88); font: 600 11px/1.2 var(--mono); letter-spacing: .04em; }
+.trend-note { margin-top: 10px; }
 
 /* ---------- Lists ---------- */
 .li { display: flex; align-items: center; gap: 14px; padding: 12px 0; }
@@ -486,6 +489,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .btn.ib.play svg { width: 22px; height: 22px; margin: 0 -1px 0 1px; }
 .btn.ib .bl { max-width: 0; overflow: hidden; opacity: 0; transition: max-width .22s ease, opacity .18s ease, margin-left .22s ease; }
 .btn.ib:hover .bl, .btn.ib:focus-visible .bl, .btn.ib.busy .bl, .btn.ib[aria-expanded="true"] .bl { max-width: 340px; opacity: 1; margin-left: 9px; }
+.btn.ib.words .bl { max-width: 340px; opacity: 1; margin-left: 9px; }
 .btn.ib.play { background: var(--cyan); }
 .btn.ib.play:hover { background: var(--cyan2); }
 .btn.ib.seen { color: var(--cyan); }

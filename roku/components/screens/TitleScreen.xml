@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A movie or show that isn't in the library: laid out like DetailsScreen, with Add to my list where Play would be -->
+<component name="TitleScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/TitleScreen.brs" />
+  <children>
+    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
+    <Backdrop id="backdrop" />
+    <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
+    <Group id="page">
+      <Group id="info" translation="[140,96]">
+        <Label id="kicker" color="0x00E5FFFF" />
+        <Label id="title" translation="[0,40]" width="1150" color="0xFFFFFFFF" />
+        <Label id="meta" translation="[0,140]" width="1150" color="0xC8D6E5FF" />
+        <Label id="state" translation="[0,192]" width="1150" color="0xFFB454FF" />
+        <Label id="overview" translation="[0,244]" width="1000" wrap="true" maxLines="3" lineSpacing="6" color="0xC8D6E5FF" />
+        <Group id="buttons" translation="[0,384]" />
+      </Group>
+      <Label id="castLabel" translation="[140,606]" color="0x00E5FFFF" text="CAST" visible="false" />
+      <RowList id="cast" translation="[132,660]" itemComponentName="PersonItem" numRows="1" itemSize="[1760,240]" rowItemSize="[[168,240]]" rowItemSpacing="[[18,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
+      <Label id="moreLabel" translation="[140,606]" color="0x00E5FFFF" text="LIKE THIS, IN YOUR LIBRARY" visible="false" />
+      <RowList id="similar" translation="[132,640]" itemComponentName="PosterItem" numRows="1" itemSize="[1760,436]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
+    </Group>
+    <Label id="status" translation="[140,560]" width="1400" color="0x8798ADFF" />
+  </children>
+</component>

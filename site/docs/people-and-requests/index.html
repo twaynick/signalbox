@@ -47,6 +47,10 @@
 <h2 id="my-list">My list</h2>
 <p>Everyone has their own list. Each item shows where it's up to, in plain words, so nobody has to ask &quot;is it on yet?&quot;. Depending on the item you'll see things like:</p>
 <ul><li>Waiting for OK</li><li>Searching, and when it'll check again</li><li>Not out yet, with the release date</li><li>Downloading, with how far along it is and the time left</li><li>Unpacking or importing</li><li>&quot;3 of 8 ready&quot; for a show that's partly there</li><li>Needs the admin, when an import got stuck</li><li>Not approved, with the reason you gave</li><li>Ready, with a pop-up when it finishes</li></ul>
+<h2 id="trending">Trending</h2>
+<p>Home has a <b>Trending</b> row on the web and on the TV apps: popular movies and shows, whether you have them or not. The ones in your library say so and open their usual page. The rest open a page with the description, the trailer and <b>Add to my list</b>, and adding one works just like adding it from Search, approvals included. Profiles with a rating limit only see titles within it.</p>
+<p>You don't need to connect anything extra. Movies come from Radarr, which already knows what's trending on TMDB. Sonarr doesn't have a list like that, so shows come from Seerr if you've connected it, or from TMDB if you saved a key under <b>Settings → Video playback</b>. If you have neither, SignalBox asks <a href="https://www.tvmaze.com" rel="noopener">TVmaze</a> for popular shows with new episodes this week. Seerr or a TMDB key also adds the cast to the pages of titles you don't have.</p>
+<p>If you'd rather not have it, turn off <b>Show a Trending row on Home</b> under <b>Settings → Requests</b>. That also stops SignalBox looking anything up for it.</p>
 <h2 id="watchlists">Watchlists</h2>
 <p>SignalBox can also pull in each person's watchlists and show them on their My list.</p>
 <p>The <b>Plex watchlist</b> comes through <a href="/docs/services/pulsarr/">Pulsarr</a> if you run it. Without Pulsarr, SignalBox can still read the watchlist for the Plex account whose token you saved in the <a href="/docs/services/plex/">Plex settings</a>.</p>

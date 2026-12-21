@@ -16,6 +16,7 @@ const blank = () => ({
   services: {},
   requestSettings: {
     memberAutoApprove: false,
+    discover: true, // the Trending row
     movie: { qualityProfileId: null, rootFolderPath: null },
     show: { qualityProfileId: null, rootFolderPath: null, monitor: 'all' },
   },

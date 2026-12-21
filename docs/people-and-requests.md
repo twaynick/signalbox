@@ -58,6 +58,14 @@ Everyone has their own list. Each item shows where it's up to, in plain words, s
 - Not approved, with the reason you gave
 - Ready, with a pop-up when it finishes
 
+## Trending
+
+Home has a **Trending** row on the web and on the TV apps: popular movies and shows, whether you have them or not. The ones in your library say so and open their usual page. The rest open a page with the description, the trailer and **Add to my list**, and adding one works just like adding it from Search, approvals included. Profiles with a rating limit only see titles within it.
+
+You don't need to connect anything extra. Movies come from Radarr, which already knows what's trending on TMDB. Sonarr doesn't have a list like that, so shows come from Seerr if you've connected it, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also adds the cast to the pages of titles you don't have.
+
+If you'd rather not have it, turn off **Show a Trending row on Home** under **Settings → Requests**. That also stops SignalBox looking anything up for it.
+
 ## Watchlists
 
 SignalBox can also pull in each person's watchlists and show them on their My list.

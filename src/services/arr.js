@@ -44,24 +44,28 @@ const blurb = (s) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, 320);
 
 /* ---------- Search ---------- */
 
+/** A title from Sonarr's or Radarr's lookup, the way every list of "things you could add" shows it */
+export const showShape = (s) => ({
+  type: 'show', title: s.title, year: num(s.year) || null, network: s.network || '', overview: blurb(s.overview),
+  seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).length || num(s.statistics && s.statistics.seasonCount),
+  extId: num(s.tvdbId), libraryId: num(s.id) || null, poster: poster(s), rating: s.certification || '', tmdbId: num(s.tmdbId) || null,
+});
+export const movieShape = (m) => ({
+  type: 'movie', title: m.title, year: num(m.year) || null, runtime: num(m.runtime), studio: m.studio || '', overview: blurb(m.overview),
+  extId: num(m.tmdbId), libraryId: num(m.id) || null, hasFile: !!m.hasFile, poster: poster(m), rating: m.certification || '',
+  trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,
+});
+
 async function searchShows(term) {
   const { call } = client('show');
   const list = (await call('/series/lookup', { params: { term } })) || [];
-  return list.slice(0, 8).map((s) => ({
-    type: 'show', title: s.title, year: num(s.year) || null, network: s.network || '', overview: blurb(s.overview),
-    seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).length || num(s.statistics && s.statistics.seasonCount),
-    extId: num(s.tvdbId), libraryId: num(s.id) || null, poster: poster(s), rating: s.certification || '', tmdbId: num(s.tmdbId) || null,
-  })).filter((s) => s.extId);
+  return list.slice(0, 8).map(showShape).filter((s) => s.extId);
 }
 
 async function searchMovies(term) {
   const { call } = client('movie');
   const list = (await call('/movie/lookup', { params: { term } })) || [];
-  return list.slice(0, 8).map((m) => ({
-    type: 'movie', title: m.title, year: num(m.year) || null, runtime: num(m.runtime), studio: m.studio || '', overview: blurb(m.overview),
-    extId: num(m.tmdbId), libraryId: num(m.id) || null, hasFile: !!m.hasFile, poster: poster(m), rating: m.certification || '',
-    trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,
-  })).filter((m) => m.extId);
+  return list.slice(0, 8).map(movieShape).filter((m) => m.extId);
 }
 
 export async function search(term, type, connected) {

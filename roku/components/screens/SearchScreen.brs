@@ -74,16 +74,6 @@ end sub
 
 sub handleApi(id as string, r as object)
   status = m.top.FindNode("status")
-  if id = "trailer" then
-    if not r.ok then
-      showToast("Couldn't get the trailer", errorText(r))
-    else if orEmpty(r.data.youtube) = "" then
-      showToast("No trailer yet", orEmpty(r.data.why))
-    else
-      showTrailer(r.data.youtube)
-    end if
-    return
-  end if
   if id = "search" then
     if not r.ok then
       status.text = errorText(r)
@@ -122,27 +112,6 @@ sub handleApi(id as string, r as object)
     else
       status.text = ""
     end if
-  else if id = "pick" then
-    if not r.ok then
-      showToast("Couldn't add it", errorText(r))
-      return
-    end if
-    ' It's in the library now: search again later shows it as Tracked
-    m.pick.lib = r.data.id.ToStr()
-    go("ReleasesScreen", { kind: r.data.kind, id: r.data.id.ToStr() })
-  else if id = "add" then
-    if not r.ok then
-      showToast("Couldn't add it", errorText(r))
-      return
-    end if
-    req = r.data.request
-    if r.data.already = true then
-      showToast(req.title + " is already on your list", "")
-    else if req.status = "pending" then
-      showToast("Added " + req.title, "Waiting for the admin's OK. Follow it in My list.")
-    else
-      showToast("Added " + req.title, "It's on its way. Follow it in My list.")
-    end if
   end if
 end sub
 
@@ -159,100 +128,8 @@ sub onSelect()
     go("DetailsScreen", { kind: x.mkind, id: x.lib })
     return
   end if
-  m.pick = x
-  d = m.top.CreateChild("SbDialog")
-  paintAccent(d)
-  d.title = x.title
-  m.choices = ["add", "cancel"]
-  if m.global.canReleases = true and x.lib <> "" then
-    ' Already in Radarr/Sonarr but nothing on disk: an admin can pick a release by hand
-    d.kicker = "NOT DOWNLOADED YET"
-    d.message = "It's in " + appName(x.mkind) + " but nothing has downloaded. Search your indexers and pick a release yourself."
-    d.markCurrent = false
-    d.stacked = true
-    d.current = 0
-    d.buttons = ["Find releases", "Watch the trailer", "Cancel"]
-    m.choices = ["releases", "trailer", "cancel"]
-  else if m.global.canReleases = true then
-    d.message = "Add it and let " + appName(x.mkind) + " find it, or add it without searching and pick a release yourself."
-    d.markCurrent = false
-    d.stacked = true
-    d.current = 0
-    d.buttons = ["Add to my list", "Add and pick a release", "Watch the trailer", "Cancel"]
-    m.choices = ["add", "pick", "trailer", "cancel"]
-  else
-    d.message = "SignalBox will find it and download it, and you'll see how it's going in My list."
-    d.markCurrent = false
-    d.stacked = true
-    d.current = 0
-    d.buttons = ["Add to my list", "Watch the trailer", "Cancel"]
-    m.choices = ["add", "trailer", "cancel"]
-  end if
-  d.ObserveField("buttonSelected", "onDialog")
-  d.ObserveField("closed", "onDialogClosed")
-  m.dialog = d
-  d.SetFocus(true)
-end sub
-
-function appName(kind as string) as string
-  if kind = "show" then return "Sonarr"
-  return "Radarr"
-end function
-
-sub onDialog()
-  choice = m.choices[m.dialog.buttonSelected]
-  closeDialog()
-  if choice = "add" then
-    apiCall("add", "POST", "/api/tv/list", keepCase(["type", m.pick.mkind, "extId", m.pick.ext.ToInt()]))
-  else if choice = "pick" then
-    showToast("Adding " + m.pick.title, "Then you can pick a release.")
-    apiCall("pick", "POST", "/api/tv/list/pick", keepCase(["type", m.pick.mkind, "extId", m.pick.ext.ToInt()]))
-  else if choice = "releases" then
-    go("ReleasesScreen", { kind: m.pick.mkind, id: m.pick.lib })
-  else if choice = "trailer" then
-    if m.pick.trailer <> "" then
-      showTrailer(m.pick.trailer)
-    else
-      q = ""
-      if m.pick.tmdb <> "" then q = "?tmdb=" + m.pick.tmdb
-      apiCall("trailer", "GET", "/api/tv/trailer/" + m.pick.mkind + "/" + m.pick.ext + q)
-    end if
-  end if
-end sub
-
-' Roku apps can't open YouTube: the server fetches the trailer once, then it plays here
-' (or the panel shows a QR code for the phone if YouTube won't give it)
-sub showTrailer(video as string)
-  m.ytVideo = video
-  m.qrBox = m.top.CreateChild("TrailerQr")
-  m.qrBox.title = m.pick.title
-  m.qrBox.ObserveField("closed", "closeTrailer")
-  m.qrBox.ObserveField("ready", "onTrailerReady")
-  m.qrBox.video = video
-  m.qrBox.SetFocus(true)
-end sub
-
-sub onTrailerReady()
-  closeTrailer()
-  go("PlayerScreen", { kind: "yt", id: m.ytVideo, from: 0 })
-end sub
-
-sub closeTrailer()
-  if m.qrBox = invalid then return
-  m.top.RemoveChild(m.qrBox)
-  m.qrBox = invalid
-  m.grid.SetFocus(true)
-end sub
-
-sub onDialogClosed()
-  closeDialog()
-end sub
-
-sub closeDialog()
-  if m.dialog = invalid then return
-  m.top.RemoveChild(m.dialog)
-  m.dialog = invalid
-  m.grid.SetFocus(true)
+  ' Not in the library: the same kind of page, with Add to my list and the trailer
+  go("TitleScreen", { kind: x.mkind, ext: x.ext })
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean

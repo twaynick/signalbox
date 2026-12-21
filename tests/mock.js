@@ -202,8 +202,8 @@ function showReleases(seriesId, season, episodeId) {
   ];
 }
 
-const lookupMovie = (m) => ({ ...m, images: [], id: m.id || 0, overview: m.overview || '' });
-const lookupShow = (s) => ({ ...s, images: [], id: s.id || 0, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }], overview: s.overview || '' });
+const lookupMovie = (m) => ({ ...m, images: m.images || [], id: m.id || 0, overview: m.overview || '' });
+const lookupShow = (s) => ({ ...s, images: s.images || [], id: s.id || 0, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }], overview: s.overview || '' });
 
 function json(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -227,6 +227,8 @@ function addArt(state) {
     movieFile: file(500 + i, `/data/movies/${title}.mkv`, { videoCodec: 'x265', audioCodec: 'DTS' }, 'Bluray-1080p'),
   }));
   for (const m of state.movies) m.images = pics(`movie-${m.id}`);
+  for (const m of state.movieCatalog) m.images = pics(`movie-${m.tmdbId}`);
+  for (const s of state.seriesCatalog) s.images = pics(`show-${s.tvdbId}`);
   for (const s of state.series) {
     s.images = pics(`show-${s.id}`);
     s.seasons = (s.seasons || []).map((x) => ({ ...x, images: [{ coverType: 'poster', remoteUrl: TMDB(`show-${s.id}-season-${x.seasonNumber}`) }] }));
@@ -280,6 +282,15 @@ function arrHandler(state, kind) {
       if (p === '/credit') {
         const names = [['Ada Brooks', 'Captain Reyes'], ['Milo Grant', 'Jonah'], ['Priya Shah', 'Dr. Lane'], ['Owen Hale', 'The Mayor'], ['Lena Ortiz', 'Sam'], ['Theo King', 'Officer Park'], ['Rosa Vance', 'Grandma June']];
         return json(res, 200, names.map(([personName, character], i) => ({ personName, character, type: 'cast', order: i, images: state.art ? [{ coverType: 'headshot', remoteUrl: TMDB(`person-${i}`) }] : [] })));
+      }
+      // Radarr's Discover page: TMDB's trending and popular movies, plus whatever the admin's import lists hold
+      if (p === '/importlist/movie') {
+        state.discoverCalls = (state.discoverCalls || 0) + 1;
+        if (state.discoverDown) return json(res, 503, { message: 'down' });
+        const all = [...state.movies, ...state.movieCatalog];
+        const row = (tmdbId, extra) => ({ ...lookupMovie(all.find((x) => x.tmdbId === tmdbId)), images: (all.find((x) => x.tmdbId === tmdbId) || {}).images || [], id: 0, isTrending: false, isPopular: false, isExcluded: false, ...extra });
+        if (state.oldRadarr) return json(res, 200, [row(1064213, {})]);
+        return json(res, 200, [row(693134, { isTrending: true }), row(516729, { isTrending: true, isPopular: true }), row(974576, { isTrending: true }), row(1184918, { isPopular: true }), row(105, {}), row(1064213, { isTrending: true, isExcluded: true })]);
       }
       if (p === '/movie/lookup') {
         const term = q.get('term') || '';
@@ -483,12 +494,29 @@ function plexHandler() {
   };
 }
 
+// Stands in for api.tvmaze.com: what aired in the US, and what came out on streaming, for one day
+function tvmazeHandler(state) {
+  return (req, res) => {
+    const url = new URL(req.url, 'http://x');
+    state.tvmazeCalls = (state.tvmazeCalls || 0) + 1;
+    if (state.tvmazeDown) return json(res, 500, {});
+    const show = (id, name, tvdb, weight, type = 'Scripted', days = ['Sunday']) => ({ id, name, type, weight, schedule: { days }, rating: { average: 8 }, externals: { thetvdb: tvdb } });
+    if (url.pathname === '/schedule/web') return json(res, 200, [{ _embedded: { show: show(1, 'Shrinking', 403245, 98) } }, { _embedded: { show: show(2, 'Severance', 371980, 99) } }, { _embedded: { show: show(3, 'No TheTVDB id', null, 100) } }]);
+    if (url.pathname === '/schedule') return json(res, 200, [{ show: show(4, 'The Bear', 422598, 97) }, { show: show(5, 'Nightly News', 139911, 100, 'News') }, { show: show(6, 'Daily Soap', 75332, 100, 'Scripted', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) }]);
+    return json(res, 404, {});
+  };
+}
+
 function seerrHandler(state) {
   return async (req, res, url) => {
     const p = url.pathname;
     if (p === '/api/v1/status') return json(res, 200, { version: '3.0.1', commitTag: 'mock' });
     if (req.headers['x-api-key'] !== KEYS.seerr) return json(res, 403, { message: 'You do not have permission to access this endpoint' });
     if (p === '/api/v1/request/count') return json(res, 200, { total: state.seerrRequests.length, pending: state.seerrRequests.filter((r) => r.status === 1).length });
+    if (p === '/api/v1/discover/trending') {
+      if (!state.seerrTrending) return json(res, 500, { message: 'Unable to retrieve trending items.' });
+      return json(res, 200, { page: 1, results: new URL(req.url, 'http://x').searchParams.get('page') === '1' ? state.seerrTrending : [] });
+    }
     if (p === '/api/v1/request') return json(res, 200, { pageInfo: { pages: 1, results: state.seerrRequests.length }, results: state.seerrRequests });
     const d = /^\/api\/v1\/request\/(\d+)\/(approve|decline)$/.exec(p);
     if (d && req.method === 'POST') {
@@ -1956,7 +1984,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),
     jellyfin: jfHandler(state), plex: plexHandler(state), audiobookshelf: absHandler(state, media),
-    seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state),
+    tvmaze: tvmazeHandler(state), seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state),
     prowlarr: prowlarrHandler(state), bazarr: bazarrHandler(state), emby: embyHandler(state), tautulli: tautulliHandler(state),
     transmission: transmissionHandler(state), deluge: delugeHandler(state), nzbget: nzbgetHandler(state), lidarr: lidarrHandler(state), navidrome: navidromeHandler(state),
     immich: immichHandler(state), pihole: piholeHandler(state), adguard: adguardHandler(state), uptimekuma: uptimeKumaHandler(state), proxmox: proxmoxHandler(state),
@@ -1998,5 +2026,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
   await new Promise((r) => mc.listen(0, '127.0.0.1', r));
   servers.minecraft = mc;
   urls.minecraft = `http://127.0.0.1:${mc.address().port}`;
+  // The Trending list asks TVmaze by itself, so no test may reach the real one
+  process.env.SB_TVMAZE_URL = urls.tvmaze;
   return { state, urls, stop: () => Promise.all(Object.values(servers).map((s) => new Promise((r) => s.close(r)))) };
 }

@@ -261,6 +261,8 @@ function centerChip(bg as object, tx as object, pad as integer, height as intege
   if r <> invalid and r.width > 0 then w = Int(r.width + 0.5)
   if w = 0 then w = Len(tx.text) * guessPerChar
   total = w + pad * 2
+  ' One picture per chip height (30, 34, 40): a 9-patch can't be drawn shorter than its corners, and a taller pill leaves the words too high
+  bg.uri = "pkg:/images/pill_" + height.ToStr() + ".9.png"
   bg.width = total
   bg.height = height
   tx.width = total

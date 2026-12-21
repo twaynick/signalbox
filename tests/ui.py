@@ -160,6 +160,14 @@ try:
         ra = page.locator(".card").filter(has=page.get_by_role("heading", name="Recently added"))
         expect(ra.locator(".shelf-x a").first).to_be_visible()
         check(ra.locator(".shelf-x").evaluate("e => new Set([...e.children].map((c) => c.offsetTop)).size") == 1, "recently added stays on one row")
+        # Trending: what you have opens its page; what you don't opens a page to add it from
+        tr = page.locator("#trending")
+        expect(tr.locator(".shelf-x a").first).to_be_visible(timeout=15000)
+        expect(tr.locator("a").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
+        expect(tr.locator("a").filter(has_text="Paddington in Peru").locator(".trend-tag")).to_have_text("In library")
+        expect(tr.locator("a").filter(has_text="The Wild Robot")).to_have_attribute("href", "#/title/movie/1184918")
+        tr.scroll_into_view_if_needed()
+        page.screenshot(path=str(OUT / "03t-trending.png"))
         # Approved requests that Radarr / Sonarr track open their movie or show page
         expect(rq.locator("a.req-open").first).to_have_attribute("href", re.compile(r"^#/(movie|show)/\d+$"))
         rq.get_by_role("button", name=re.compile("^Pending")).click()
@@ -212,6 +220,15 @@ try:
         lib.get_by_role("button", name="Add new").click()
         lib.get_by_label("Search the library").fill("anora")
         expect(lib.locator(".res").filter(has_text="Anora").get_by_role("button", name="Add to my list")).to_be_visible()
+        # A movie that isn't in the library: a page like the ones that are, with Add to my list where Play would be
+        page.goto(base + "/#/title/movie/1184918")
+        expect(page.get_by_role("heading", name="The Wild Robot", level=1)).to_be_visible()
+        expect(page.get_by_role("button", name="Add to my list")).to_be_visible()
+        expect(page.get_by_role("link", name="Play", exact=True)).to_have_count(0)
+        expect(page.locator(".dhero")).to_contain_text("Not in your library yet")
+        page.screenshot(path=str(OUT / "03u-title-page.png"))
+        page.goto(base + "/#/title/movie/516729")
+        expect(page).to_have_url(re.compile(r"#/movie/2$"))
         # Library page: On disk / Partial / Missing with counts, episode badges
         page.goto(base + "/#/library?tab=all")
         expect(page.locator("#lib-showing")).to_contain_text("Showing")

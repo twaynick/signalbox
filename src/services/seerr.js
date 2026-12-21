@@ -36,6 +36,7 @@ export async function test(conn) {
 // 1 pending, 2 approved, 3 declined, 4 failed, 5 completed
 const STATUS = { 1: 'pending', 2: 'approved', 3: 'denied', 4: 'approved', 5: 'approved' };
 const TMDB_POSTER = (p) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/w500${p}` : null);
+export const TMDB_FACE = (p) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/w185${p}` : null);
 
 /** Title, year and poster from Seerr's own TMDB lookups; they rarely change, so keep them a day. */
 const details = cached(24 * 3600e3, async (kind, tmdbId) => {
@@ -52,6 +53,29 @@ export async function videos(kind, tmdbId) {
   const d = await call(kind === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`);
   return ((d && d.relatedVideos) || []).map((v) => ({ site: v.site, key: v.key, type: v.type, name: v.name }));
 }
+
+/** Ids of what's trending on TMDB: TMDB ids for movies, TheTVDB ids for shows (what Radarr and Sonarr go by). */
+export async function trending(kind) {
+  // The list mixes movies, shows and people, so a few pages make enough of each
+  const pages = await Promise.all([1, 2, 3].map((n) => call(`/discover/trending?page=${n}`, null, { timeout: 15000 })));
+  const hits = pages.flatMap((p) => (p && p.results) || []).filter((x) => x.mediaType === (kind === 'movie' ? 'movie' : 'tv') && isInt(x.id) && !x.adult);
+  if (kind === 'movie') return [...new Set(hits.map((x) => num(x.id)))];
+  const out = [];
+  for (let i = 0; i < hits.length; i += 6) {
+    out.push(...await Promise.all(hits.slice(i, i + 6).map(async (x) => num(x.mediaInfo && x.mediaInfo.tvdbId) || tvdbOf(num(x.id)).catch(() => 0))));
+  }
+  return [...new Set(out.filter(Boolean))];
+}
+/** Who's in it: name, part and photo, top billing first */
+export async function cast(kind, tmdbId) {
+  if (!isInt(tmdbId)) return [];
+  const d = await call(kind === 'movie' ? `/movie/${tmdbId}` : `/tv/${tmdbId}`);
+  return ((d && d.credits && d.credits.cast) || []).slice(0, 15).map((c) => ({ name: String(c.name || ''), role: String(c.character || ''), photo: TMDB_FACE(c.profilePath) }));
+}
+const tvdbOf = cached(24 * 3600e3, async (tmdbId) => {
+  const d = await call(`/tv/${tmdbId}`);
+  return num(d && d.externalIds && d.externalIds.tvdbId);
+});
 
 /** Up to 100 requests, newest first, with titles. */
 export const requests = remember(30000, async () => {

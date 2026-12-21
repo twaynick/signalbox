@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.64.1 · 2026-12-21
+- **Chip text is centred on Roku.** The words in the small chips on posters, albums, episodes and movie pages sat too high, because the pill behind them was drawn taller than it should be.
+- Roku app version 0.64.1.
+
+## 0.64.0 · 2026-12-21
+Trending movies and shows, and a real page for titles you don't have yet.
+- **Trending row.** Popular movies and shows, whether or not they're in your library, on the web dashboard and on Home in the Roku app and the other TV apps. Titles you have say so and open their page.
+- **It works without another service.** Movies come from Radarr, which already knows what's trending on TMDB. Shows come from Seerr if it's connected, or TMDB if you saved a key under Settings → Video playback. With neither, they come from TVmaze, which needs no account: popular shows with new episodes this week. The list is made in the background and kept for 6 hours. Outside the US, set `SB_DISCOVER_COUNTRY` (two letters, like `GB`) for TVmaze's TV schedule.
+- **Titles you don't have open on a page too.** From Trending, Search or My list, a movie or show that isn't in your library opens a page like the ones that are: artwork, description, similar titles from your library, and the cast when Seerr or a TMDB key is there to look it up. **Add to my list** sits where Play would be, next to **Trailer**. Admins on a TV also get **Add and pick a release**. The old pop-up on the TVs is gone.
+- **Kids' limits apply.** A limited profile only sees and opens titles rated within its limit; unrated ones are hidden.
+- **The player no longer opens on top of another page.** If you left while a video was still loading, the player could cover the page you went to.
+- Turn the row off for everyone under Settings → Requests, or just hide the card on your own dashboard with Edit layout.
+- Roku app version 0.64.0.
+
 ## 0.63.1 · 2026-12-21
 - **Fast-forward previews are made when something plays.** "Make fast-forward previews ahead of time" in Settings → Video playback is now off unless you turn it on, so SignalBox no longer works through the whole library in the background. Previews are made the first time something plays, which takes under a minute for most movies. A server where this was saved as on keeps it on; turn it off there to match.
 - Roku app version 0.63.1 (number only).

@@ -65,6 +65,7 @@ import * as tv from './tv.js';
 import * as markers from './markers.js';
 import * as extras from './extras.js';
 import * as trailers from './trailers.js';
+import * as discover from './discover.js';
 import * as ytfetch from './ytfetch.js';
 import * as cast from './cast.js';
 import * as offline from './offline.js';
@@ -171,7 +172,7 @@ const id = (m) => Number(m[1]);
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), photos: photos.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), discover: discover.enabled(), photos: photos.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
@@ -217,6 +218,10 @@ const routes = [
 
   // Search and lists
   ['GET', /^\/api\/search$/, ANY, (_m, _b, q, u) => searchFor(u, q)],
+  // Popular movies and shows, in the library or not
+  ['GET', /^\/api\/discover$/, ANY, (_m, _b, _q, u) => discover.forUser(u, { wait: 8000 })],
+  // The page for a movie or show that isn't in the library: m[2] is its TMDB id (movies) or TVDB id (shows)
+  ['GET', /^\/api\/title\/(movie|show)\/(\d{1,10})$/, ANY, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
   // Their own requests plus their Plex / Jellyfin watchlists
   ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => synced.myList(u)],
   ['POST', /^\/api\/list$/, ANY, (_m, b, _q, u) => requests.create(u, b)],
@@ -334,6 +339,7 @@ const routes = [
   ['POST', /^\/api\/settings\/requests$/, ADMIN, (_m, b) => {
     const s = store.get().requestSettings;
     if (b.memberAutoApprove !== undefined) s.memberAutoApprove = !!b.memberAutoApprove;
+    if (b.discover !== undefined) s.discover = b.discover === true;
     for (const kind of ['movie', 'show']) {
       const x = b[kind];
       if (!x || typeof x !== 'object') continue;
@@ -365,7 +371,7 @@ const routes = [
   // A trailer for anything, owned or not (search results, requests): m[2] is the TMDB id (movies) or TVDB id (shows)
   ['GET', /^\/api\/trailer\/(movie|show)\/(\d{1,10})$/, ANY, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
   ['GET', /^\/api\/settings\/trailers$/, ADMIN, () => trailers.settings()],
-  ['POST', /^\/api\/settings\/trailers$/, ADMIN, (_m, b) => trailers.save(b)],
+  ['POST', /^\/api\/settings\/trailers$/, ADMIN, (_m, b) => { const r = trailers.save(b); if (typeof b.tmdbKey === 'string') discover.clearCaches(); return r; }],
   // Admin: ask Trailarr for this title's trailer now (the ⋯ menu on a movie or show page)
   ['POST', /^\/api\/trailarr\/get\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => trailarr.getTrailer(m[1], m[2], String(b.youtube || ''))],
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
@@ -608,12 +614,14 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
-    const [cont, list, movies, shows, songs] = await Promise.all([
+    const [cont, list, movies, shows, songs, trending] = await Promise.all([
       section(() => progress.continueWatching(u)),
       section(() => synced.myList(u)),
       c.radarr ? library.allMovies().catch(() => []) : [],
       c.sonarr ? library.allShows().catch(() => []) : [],
       c.navidrome ? music.albums(0, 20, 'newest').then((d) => d.items).catch(() => []) : [],
+      // Not ready yet (just after a restart)? Home doesn't wait for it: the TV asks again soon
+      discover.forUser(u, { wait: 1500, limit: 30 }).then((d) => d.items).catch(() => []),
     ]);
     return {
       continue: (cont.items || []).map((x) => ({ ...x, poster: x.poster || null })),
@@ -622,6 +630,8 @@ const tvRoutes = [
       shows: shows.filter((x) => x.episodesOnDisk > 0 && library.ratingOk(u, x.rating)).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'show')),
       // Newest albums, so Home has music on it too (like Plex's Recently added in Music)
       music: songs,
+      // Popular right now, whether or not it's in the library (libraryId and hasFile say)
+      trending,
       // What needs an admin's attention, shown as a toast on their own TV (never on a shared one)
       alerts: u.role === 'admin' && !t.shared ? await alerts.forTv() : [],
     };
@@ -645,6 +655,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
+  ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],

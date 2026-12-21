@@ -834,6 +834,16 @@ function homeSection(main, sec) {
       onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
       onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your list'),
     }))));
+    // Popular right now, in the library or not: what you have opens its page, the rest can go on your list
+    list.push(row('Trending', (d.trending || []).map((x) => {
+      const what = [x.year, x.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ');
+      return card(x, {
+        sub: what,
+        badge: x.hasFile ? { text: 'Watch', color: 'green' } : x.libraryId ? { text: 'Tracked', color: 'amber' } : x.listed ? { text: 'On your list', color: 'amber' } : null,
+        onclick: () => (x.libraryId ? show(detailsScreen, x.type, x.libraryId) : show(titleScreen, x.type, x.extId)),
+        onfocus: () => hero({ title: x.title, facts: [what, x.rating].filter(Boolean).join(' · '), fanart: x.fanart, text: x.overview }, 'Trending'),
+      });
+    })));
     // Newest albums too (like Plex's Recently added in Music): OK opens the album
     list.push(row('Recently added music', (d.music || []).map((a) => card({ title: a.title, poster: a.cover }, {
       sub: [a.artist, a.year].filter(Boolean).join(' · '),
@@ -882,29 +892,13 @@ function alerts(list) {
 
 function listOpen(x) {
   if (x.libraryId && (x.type === 'movie' || x.type === 'show')) { show(detailsScreen, x.type, x.libraryId); return; }
-  // Not here yet: what's happening, and its trailer while you wait
-  if (x.extId && (x.type === 'movie' || x.type === 'show')) {
-    ask({ kicker: x.type === 'movie' ? 'Movie' : 'Show', title: `${x.title}${x.year ? ` (${x.year})` : ''}`, text: (x.progress && x.progress.why) || '', buttons: ['Watch the trailer', 'Close'] })
-      .then((i) => { if (i === 0) trailerFor(x); });
-  }
+  // Not here yet: its page says what's happening, and has the trailer while you wait
+  if (x.extId && (x.type === 'movie' || x.type === 'show')) show(titleScreen, x.type, x.extId);
 }
 
 /* ---------- Trailers ---------- */
 
 const YT_ID = /^[\w-]{6,20}$/;
-
-/** Finds the YouTube trailer for a title you may not have (search, My list) and plays it. */
-async function trailerFor(x) {
-  let yt = x.trailer || null;
-  if (!yt) {
-    try {
-      const d = await api(`/api/tv/trailer/${x.type === 'movie' ? 'movie' : 'show'}/${x.extId}${x.tmdbId ? `?tmdb=${x.tmdbId}` : ''}`);
-      yt = d.youtube;
-      if (!yt) { toast('No trailer yet', d.why || 'Couldn\'t find one for this title.', 'warn'); return; }
-    } catch (err) { toast('Couldn\'t get the trailer', err.message, 'bad'); return; }
-  }
-  show(youtubeScreen, yt);
-}
 
 /** A YouTube trailer, full screen. Play/Pause and OK pause it; Back leaves. */
 function youtubeScreen(sc, yt) {
@@ -976,7 +970,7 @@ function searchSection(main, sec) {
         const kind = x.type === 'movie' ? 'movie' : 'show';
         const c = card({ ...x, kind }, {
           sub: [x.year, x.libraryId ? (x.hasFile === false ? 'In the library' : 'In your library') : ''].filter(Boolean).join(' · '),
-          onclick: () => (x.libraryId ? show(detailsScreen, kind, x.libraryId) : addToList(x, kind)),
+          onclick: () => (x.libraryId ? show(detailsScreen, kind, x.libraryId) : show(titleScreen, kind, x.extId)),
         });
         (x.libraryId ? have : add).push(c);
       }
@@ -991,25 +985,79 @@ function searchSection(main, sec) {
   sec.close = () => clearTimeout(timer);
 }
 
-async function addToList(x, kind) {
-  const pickToo = !!S.me.releases;
-  const buttons = pickToo ? ['Add to my list', 'Add and pick a release', 'Watch the trailer', 'Cancel'] : ['Add to my list', 'Watch the trailer', 'Cancel'];
-  const i = await ask({ kicker: kind === 'movie' ? 'Movie' : 'Show', title: `${x.title}${x.year ? ` (${x.year})` : ''}`, text: x.overview ? x.overview.slice(0, 260) : '', buttons });
-  if (buttons[i] === 'Watch the trailer') { trailerFor(x); return; }
-  if (pickToo && i === 1) {
-    // Added without searching, so the admin picks the release themselves
+/** A movie or show that isn't in the library: the same page as one that is, with Add to my list where Play would be */
+function titleScreen(sc, kind, extId) {
+  const bd = h('div', { class: 'backdrop' });
+  const vs = h('div', { class: 'vs' });
+  sc.el.append(h('div', { class: 'screen details' }, bd, h('div', { class: 'shade' }), vs));
+  vs.append(h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  let info = null;
+  let yt = null;
+  const load = async () => {
     try {
-      const r = await api('/api/tv/list/pick', { method: 'POST', body: { type: x.type, extId: x.extId } });
-      x.libraryId = r.id;
+      info = await api(`/api/tv/title/${kind}/${extId}`);
+    } catch (err) {
+      if (!sc.el.isConnected) return;
+      vs.replaceChildren(h('div', { class: 'hero' }, h('h1', { text: 'Couldn\'t open this' }), h('p', { class: 'facts', text: err.message }),
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: 'Try again', onclick: load }))));
+      focus(focusables()[0]);
+      return;
+    }
+    if (!sc.el.isConnected || sc.el.hidden) return;
+    // It's in the library by now: that page has everything
+    if (info.libraryId) { replace(detailsScreen, kind, info.libraryId); return; }
+    if (info.fanart) { const u = media(info.fanart); const im = new Image(); im.onload = () => { bd.style.backgroundImage = `url("${u}")`; bd.classList.add('show'); }; im.src = u; }
+    paint();
+    if (yt) return;
+    const q = info.tmdbId ? `?tmdb=${info.tmdbId}` : '';
+    yt = info.trailer || await api(`/api/tv/trailer/${kind}/${extId}${q}`).then((d) => d.youtube, () => null);
+    if (yt && sc.el.isConnected) { trailerButton(); startPreview(sc, bd, null, yt); }
+  };
+  const trailerButton = () => {
+    const a = vs.querySelector('.actions');
+    if (a && YT_ID.test(yt || '') && !a.querySelector('[data-key="trailer"]')) a.append(ibtn('movie', 'Trailer', { 'data-key': 'trailer', onclick: () => show(youtubeScreen, yt) }));
+  };
+  const addIt = async () => {
+    try {
+      const r = await api('/api/tv/list', { method: 'POST', body: { type: kind, extId: info.extId } });
+      toast('Added to your list', r && r.request && r.request.status === 'pending' ? 'Waiting for the admin\'s OK' : 'It\'s on its way. Follow it in My list.');
+      await load();
+    } catch (err) { toast('Couldn\'t add it', err.message, 'bad'); }
+  };
+  // Added without searching, so the admin picks the release themselves
+  const addAndPick = async () => {
+    try {
+      const r = await api('/api/tv/list/pick', { method: 'POST', body: { type: kind, extId: info.extId } });
       show(releasesScreen, r.kind, r.id);
     } catch (err) { toast('Couldn\'t add it', err.message, 'bad'); }
-    return;
-  }
-  if (i !== 0) return;
-  try {
-    const r = await api('/api/tv/list', { method: 'POST', body: { type: x.type, extId: x.extId } });
-    toast('Added to your list', r && r.request && r.request.status === 'pending' ? 'Waiting for the admin\'s OK' : 'It\'ll download when it\'s out');
-  } catch (err) { toast('Couldn\'t add it', err.message, 'bad'); }
+  };
+  const paint = () => {
+    const key = current && vs.contains(current) ? current.dataset.key : null;
+    const facts = [info.year, kind === 'movie' ? (info.runtime ? mins(info.runtime) : '') : (info.seasons ? `${info.seasons} season${info.seasons === 1 ? '' : 's'}` : ''), info.network, info.rating, ...(info.genres || [])].filter(Boolean).join(' · ');
+    const actions = h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' },
+      info.listed ? ibtn('checked', 'On your list', { class: 'seen', 'data-key': 'add', onclick: () => toast(info.progress ? info.progress.label : 'On your list', info.progress ? info.progress.why : '') })
+        : ibtn('plus', 'Add to my list', { class: 'primary', 'data-key': 'add', onclick: addIt }),
+      S.me.releases ? ibtn('search', info.listed ? 'Pick a release' : 'Add and pick a release', { 'data-key': 'releases', onclick: addAndPick }) : null);
+    const parts = [h('div', { class: 'hero' },
+      h('div', { class: 'kicker', text: kind === 'movie' ? 'Movie' : 'Show' }), h('h1', { text: info.title }), h('div', { class: 'facts', text: facts }),
+      info.overview ? h('div', { class: 'text', text: info.overview }) : null,
+      h('div', { class: 'chips' }, h('span', { class: 'chip', text: info.progress ? info.progress.label : 'Not in your library' })), actions)];
+    if (info.cast.length) {
+      parts.push(h('section', { class: 'row section' }, h('h2', { text: 'Cast' }), h('div', { class: 'hs', 'data-group': 'cast' },
+        info.cast.map((c) => h('div', { class: 'person f', tabindex: '-1' },
+          h('div', { class: 'face' }, c.photo ? h('img', { src: media(c.photo), alt: '', loading: 'lazy' }) : (c.name || '?').slice(0, 1)),
+          h('div', { class: 't', text: c.name }), h('div', { class: 'd', text: c.role || '' }))))));
+    }
+    const like = row('Like this, in your library', info.similar.map((x) => card(x, { onclick: () => show(detailsScreen, x.kind, x.id) })));
+    if (like) { like.classList.add('section'); parts.push(like); }
+    vs.replaceChildren(...parts);
+    trailerButton();
+    focus((key && vs.querySelector(`[data-key="${key}"]`)) || focusables(vs)[0]);
+  };
+  sc.resume = () => load();
+  sc.pause = () => stopPreview(sc, bd);
+  sc.close = () => stopPreview(sc, bd);
+  load();
 }
 
 /* ---------- My list ---------- */

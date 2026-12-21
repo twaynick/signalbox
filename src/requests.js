@@ -8,7 +8,7 @@ import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { liveItems, postStages } from './services/downloads.js';
 import { userById, avatarOf, avatarBgOf } from './auth.js';
-import { limitAge, ratingOk } from './library.js';
+import { clearCaches as libraryClear, limitAge, ratingOk } from './library.js';
 import { isInt, UpstreamError } from './util.js';
 
 const TZ = process.env.TZ || 'America/Chicago';
@@ -80,6 +80,7 @@ async function sendToLibrary(req, by, note, opts = {}) {
     throw err;
   } finally {
     arr.clearCaches();
+    libraryClear(); // so its page opens straight away
     store.saveNow();
   }
   // Anyone else waiting on the same title gets it too

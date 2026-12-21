@@ -53,15 +53,39 @@ async function fromRadarr(tmdbId) {
   return m && YT.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null;
 }
 
-async function fromTmdb(kind, tmdbId) {
+function askTmdb(path) {
   const key = (store.get().trailers || {}).tmdbKey;
-  if (!key) return null;
   // v4 read tokens are long JWTs (Bearer); v3 keys are 32 hex characters (?api_key=)
   const bearer = key.length > 40;
-  const url = `${tmdbBase()}/${kind === 'movie' ? 'movie' : 'tv'}/${tmdbId}/videos${bearer ? '' : `?api_key=${encodeURIComponent(key)}`}`;
-  const d = await request(url, { timeout: 6000, service: 'TMDB', headers: bearer ? { Authorization: `Bearer ${key}` } : {} }).catch(() => null);
+  const url = `${tmdbBase()}${path}${bearer ? '' : `${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key)}`}`;
+  return request(url, { timeout: 6000, service: 'TMDB', headers: bearer ? { Authorization: `Bearer ${key}` } : {} });
+}
+async function fromTmdb(kind, tmdbId) {
+  if (!tmdb.ready()) return null;
+  const d = await askTmdb(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdbId}/videos`).catch(() => null);
   return pickVideo(d && d.results);
 }
+
+/** TMDB itself, for the Trending list (discover.js), when the admin saved a key. */
+export const tmdb = {
+  ready: () => !!(store.get().trailers || {}).tmdbKey,
+  /** Who's in it: name, part and photo, top billing first */
+  async cast(kind, tmdbId) {
+    const d = await askTmdb(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdbId}/credits`);
+    return ((d && d.cast) || []).slice(0, 15).map((c) => ({ name: String(c.name || ''), role: String(c.character || ''), photo: seerr.TMDB_FACE(c.profile_path) }));
+  },
+  /** Trending this week: TMDB ids for movies, TheTVDB ids for shows */
+  async trending(kind) {
+    const pages = await Promise.all([1, 2].map((n) => askTmdb(`/trending/${kind === 'movie' ? 'movie' : 'tv'}/week?page=${n}`)));
+    const ids = pages.flatMap((p) => (p && p.results) || []).filter((x) => isInt(x.id) && !x.adult && !x.softcore).map((x) => Number(x.id));
+    if (kind === 'movie') return [...new Set(ids)];
+    const out = [];
+    for (let i = 0; i < ids.length; i += 6) {
+      out.push(...await Promise.all(ids.slice(i, i + 6).map((id) => askTmdb(`/tv/${id}/external_ids`).then((d) => num(d && d.tvdb_id), () => 0))));
+    }
+    return [...new Set(out.filter(Boolean))];
+  },
+};
 
 /** kind movie|show, extId = TMDB id (movies) or TVDB id (shows), like everywhere else in SignalBox. Kept a day. */
 const found = cached(24 * 3600e3, async (kind, extId, tmdbHint) => {

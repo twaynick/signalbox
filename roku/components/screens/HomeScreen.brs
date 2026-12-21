@@ -172,6 +172,27 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: orEmpty(x.why), kicker: kick })
     end for
   end if
+  ' Popular right now, in the library or not (servers before 0.64 don't send it)
+  if d.trending <> invalid and d.trending.Count() > 0 then
+    row = root.CreateChild("ContentNode")
+    row.title = "TRENDING"
+    for each x in d.trending
+      sub_ = "Movie"
+      if x.type = "show" then sub_ = "Show"
+      if x.year <> invalid then sub_ = x.year.ToStr() + " · " + sub_
+      badge = ""
+      badgeColor = theme().amber
+      if x.hasFile = true then
+        badge = "Watch"
+        badgeColor = theme().green
+      else if x.libraryId <> invalid then
+        badge = "Tracked"
+      else if x.listed = true then
+        badge = "On your list"
+      end if
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "trend", mkind: x.type, ext: x.extId.ToStr(), lib: orEmpty(x.libraryId), badge: badge, badgeColor: badgeColor, pct: 0, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: "TRENDING" })
+    end for
+  end if
   ' Newest albums (when Navidrome is connected): square covers, OK opens the album
   if d.music <> invalid and d.music.Count() > 0 then
     row = root.CreateChild("ContentNode")
@@ -266,6 +287,13 @@ sub onItemSelected()
     go("MyListScreen", {})
   else if x.kind = "album" then
     go("AlbumScreen", { id: x.sid })
+  else if x.kind = "trend" then
+    ' In the library: its page. Not yet: the same kind of page, with Add to my list and the trailer.
+    if x.lib <> "" then
+      go("DetailsScreen", { kind: x.mkind, id: x.lib })
+    else
+      go("TitleScreen", { kind: x.mkind, ext: x.ext })
+    end if
   else
     go("DetailsScreen", { kind: x.kind, id: x.sid })
   end if

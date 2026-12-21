@@ -268,7 +268,6 @@ sub chips(list as object)
       g = holder.CreateChild("Group")
       g.translation = [x, 0]
       bg = g.CreateChild("Poster")
-      bg.uri = "pkg:/images/pill.9.png"
       bg.blendColor = accent().hex + "26"
       tx = g.CreateChild("Label")
       tx.font = fnt("mono", 22)

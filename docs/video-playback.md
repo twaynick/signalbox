@@ -123,7 +123,7 @@ When there's no trailer on disk, the **Trailer** button plays one from YouTube i
 
 ### Trailers for things you don't have yet
 
-Search results, My list and Requests all have a **Trailer** button too, so you can check something out before you add it or approve it. On the TV apps, picking a title you don't have yet offers **Watch the trailer**.
+Search results, My list and Requests all have a **Trailer** button too, so you can check something out before you add it or approve it. On the TV apps, the page of a title you don't have yet has one as well.
 
 ### Previews behind the page
 

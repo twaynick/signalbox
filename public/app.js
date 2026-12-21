@@ -177,6 +177,7 @@ async function loadMe() {
   S.canConvert = !!d.canConvert;
   S.play = d.play || null;
   S.logos = !!d.logos;
+  S.discover = d.discover !== false;
   S.dash = d.dashboard || { order: [], hidden: [], guide: 'open' };
   setTheme(d.theme);
 }
@@ -206,6 +207,7 @@ function route() {
   if (path === '/library') return renderLibrary(new URLSearchParams(query || ''));
   let mm;
   if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
+  if ((mm = /^\/title\/(movie|show)\/(\d{1,10})$/.exec(path))) return renderTitle(mm[1], mm[2]);
   if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
   if ((mm = /^\/show\/(\d+)\/season\/(\d{1,3})$/.exec(path))) return renderSeason(mm[1], mm[2]);
   if ((mm = /^\/watch\/(movie|episode|extra)\/(\d+|[ms]\d+-[0-9a-f]{12})$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
@@ -755,6 +757,20 @@ function renderDashboard() {
     grid.append(sec);
   }
 
+  // Trending: popular movies and shows, in the library or not (everyone)
+  let trendBody;
+  let trendArrows;
+  let trendNote;
+  if (S.discover && (c.radarr || c.sonarr)) {
+    trendBody = h('div', { class: 'shelf shelf-x' }, h('p', { class: 'muted', text: 'Looking up what\'s popular…' }));
+    trendArrows = scrollArrows(trendBody);
+    trendNote = h('p', { class: 'hint trend-note', hidden: true });
+    const sec = card('Trending', trendArrows, trendBody, trendNote);
+    sec.id = 'trending';
+    sec.classList.add('s12');
+    grid.append(sec);
+  }
+
   // Coming up
   let calBody;
   if (c.radarr || c.sonarr) {
@@ -987,6 +1003,19 @@ function renderDashboard() {
       clear(recentBody, d.items.slice(0, 20).map((it) => maybeLink(it.link, { title: it.link ? `Open ${it.title}` : null }, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
       recentArrows.update();
     }).catch(() => {});
+  }
+  if (shown(trendBody)) {
+    const load = (again) => api('/discover').then((d) => {
+      if (!trendBody.isConnected) return;
+      if (d.items.length) clear(trendBody, d.items.map(trendTile));
+      else if (!d.loading) clear(trendBody, h('p', { class: d.error ? 'err-line' : 'muted', text: d.error || 'Nothing to show right now.' }));
+      trendNote.hidden = !(d.sources && d.sources.show === 'tvmaze');
+      if (!trendNote.hidden) clear(trendNote, 'Shows are picked from ', h('a', { href: 'https://www.tvmaze.com', target: '_blank', rel: 'noopener noreferrer', text: 'TVmaze' }), ': popular ones with new episodes this week.');
+      trendArrows.update();
+      // Part of it is still being looked up (only the first time after a restart)
+      if (d.loading && again) setTimeout(() => { if (shown(trendBody)) load(again - 1); }, 6000);
+    }).catch((err) => clear(trendBody, h('p', { class: 'err-line', text: err.message })));
+    load(5);
   }
   if (shown(calBody)) {
     api('/calendar').then((d) => {
@@ -3110,8 +3139,60 @@ function addCard(r) {
       } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(btn, false, 'Add to my list'); }
     });
   }
-  return h('div', { class: 'res' }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title }),
+  return h('div', { class: 'res' }, h('a', { class: 'linky', href: titleHref(r), title: `Open ${r.title}` }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title })),
     h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }), h('div', { class: 'res-btns' }, btn, trailerBtn(r)));
+}
+
+/** Where a title's page is: the library's own page once it's in there, else the page for a title you don't have yet */
+const titleHref = (r) => (r.libraryId ? `#/${r.type}/${r.libraryId}` : `#/title/${r.type}/${r.extId}`);
+
+/** One title in the Trending row */
+function trendTile(r) {
+  const t = r.hasFile ? ['In library', 'var(--green)'] : r.libraryId ? ['Tracked', 'var(--amber)'] : r.listed ? ['On your list', 'var(--amber)'] : null;
+  return h('a', { class: 'linky', href: titleHref(r), title: `Open ${r.title}` },
+    h('div', { class: 'trend-pic' }, poster(r.poster, r.title, 'lg'), t ? h('span', { class: 'trend-tag', style: `color:${t[1]}`, text: t[0] }) : null),
+    h('div', { class: 't ellipsis', text: r.title }), h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }));
+}
+
+/** A movie or show that isn't in the library: the same page as one that is, with Add to my list where Play would be */
+async function renderTitle(kind, extId) {
+  const main = loadingPage('/library');
+  let m;
+  try { m = await api(`/title/${kind}/${extId}`); } catch (err) { failedPage(main, err, '#/', 'Back to Home'); return; }
+  if (!main.isConnected) return; // they've gone to another page already
+  // It made it into the library: that page has everything (replaced, so Back doesn't come through here again)
+  if (m.libraryId) { location.replace(`#/${kind}/${m.libraryId}`); return; }
+  document.title = `${m.title} · SignalBox`;
+  const addBtn = ibtn('button', m.listed ? 'checked' : 'plus', m.listed ? 'On your list' : 'Add to my list', { class: 'play words', disabled: m.listed });
+  addBtn.addEventListener('click', async () => {
+    addBtn.disabled = true;
+    try {
+      const d = await api('/list', { method: 'POST', body: { type: kind, extId: m.extId } });
+      toast(d.already ? `${m.title} is already on your list` : `Added ${m.title}`, d.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Watch it on My list.');
+      if (addBtn.isConnected) renderTitle(kind, extId);
+    } catch (err) { toast('Couldn\'t add it', err.message, 'err'); addBtn.disabled = false; }
+  });
+  const btns = h('div', { class: 'dbtns ibtns' }, addBtn, m.listed ? ibtn('a', 'list', 'My list', { href: '#/list' }) : null);
+  clear(main,
+    backdrop(m.fanart, m.poster),
+    h('a', { class: 'lbl back', href: '#/', text: '← Back', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }),
+    h('section', { class: 'dhero', 'aria-label': m.title },
+      h('h1', { text: m.title }),
+      facts([m.year, kind === 'movie' ? (m.runtime ? hoursMin(m.runtime * 60) : null) : (m.seasons ? plural(m.seasons, 'season') : null), m.network, m.rating, (m.genres || []).join(', ')]),
+      m.overview ? h('p', { class: 'dsum', text: m.overview }) : null,
+      h('p', { class: 'muted', text: m.progress ? `${m.progress.label} · ${m.progress.why}` : 'Not in your library yet.' }),
+      btns),
+    m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
+    m.similar.length ? h('section', { class: 'drow', 'aria-label': 'In your library' }, h('h2', { class: 'lbl', text: 'Like this, in your library' }), h('div', { class: 'row-scroll' }, m.similar.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title,
+      it.kind === 'show' ? `Show · ${plural(it.episodes, 'episode')}` : (it.year ? String(it.year) : ''))))) : null);
+  // The trailer button and the muted preview, once there's a trailer to show
+  const trailer = (yt) => {
+    if (!btns.isConnected || !yt) return;
+    addBtn.after(ibtn('button', 'trailer', 'Trailer', { onclick: () => youtubeTrailer(yt) }));
+    preview(null, yt);
+  };
+  if (m.trailer) trailer(m.trailer);
+  else api(`/trailer/${kind}/${m.extId}${m.tmdbId ? `?tmdb=${m.tmdbId}` : ''}`).then((d) => trailer(d.youtube)).catch(() => {});
 }
 
 /* ================= Requests (admin) ================= */
@@ -3551,6 +3632,7 @@ async function settingsRequests(body) {
   const s = d.settings;
   const out = h('div');
   const auto = h('input', { type: 'checkbox', checked: !!s.memberAutoApprove });
+  const trend = h('input', { type: 'checkbox', checked: s.discover !== false });
   const sel = (choices, current, label) => h('select', { class: 'input', 'aria-label': label }, choices.map(([v, t]) => h('option', { value: v, text: t, selected: String(v) === String(current) })));
   const blocks = [];
   const picks = {};
@@ -3575,17 +3657,20 @@ async function settingsRequests(body) {
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Approvals' })),
       h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve everyone\'s requests automatically' }),
         h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When off, members\' requests wait for an admin\'s OK (unless you turned on auto-approve for that person in People). Admins never need approval.' })), auto)),
+    h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Trending' })),
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Show a Trending row on Home' }),
+        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Popular movies and shows, on the dashboard and the TV apps, even if they aren\'t in your library. Movies come from Radarr. Shows come from Seerr if it\'s connected, or TMDB if you saved a key under Video playback, and otherwise from TVmaze.' })), trend)),
     blocks, h('div', { style: 'margin-top:20px' }, out, h('div', { class: 'btns', style: 'margin-top:10px' }, save)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const b = { memberAutoApprove: auto.checked };
+    const b = { memberAutoApprove: auto.checked, discover: trend.checked };
     for (const kind of ['movie', 'show']) {
       if (!picks[kind]) continue;
       b[kind] = { qualityProfileId: Number(picks[kind].prof.value), rootFolderPath: picks[kind].folder.value };
       if (kind === 'show') b.show.monitor = picks.show.monitor.value;
     }
     busy(save, true, 'Saving…');
-    try { await api('/settings/requests', { method: 'POST', body: b }); msg(out, 'Saved. New requests use these settings.', 'ok'); } catch (err) { msg(out, err.message); }
+    try { await api('/settings/requests', { method: 'POST', body: b }); S.discover = trend.checked; msg(out, 'Saved. New requests use these settings.', 'ok'); } catch (err) { msg(out, err.message); }
     busy(save, false, 'Save');
   });
   clear(body, form);
@@ -3744,6 +3829,7 @@ const ICON = {
   photo: 'M3 5h18v14H3zM5 7v10h14V7zM6.5 15.5l3.5-4.5 2.6 3.1 1.9-2.1 3 3.5zM15.5 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z',
   music: 'M9 3h11v12.5a3.5 3.5 0 1 1-2-3.2V7h-7v10.5a3.5 3.5 0 1 1-2-3.2z',
   saved: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v14h10V5zM11 7h2v5h2.5L12 15.5 8.5 12H11z',
+  plus: 'M10.75 4h2.5v6.75H20v2.5h-6.75V20h-2.5v-6.75H4v-2.5h6.75z',
   search: 'M10.5 3a7.5 7.5 0 0 1 6 12l4.75 4.75-1.75 1.75-4.75-4.75A7.5 7.5 0 1 1 10.5 3zm0 2.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
   check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6L20.5 8.8 18.7 7z',
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
@@ -4649,8 +4735,11 @@ function castSdk() {
 
 async function renderWatch(kind, id, q) {
   stopAudio(true);
+  const here = location.hash;
+  const left = () => location.hash !== here; // they went somewhere else while this was loading: don't open the player over it
   let info;
-  try { info = await api(`/library/${kind}/${id}`); } catch (err) { shell('/library', h('p', { class: 'err-line', text: err.message })); return; }
+  try { info = await api(`/library/${kind}/${id}`); } catch (err) { if (!left()) shell('/library', h('p', { class: 'err-line', text: err.message })); return; }
+  if (left()) return;
   const isEp = kind === 'episode';
   const isExtra = kind === 'extra';
   const title = isEp ? info.show : isExtra ? info.parent.title : info.title;

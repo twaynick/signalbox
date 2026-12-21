@@ -389,6 +389,12 @@ export async function similar(user, kind, id) {
   const [ms, ss] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
   const me = (kind === 'movie' ? ms : ss).find((x) => x.id === Number(id));
   if (!me || !ratingOk(user, me.rating)) return { items: [] };
+  return likeThis(user, kind, me);
+}
+
+/** The same for any title, in the library or not (me: title, allGenres, collection, studio, network, year) */
+export async function likeThis(user, kind, me) {
+  const [ms, ss] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
   const prog = progressMap(user);
   const pool = [
     ...ms.filter((m) => m.hasFile).map((m) => ({ ...m, kind: 'movie' })),

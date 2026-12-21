@@ -132,7 +132,11 @@ end function
 sub onSelect()
   x = m.list.content.GetChild(m.list.itemSelected)
   if x.lib = "" then
-    showToast(x.title, x.why)
+    if x.ext <> "" and (x.mkind = "movie" or x.mkind = "show") then
+      go("TitleScreen", { kind: x.mkind, ext: x.ext })
+    else
+      showToast(x.title, x.why)
+    end if
     return
   end if
   go("DetailsScreen", { kind: x.mkind, id: x.lib })

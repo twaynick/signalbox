@@ -36,7 +36,7 @@ The **Back** button goes back a screen. On Home it asks whether you want to leav
 
 ## Trailers
 
-Movie and show pages have a **Trailer** button, and after a few seconds the trailer plays muted behind the page. YouTube trailers play full screen; **Play/Pause** pauses them and **Back** closes them. In Search or My list, picking something you don't have yet offers **Watch the trailer**. Turn the background previews off under **Settings → Playback**.
+Movie and show pages have a **Trailer** button, and after a few seconds the trailer plays muted behind the page. YouTube trailers play full screen; **Play/Pause** pauses them and **Back** closes them. Picking something you don't have yet, from Trending, Search or My list, opens its own page with **Add to my list** and **Trailer**. Turn the background previews off under **Settings → Playback**.
 
 ## Updating
 

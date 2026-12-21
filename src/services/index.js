@@ -54,6 +54,7 @@ import * as trailarr from './trailarr.js';
 import * as uponly from './uponly.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
+import * as discover from '../discover.js';
 import * as books from '../books.js';
 
 const TESTS = {
@@ -159,6 +160,7 @@ export function clearAllCaches() {
   library.clearCaches();
   books.clearCaches();
   synced.clearCaches();
+  discover.clearCaches();
   prowlarr.clearCaches();
   bazarr.clearCaches();
   tautulli.clearCaches();

@@ -25,7 +25,7 @@
       <Rectangle id="fill" width="0" height="8" translation="[0,322]" color="0x00E5FFFF" visible="false" />
     </MaskGroup>
     <Group id="badge" translation="[18,18]" visible="false">
-      <Poster id="badgeBg" uri="pkg:/images/pill.9.png" width="140" height="34" blendColor="0x0A0C10E6" />
+      <Poster id="badgeBg" uri="pkg:/images/pill_34.9.png" width="140" height="34" blendColor="0x0A0C10E6" />
       <Label id="badgeText" translation="[12,4]" />
     </Group>
     <Label id="title" width="220" translation="[8,354]" color="0xE6EDF5FF" />

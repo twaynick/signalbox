@@ -16,6 +16,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - `SB_OFFLINE_CACHE_MB=20480` sets how much room videos converted for phones to save may use in the config folder, in megabytes. The oldest are cleared past it.
 - `SB_HLS_DIR` is where videos being converted for TVs and iPhones are written while they play. It's the container's `/tmp` unless you change it. SignalBox only stays about three minutes ahead of the viewer, and removes the folder when they stop watching.
 - `SB_UPDATE_URL=off` stops SignalBox checking GitHub for a newer version. Normally it looks at the list of releases every 6 hours and shows **SignalBox x.y is out** under the bell when there's one. Nothing about your server is sent.
+- `SB_DISCOVER_COUNTRY=GB` picks whose TV schedule the Trending row uses when its shows come from TVmaze (two letters, `US` if you leave it out).
 - `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy.
 - `SB_FFMPEG` and `SB_FFPROBE` let you use a different ffmpeg or ffprobe from the one in the image.
 - `SB_DRI_DEVICE` is the graphics device used for converting, if yours isn't `/dev/dri/renderD128`.
@@ -24,7 +25,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 
 - **Settings → Services** is where you connect services, each with an address, a key and an optional remote address.
 - **Settings → People** is for adding people, making them an admin or a member, and turning on automatic approval for someone.
-- **Settings → Requests** sets the quality profile, root folder and which episodes to get for Radarr and Sonarr, plus the **Approve everyone's requests automatically** switch.
+- **Settings → Requests** sets the quality profile, root folder and which episodes to get for Radarr and Sonarr, plus the **Approve everyone's requests automatically** switch and the one for the **Trending** row.
 - **Settings → Video playback** is where you map your media folders and choose how to convert (software, VA-API or NVIDIA), with a button to test it.
 - **Settings → TVs** lists your Roku TVs. You can link or remove one here, or make it a shared TV.
 - **Settings → Cached files** shows how much room each kind of kept file uses (trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles and books), with a button to empty each one. You can also pick how long unused files are kept. It's 60 days unless you change it. SignalBox cleans up on its own every 6 hours, so you don't need to visit this page.
