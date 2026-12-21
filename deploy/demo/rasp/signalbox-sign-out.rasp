@@ -8,7 +8,7 @@ params:
 steps:
     - launch: SignalBox
     - pause: 8
-    # Left opens the side menu: Home, Search, My list, Library, Settings
+    # Left opens the side menu: Home, Search, Watchlist, Library, Settings
     - press: left
     - press: down
     - press: down

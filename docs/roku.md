@@ -1,6 +1,6 @@
 # Roku app
 
-SignalBox has its own Roku app. You get a Home screen with Continue watching, your list and what was just added, plus My list, Search, the Library, Music, Photos and a player. Search looks through your movies and shows and, when Navidrome is connected, your music too: type an artist and you get their albums. If the TV can play a file as it is, it gets the file as it is. If it can't, your SignalBox server converts it on the fly.
+SignalBox has its own Roku app. You get a Home screen with Continue watching, your Watchlist and what was just added, plus pages for your Watchlist, Search, the Library, Music, Photos and a player. Search looks through your movies and shows and, when Navidrome is connected, your music too: type an artist and you get their albums. If the TV can play a file as it is, it gets the file as it is. If it can't, your SignalBox server converts it on the fly.
 
 ## Get the app
 
@@ -60,7 +60,7 @@ Admins on their own TV also get **Find releases**, the same hand-picked search a
 
 For a show it starts on the season that's missing the most, and on season packs when there are any. The buttons along the top change the season, search one episode instead of the whole season, switch between season packs, single episodes or everything, sort by size or age, and narrow it to one quality. Releases Radarr or Sonarr turned down are shown in amber with the reason. Press **OK** on a release and confirm to grab it. It goes to your download client through Radarr or Sonarr, just like a grab on the web, and shows up under Downloads a moment later.
 
-On a movie or show page, **\*** opens it too. From **My list**, highlight a title and press **\*** on the remote to go straight to Find releases. If the title isn't in Radarr or Sonarr yet (say it's only on your Plex watchlist), it's added without searching first. On Android TV, Fire TV and the other TV apps, the remote's menu key does the same, if it has one.
+On a movie or show page, **\*** opens it too. From your **Watchlist**, highlight a title and press **\*** on the remote to go straight to Find releases. If the title isn't in Radarr or Sonarr yet (say it's only on your Plex watchlist), it's added without searching first. On Android TV, Fire TV and the other TV apps, the remote's menu key does the same, if it has one.
 
 You can also do it from **Search**. If a title isn't in your library yet, pick **Add and pick a release**. SignalBox adds it to Radarr or Sonarr without starting their own search, then opens Find releases for it straight away. A title that's already in your library but hasn't downloaded yet offers Find releases too.
 

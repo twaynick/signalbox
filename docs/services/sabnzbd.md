@@ -9,7 +9,7 @@ SABnzbd is a Usenet downloader.
 
 ## What you get
 
-Your downloads on the dashboard's **Downloads** card and on the Downloads page, with speed, time left, and **Pause all** and **Resume all**. Anything being unpacked or repaired shows under "Unpacking & moving", and everyone's My list shows the progress too.
+Your downloads on the dashboard's **Downloads** card and on the Downloads page, with speed, time left, and **Pause all** and **Resume all**. Anything being unpacked or repaired shows under "Unpacking & moving", and everyone's Watchlist shows the progress too.
 
 You'll also see your free disk space, how much data you've used today and this month, and a History of finished and failed downloads.
 

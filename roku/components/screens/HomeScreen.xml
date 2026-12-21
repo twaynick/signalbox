@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home: Continue watching, My list, and what's new, with the menu down the left side -->
+<!-- Home: Continue watching, Watchlist, and what's new, with the menu down the left side -->
 <component name="HomeScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />

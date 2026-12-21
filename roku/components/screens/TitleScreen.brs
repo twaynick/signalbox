@@ -47,11 +47,11 @@ sub handleApi(id as string, r as object)
     end if
     req = r.data.request
     if r.data.already = true then
-      showToast(req.title + " is already on your list", "")
+      showToast(req.title + " is already on your Watchlist", "")
     else if req.status = "pending" then
-      showToast("Added " + req.title, "Waiting for the admin's OK. Follow it in My list.")
+      showToast("Added " + req.title, "Waiting for the admin's OK. Follow it on your Watchlist.")
     else
-      showToast("Added " + req.title, "It's on its way. Follow it in My list.")
+      showToast("Added " + req.title, "It's on its way. Follow it on your Watchlist.")
     end if
     load()
   else if id = "pick" then
@@ -118,9 +118,9 @@ sub showTitle(r as object)
     ' In the library since: its own page has Play, seasons and the rest
     buttons.Push({ text: "Open its page", icon: "play", primary: true, action: "open" })
   else if d.listed = true then
-    buttons.Push({ text: "On your list", icon: "checked", action: "listed" })
+    buttons.Push({ text: "On your Watchlist", icon: "checked", action: "listed" })
   else
-    buttons.Push({ text: "Add to my list", icon: "plus", primary: true, action: "add" })
+    buttons.Push({ text: "Add to Watchlist", icon: "plus", primary: true, action: "add" })
   end if
   buttons.Push({ text: "Trailer", icon: "trailer", action: "trailer" })
   ' Admins: add it without searching and pick a release by hand

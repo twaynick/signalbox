@@ -1,6 +1,6 @@
 # SignalBox for Roku
 
-The Roku app shows your **Home** screen (Continue watching, My list, recently added), plus **My list** (live progress, and the reason when something isn't moving yet), **Search**, **Library** and **Details**, and a **player**.
+The Roku app shows your **Home** screen (Continue watching, Watchlist, recently added), plus **Watchlist** (live progress, and the reason when something isn't moving yet), **Search**, **Library** and **Details**, and a **player**.
 - Files the TV can play are sent as they are, and seeking works normally.
 - Everything else is converted by your SignalBox server into a stream the TV can play.
 - Shared TVs show a "Who's watching?" screen, and each person keeps their own place and list.

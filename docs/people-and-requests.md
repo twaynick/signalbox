@@ -31,20 +31,22 @@ If someone forgets theirs, an admin can clear it under **Settings → People →
 
 ## Requests
 
-Anyone can search for a movie or show and press **Add to my list**. SignalBox sends it straight to Radarr or Sonarr, so you don't need Seerr or Pulsarr just for requests.
+Anyone can search for a movie or show and press **Add to Watchlist**. SignalBox sends it straight to Radarr or Sonarr, so you don't need Seerr or Pulsarr just for requests.
 
 To mark something watched or unwatched, use the tick next to an episode, **Mark season watched** on a season, or **Mark watched** on a movie or show. On a TV it's **Mark watched** on a movie and **Watched…** on a show. Everyone's watched list is their own.
 
-The magnifying glass at the top of every page (or the **/** key) searches everything at once: movies and shows you have, music, books, and titles you could add. What you already have comes first, and things you don't have yet show up under **Add to your list**.
+The magnifying glass at the top of every page (or the **/** key) searches everything at once: movies and shows you have, music, books, and titles you could add. What you already have comes first, and things you don't have yet show up under **Add to your Watchlist**.
 
 What happens next depends on who asked:
 
 - An admin's request goes through straight away.
 - A member's request waits on the **Requests** page until an admin OKs it. If you trust someone, turn on **Approve their requests automatically** for them. Or, to skip approvals for everybody, turn on **Approve everyone's requests automatically** in **Settings → Requests**.
 
+If the same title was asked for more than once, by different people or in Seerr or Pulsarr as well as here, the **Requests** page shows it as one line with everyone's name and a tag for each app. **Approve** and **Deny** answer all of them together. It won't download twice either, because Radarr and Sonarr only keep one entry per title. A 4K request in Seerr stays on its own line, since that's a separate copy.
+
 **Settings → Requests** is also where you choose the quality profile, the folder things get saved to, and which episodes Sonarr grabs when a new show is added.
 
-## My list
+## Watchlist
 
 Everyone has their own list. Each item shows where it's up to, in plain words, so nobody has to ask "is it on yet?". Depending on the item you'll see things like:
 
@@ -58,9 +60,11 @@ Everyone has their own list. Each item shows where it's up to, in plain words, s
 - Not approved, with the reason you gave
 - Ready, with a pop-up when it finishes
 
+It's also the place to remember things for later. Movies and shows that are already in your library have an **Add to Watchlist** button next to **Play** (the bookmark), on the web and on the TV apps. Press it again to take the title off. That only changes your list and never deletes anything.
+
 ## Trending
 
-Home has a **Trending** row on the web and on the TV apps: popular movies and shows, whether you have them or not. The ones in your library say so and open their usual page. The rest open a page with the description, the trailer and **Add to my list**, and adding one works just like adding it from Search, approvals included. Profiles with a rating limit only see titles within it.
+Home has a **Trending** row on the web and on the TV apps: popular movies and shows, whether you have them or not. The ones in your library say so and open their usual page. The rest open a page with the description, the trailer and **Add to Watchlist**, and adding one works just like adding it from Search, approvals included. Profiles with a rating limit only see titles within it.
 
 You don't need to connect anything extra. Movies come from Radarr, which already knows what's trending on TMDB. Sonarr doesn't have a list like that, so shows come from Seerr if you've connected it, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also adds the cast to the pages of titles you don't have.
 
@@ -68,13 +72,13 @@ If you'd rather not have it, turn off **Show a Trending row on Home** under **Se
 
 ## Watchlists
 
-SignalBox can also pull in each person's watchlists and show them on their My list.
+SignalBox can also pull in each person's Plex and Jellyfin watchlists and show them on their Watchlist here.
 
 The **Plex watchlist** comes through [Pulsarr](/docs/services/pulsarr/) if you run it. Without Pulsarr, SignalBox can still read the watchlist for the Plex account whose token you saved in the [Plex settings](/docs/services/plex/).
 
 The **Jellyfin watchlist** works if you have the Jellyfin Enhanced or KefinTweaks plugin. Those plugins use Jellyfin's "liked" flag as the watchlist, so that's what SignalBox reads.
 
-Watchlist items get a little Plex or Jellyfin tag, on the web and on the Roku app's My list too. If something isn't in Radarr or Sonarr yet, there's a **Get it** button next to it. SignalBox matches people up by name, and if it guesses wrong you can fix who's who under **Settings → People**.
+Watchlist items get a little Plex or Jellyfin tag, on the web and on the Roku app's Watchlist too. If something isn't in Radarr or Sonarr yet, there's a **Get it** button next to it. SignalBox matches people up by name, and if it guesses wrong you can fix who's who under **Settings → People**.
 
 ## Watch progress from Plex and Jellyfin
 

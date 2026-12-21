@@ -216,8 +216,8 @@ const qbQueue = remember(1500, async () => {
 
 /* ---------- Together ---------- */
 
-/** Finished downloads the clients are still unpacking, repairing or moving, for My list on the web and the TV.
- *  Quietly empty when a client doesn't answer: My list then just says "Almost ready". */
+/** Finished downloads the clients are still unpacking, repairing or moving, for Watchlist on the web and the TV.
+ *  Quietly empty when a client doesn't answer: Watchlist then just says "Almost ready". */
 export async function postStages() {
   const jobs = [];
   if (svc('sabnzbd')) jobs.push(sabPostProcessing());
@@ -227,7 +227,7 @@ export async function postStages() {
   return parts.filter((p) => p.status === 'fulfilled').flatMap((p) => p.value);
 }
 
-/** What every client is downloading right now, with its own speed, so My list can show live numbers
+/** What every client is downloading right now, with its own speed, so Watchlist can show live numbers
  *  instead of Radarr/Sonarr's copy (they only ask the clients about once a minute).
  *  Usenet clients only give one speed for everything, so it goes to the item that's downloading. */
 export async function liveItems() {

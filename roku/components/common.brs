@@ -89,7 +89,7 @@ function colorHex(v as dynamic) as string
   return "0x" + s
 end function
 
-' State → color, matching the web app's My list
+' State → color, matching the web app's Watchlist
 function stateColor(state as string) as string
   t = theme()
   if state = "downloading" or state = "partial" then return t.cyan

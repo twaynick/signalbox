@@ -23,7 +23,7 @@
     <MiniKeyboard id="keyboard" translation="[140,290]" />
     <Label id="tip" translation="[140,940]" width="640" wrap="true" color="0x5D6B7EFF" text="Right arrow: go to the results. Left: back to the keyboard." />
     <MarkupGrid id="grid" translation="[812,160]" itemComponentName="PosterItem" itemSize="[236,436]" itemSpacing="[6,12]" numColumns="4" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
-    <Label id="hint" translation="[820,190]" width="940" wrap="true" lineSpacing="8" color="0x8798ADFF" text="Type a title. You'll see what's already in your library, and new things you can add to your list." />
+    <Label id="hint" translation="[820,190]" width="940" wrap="true" lineSpacing="8" color="0x8798ADFF" text="Type a title. You'll see what's already in your library, and new things you can add to your Watchlist." />
     <Label id="status" translation="[820,190]" width="940" wrap="true" color="0x8798ADFF" />
     <Timer id="wait" duration="0.7" />
   </children>

@@ -1,6 +1,6 @@
 # Radarr
 
-Radarr is the thing that finds and downloads your movies. SignalBox leans on it for a lot: movie requests, the movie library, the video player, and the progress you see on everyone's My list.
+Radarr is the thing that finds and downloads your movies. SignalBox leans on it for a lot: movie requests, the movie library, the video player, and the progress you see on everyone's Watchlist.
 
 ## Set it up
 
@@ -11,7 +11,7 @@ Radarr is the thing that finds and downloads your movies. SignalBox leans on it 
 
 ## What you get
 
-When someone searches for a movie and presses **Add to my list**, it goes straight to Radarr (once you've approved it, if they're a member).
+When someone searches for a movie and presses **Add to Watchlist**, it goes straight to Radarr (once you've approved it, if they're a member).
 
 Every movie Radarr has shows up in the library with its poster, cast, a **More like this** row and the video player.
 

@@ -13,9 +13,9 @@ sub init()
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
 
-  ' The menu: Home, Search, My list, Library, (Music), (Photos), (Downloads), Settings.
+  ' The menu: Home, Search, Watchlist, Library, (Music), (Photos), (Downloads), Settings.
   ' On a shared TV the name in the bottom corner comes last: it's the switch-profile button.
-  m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "My list" }, { id: "library", icon: "nav_library", name: "Library" }]
+  m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "Watchlist" }, { id: "library", icon: "nav_library", name: "Library" }]
   if m.global.canMusic = true then m.railDefs.Push({ id: "music", icon: "nav_music", name: "Music" })
   if m.global.canPhotos = true then m.railDefs.Push({ id: "photos", icon: "nav_photo", name: "Photos" })
   ' Downloads: only for an admin on their own TV (SignalBox says so in /api/tv/me)
@@ -162,12 +162,12 @@ sub handleApi(id as string, r as object)
   end if
   addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
   addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
-  ' Your list after what's new (Tanner: Continue watching, then the two Recently added rows, then My list)
+  ' Your Watchlist after what's new (Tanner: Continue watching, then the two Recently added rows, then Watchlist)
   if d.myList.Count() > 0 then
     row = root.CreateChild("ContentNode")
-    row.title = "MY LIST"
+    row.title = "WATCHLIST"
     for each x in d.myList
-      kick = "ON YOUR LIST"
+      kick = "ON YOUR WATCHLIST"
       if orEmpty(x.from) <> "" then kick = "ON YOUR " + UCase(x.from)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: orEmpty(x.why), kicker: kick })
     end for
@@ -188,7 +188,7 @@ sub handleApi(id as string, r as object)
       else if x.libraryId <> invalid then
         badge = "Tracked"
       else if x.listed = true then
-        badge = "On your list"
+        badge = "On Watchlist"
       end if
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "trend", mkind: x.type, ext: x.extId.ToStr(), lib: orEmpty(x.libraryId), badge: badge, badgeColor: badgeColor, pct: 0, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: "TRENDING" })
     end for
@@ -288,7 +288,7 @@ sub onItemSelected()
   else if x.kind = "album" then
     go("AlbumScreen", { id: x.sid })
   else if x.kind = "trend" then
-    ' In the library: its page. Not yet: the same kind of page, with Add to my list and the trailer.
+    ' In the library: its page. Not yet: the same kind of page, with Add to Watchlist and the trailer.
     if x.lib <> "" then
       go("DetailsScreen", { kind: x.mkind, id: x.lib })
     else

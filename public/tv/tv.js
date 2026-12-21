@@ -43,6 +43,7 @@ const ICON = {
   back: { s: 'M15 5l-7 7 7 7' },
   plus: { s: 'M12 5v14M5 12h14' },
   restart: { s: 'M4.5 12.5A7.5 7.5 0 1 0 7 6.6M4.5 3.5v4h4' },
+  marked: { f: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21l-6.5-4.2L5.5 21V4.5A1.5 1.5 0 0 1 7 3z' },
   checked: { s: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM8 12.3l2.8 2.7L16.2 9.6' },
   episodes: { s: 'M4.5 6.5h15M4.5 12h15M4.5 17.5h9' },
   cc: { f: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z' },
@@ -710,7 +711,7 @@ function profileScreen(sc) {
 
 /* ---------- The main screen: menu on the left, a section on the right ---------- */
 
-const SECTIONS = [['home', 'home', 'Home'], ['search', 'search', 'Search'], ['list', 'list', 'My list'], ['library', 'grid', 'Library']];
+const SECTIONS = [['home', 'home', 'Home'], ['search', 'search', 'Search'], ['list', 'list', 'Watchlist'], ['library', 'grid', 'Library']];
 
 function mainScreen(sc, section) {
   const rail = h('nav', { class: 'rail', 'data-group': 'rail', 'aria-label': 'Menu' });
@@ -828,18 +829,18 @@ function homeSection(main, sec) {
         onfocus: () => hero({ title: x.title, facts: x.year ? String(x.year) : '', fanart: x.fanart, text: x.overview }, t),
       }))));
     }
-    // Your list after what's new (Tanner: Continue watching, then the two Recently added rows, then My list)
-    list.push(row('My list', (d.myList || []).map((x) => card(x, {
+    // Your Watchlist after what's new (Tanner: Continue watching, then the two Recently added rows, then Watchlist)
+    list.push(row('Watchlist', (d.myList || []).map((x) => card(x, {
       sub: x.label, badge: { text: x.label, color: STATE_COLOR[x.state] || 'cyan' }, pct: x.state === 'downloading' ? x.pct : 0,
       onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
-      onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your list'),
+      onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your Watchlist'),
     }))));
-    // Popular right now, in the library or not: what you have opens its page, the rest can go on your list
+    // Popular right now, in the library or not: what you have opens its page, the rest can go on your Watchlist
     list.push(row('Trending', (d.trending || []).map((x) => {
       const what = [x.year, x.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ');
       return card(x, {
         sub: what,
-        badge: x.hasFile ? { text: 'Watch', color: 'green' } : x.libraryId ? { text: 'Tracked', color: 'amber' } : x.listed ? { text: 'On your list', color: 'amber' } : null,
+        badge: x.hasFile ? { text: 'Watch', color: 'green' } : x.libraryId ? { text: 'Tracked', color: 'amber' } : x.listed ? { text: 'On Watchlist', color: 'amber' } : null,
         onclick: () => (x.libraryId ? show(detailsScreen, x.type, x.libraryId) : show(titleScreen, x.type, x.extId)),
         onfocus: () => hero({ title: x.title, facts: [what, x.rating].filter(Boolean).join(' · '), fanart: x.fanart, text: x.overview }, 'Trending'),
       });
@@ -952,7 +953,7 @@ function stopPreview(sc, bd) {
 function searchSection(main, sec) {
   const input = h('input', { class: 'f', type: 'search', placeholder: S.me.music ? 'A movie, show, artist or album' : 'A movie or show', id: 'tv-search', autocomplete: 'off', spellcheck: 'false', 'data-top': '' });
   const out = h('div', { class: 'rows' });
-  const note = h('p', { class: 'empty', text: 'Type a title. Things you don\'t have yet can go on your list.' });
+  const note = h('p', { class: 'empty', text: 'Type a title. Things you don\'t have yet can go on your Watchlist.' });
   main.append(h('div', { class: 'vs' },
     h('div', { class: 'head' }, h('h1', { text: 'Search' })),
     h('div', { class: 'field', style: 'margin:0 64px 40px;width:1100px' }, input), note, out));
@@ -975,7 +976,7 @@ function searchSection(main, sec) {
         (x.libraryId ? have : add).push(c);
       }
       const albums = ((d.music && d.music.albums) || []).map(albumCard);
-      out.replaceChildren(...[row('In your library', have), row('Music', albums, 'sq'), row('Add to your list', add)].filter(Boolean));
+      out.replaceChildren(...[row('In your library', have), row('Music', albums, 'sq'), row('Add to your Watchlist', add)].filter(Boolean));
       if (!have.length && !add.length && !albums.length) out.append(h('p', { class: 'empty', text: `Nothing called “${term}”.` }));
     } catch (err) { out.replaceChildren(h('p', { class: 'empty', text: err.message })); }
   };
@@ -985,7 +986,7 @@ function searchSection(main, sec) {
   sec.close = () => clearTimeout(timer);
 }
 
-/** A movie or show that isn't in the library: the same page as one that is, with Add to my list where Play would be */
+/** A movie or show that isn't in the library: the same page as one that is, with Add to Watchlist where Play would be */
 function titleScreen(sc, kind, extId) {
   const bd = h('div', { class: 'backdrop' });
   const vs = h('div', { class: 'vs' });
@@ -1020,7 +1021,7 @@ function titleScreen(sc, kind, extId) {
   const addIt = async () => {
     try {
       const r = await api('/api/tv/list', { method: 'POST', body: { type: kind, extId: info.extId } });
-      toast('Added to your list', r && r.request && r.request.status === 'pending' ? 'Waiting for the admin\'s OK' : 'It\'s on its way. Follow it in My list.');
+      toast('Added to your Watchlist', r && r.request && r.request.status === 'pending' ? 'Waiting for the admin\'s OK' : 'It\'s on its way. Follow it on your Watchlist.');
       await load();
     } catch (err) { toast('Couldn\'t add it', err.message, 'bad'); }
   };
@@ -1035,8 +1036,8 @@ function titleScreen(sc, kind, extId) {
     const key = current && vs.contains(current) ? current.dataset.key : null;
     const facts = [info.year, kind === 'movie' ? (info.runtime ? mins(info.runtime) : '') : (info.seasons ? `${info.seasons} season${info.seasons === 1 ? '' : 's'}` : ''), info.network, info.rating, ...(info.genres || [])].filter(Boolean).join(' · ');
     const actions = h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' },
-      info.listed ? ibtn('checked', 'On your list', { class: 'seen', 'data-key': 'add', onclick: () => toast(info.progress ? info.progress.label : 'On your list', info.progress ? info.progress.why : '') })
-        : ibtn('plus', 'Add to my list', { class: 'primary', 'data-key': 'add', onclick: addIt }),
+      info.listed ? ibtn('checked', 'On your Watchlist', { class: 'seen', 'data-key': 'add', onclick: () => toast(info.progress ? info.progress.label : 'On your Watchlist', info.progress ? info.progress.why : '') })
+        : ibtn('plus', 'Add to Watchlist', { class: 'primary', 'data-key': 'add', onclick: addIt }),
       S.me.releases ? ibtn('search', info.listed ? 'Pick a release' : 'Add and pick a release', { 'data-key': 'releases', onclick: addAndPick }) : null);
     const parts = [h('div', { class: 'hero' },
       h('div', { class: 'kicker', text: kind === 'movie' ? 'Movie' : 'Show' }), h('h1', { text: info.title }), h('div', { class: 'facts', text: facts }),
@@ -1060,12 +1061,12 @@ function titleScreen(sc, kind, extId) {
   load();
 }
 
-/* ---------- My list ---------- */
+/* ---------- Watchlist ---------- */
 
 function listSection(main, sec) {
   const grid = h('div', { class: 'grid', 'data-group': 'list' });
   const count = h('span', { class: 'count' });
-  main.append(h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'My list' }), count), grid));
+  main.append(h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Watchlist' }), count), grid));
   const subOf = (x) => (x.progress.speed && (x.progress.state === 'downloading' || x.progress.state === 'partial') ? x.progress.speed : '') || x.from || (x.type === 'movie' ? 'Movie' : 'Show');
   const pctOf = (x) => (x.progress.state === 'downloading' ? x.progress.pct : x.progress.state === 'partial' && x.progress.downloadPct != null ? x.progress.downloadPct : 0);
   let ids = '';
@@ -1102,7 +1103,7 @@ function listSection(main, sec) {
     grid.querySelectorAll('.card').forEach((c, i) => { c._item = items[i]; });
     if (had >= 0 && grid.children.length) focus(grid.children[Math.min(had, grid.children.length - 1)]);
     if (first) {
-      if (!items.length) grid.append(h('p', { class: 'empty', style: 'grid-column:1/-1', text: 'Your list is empty. Use Search to add something.' }));
+      if (!items.length) grid.append(h('p', { class: 'empty', style: 'grid-column:1/-1', text: 'Your Watchlist is empty. Use Search to add something.' }));
       if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
     }
   }
@@ -1570,6 +1571,25 @@ function detailsScreen(sc, kind, id) {
     if (info.fanart) { const u = media(info.fanart); const im = new Image(); im.onload = () => { bd.style.backgroundImage = `url("${u}")`; bd.classList.add('show'); }; im.src = u; }
     paint();
   };
+  let saving = false;
+  const toggleWatchlist = async () => {
+    const w = info.watchlist;
+    const other = w.sources.map((x) => (x === 'plex' ? 'Plex' : 'Jellyfin')).join(' and ');
+    if (!w.id && other) { toast(`It's on your ${other} watchlist`, `Take it off in ${other}, and it leaves your Watchlist here too.`); return; }
+    if (saving) return;
+    saving = true;
+    try {
+      if (w.id) {
+        await api(`/api/tv/list/${w.id}/remove`, { method: 'POST', body: {} });
+        toast('Removed from your Watchlist', other ? `It's still on your ${other} watchlist, so it keeps showing there.` : info.title);
+      } else {
+        await api('/api/tv/list', { method: 'POST', body: { type: kind, extId: w.extId } });
+        toast('Added to your Watchlist', info.title);
+      }
+      await load();
+    } catch (err) { toast('Couldn\'t change your Watchlist', err.message, 'bad'); }
+    saving = false;
+  };
   const paint = () => {
     const keepFocus = current && vs.contains(current) ? current.dataset.key : null;
     const facts = [info.year, kind === 'movie' && info.runtime ? mins(info.runtime) : info.network, ...(info.genres || []).slice(0, 3)].filter(Boolean).join(' · ');
@@ -1594,6 +1614,14 @@ function detailsScreen(sc, kind, id) {
         const first = info.episodes[0];
         actions.append(ibtn('play', `Watch again S${first.season} · E${first.number}`, { class: 'primary', 'data-key': 'play', onclick: () => play('episode', first.id, { start: 0 }) }));
       }
+    }
+    // Right next to Play: remember it for later, whether or not it's downloaded
+    const w = info.watchlist;
+    if (w && w.extId) {
+      const on = !!w.id || w.sources.length > 0;
+      const wb = ibtn(on ? 'marked' : 'list', w.id ? 'Remove from Watchlist' : on ? 'On your Watchlist' : 'Add to Watchlist', { class: on ? 'seen' : '', 'data-key': 'watchlist', onclick: toggleWatchlist });
+      const pb = actions.querySelector('[data-key="play"]');
+      if (pb) pb.after(wb); else actions.append(wb);
     }
     // Mark watched / unwatched, like Plex: the movie, or this season or the whole show
     if (kind === 'movie' && info.file) {

@@ -1,4 +1,4 @@
-// Seerr and Pulsarr on the Requests page; Plex and Jellyfin watchlists on My list.
+// Seerr and Pulsarr on the Requests page; Plex and Jellyfin watchlists on your Watchlist.
 // Run: node --test tests/sync.test.js
 
 import { test, before, after } from 'node:test';
@@ -120,6 +120,66 @@ test('Requests page shows Seerr and Pulsarr requests next to SignalBox\'s own', 
   assert.equal((await mom('/api/requests/ext/seerr/41/approve', {})).status, 403);
 });
 
+test('the same title asked for here, in Seerr and by two people is one line', async () => {
+  const before = (await admin('/api/requests')).data;
+  const wild = by(before.items, 'The Wild Robot')[0];
+  // Mom asks for it here too: still one line, still one thing to answer
+  const mine = await mom('/api/list', { type: 'movie', extId: wild.extId });
+  assert.equal(mine.data.request.status, 'pending');
+  const now = (await admin('/api/requests')).data;
+  const rows = by(now.items, 'The Wild Robot');
+  assert.equal(rows.length, 1);
+  assert.deepEqual([...rows[0].sources].sort(), ['seerr', 'signalbox']);
+  assert.deepEqual(rows[0].people.map((p) => p.name), ['Mom'], 'the same person once');
+  assert.equal(rows[0].members.length, 2);
+  assert.equal(rows[0].members.find((m) => m.source === 'seerr').decideId, 41);
+  assert.equal(now.pending, before.pending);
+  assert.equal((await admin('/api/live')).data.pending, before.pending);
+
+  // Nosferatu is in Radarr through Seerr (Grandpa Joe). Tanner and Mom put it on their lists as well.
+  await admin('/api/list', { type: 'movie', extId: by(now.items, 'Nosferatu')[0].extId });
+  await mom('/api/list', { type: 'movie', extId: by(now.items, 'Nosferatu')[0].extId });
+  const nos = by((await admin('/api/requests')).data.items, 'Nosferatu');
+  assert.equal(nos.length, 1);
+  assert.deepEqual(nos[0].people.map((p) => p.name).sort(), ['Grandpa Joe', 'Mom', 'Tanner']);
+  assert.equal(nos[0].libraryId, 3);
+  assert.equal(nos[0].saved, false);
+  for (const m of nos[0].members.filter((x) => !x.synced)) assert.equal((await admin(`/api/list/${m.id}/remove`, {})).status, 200);
+  assert.equal((await mom(`/api/list/${mine.data.request.id}/remove`, {})).status, 200);
+});
+
+test('titles in the library go on the Watchlist and come off again', async () => {
+  const movies = (await mom('/api/library/movies')).data.items;
+  const m = movies.find((x) => x.title !== 'Paddington in Peru');
+  let page = (await mom(`/api/library/movie/${m.id}`)).data;
+  assert.deepEqual([page.watchlist.id, page.watchlist.sources.includes('plex')], [null, false], page.title);
+  mocks.state.lookupForgets = 'gone'; // Radarr's lookup doesn't know it has this one
+  const add = await mom('/api/list', { type: 'movie', extId: page.watchlist.extId });
+  mocks.state.lookupForgets = null;
+  assert.equal(add.status, 200, JSON.stringify(add.data));
+  assert.equal(add.data.request.status, 'approved', 'nothing to approve for something already here');
+  assert.equal(add.data.request.libraryId, m.id);
+  page = (await mom(`/api/library/movie/${m.id}`)).data;
+  assert.equal(page.watchlist.id, add.data.request.id);
+  assert.equal((await admin(`/api/library/movie/${m.id}`)).data.watchlist.id, null, 'only on her list');
+  const row = by((await mom('/api/list')).data.items, page.title)[0];
+  assert.equal(row.progress.state, 'ready');
+  assert.equal(by((await admin('/api/requests')).data.items, page.title)[0].saved, true);
+  await mom(`/api/list/${page.watchlist.id}/remove`, {});
+  assert.equal((await mom(`/api/library/movie/${m.id}`)).data.watchlist.id, null);
+
+  // On her Plex and Jellyfin watchlists already
+  const pad = (await mom('/api/library/movie/2')).data;
+  assert.equal(pad.title, 'Paddington in Peru');
+  assert.deepEqual([pad.watchlist.id, [...pad.watchlist.sources].sort()], [null, ['jellyfin', 'plex']]);
+  // A show
+  const show = (await mom('/api/library/show/11')).data;
+  const s = await mom('/api/list', { type: 'show', extId: show.watchlist.extId });
+  assert.equal(s.data.request.libraryId, 11);
+  assert.equal((await mom('/api/library/show/11')).data.watchlist.id, s.data.request.id);
+  await mom(`/api/list/${s.data.request.id}/remove`, {});
+});
+
 test('admins approve and decline Seerr and Pulsarr requests from SignalBox', async () => {
   const a = await admin('/api/requests/ext/seerr/41/approve', {});
   assert.equal(a.status, 200);
@@ -138,7 +198,7 @@ test('admins approve and decline Seerr and Pulsarr requests from SignalBox', asy
   assert.equal((await admin('/api/requests/ext/ombi/1/approve', {})).status, 400, 'Ombi isn\'t connected here');
 });
 
-test('My list shows each person\'s Plex watchlist (through Pulsarr) and Jellyfin watchlist', async () => {
+test('Watchlist shows each person\'s Plex watchlist (through Pulsarr) and Jellyfin watchlist', async () => {
   const m = await mom('/api/list');
   assert.equal(m.status, 200);
   assert.equal(m.data.linked.plex, 'Mom');
@@ -166,7 +226,7 @@ test('My list shows each person\'s Plex watchlist (through Pulsarr) and Jellyfin
   assert.ok(!t.data.items.some((x) => x.source === 'jellyfin'));
 });
 
-test('the TV gets the same synced My list, with where each title came from', async () => {
+test('the TV gets the same synced Watchlist, with where each title came from', async () => {
   const raw = async (path, opts = {}) => { const r = await fetch(base + path, opts); return { status: r.status, data: r.headers.get('content-type').includes('json') ? await r.json() : Buffer.from(await r.arrayBuffer()), type: r.headers.get('content-type') }; };
   const post = (path, body) => raw(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(body) });
   const start = await post('/api/tv/pair/start', { deviceName: 'Den TV', model: 'Roku' });

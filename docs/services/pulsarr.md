@@ -9,6 +9,6 @@ Pulsarr watches everyone's Plex watchlists and passes what's on them to Radarr a
 
 ## What you get
 
-Each person's Plex watchlist shows up on their My list, with live progress. SignalBox matches Plex users to people by name, and you can fix any mix-ups in **Settings → People**.
+Each person's Plex watchlist shows up on their Watchlist, with live progress. SignalBox matches Plex users to people by name, and you can fix any mix-ups in **Settings → People**.
 
 Pulsarr's requests also appear on the **Requests** page, where you can approve or decline the ones that are waiting.

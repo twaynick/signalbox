@@ -178,7 +178,7 @@ export async function updateUser(actor, id, body) {
     else u.limit = body.limit;
   }
   if (body.pin !== undefined) await setPin(u, body.pin);
-  // Which Plex / Jellyfin watchlist shows on their My list (checked by synced.cleanLinks first)
+  // Which Plex / Jellyfin watchlist shows on their Watchlist (checked by synced.cleanLinks first)
   if (body.links && typeof body.links === 'object') u.links = { ...(u.links || {}), ...body.links };
   if (body.role !== undefined) {
     const role = body.role === 'admin' ? 'admin' : 'member';

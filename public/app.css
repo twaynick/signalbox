@@ -41,6 +41,35 @@ button, input, select { font: inherit; color: inherit; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 [hidden] { display: none !important; }
 
+/* ---------- Scroll bars ---------- */
+/* Dark and quiet until the mouse is on them, then the theme colour. Phones and tablets keep their own. */
+@media (hover: hover) {
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb { min-width: 48px; min-height: 48px; border: 3px solid transparent; border-radius: 99px; background: #2a3242 padding-box; }
+  ::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { background-color: var(--cyan); }
+}
+/* Firefox can only colour the bar, not change it under the mouse */
+@supports not selector(::-webkit-scrollbar) { * { scrollbar-width: thin; scrollbar-color: #2a3242 transparent; } }
+
+/* Rows that scroll sideways: no bar, but a fade on the side with more and arrows for a mouse (wrapRow in app.js) */
+.hrow { position: relative; min-width: 0; }
+.hrow > :first-child { scrollbar-width: none; --fl: 0px; --fr: 0px; }
+.hrow > :first-child::-webkit-scrollbar { display: none; }
+.hrow.more-l > :first-child { --fl: 56px; }
+.hrow.more-r > :first-child { --fr: 56px; }
+.hrow.more-l > :first-child, .hrow.more-r > :first-child {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 var(--fl), #000 calc(100% - var(--fr)), transparent);
+}
+.harrow { display: none; position: absolute; top: var(--mid, 50%); width: 44px; height: 44px; margin-top: -22px; padding: 0; border-radius: 50%; place-items: center; cursor: pointer;
+  color: var(--cyan); background: rgba(10,12,16,.88); border: 1px solid var(--cyan); box-shadow: 0 0 16px rgba(var(--acc),.35); }
+.harrow svg { width: 22px; height: 22px; fill: currentColor; }
+.harrow:hover { background: var(--cyan); color: var(--on-acc); }
+.harrow.l { left: -6px; }
+.harrow.r { right: -6px; }
+@media (hover: hover) { .hrow.more-l > .harrow.l, .hrow.more-r > .harrow.r { display: grid; } }
+
 /* ---------- Bits ---------- */
 .lbl { font-family: var(--mono); font-size: 12px; letter-spacing: .15em; text-transform: uppercase; color: var(--muted); }
 .mono { font-family: var(--mono); letter-spacing: .06em; }
@@ -164,6 +193,8 @@ span.avatar.pic { overflow: hidden; } span.avatar.pic img { width: 100%; height:
 .pic-pick .avatar { font-size: 22px; }
 .pic-pick[aria-pressed="true"] { border-color: var(--cyan); box-shadow: 0 0 12px color-mix(in srgb, var(--cyan) 50%, transparent); }
 .pic-pick:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.faces { display: inline-flex; }
+.faces > * + * { margin-left: -6px; }
 .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; color: #111; font-size: 13px; flex: none; }
 
 main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 64px; }
@@ -192,15 +223,11 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 16px; }
 /* One full row, as many as fit the card's width: the rest wrap into rows of no height and stay hidden */
 .shelf.one-row { grid-template-rows: auto; grid-auto-rows: 0; row-gap: 0; overflow: hidden; }
-/* Recently added: one row that scrolls sideways (trackpad, shift + wheel, swipe or the arrow buttons). Padding so a
+/* Recently added: one row that scrolls sideways (trackpad, shift + wheel, swipe or the .hrow arrows). Padding so a
    hovered poster's lift and glow aren't cut off; the negative side margins keep the posters lined up with the title. */
 .card .shelf.shelf-x { grid-auto-flow: column; grid-template-columns: none; grid-auto-columns: minmax(124px, 140px); overflow-x: auto; overflow-y: hidden;
-  padding: 12px 12px 8px; margin: -2px -12px 0; scroll-snap-type: x proximity; scroll-padding-left: 12px; scrollbar-width: thin; scrollbar-color: #2a3242 transparent; }
+  padding: 12px 12px 8px; margin: -2px -12px 0; scroll-snap-type: x proximity; scroll-padding-left: 12px; }
 .shelf-x > * { scroll-snap-align: start; }
-.scroll-arrows { display: inline-flex; gap: 6px; margin-left: auto; }
-.scroll-arrows[hidden] { display: none; }
-.scroll-arrows .btn { min-width: 34px; padding: 0 8px; }
-.scroll-arrows .btn svg { width: 18px; height: 18px; fill: currentColor; }
 .shelf .t { font-size: 14px; color: var(--bright); margin-top: 8px; font-weight: 600; }
 .shelf .d { font-size: 13px; color: var(--muted); }
 .trend-pic { position: relative; }
@@ -214,6 +241,7 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 /* Rows and tiles that open a movie, show or page */
 a.linky, a.linky:hover { color: inherit; }
 a.linky { display: block; cursor: pointer; }
+.mi h3 a.linky { display: inline; } /* the year stays next to the title */
 a.li.linky { display: flex; border-radius: 8px; margin: 0 -10px; padding-left: 10px; padding-right: 10px; transition: background .15s; }
 a.li.linky:hover { background: rgba(var(--acc),.04); }
 a.li.linky:hover b, a.req-open:hover b, .shelf a.linky:hover .t, .mi h3 a.linky:hover { color: var(--cyan); }
@@ -1075,7 +1103,7 @@ dialog.sheet.term-sheet:not([open]) { display: none; }
 .proxy-site .svc-logo, .proxy-site .mono-logo { width: 18px; height: 18px; flex: none; border-radius: 4px; }
 
 /* 0.23.0: Reading card */
-.rd-row { display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 14px; overflow-x: auto; padding-bottom: 6px; scrollbar-width: thin; }
+.rd-row { display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 14px; overflow-x: auto; padding-bottom: 6px; }
 .rd-book { display: flex; flex-direction: column; min-width: 0; color: inherit; text-decoration: none; }
 .rd-book .rd-cover { position: relative; display: block; aspect-ratio: 2 / 3; border-radius: 6px; overflow: hidden; background: var(--card2); border: 1px solid var(--line); }
 .rd-book .rd-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }

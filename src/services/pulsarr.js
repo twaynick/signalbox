@@ -1,5 +1,5 @@
 // Pulsarr: picks up what people add to their Plex watchlists and sends it to Radarr/Sonarr.
-// SignalBox reads its requests (for the Requests page), each Plex user's watchlist (for My list),
+// SignalBox reads its requests (for the Requests page), each Plex user's watchlist (for the Watchlist page),
 // and approves or rejects what's waiting in Pulsarr's approval queue.
 // API: /v1 routes (no /api prefix), X-API-Key header. Checked against Pulsarr 1.2.0.
 

@@ -1,6 +1,6 @@
 // Lists that live in other apps, shown next to SignalBox's own:
 //  · Requests page (admins): requests made in Seerr, Pulsarr and Ombi, with approve / decline for the pending ones.
-//  · My list (everyone): their Plex watchlist (through Pulsarr, or straight from Plex for the account whose
+//  · Watchlist (everyone): their Plex watchlist (through Pulsarr, or straight from Plex for the account whose
 //    token is saved) and their Jellyfin watchlist (when Jellyfin Enhanced or KefinTweaks is installed).
 // Each title is matched to Radarr/Sonarr by TMDB/TVDB/IMDb id, so it shows the same live progress.
 
@@ -14,6 +14,7 @@ import * as plexwatch from './services/plexwatch.js';
 import * as media from './services/media.js';
 import { svc } from './services/catalog.js';
 import { allMovies, allShows } from './library.js';
+import { avatarOf, avatarBgOf } from './auth.js';
 import { cached, isInt, UpstreamError } from './util.js';
 
 const SOURCE = { seerr: 'Seerr', pulsarr: 'Pulsarr', ombi: 'Ombi', plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist' };
@@ -154,7 +155,7 @@ const sortItems = (items) => items.sort((a, b) => (requests.ORDER[a.progress.sta
 const key = (x) => (x.extId ? `${x.type}:${x.extId}` : `${x.type}:${low(x.title)}:${x.year || ''}`);
 const errLine = (src, err) => `${SOURCE[src]}: ${err.message}`;
 
-/* ---------- My list ---------- */
+/* ---------- Watchlist ---------- */
 
 export async function myList(u) {
   const base = await requests.list(u);
@@ -181,6 +182,28 @@ export async function myList(u) {
   return { items: sortItems(items), pending: base.pending, errors, linked: { plex: ps ? ps.name : '', jellyfin: js ? js.name : '' } };
 }
 
+/** Whether a title in the library is on this person's Watchlist, for its page: { id, sources }. id is SignalBox's own
+ *  entry (null when it's only on their Plex or Jellyfin watchlist, which are changed over there). */
+export async function onList(u, kind, libraryId) {
+  const lib = (await (kind === 'movie' ? allMovies() : allShows())).find((x) => x.id === Number(libraryId));
+  if (!lib) return null;
+  const extId = kind === 'movie' ? lib.tmdbId : lib.tvdbId;
+  const own = store.get().requests.find((r) => r.userId === u.id && r.type === kind && r.status !== 'denied' && (r.extId === extId || r.libraryId === lib.id));
+  const outside = async () => {
+    const [ps, js] = await Promise.all([plexSource(u).catch(() => null), jellyfinSource(u).catch(() => null)]);
+    const [p, j] = await Promise.all([
+      ps ? (ps.kind === 'owner' ? plexwatch.watchlist() : pulsarr.watchlist(ps.id)).catch(() => []) : [],
+      js ? media.jfWatchlist(js.id).catch(() => []) : [],
+    ]);
+    const idx = await index();
+    const has = (list) => list.some((it) => it.type === kind && (libraryHit(idx, it) || {}).id === lib.id);
+    return [has(p) ? 'plex' : '', has(j) ? 'jellyfin' : ''].filter(Boolean);
+  };
+  // A slow Plex or Jellyfin never holds up the page
+  const sources = await Promise.race([outside().catch(() => []), new Promise((r) => { setTimeout(r, 1200, []).unref(); })]);
+  return { extId: extId || null, id: own ? own.id : null, sources };
+}
+
 /* ---------- Requests page (admins) ---------- */
 
 /** Seerr and Pulsarr people, matched to SignalBox people by name or by their Plex link. */
@@ -191,7 +214,7 @@ async function whoFor(it) {
     for (const x of users) { const p = await plexSource(x).catch(() => null); if (p && p.kind === 'pulsarr' && p.id === it.who.pulsarrId) { u = x; break; } }
   }
   if (!u) u = users.find((x) => namesOf(x).includes(low(it.who.name))) || null;
-  return u ? { id: u.id, name: u.displayName, color: u.color } : { id: null, name: it.who.name || 'Someone', color: '#8798ad' };
+  return u ? { id: u.id, name: u.displayName, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u) } : { id: null, name: it.who.name || 'Someone', color: '#8798ad' };
 }
 
 const outside = cached(4000, async () => {
@@ -208,19 +231,51 @@ const outside = cached(4000, async () => {
   return { items, errors };
 });
 
-export async function everyone(u) {
-  const base = await requests.list(u, true);
-  if (!svc('seerr') && !svc('pulsarr') && !svc('ombi')) return { ...base, errors: [] };
-  const ext = await outside();
-  return { items: sortItems([...base.items, ...ext.items]), pending: base.pending + ext.items.filter((x) => x.status === 'pending').length, errors: ext.errors };
+/** Requests grouped into the lines of the Requests page: the same title, with the same answer to give or already given.
+ *  A 4K copy is its own line, and so are different seasons waiting for an OK (one could be fine and the other not). */
+function group(items) {
+  const lines = new Map();
+  for (const x of items) {
+    const k = [x.status, key(x), x.is4k ? '4k' : ''].join('|');
+    if (lines.has(k)) lines.get(k).push(x); else lines.set(k, [x]);
+  }
+  const which = (x) => [...x.seasons].sort((a, b) => a - b).join('+');
+  return [...lines.values()].flatMap((list) => {
+    const sets = list[0].status === 'pending' ? [...new Set(list.filter((x) => x.seasons).map(which))] : [];
+    if (sets.length < 2) return [list];
+    return sets.map((w, n) => list.filter((x) => (x.seasons ? which(x) === w : n === 0)));
+  });
 }
 
-/** Requests waiting for an OK, here and in Seerr/Pulsarr (for the badge). Never fails. */
+/** The same title asked for by several people, or in several apps, as one line: every source, every person, and each
+ *  request behind it (members), so an answer reaches all of them. */
+function combine(items) {
+  return group(sortItems([...items])).map((list) => {
+    const people = [];
+    for (const x of list) if (x.who && !people.some((p) => (p.id || x.who.id ? p.id === x.who.id : low(p.name) === low(x.who.name)))) people.push(x.who);
+    const seasons = list.every((x) => x.seasons) ? [...new Set(list.flatMap((x) => x.seasons))].sort((a, b) => a - b) : null;
+    const { seasons: _one, ...top } = list[0];
+    return {
+      ...top, ...(seasons ? { seasons } : {}), people, sources: [...new Set(list.map((x) => x.source || 'signalbox'))],
+      createdAt: Math.min(...list.map((x) => x.createdAt)), error: (list.find((x) => x.error) || top).error,
+      saved: list.every((x) => !x.synced && x.note === requests.SAVED),
+      members: list.map((x) => ({ id: x.id, synced: !!x.synced, source: x.source || 'signalbox', sourceName: x.sourceName || 'SignalBox', who: x.who ? x.who.name : '', createdAt: x.createdAt, decideId: x.decideId || null, decideSource: x.decideSource || x.source || null })),
+    };
+  });
+}
+
+const pendingLines = (own, ext) => group([...own, ...ext].filter((x) => x.status === 'pending')).length;
+
+export async function everyone(u) {
+  const base = await requests.list(u, true);
+  const ext = svc('seerr') || svc('pulsarr') || svc('ombi') ? await outside() : { items: [], errors: [] };
+  return { items: combine([...base.items, ...ext.items]), pending: pendingLines(base.items, ext.items), errors: ext.errors };
+}
+
+/** Lines waiting for an OK, here and in Seerr/Pulsarr (for the badge). Never fails. */
 export async function pendingCount() {
-  const own = requests.pendingCount();
-  if (!svc('seerr') && !svc('pulsarr') && !svc('ombi')) return own;
-  const ext = await outside().catch(() => ({ items: [] }));
-  return own + ext.items.filter((x) => x.status === 'pending').length;
+  const ext = svc('seerr') || svc('pulsarr') || svc('ombi') ? await outside().catch(() => ({ items: [] })) : { items: [] };
+  return pendingLines(store.get().requests, ext.items);
 }
 
 export async function decide(source, id, what, note) {

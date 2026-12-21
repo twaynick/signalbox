@@ -8,7 +8,7 @@ import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { liveItems, postStages } from './services/downloads.js';
 import { userById, avatarOf, avatarBgOf } from './auth.js';
-import { clearCaches as libraryClear, limitAge, ratingOk } from './library.js';
+import { clearCaches as libraryClear, limitAge, ratingOk, allMovies, allShows } from './library.js';
 import { isInt, UpstreamError } from './util.js';
 
 const TZ = process.env.TZ || 'America/Chicago';
@@ -37,6 +37,18 @@ function settings() {
 
 /* ---------- Make, approve, deny, remove ---------- */
 
+/** The note on a title that was in the library before it went on somebody's Watchlist: nobody had to get it. */
+export const SAVED = 'Already in the library';
+
+/** This title in Radarr/Sonarr, if it's there. Their lookup sometimes misses that, so ask the library's own list,
+ *  then make sure it wasn't removed since that list was made. */
+async function inLibrary(type, extId) {
+  const list = await (type === 'movie' ? allMovies() : allShows()).catch(() => []);
+  const hit = list.find((x) => (type === 'movie' ? x.tmdbId : x.tvdbId) === extId);
+  if (!hit) return null;
+  return await (type === 'movie' ? arr.movie(hit.id) : arr.series(hit.id)).catch(() => hit) ? hit : null;
+}
+
 export async function create(user, body) {
   const type = body.type === 'show' ? 'show' : body.type === 'movie' ? 'movie' : null;
   if (!type) throw new UpstreamError('Pick a movie or a show', 400);
@@ -47,7 +59,8 @@ export async function create(user, body) {
   const mine = db.requests.find((r) => r.userId === user.id && r.type === type && r.extId === extId && r.status !== 'denied');
   if (mine) return { request: mine, already: true };
 
-  const info = await arr.lookupOne(type, extId);
+  const lib = await inLibrary(type, extId);
+  const info = lib ? { title: lib.title, year: lib.year, poster: lib.poster, rating: lib.rating, libraryId: lib.id } : await arr.lookupOne(type, extId);
   // A profile with a rating limit can only ask for what it could watch, and an admin always says yes first
   const limited = limitAge(user) != null;
   if (limited && !ratingOk(user, info.rating)) throw new UpstreamError(`${info.title || 'That one'} is rated ${info.rating || 'nothing'}, above what this profile can watch`, 403);
@@ -61,7 +74,7 @@ export async function create(user, body) {
   // Already in the library (or already approved for someone else): nothing to approve, just track it
   const twin = db.requests.find((r) => r !== req && r.type === type && r.extId === extId && r.status === 'approved' && r.libraryId);
   if (info.libraryId || twin) {
-    Object.assign(req, { status: 'approved', libraryId: info.libraryId || twin.libraryId, decidedAt: Date.now(), note: 'Already in the library' });
+    Object.assign(req, { status: 'approved', libraryId: info.libraryId || twin.libraryId, decidedAt: Date.now(), note: SAVED });
   } else if (user.role === 'admin' || (!limited && (user.autoApprove || settings().memberAutoApprove))) {
     // Admins can add without searching, to pick a season pack by hand. Members' requests always search.
     const search = !(user.role === 'admin' && body.search === false);
@@ -73,7 +86,8 @@ export async function create(user, body) {
 
 async function sendToLibrary(req, by, note, opts = {}) {
   try {
-    const added = await arr.add(req.type, req.extId, settings()[req.type], opts);
+    const lib = await inLibrary(req.type, req.extId);
+    const added = lib ? { libraryId: lib.id } : await arr.add(req.type, req.extId, settings()[req.type], opts);
     Object.assign(req, { status: 'approved', libraryId: added.libraryId, decidedAt: Date.now(), decidedBy: by.id, note, error: '' });
   } catch (err) {
     req.error = err.message;
@@ -114,7 +128,7 @@ export function deny(admin, id, note) {
 
 export function remove(user, id) {
   const r = find(id);
-  if (r.userId !== user.id && user.role !== 'admin') throw new UpstreamError('That isn\'t on your list', 403);
+  if (r.userId !== user.id && user.role !== 'admin') throw new UpstreamError('That isn\'t on your Watchlist', 403);
   const db = store.get();
   db.requests = db.requests.filter((x) => x !== r);
   store.saveNow();
@@ -126,9 +140,13 @@ export function remove(user, id) {
 export const out = (state, label, pct, why, extra = {}) => ({ state, label, pct, why, ...extra });
 
 async function movieProgress(r) {
+  const ready = () => out('ready', 'Ready', 100, r.note === SAVED ? SAVED : 'Downloaded and ready to watch', { ready: true });
+  // On disk already: the library's own list says so, which saves asking Radarr about every title on a long Watchlist
+  const lib = (await allMovies().catch(() => [])).find((x) => x.id === r.libraryId);
+  if (lib && lib.hasFile) return ready();
   const [m, q, rss, post, live] = await Promise.all([arr.movie(r.libraryId), arr.queue('movie'), arr.rssInterval('movie'), postStages().catch(() => []), liveItems().catch(() => [])]);
   if (!m) return out('missing', 'Removed', 0, 'This movie was removed from Radarr. Ask the admin if you still want it.');
-  if (m.hasFile) return out('ready', 'Ready', 100, r.note === 'Already in the library' ? 'Already in the library' : 'Downloaded and ready to watch', { ready: true });
+  if (m.hasFile) return ready();
   const mine = q.filter((x) => x.libraryId === r.libraryId);
   if (mine.length) return queueState(mine, 'Radarr', post, live);
   if (!m.monitored) return out('paused', 'Not wanted', 0, 'Radarr isn\'t looking for this one right now. The admin can turn it back on.');
@@ -266,7 +284,9 @@ export const ORDER = { stuck: 0, downloading: 1, partial: 2, unpacking: 3, impor
 export async function list(user, everyone = false) {
   const db = store.get();
   const mine = everyone && user.role === 'admin' ? db.requests : db.requests.filter((r) => r.userId === user.id);
-  const items = await Promise.all(mine.slice(0, 200).map(async (r) => shape(r, await progressOf(r), everyone)));
+  // Everything waiting for an OK first, so a long Watchlist never pushes one out
+  const first = [...mine.filter((r) => r.status === 'pending'), ...mine.filter((r) => r.status !== 'pending')].slice(0, 500);
+  const items = await Promise.all(first.map(async (r) => shape(r, await progressOf(r), everyone)));
   items.sort((a, b) => (ORDER[a.progress.state] ?? 20) - (ORDER[b.progress.state] ?? 20) || b.createdAt - a.createdAt);
   return { items, pending: db.requests.filter((r) => r.status === 'pending').length };
 }

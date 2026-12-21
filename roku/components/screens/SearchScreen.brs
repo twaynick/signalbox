@@ -128,7 +128,7 @@ sub onSelect()
     go("DetailsScreen", { kind: x.mkind, id: x.lib })
     return
   end if
-  ' Not in the library: the same kind of page, with Add to my list and the trailer
+  ' Not in the library: the same kind of page, with Add to Watchlist and the trailer
   go("TitleScreen", { kind: x.mkind, ext: x.ext })
 end sub
 

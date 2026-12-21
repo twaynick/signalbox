@@ -140,7 +140,7 @@ function msg(box, text, kind = 'err') { clear(box, text ? h('div', { class: `msg
 const logo = () => h('img', { src: 'logo.svg', width: 30, height: 30, alt: '' });
 const wordmark = () => h('span', { class: 'word' }, h('span', { class: 's', text: 'SIGNAL' }), h('span', { class: 'b', text: 'BOX' }));
 
-/* My list state → color */
+/* Watchlist state → color */
 const STATE_COLOR = {
   downloading: 'var(--cyan)', partial: 'var(--cyan)', unpacking: 'var(--violet)', importing: 'var(--green)', ready: 'var(--green)', queued: '#5fb8c9',
   waiting: 'var(--amber)', searching: 'var(--amber)', unreleased: 'var(--muted)', paused: 'var(--muted)', unknown: 'var(--muted)',
@@ -313,8 +313,8 @@ function shell(active, ...content) {
   const watchable = [c.radarr || c.sonarr ? ['/library', 'Library'] : null, c.navidrome ? ['/music', 'Music'] : null, S.photos ? ['/photos', 'Photos'] : null, c.audiobookshelf ? ['/books', 'Books'] : null].filter(Boolean);
   const saved = offlineList().length || OFF.jobs.size ? [['/offline', 'Offline']] : [];
   const links = admin
-    ? [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ...saved, ['/requests', 'Requests'], ['/downloads', 'Downloads'], ['/settings/services', 'Settings']]
-    : [['/', 'Dashboard'], ...watchable, ['/list', 'My list'], ...saved, ['/account', 'Account']];
+    ? [['/', 'Dashboard'], ...watchable, ['/list', 'Watchlist'], ...saved, ['/requests', 'Requests'], ['/downloads', 'Downloads'], ['/settings/services', 'Settings']]
+    : [['/', 'Dashboard'], ...watchable, ['/list', 'Watchlist'], ...saved, ['/account', 'Account']];
   const pendingBadge = h('span', { class: 'count', hidden: true });
   const healthPill = h('a', { class: 'pill', href: '#/settings/services', hidden: true, 'aria-label': 'Services' });
   const nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
@@ -412,7 +412,7 @@ function alertBell() {
 
 /* On phones the menu moves to a bar along the bottom; anything past four goes under More. */
 const TAB = {
-  '/': ['Home', 'home'], '/library': ['Library', 'grid'], '/books': ['Books', 'book'], '/list': ['My list', 'list'],
+  '/': ['Home', 'home'], '/library': ['Library', 'grid'], '/books': ['Books', 'book'], '/list': ['Watchlist', 'list'],
   '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/offline': ['Offline', 'saved'], '/music': ['Music', 'music'], '/photos': ['Photos', 'photo'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
 };
 function tabBar(links, active, count) {
@@ -717,7 +717,7 @@ function guideCard(force) {
     ['alerts', 'Get alerts on your phone', 'Optional. Connect ntfy (and pick an alert topic) or Gotify, and SignalBox tells you when a service goes down or a request needs approving.', '#/settings/services?open=ntfy', 'Set up', docs('services/ntfy'), true],
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need. Each person\'s layout is their own.', null, 'Edit layout', null, true],
   ] : [
-    ['list', 'Add something to your list', 'Search for a movie or show and add it. You\'ll see it come in, and it shows up in the Library when it\'s ready.', '#/list', 'Find something', docs('people-and-requests')],
+    ['list', 'Add something to your Watchlist', 'Search for a movie or show and add it. You\'ll see it come in, and it shows up in the Library when it\'s ready.', '#/list', 'Find something', docs('people-and-requests')],
     ['avatar', 'Pick a profile picture', 'It shows on the TV when someone picks who\'s watching.', '#/account', 'Pick one', null, true],
     ['tv', 'Link your TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows with your phone.', '#/tvs', 'Link a TV', docs('roku')],
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need.', null, 'Edit layout', null, true],
@@ -828,11 +828,12 @@ function renderDashboard() {
     grid.append(sec);
   }
 
-  // My list (everyone)
+  // Watchlist (everyone)
   let listBody;
   if (c.radarr || c.sonarr) {
     listBody = h('div', { class: 'divided cols2' });
-    const sec = card({ title: 'My list', logos: ['radarr', 'sonarr'] }, h('a', { class: 'lbl', href: '#/list', style: 'color:var(--cyan)', text: 'Open my list →' }), listBody);
+    const sec = card({ title: 'Watchlist', logos: ['radarr', 'sonarr'] }, h('a', { class: 'lbl', href: '#/list', style: 'color:var(--cyan)', text: 'Open Watchlist →' }), listBody);
+    sec.dataset.card = 'my-list'; // its key from when it was called My list, so saved layouts keep it
     sec.classList.add(admin ? 's7' : 's12');
     grid.append(sec);
   }
@@ -845,7 +846,8 @@ function renderDashboard() {
     if (!reqItems) return;
     const tab = reqTabs.value();
     const by = { pending: [], approved: [], denied: [] };
-    reqItems.forEach((x) => { if (by[x.status]) by[x.status].push(x); });
+    // Library titles somebody saved to watch later were never a request
+    reqItems.forEach((x) => { if (by[x.status] && !x.saved) by[x.status].push(x); });
     reqTabs.count('pending', by.pending.length);
     const list = by[tab];
     if (tab !== 'pending') list.sort((a, b) => (b.decidedAt || b.createdAt) - (a.decidedAt || a.createdAt));
@@ -865,24 +867,20 @@ function renderDashboard() {
 
   // Recently added (everyone, if a media server is connected)
   let recentBody;
-  let recentArrows;
   if (c.plex || c.jellyfin || c.emby) {
     recentBody = h('div', { class: 'shelf shelf-x' });
-    recentArrows = scrollArrows(recentBody);
-    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, recentArrows, recentBody);
+    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby'] }, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
 
   // Trending: popular movies and shows, in the library or not (everyone)
   let trendBody;
-  let trendArrows;
   let trendNote;
   if (S.discover && (c.radarr || c.sonarr)) {
     trendBody = h('div', { class: 'shelf shelf-x' }, h('p', { class: 'muted', text: 'Looking up what\'s popular…' }));
-    trendArrows = scrollArrows(trendBody);
     trendNote = h('p', { class: 'hint trend-note', hidden: true });
-    const sec = card('Trending', trendArrows, trendBody, trendNote);
+    const sec = card('Trending', trendBody, trendNote);
     sec.id = 'trending';
     sec.classList.add('s12');
     grid.append(sec);
@@ -1090,7 +1088,7 @@ function renderDashboard() {
       try { d = await api('/list'); } catch (err) { clear(listBody, h('p', { class: 'err-line', text: err.message })); return; }
       watchReady(d.items);
       if (!d.items.length) {
-        clear(listBody, h('div', { class: 'empty' }, h('b', { text: 'Nothing on your list yet' }), 'Add a movie or show and watch it come in here.', h('div', { style: 'margin-top:14px' }, h('a', { class: 'btn primary', href: '#/list', text: 'Find something' }))));
+        clear(listBody, h('div', { class: 'empty' }, h('b', { text: 'Nothing on your Watchlist yet' }), 'Add a movie or show and watch it come in here.', h('div', { style: 'margin-top:14px' }, h('a', { class: 'btn primary', href: '#/list', text: 'Find something' }))));
         return;
       }
       clear(listBody, wideOnly(admin ? 4 : 6, d.items.slice(0, 8).map((it) => {
@@ -1118,7 +1116,6 @@ function renderDashboard() {
       if (d.error) return clear(recentBody, h('p', { class: 'err-line', text: d.error }));
       if (!d.items || !d.items.length) return clear(recentBody, h('p', { class: 'muted', text: 'Nothing new yet.' }));
       clear(recentBody, d.items.slice(0, 20).map((it) => maybeLink(it.link, { title: it.link ? `Open ${it.title}` : null }, poster(it.poster, it.title, 'lg'), h('div', { class: 't ellipsis', text: it.title }), h('div', { class: 'd', text: `${it.detail} · ${ago(it.addedAt)}` }))));
-      recentArrows.update();
     }).catch(() => {});
   }
   if (shown(trendBody)) {
@@ -1128,7 +1125,6 @@ function renderDashboard() {
       else if (!d.loading) clear(trendBody, h('p', { class: d.error ? 'err-line' : 'muted', text: d.error || 'Nothing to show right now.' }));
       trendNote.hidden = !(d.sources && d.sources.show === 'tvmaze');
       if (!trendNote.hidden) clear(trendNote, 'Shows are picked from ', h('a', { href: 'https://www.tvmaze.com', target: '_blank', rel: 'noopener noreferrer', text: 'TVmaze' }), ': popular ones with new episodes this week.');
-      trendArrows.update();
       // Part of it is still being looked up (only the first time after a restart)
       if (d.loading && again) setTimeout(() => { if (shown(trendBody)) load(again - 1); }, 6000);
     }).catch((err) => clear(trendBody, h('p', { class: 'err-line', text: err.message })));
@@ -1830,23 +1826,45 @@ async function paintPhotos(body) {
   every(60000, load);
 }
 
-/** Back / forward buttons for a sideways-scrolling row (for mice without a sideways wheel), greyed out at either end */
-function scrollArrows(row) {
-  const step = (dir) => row.scrollBy({ left: dir * Math.max(200, row.clientWidth - 140), behavior: 'smooth' });
-  const back = h('button', { class: 'btn small icon-btn', type: 'button', 'aria-label': 'Scroll back', onclick: () => step(-1) }, icon('back'));
-  const fwd = h('button', { class: 'btn small icon-btn', type: 'button', 'aria-label': 'Scroll forward', onclick: () => step(1) }, icon('fwd'));
-  const wrap = h('span', { class: 'scroll-arrows', hidden: true }, back, fwd);
-  const update = () => {
-    const max = row.scrollWidth - row.clientWidth;
-    wrap.hidden = max <= 2;
-    back.disabled = row.scrollLeft <= 2;
-    fwd.disabled = row.scrollLeft >= max - 2;
-  };
-  row.addEventListener('scroll', update, { passive: true });
-  if ('ResizeObserver' in window) new ResizeObserver(update).observe(row);
-  wrap.update = update;
-  return wrap;
+/* Rows that scroll sideways (Cast, seasons, Recently added…) have no scroll bar. Each one is put in a .hrow, which fades
+   the side that has more and gives a mouse round arrow buttons. It happens as rows are added to the page, so a new row
+   only needs one of these classes. The buttons are left out for the keyboard and screen readers: the row itself is enough. */
+const HROWS = '.row-scroll, .shelf-x, .rd-row';
+function paintRow(row) {
+  const wrap = row.parentElement;
+  if (!wrap || !wrap.classList.contains('hrow')) return;
+  const max = row.scrollWidth - row.clientWidth;
+  wrap.classList.toggle('more-l', max > 2 && row.scrollLeft > 2);
+  wrap.classList.toggle('more-r', max > 2 && row.scrollLeft < max - 2);
+  // Level with the pictures, not with the names under them
+  const pic = row.firstElementChild && row.firstElementChild.querySelector('.face, .pwrap, .poster, .rd-cover, .still, img');
+  const r = pic && pic.getBoundingClientRect();
+  if (r && r.height) wrap.style.setProperty('--mid', `${Math.round(r.top + r.height / 2 - wrap.getBoundingClientRect().top)}px`);
+  else wrap.style.removeProperty('--mid');
 }
+const rowSizes = new ResizeObserver((all) => { for (const { target } of all) { if (target.isConnected) paintRow(target); else rowSizes.unobserve(target); } });
+function wrapRow(row) {
+  if (!row.isConnected || row.parentElement.classList.contains('hrow')) return;
+  const step = (dir) => row.scrollBy({ left: dir * Math.max(200, row.clientWidth - 140), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  const arrow = (side, dir, pic) => h('button', { class: `harrow ${side}`, type: 'button', tabindex: '-1', 'aria-hidden': 'true', onclick: () => step(dir) }, icon(pic));
+  const wrap = h('div', { class: 'hrow' });
+  row.replaceWith(wrap);
+  add(wrap, row, arrow('l', -1, 'back'), arrow('r', 1, 'fwd'));
+  rowSizes.observe(row);
+}
+new MutationObserver((changes) => {
+  const changed = new Set();
+  for (const { target, addedNodes } of changes) {
+    if (target.matches(HROWS)) changed.add(target);
+    for (const n of addedNodes) {
+      if (n.nodeType !== 1) continue;
+      if (n.matches(HROWS)) wrapRow(n);
+      n.querySelectorAll(HROWS).forEach(wrapRow);
+    }
+  }
+  changed.forEach(paintRow);
+}).observe(document.documentElement, { childList: true, subtree: true });
+document.addEventListener('scroll', (e) => { if (e.target.nodeType === 1 && e.target.matches(HROWS)) paintRow(e.target); }, { capture: true, passive: true });
 
 /* Home Assistant: lights, locks, garage, thermostat, cameras */
 /* Home Assistant, laid out like twaynick-dashboard: Security | Lights & fans | Climate + recent activity, cameras
@@ -2897,7 +2915,7 @@ function recentlyAdded() {
   return S.recentAdded.p;
 }
 
-/** The dashboard's Library card: search what you have, or switch to Add new and put it on your list. */
+/** The dashboard's Library card: search what you have, or switch to Add new and put it on your Watchlist. */
 function libraryCard() {
   const c = S.connected;
   const ids = ['radarr', 'sonarr'].filter((id) => c[id]);
@@ -2935,7 +2953,7 @@ function libraryCard() {
   return sec;
 
   function hint() {
-    clear(out, h('p', { class: 'muted', style: 'margin-top:12px', text: mode === 'have' ? 'Type a title to jump to it.' : 'Type a title to add a movie or show to your list.' }));
+    clear(out, h('p', { class: 'muted', style: 'margin-top:12px', text: mode === 'have' ? 'Type a title to jump to it.' : 'Type a title to add a movie or show to your Watchlist.' }));
   }
   async function find() {
     const term = input.value.trim();
@@ -2989,17 +3007,28 @@ function watchReady(items) {
   if (!fresh.length) return;
   localStorage.setItem('sb.readyTold', JSON.stringify([...fresh.map((x) => x.key), ...told].slice(0, 200)));
   if (fresh.length === 1) toast(`${fresh[0].title} is ready`, 'Enjoy the show.');
-  else toast(`${fresh.length} things on your list are ready`, fresh.slice(0, 3).map((x) => x.title).join(', ') + (fresh.length > 3 ? '…' : ''));
+  else toast(`${fresh.length} things on your Watchlist are ready`, fresh.slice(0, 3).map((x) => x.title).join(', ') + (fresh.length > 3 ? '…' : ''));
 }
 
-/* ================= My list ================= */
+/* ================= Watchlist ================= */
 
 /* Where a list item comes from, when it isn't only SignalBox: small logo chips */
 const SOURCE_NAME = { plex: 'Plex watchlist', jellyfin: 'Jellyfin watchlist', seerr: 'Seerr', pulsarr: 'Pulsarr', ombi: 'Ombi', signalbox: 'SignalBox' };
 function sourceChips(it) {
-  const list = (it.sources || (it.source ? [it.source] : [])).filter((x) => x !== 'signalbox');
+  const all = it.sources || (it.source ? [it.source] : []);
+  // A request made in SignalBox needs no tag, unless the same title was asked for somewhere else too
+  const list = it.members && all.length > 1 ? all : all.filter((x) => x !== 'signalbox');
   if (!list.length) return null;
-  return h('span', { class: 'src-chips' }, list.map((x) => h('span', { class: 'src-chip', title: `From ${SOURCE_NAME[x] || x}` }, svcLogo(x, SOURCE_NAME[x] || x, 14), h('span', { text: x === 'plex' ? 'Plex' : x === 'jellyfin' ? 'Jellyfin' : SOURCE_NAME[x] || x }))));
+  const when = (x) => (it.members || []).filter((m) => m.source === x && m.createdAt).map((m) => `${m.who ? `${m.who}, ` : ''}${ago(m.createdAt)}`).join(' · ');
+  return h('span', { class: 'src-chips' }, list.map((x) => h('span', { class: 'src-chip', title: `From ${SOURCE_NAME[x] || x}${when(x) ? ` (${when(x)})` : ''}` }, x === 'signalbox' ? h('img', { src: '/logo.svg', alt: '', width: 14, height: 14 }) : svcLogo(x, SOURCE_NAME[x] || x, 14), h('span', { text: x === 'plex' ? 'Plex' : x === 'jellyfin' ? 'Jellyfin' : SOURCE_NAME[x] || x }))));
+}
+
+/** Everyone who asked for a title: their pictures, and their names in words */
+const faces = (it, size) => h('span', { class: 'faces' }, (it.people || (it.who ? [it.who] : [])).slice(0, 4).map((p) => avatar(p.name, p.color, size, p.avatar, p.avatarBg)));
+function askers(it) {
+  const names = (it.people || (it.who ? [it.who] : [])).map((p) => p.name);
+  if (names.length > 3) return `${names.slice(0, 2).join(', ')} and ${names.length - 2} others`;
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] || '';
 }
 
 function listItem(it, { onRemove, showWho, onGet } = {}) {
@@ -3007,11 +3036,13 @@ function listItem(it, { onRemove, showWho, onGet } = {}) {
   const color = STATE_COLOR[p.state] || 'var(--cyan)';
   const acts = h('div', { class: 'acts' });
   // Only SignalBox's own requests can be removed here; synced ones are removed in their own app
-  if (onRemove && typeof it.id === 'number') {
-    const rm = h('button', { class: 'btn small ghost', type: 'button', text: 'Remove' });
+  // (a line on the Requests page can hold several people's)
+  const own = it.members ? it.members.filter((m) => !m.synced).map((m) => m.id) : typeof it.id === 'number' ? [it.id] : [];
+  if (onRemove && own.length) {
+    const rm = h('button', { class: 'btn small ghost', type: 'button', text: own.length > 1 ? 'Remove for everyone' : 'Remove' });
     rm.addEventListener('click', async () => {
       busy(rm, true, 'Removing…');
-      try { await api(`/list/${it.id}/remove`, { method: 'POST' }); onRemove(); } catch (err) { toast('Couldn\'t remove it', err.message, 'err'); busy(rm, false); }
+      try { for (const id of own) await api(`/list/${id}/remove`, { method: 'POST' }); onRemove(); } catch (err) { toast('Couldn\'t remove it', err.message, 'err'); busy(rm, false); }
     });
     acts.append(rm);
   }
@@ -3040,16 +3071,16 @@ function listItem(it, { onRemove, showWho, onGet } = {}) {
         h('span', { class: 'state', style: `color:${color}`, text: p.label })),
       bar(p.pct, color, true),
       h('p', { class: 'why', text: p.why }),
-      showWho && it.who ? h('div', { class: 'row wrap', style: 'margin-top:8px;font-size:13px' }, avatar(it.who.name, it.who.color, 22, it.who.avatar, it.who.avatarBg), h('span', { class: 'muted', text: `${it.who.name} · ${kind}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), chips)
+      showWho && it.who ? h('div', { class: 'row wrap', style: 'margin-top:8px;font-size:13px' }, faces(it, 22), h('span', { class: 'muted', text: `${askers(it)} · ${kind}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), chips)
         : chips ? h('div', { class: 'row wrap', style: 'margin-top:8px' }, chips) : null,
       acts.childElementCount ? acts : null));
 }
 
 function renderList() {
-  document.title = 'My list · SignalBox';
+  document.title = 'Watchlist · SignalBox';
   const c = S.connected;
   const main = shell('/list',
-    h('div', { class: 'title-row' }, h('h1', { text: 'My list' }), h('span', { class: 'lbl', text: 'Updates live' })));
+    h('div', { class: 'title-row' }, h('h1', { text: 'Watchlist' }), h('span', { class: 'lbl', text: 'Updates live' })));
 
   if (!c.radarr && !c.sonarr) {
     add(main, h('section', { class: 'card empty' }, h('b', { text: 'Requests aren\'t set up yet' }),
@@ -3088,21 +3119,21 @@ function renderList() {
     if (!d.results.length) return clear(results, errs, h('p', { class: 'muted', style: 'margin-top:16px', text: `Nothing found for “${term}”.` }));
     clear(results, errs, h('div', { class: 'results' }, d.results.map((r) => {
       const key = `${r.type}:${r.extId}`;
-      const btn = h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
-      if (mineIds.has(key)) { btn.disabled = true; btn.textContent = 'On your list'; }
+      const btn = h('button', { class: 'btn small primary', type: 'button', text: 'Add to Watchlist' });
+      if (mineIds.has(key)) { btn.disabled = true; btn.textContent = 'On your Watchlist'; }
       btn.addEventListener('click', async () => {
         busy(btn, true, 'Adding…');
         try {
           const out = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId } });
           const st = out.request.status;
-          toast(out.already ? `${r.title} is already on your list` : `Added ${r.title}`, st === 'pending' ? 'Waiting for the admin\'s OK. You\'ll see it start here.' : st === 'approved' ? 'It\'s on its way. Watch the progress below.' : '');
-          busy(btn, false, 'On your list');
+          toast(out.already ? `${r.title} is already on your Watchlist` : `Added ${r.title}`, st === 'pending' ? 'Waiting for the admin\'s OK. You\'ll see it start here.' : r.hasFile ? 'It\'s in the library, ready when you are.' : st === 'approved' ? 'It\'s on its way. Watch the progress below.' : '');
+          busy(btn, false, 'On your Watchlist');
           btn.disabled = true;
           mineIds.add(key);
           loadList();
         } catch (err) {
           toast('Couldn\'t add it', err.message, 'err');
-          busy(btn, false, 'Add to my list');
+          busy(btn, false, 'Add to Watchlist');
         }
       });
       // Admins can add a show without searching, then pick a season pack by hand from its page
@@ -3117,7 +3148,7 @@ function renderList() {
             const lib = out.request.libraryId;
             toast(`Added ${r.title} without searching`, 'Open it and use ⋯ → Find releases to pick a season pack.');
             mineIds.add(key);
-            btn.disabled = true; btn.textContent = 'On your list';
+            btn.disabled = true; btn.textContent = 'On your Watchlist';
             clear(quiet.parentNode, btn, lib ? h('a', { class: 'btn small', href: `#/show/${lib}`, text: 'Open' }) : null);
             loadList();
           } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(quiet, false, 'Add without searching'); }
@@ -3142,7 +3173,7 @@ function renderList() {
     syncNote.textContent = from.length ? `Also showing your ${from.join(' and ')}. Remove those in their own app.` : '';
     clear(syncErrs, (d.errors || []).map((e) => h('p', { class: 'err-line', style: 'margin-bottom:12px', text: e })));
     if (!d.items.length) {
-      clear(listBox, h('div', { class: 'card empty' }, h('b', { text: 'Your list is empty' }), 'Search above for a movie or show. You\'ll see its progress here, and why if it\'s not moving yet.'));
+      clear(listBox, h('div', { class: 'card empty' }, h('b', { text: 'Your Watchlist is empty' }), 'Search above for a movie or show. You\'ll see its progress here, and why if it\'s not moving yet.'));
       return;
     }
     clear(listBox, d.items.map((it) => listItem(it, { onRemove: loadList, onGet: loadList })));
@@ -3219,13 +3250,13 @@ function renderSearch(q) {
       part(slots.add, api(`/search?${new URLSearchParams({ term, type: 'all' })}`).then(async (d) => { await libDone; return d; }), (d) => {
         const fresh = d.results.filter((r) => !r.libraryId || !libIds.has(`${r.type}:${r.libraryId}`)).slice(0, 18);
         if (!fresh.length) return null;
-        return section('Add to your list', h('div', { class: 'row-scroll tight adds' }, fresh.map(addCard)));
+        return section('Add to your Watchlist', h('div', { class: 'row-scroll tight adds' }, fresh.map(addCard)));
       });
     }
   }
 }
 
-/** A Trailer button for a title you may not have yet (search results, My list, Requests).
+/** A Trailer button for a title you may not have yet (search results, Watchlist, Requests).
  *  Movies usually bring Radarr's trailer id along; otherwise the server looks one up when it's pressed. */
 function trailerBtn(r, cls = 'btn small ghost') {
   if (!r || !r.extId || !['movie', 'show'].includes(r.type)) return null;
@@ -3245,19 +3276,19 @@ function trailerBtn(r, cls = 'btn small ghost') {
   return b;
 }
 
-/** A title from TMDB you could put on your list (or open, when it's already being tracked) */
+/** A title from TMDB you could put on your Watchlist (or open, when it's already being tracked) */
 function addCard(r) {
   const open = r.libraryId ? `#/${r.type}/${r.libraryId}` : null;
-  const btn = open ? h('a', { class: 'btn small', href: open, text: 'Open' }) : h('button', { class: 'btn small primary', type: 'button', text: 'Add to my list' });
+  const btn = open ? h('a', { class: 'btn small', href: open, text: 'Open' }) : h('button', { class: 'btn small primary', type: 'button', text: 'Add to Watchlist' });
   if (!open) {
     btn.addEventListener('click', async () => {
       busy(btn, true, 'Adding…');
       try {
         const r2 = await api('/list', { method: 'POST', body: { type: r.type, extId: r.extId } });
-        toast(r2.already ? `${r.title} is already on your list` : `Added ${r.title}`, r2.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Watch it on My list.');
-        busy(btn, false, 'On your list');
+        toast(r2.already ? `${r.title} is already on your Watchlist` : `Added ${r.title}`, r2.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Follow it on your Watchlist.');
+        busy(btn, false, 'On your Watchlist');
         btn.disabled = true;
-      } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(btn, false, 'Add to my list'); }
+      } catch (err) { toast('Couldn\'t add it', err.message, 'err'); busy(btn, false, 'Add to Watchlist'); }
     });
   }
   return h('div', { class: 'res' }, h('a', { class: 'linky', href: titleHref(r), title: `Open ${r.title}` }, poster(r.poster, r.title, 'lg'), h('div', { class: 't ellipsis', text: r.title })),
@@ -3269,13 +3300,13 @@ const titleHref = (r) => (r.libraryId ? `#/${r.type}/${r.libraryId}` : `#/title/
 
 /** One title in the Trending row */
 function trendTile(r) {
-  const t = r.hasFile ? ['In library', 'var(--green)'] : r.libraryId ? ['Tracked', 'var(--amber)'] : r.listed ? ['On your list', 'var(--amber)'] : null;
+  const t = r.hasFile ? ['In library', 'var(--green)'] : r.libraryId ? ['Tracked', 'var(--amber)'] : r.listed ? ['On Watchlist', 'var(--amber)'] : null;
   return h('a', { class: 'linky', href: titleHref(r), title: `Open ${r.title}` },
     h('div', { class: 'trend-pic' }, poster(r.poster, r.title, 'lg'), t ? h('span', { class: 'trend-tag', style: `color:${t[1]}`, text: t[0] }) : null),
     h('div', { class: 't ellipsis', text: r.title }), h('div', { class: 'd', text: [r.year, r.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ') }));
 }
 
-/** A movie or show that isn't in the library: the same page as one that is, with Add to my list where Play would be */
+/** A movie or show that isn't in the library: the same page as one that is, with Add to Watchlist where Play would be */
 async function renderTitle(kind, extId) {
   const main = loadingPage('/library');
   let m;
@@ -3284,16 +3315,16 @@ async function renderTitle(kind, extId) {
   // It made it into the library: that page has everything (replaced, so Back doesn't come through here again)
   if (m.libraryId) { location.replace(`#/${kind}/${m.libraryId}`); return; }
   document.title = `${m.title} · SignalBox`;
-  const addBtn = ibtn('button', m.listed ? 'checked' : 'plus', m.listed ? 'On your list' : 'Add to my list', { class: 'play words', disabled: m.listed });
+  const addBtn = ibtn('button', m.listed ? 'checked' : 'plus', m.listed ? 'On your Watchlist' : 'Add to Watchlist', { class: 'play words', disabled: m.listed });
   addBtn.addEventListener('click', async () => {
     addBtn.disabled = true;
     try {
       const d = await api('/list', { method: 'POST', body: { type: kind, extId: m.extId } });
-      toast(d.already ? `${m.title} is already on your list` : `Added ${m.title}`, d.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Watch it on My list.');
+      toast(d.already ? `${m.title} is already on your Watchlist` : `Added ${m.title}`, d.request.status === 'pending' ? 'Waiting for the admin\'s OK.' : 'It\'s on its way. Follow it on your Watchlist.');
       if (addBtn.isConnected) renderTitle(kind, extId);
     } catch (err) { toast('Couldn\'t add it', err.message, 'err'); addBtn.disabled = false; }
   });
-  const btns = h('div', { class: 'dbtns ibtns' }, addBtn, m.listed ? ibtn('a', 'list', 'My list', { href: '#/list' }) : null);
+  const btns = h('div', { class: 'dbtns ibtns' }, addBtn, m.listed ? ibtn('a', 'list', 'Watchlist', { href: '#/list' }) : null);
   clear(main,
     backdrop(m.fanart, m.poster),
     h('a', { class: 'lbl back', href: '#/', text: '← Back', onclick: (e) => { if (history.length > 1) { e.preventDefault(); history.back(); } } }),
@@ -3327,8 +3358,8 @@ function decidedRow(it) {
   return h('div', { class: 'li' }, href ? h('a', { class: 'linky', href, tabindex: '-1', 'aria-hidden': 'true' }, poster(it.poster, it.title)) : poster(it.poster, it.title),
     h(href ? 'a' : 'div', href ? { class: 'grow linky req-open', href, title: label } : { class: 'grow' },
       h('b', { class: 'ellipsis', style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
-      h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null,
-        h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ok ? 'approved' : 'denied'} ${ago(it.decidedAt || it.createdAt)}` })),
+      h('div', { class: 'row wrap', style: 'margin-top:4px;font-size:13px' }, faces(it, 20),
+        h('span', { class: 'muted', text: `${askers(it)} · ${it.type === 'movie' ? 'Movie' : 'Show'} · ${ok ? 'approved' : 'denied'} ${ago(it.decidedAt || it.createdAt)}` }), sourceChips(it)),
       it.note ? h('div', { class: 'meta', style: 'margin-top:4px', text: it.note }) : null),
     ok && it.progress ? h('span', { class: 'chip', style: `color:${STATE_COLOR[it.progress.state] || 'var(--muted)'}`, text: it.progress.label }) : null,
     trailerBtn(it));
@@ -3361,21 +3392,29 @@ function pendingRow(it, after) {
   const confirmDeny = h('button', { class: 'btn small warn', type: 'button', text: 'Deny it' });
   const denyRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, note, confirmDeny);
   // SignalBox's own requests, or ones waiting in Seerr / Pulsarr (decided there through SignalBox)
-  const path = it.synced ? `/requests/ext/${it.decideSource || it.source}/${it.decideId}` : `/requests/${it.id}`;
-  const sentTo = it.synced ? `${it.sourceName} sends it to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}` : `Sent to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}`;
+  // The same title waiting in several places is one line: one answer goes to all of them, SignalBox's own first
+  const asks = [...it.members].sort((a, b) => Number(a.synced) - Number(b.synced));
+  const answer = async (what, body) => {
+    for (const m of asks) {
+      try {
+        await api(`${m.synced ? `/requests/ext/${m.decideSource}/${m.decideId}` : `/requests/${m.id}`}/${what}`, { method: 'POST', body });
+      } catch (err) { throw asks.length > 1 && m.synced ? new Error(`${m.sourceName}: ${err.message}`) : err; }
+    }
+  };
+  const sentTo = it.sources.length > 1 ? `Approved in ${it.sources.map((x) => SOURCE_NAME[x] || x).join(' and ')}. ${it.type === 'movie' ? 'Radarr' : 'Sonarr'} only adds it once.` : it.synced ? `${it.sourceName} sends it to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}` : `Sent to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}`;
   approve.addEventListener('click', async () => {
     busy(approve, true, 'Approving…');
-    try { await api(`${path}/approve`, { method: 'POST' }); toast(`Approved ${it.title}`, sentTo); after(); } catch (err) { msg(out, err.message); busy(approve, false); }
+    try { await answer('approve'); toast(`Approved ${it.title}`, sentTo); after(); } catch (err) { msg(out, err.message); busy(approve, false); }
   });
   deny.addEventListener('click', () => { denyRow.hidden = !denyRow.hidden; if (!denyRow.hidden) note.focus(); });
   confirmDeny.addEventListener('click', async () => {
     busy(confirmDeny, true, 'Denying…');
-    try { await api(`${path}/deny`, { method: 'POST', body: { note: note.value } }); after(); } catch (err) { msg(out, err.message); busy(confirmDeny, false); }
+    try { await answer('deny', { note: note.value }); after(); } catch (err) { msg(out, err.message); busy(confirmDeny, false); }
   });
   return h('div', { class: 'li', style: 'align-items:flex-start' }, poster(it.poster, it.title),
     h('div', { class: 'grow' },
       h('b', { style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
-      h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, it.who ? avatar(it.who.name, it.who.color, 20, it.who.avatar, it.who.avatarBg) : null, h('span', { class: 'muted', text: `${it.who ? it.who.name : ''} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
+      h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, faces(it, 20), h('span', { class: 'muted', text: `${askers(it)} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.seasons ? ` · season ${it.seasons.join(', ')}` : ''}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
       it.error ? h('p', { class: 'err-line', style: 'margin-bottom:8px', text: `Last try: ${it.error}` }) : null,
       h('div', { class: 'btns' }, approve, deny, trailerBtn(it)), denyRow, out));
 }
@@ -3662,7 +3701,7 @@ async function settingsPeople(body) {
   load();
 }
 
-/** Which Plex and Jellyfin watchlist shows on this person's My list. */
+/** Which Plex and Jellyfin watchlist shows on this person's Watchlist. */
 function watchlistPickers(p, links, out) {
   if (!links) return null;
   const now = links.people.find((x) => x.id === p.id) || { links: { plex: 'auto', jellyfin: 'auto' } };
@@ -4097,6 +4136,8 @@ const ICON = {
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
   restart: 'M12 4a8 8 0 1 1-7.9 9.3h2.05A6 6 0 1 0 7.76 7.76L10.5 10.5H3.5v-7l2.85 2.85A7.96 7.96 0 0 1 12 4z',
   trailer: 'M4 10h16v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM3.4 8.6 2.9 6.7a1.5 1.5 0 0 1 1.05-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.5 1.9zM6.6 4.7l3.2 2.9 2.4-.65-3.2-2.9zM12.4 3.15l3.2 2.9 2.4-.65-3.2-2.9z',
+  marked: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21.5L12 17.4 5.5 21.5V4.5A1.5 1.5 0 0 1 7 3z',
+  bookmark: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21.5L12 17.4 5.5 21.5V4.5A1.5 1.5 0 0 1 7 3zm.5 2v12.9L12 15l4.5 2.9V5z',
   checked: 'M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm5 6.2-1.4-1.4-5.1 5.1-2.6-2.6L6.5 11.2l4 4z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
 };
 function icon(name) {
@@ -4342,6 +4383,39 @@ function personCard(c) {
   return h('div', { class: 'person' }, ph, h('div', { class: 't', text: c.name }), c.role ? h('div', { class: 'd', text: c.role }) : null);
 }
 
+/** Add to Watchlist on a movie or show that's in the library, to remember it for later. Pressing it again takes it off. */
+function watchlistButton(kind, page) {
+  const w = page.watchlist;
+  if (!w || !w.extId) return null;
+  const other = w.sources.map((x) => (x === 'plex' ? 'Plex' : 'Jellyfin')).join(' and ');
+  const holder = h('span', { style: 'display:contents' });
+  const paint = (refocus) => {
+    const on = !!w.id || w.sources.length > 0;
+    const label = w.id ? 'Remove from Watchlist' : on ? `On your ${other} watchlist` : 'Add to Watchlist';
+    const b = ibtn('button', on ? 'marked' : 'bookmark', label, { class: on ? 'seen' : '' });
+    b.addEventListener('click', async () => {
+      if (on && !w.id) { toast(`It's on your ${other} watchlist`, `Take it off in ${other}, and it leaves your Watchlist here too.`); return; }
+      b.disabled = true;
+      try {
+        if (w.id) {
+          await api(`/list/${w.id}/remove`, { method: 'POST' });
+          w.id = null;
+          toast('Removed from your Watchlist', other ? `It's still on your ${other} watchlist, so it keeps showing there.` : page.title);
+        } else {
+          const d = await api('/list', { method: 'POST', body: { type: kind, extId: w.extId } });
+          w.id = d.request.id;
+          toast('Added to your Watchlist', page.title);
+        }
+        paint(true);
+      } catch (err) { toast('Couldn\'t change your Watchlist', err.message, 'err'); b.disabled = false; }
+    });
+    clear(holder, b);
+    if (refocus) b.focus();
+  };
+  paint();
+  return holder;
+}
+
 async function renderMovie(id) {
   const main = loadingPage('/library');
   let m;
@@ -4371,6 +4445,7 @@ async function renderMovie(id) {
       !m.file ? h('p', { class: 'muted', text: 'There\'s no file for this yet. Once it downloads, it plays here.' }) : null,
       h('div', { class: 'dbtns ibtns' },
         ibtn('a', 'play', resume ? `Resume at ${clock(p.pos)}` : 'Play', { class: `play${blocked ? ' disabled' : ''}`, href: `#/watch/movie/${m.id}`, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (e) => e.preventDefault() : null }),
+        watchlistButton('movie', m),
         resume ? ibtn('a', 'restart', 'Start over', { href: `#/watch/movie/${m.id}?from=0` }) : null,
         ibtn('button', p && p.done ? 'checked' : 'check', p && p.done ? 'Mark unwatched' : 'Mark watched', { class: p && p.done ? 'seen' : '', onclick: toggleWatched }),
         m.file ? offlineButton(() => [{ kind: 'movie', id: m.id, title: m.title, sub: m.year ? String(m.year) : '', duration: (m.runtime || 0) * 60, back: `#/movie/${m.id}` }]) : null,
@@ -4512,6 +4587,7 @@ async function renderShow(id) {
       !start ? h('p', { class: 'muted', text: 'No episodes have downloaded yet. They show up here as soon as they do.' }) : null,
       h('div', { class: 'dbtns ibtns' },
         start ? ibtn('a', 'play', `${resuming ? 'Resume' : start.again ? 'Watch again ·' : 'Play'} ${epLabel(start.ep)}`, { class: 'play', href: `#/watch/episode/${start.ep.id}` }) : null,
+        watchlistButton('show', s),
         start && !start.again ? ibtn('a', 'list', `Season ${start.ep.season}`, { href: `#/show/${s.id}/season/${start.ep.season}` }) : null,
         start ? (() => {
           const all = seasons.every((x) => x.watched === x.episodes);
@@ -6775,7 +6851,7 @@ function renderLink(q) {
     clear(box, h('p', { class: 'lbl', text: `// Code ${t.code}` }),
       h('h1', { class: 'link-tv' }, t.name, t.model ? h('span', { class: 'model', text: ` (${t.model})` }) : null),
       h('p', { class: 'link-ask', text: 'wants to link to SignalBox' }),
-      h('p', { class: 'muted', text: admin ? `It will use your profile, ${S.me.displayName}, unless you make it a shared TV.` : `It will use your profile, ${S.me.displayName}: your list, and where you left off.` }),
+      h('p', { class: 'muted', text: admin ? `It will use your profile, ${S.me.displayName}, unless you make it a shared TV.` : `It will use your profile, ${S.me.displayName}: your Watchlist, and where you left off.` }),
       admin ? h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Shared TV' }),
         h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Everyone picks their own profile on it, like a family TV.' })), shared) : null,
       out, go,

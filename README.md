@@ -17,8 +17,8 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
   - Books in progress
   - Health of every service
 - **People.** One or more admins plus members. Each person has their own list. You can turn on auto-approve per person, or for everyone.
-- **Built-in requests.** Search, then *Add to my list*. Requests go straight to Radarr/Sonarr (after your OK for members), and no Seerr or Pulsarr is needed.
-- **My list.** Live progress for every item, plus the reason when something isn't moving:
+- **Built-in requests.** Search, then *Add to Watchlist*. Requests go straight to Radarr/Sonarr (after your OK for members), and no Seerr or Pulsarr is needed.
+- **Watchlist.** Live progress for every item, plus the reason when something isn't moving:
   - Waiting for OK
   - Searching (and how often it re-checks)
   - Not out yet (with the release date)
@@ -28,7 +28,7 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
   - Needs the admin (an import problem)
   - Not approved (with your reason)
   - Ready, with a pop-up when something finishes
-- **Watchlists on My list.** Each person's Plex watchlist (through Pulsarr, or straight from Plex for the account whose token is saved) and Jellyfin watchlist (when the Jellyfin Enhanced or KefinTweaks plugin is installed; they keep it as Jellyfin's "liked" flag) show on their My list with the same live progress, marked with a small Plex or Jellyfin chip. Something on a watchlist that isn't in Radarr/Sonarr yet has a **Get it** button. SignalBox matches people by name; change it under Settings → People.
+- **Plex and Jellyfin watchlists too.** Each person's Plex watchlist (through Pulsarr, or straight from Plex for the account whose token is saved) and Jellyfin watchlist (when the Jellyfin Enhanced or KefinTweaks plugin is installed; they keep it as Jellyfin's "liked" flag) show on their Watchlist with the same live progress, marked with a small Plex or Jellyfin chip. Something on a watchlist that isn't in Radarr/Sonarr yet has a **Get it** button. SignalBox matches people by name; change it under Settings → People.
 - **Watch progress in sync.** What you're halfway through in Plex or Jellyfin shows in Continue watching and on posters, and what you watch in SignalBox goes back to both. No extra service needed.
 - **Indexers (Prowlarr).** A dashboard card with how many indexers work, which ones Prowlarr has paused and until when, its health warnings, and today's searches and grabs. **Test all indexers** says which failed and why.
 - **Subtitles (Bazarr).** A dashboard card with how many movies and episodes are missing subtitles (and which), plus **Search for all missing**. Movie pages show the subtitles a movie has and the ones still missing; show pages say how many episodes are missing some, and season pages mark each one. Admins get **Find subtitles** in the ⋯ menu.
@@ -52,7 +52,7 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
 
 - **Subtitles:** text subtitles inside your files and the ones Bazarr saves next to them, in the browser and on the TV.
 
-- **Roku app:** your list, library and player on the TV, with captions, fast-forward previews and shared family TVs. See [roku/README.md](roku/README.md).
+- **Roku app:** your Watchlist, library and player on the TV, with captions, fast-forward previews and shared family TVs. See [roku/README.md](roku/README.md).
 - **Android TV, Google TV, Fire TV, LG and Samsung apps,** plus a TV page at `/tv` for any TV with a browser. See [docs/other-tvs.md](docs/other-tvs.md); the apps' code is in `android/` and `tvapps/`.
 
 Not in this version yet: audiobooks on the TV.

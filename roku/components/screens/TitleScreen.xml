@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A movie or show that isn't in the library: laid out like DetailsScreen, with Add to my list where Play would be -->
+<!-- A movie or show that isn't in the library: laid out like DetailsScreen, with Add to Watchlist where Play would be -->
 <component name="TitleScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />

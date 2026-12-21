@@ -6,7 +6,7 @@
     <field id="title" type="string" onChange="layout" />
     <field id="message" type="string" onChange="layout" />
     <field id="buttons" type="array" onChange="layout" />
-    <field id="kicker" type="string" value="ADD TO MY LIST" onChange="layout" />
+    <field id="kicker" type="string" value="ADD TO WATCHLIST" onChange="layout" />
     <field id="stacked" type="boolean" onChange="layout" />
     <field id="current" type="integer" value="-1" onChange="layout" />
     <field id="markCurrent" type="boolean" value="true" />

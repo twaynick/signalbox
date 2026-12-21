@@ -9,4 +9,4 @@ Seerr is what Overseerr and Jellyseerr turned into when they merged, and SignalB
 
 ## What you get
 
-Seerr's requests appear on SignalBox's **Requests** page next to SignalBox's own, with live progress from Radarr and Sonarr. Anything waiting for approval can be approved or declined right there.
+Seerr's requests appear on SignalBox's **Requests** page next to SignalBox's own, with live progress from Radarr and Sonarr. Anything waiting for approval can be approved or declined right there. If the same title was also requested in Pulsarr or SignalBox, it's one line with a tag for each.

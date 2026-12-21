@@ -1,6 +1,6 @@
 # Sonarr
 
-Sonarr does for TV shows what Radarr does for movies. In SignalBox it handles show requests, the show library with its seasons and episodes, the player, and the "3 of 8 ready" progress on My list.
+Sonarr does for TV shows what Radarr does for movies. In SignalBox it handles show requests, the show library with its seasons and episodes, the player, and the "3 of 8 ready" progress on your Watchlist.
 
 ## Set it up
 
@@ -11,7 +11,7 @@ Sonarr does for TV shows what Radarr does for movies. In SignalBox it handles sh
 
 ## What you get
 
-Show requests work just like movies, and My list shows progress episode by episode.
+Show requests work just like movies, and your Watchlist shows progress episode by episode.
 
 The library gets a page for each show and each season, with episode pictures and the player.
 

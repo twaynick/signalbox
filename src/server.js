@@ -367,8 +367,8 @@ const routes = [
   ['GET', /^\/api\/library\/all$/, ANY, (_m, _b, q, u) => library.everything(u, q)],
   ['GET', /^\/api\/library\/movies$/, ANY, (_m, _b, q, u) => library.movies(u, q)],
   ['GET', /^\/api\/library\/shows$/, ANY, (_m, _b, q, u) => library.shows(u, q)],
-  ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, (m, _b, _q, u) => library.movie(u, m[1])],
-  ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, (m, _b, _q, u) => library.show(u, m[1])],
+  ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
+  ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/delete$/, ADMIN, (m, b) => library.removeFiles(m[1], m[2], b)],
   ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
@@ -510,11 +510,14 @@ const routes = [
   ['POST', /^\/api\/tvs\/(\d+)\/rename$/, ANY, (m, b, _q, u) => tv.rename(u, id(m), b)],
 ];
 
+/** A movie or show page, plus whether it's on this person's Watchlist (for its button) */
+const withWatchlist = async (u, kind, page) => ({ ...page, watchlist: await synced.onList(u, kind, page.id).catch(() => null) });
+
 /* ---------- The TV app's API (Authorization: Bearer sbtv_…) ---------- */
 
 const tvShape = (x, kind) => ({ kind, id: x.id, title: x.title, year: x.year || null, poster: x.poster || null, fanart: x.fanart || null, overview: x.overview || '' });
 
-/** Where a My list item came from, for the TV's small grey line ("Plex watchlist", "Plex + Jellyfin watchlists"). */
+/** Where a Watchlist item came from, for the TV's small grey line ("Plex watchlist", "Plex + Jellyfin watchlists"). */
 function tvFrom(x) {
   const names = { plex: 'Plex', jellyfin: 'Jellyfin' };
   const outside = (x.sources || [x.source]).filter((s) => names[s]).map((s) => names[s]);
@@ -686,8 +689,8 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
   ['GET', /^\/api\/tv\/photos\/album\/([0-9a-f]{8})$/, true, async (m, _b, q, u) => tvPhotos(await photos.album(u, m[1], q.get('path') || ''))],
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
-  ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, (m, _b, _q, u) => library.movie(u, m[1])],
-  ['GET', /^\/api\/tv\/show\/(\d+)$/, true, (m, _b, _q, u) => library.show(u, m[1])],
+  ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
+  ['GET', /^\/api\/tv\/show\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
   ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],

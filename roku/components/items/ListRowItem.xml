@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- One row of My list: poster, title, state, progress bar and the reason -->
+<!-- One row of Watchlist: poster, title, state, progress bar and the reason -->
 <component name="ListRowItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="show" />

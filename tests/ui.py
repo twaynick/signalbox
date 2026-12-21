@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright, expect
@@ -163,6 +164,15 @@ try:
         # Trending: what you have opens its page; what you don't opens a page to add it from
         tr = page.locator("#trending")
         expect(tr.locator(".shelf-x a").first).to_be_visible(timeout=15000)
+        # Rows that scroll sideways have arrows and no scroll bar, and only show the arrow for a side with more
+        check(page.evaluate("[...document.querySelectorAll('.row-scroll, .shelf-x, .rd-row')].every((r) => r.parentElement.className.startsWith('hrow'))"), "every sideways row has its arrows")
+        tw = tr.locator(".hrow")
+        tw.evaluate("e => { e.style.width = '300px'; }")
+        expect(tw.locator(".harrow.l")).to_be_hidden()
+        tw.locator(".harrow.r").click()
+        expect(tw.locator(".harrow.l")).to_be_visible()
+        check(tw.locator(".shelf-x").evaluate("e => e.scrollLeft") > 2, "the right arrow scrolls the row")
+        tw.evaluate("e => { e.style.width = ''; }")
         expect(tr.locator("a").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
         expect(tr.locator("a").filter(has_text="Paddington in Peru").locator(".trend-tag")).to_have_text("In library")
         expect(tr.locator("a").filter(has_text="The Wild Robot")).to_have_attribute("href", "#/title/movie/1184918")
@@ -222,11 +232,11 @@ try:
         expect(lib.locator(".pcard").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
         lib.get_by_role("button", name="Add new").click()
         lib.get_by_label("Search the library").fill("anora")
-        expect(lib.locator(".res").filter(has_text="Anora").get_by_role("button", name="Add to my list")).to_be_visible()
-        # A movie that isn't in the library: a page like the ones that are, with Add to my list where Play would be
+        expect(lib.locator(".res").filter(has_text="Anora").get_by_role("button", name="Add to Watchlist")).to_be_visible()
+        # A movie that isn't in the library: a page like the ones that are, with Add to Watchlist where Play would be
         page.goto(base + "/#/title/movie/1184918")
         expect(page.get_by_role("heading", name="The Wild Robot", level=1)).to_be_visible()
-        expect(page.get_by_role("button", name="Add to my list")).to_be_visible()
+        expect(page.get_by_role("button", name="Add to Watchlist")).to_be_visible()
         expect(page.get_by_role("link", name="Play", exact=True)).to_have_count(0)
         expect(page.locator(".dhero")).to_contain_text("Not in your library yet")
         page.screenshot(path=str(OUT / "03u-title-page.png"))
@@ -796,6 +806,15 @@ try:
         seerr_row.get_by_role("button", name="Approve").click()
         expect(page.locator(".toast").filter(has_text="Approved The Wild Robot")).to_contain_text("Seerr sends it to Radarr")
         expect(page.locator(".li").filter(has_text="The Wild Robot")).to_have_count(0)
+        # Anora waits in Pulsarr. Mom asks for it here as well: still one line, with both tags, and one Deny (further down) answers both
+        mom_cookie = ""
+        for path, body in [("/api/login", {"username": "mom", "password": "mom-password-1"}), ("/api/list", {"type": "movie", "extId": 1064213})]:
+            res = urllib.request.urlopen(urllib.request.Request(base + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "X-SignalBox": "1", "Cookie": mom_cookie}))
+            mom_cookie = (res.headers.get("Set-Cookie") or mom_cookie).split(";")[0]
+        both = page.locator(".li").filter(has_text="Anora")
+        expect(both.locator(".src-chip")).to_have_count(2, timeout=8000)
+        expect(both).to_have_count(1)
+        page.screenshot(path=str(OUT / "05b-requests-one-line.png"))
         row = page.locator(".li").filter(has_text="Only Murders")
         row.get_by_role("button", name="Deny").click()
         row.get_by_label("Reason for denying").fill("We already have it on Hulu")
@@ -872,7 +891,7 @@ try:
         expect(page.get_by_role("button", name="Connect Mom's Plex account")).to_be_visible()
         page.get_by_role("button", name="Sync Tanner's watch progress now").click()
         expect(page.locator(".watch-sync").first).to_contain_text("matched, checked")
-        # The admin's own Plex watchlist on My list: a title not in Sonarr yet can be fetched from there
+        # The admin's own Plex watchlist on your Watchlist: a title not in Sonarr yet can be fetched from there
         page.goto(base + "/#/list")
         expect(page.locator(".sync-note")).to_contain_text("Plex watchlist (Tanner)")
         plur = page.locator(".mi").filter(has_text="Pluribus")
@@ -915,7 +934,7 @@ try:
         page.fill("#user", "mom")
         page.fill("#pw", "mom-password-1")
         page.get_by_role("button", name="Sign in").click()
-        expect(page.get_by_role("heading", name="My list")).to_be_visible()
+        expect(page.get_by_role("heading", name="Watchlist")).to_be_visible()
         expect(page.locator(".li").filter(has_text="Conclave")).to_be_visible()
         check(page.get_by_role("link", name="Requests").count() == 0, "members don't see Requests")
         check(page.locator("header .bell").count() == 0, "members don't get the alerts bell")
@@ -952,7 +971,7 @@ try:
 
         page.fill("#find", "wild")
         expect(page.locator(".res").filter(has_text="The Wild Robot")).to_be_visible()
-        page.locator(".res").filter(has_text="The Wild Robot").get_by_role("button", name="Add to my list").click()
+        page.locator(".res").filter(has_text="The Wild Robot").get_by_role("button", name="Add to Watchlist").click()
         expect(page.locator(".toast").filter(has_text="Added The Wild Robot")).to_contain_text("Waiting for the admin")
         expect(page.locator(".mi").filter(has_text="The Wild Robot")).to_contain_text("Waiting for OK")
         page.screenshot(path=str(OUT / "12-phone-added.png"))

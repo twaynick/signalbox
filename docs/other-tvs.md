@@ -1,6 +1,6 @@
 # Android TV, Fire TV and other TVs
 
-Besides the Roku app, SignalBox has a TV page that works with a remote: Home, My list, Search, the Library, Music, Photos, movie and show pages and a player, all moved around with the arrow keys. Small apps open it full screen on Android TV, Google TV, Fire TV, LG and Samsung TVs. Any other TV with a decent web browser can open the page directly.
+Besides the Roku app, SignalBox has a TV page that works with a remote: Home, Watchlist, Search, the Library, Music, Photos, movie and show pages and a player, all moved around with the arrow keys. Small apps open it full screen on Android TV, Google TV, Fire TV, LG and Samsung TVs. Any other TV with a decent web browser can open the page directly.
 
 None of these are in the TV makers' app stores yet, so for now you install them yourself. The steps for each are below.
 
@@ -36,7 +36,7 @@ The **Back** button goes back a screen. On Home it asks whether you want to leav
 
 ## Trailers
 
-Movie and show pages have a **Trailer** button, and after a few seconds the trailer plays muted behind the page. YouTube trailers play full screen; **Play/Pause** pauses them and **Back** closes them. Picking something you don't have yet, from Trending, Search or My list, opens its own page with **Add to my list** and **Trailer**. Turn the background previews off under **Settings → Playback**.
+Movie and show pages have a **Trailer** button, and after a few seconds the trailer plays muted behind the page. YouTube trailers play full screen; **Play/Pause** pauses them and **Back** closes them. Picking something you don't have yet, from Trending, Search or your Watchlist, opens its own page with **Add to Watchlist** and **Trailer**. Turn the background previews off under **Settings → Playback**.
 
 ## Updating
 

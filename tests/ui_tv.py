@@ -138,8 +138,8 @@ try:
         tr = p.evaluate("(() => { const r = [...document.querySelectorAll('.row')].find((x) => x.querySelector('h2').textContent === 'Trending'); return [...r.querySelectorAll('.card')].map((c) => c.querySelector('.t').textContent + ':' + (c.querySelector('.badge') ? c.querySelector('.badge').textContent : '')); })()")
         check("Dune: Part Two:" in tr and "Paddington in Peru:Watch" in tr, f"Home has a Trending row, with what you have marked ({tr})")
         order = p.evaluate("[...document.querySelectorAll('.rows .row h2')].map((x) => x.textContent)")
-        want = [t for t in ["Continue watching", "Recently added movies", "Recently added shows", "My list"] if t in order]
-        check([t for t in order if t in want] == want and len(want) >= 3, f"Home rows: Continue watching, Recently added, then My list ({order})")
+        want = [t for t in ["Continue watching", "Recently added movies", "Recently added shows", "Watchlist"] if t in order]
+        check([t for t in order if t in want] == want and len(want) >= 3, f"Home rows: Continue watching, Recently added, then Watchlist ({order})")
         check(p.locator(".rail .ri[data-id=profiles]").count() == 0, "no Who's watching item in the menu")
         saved = p.evaluate("fetch('/api/tv/me', { headers: { Authorization: 'Bearer ' + JSON.parse(localStorage.getItem('sbtv')).token } }).then((r) => r.json()).then((m) => m.user.avatar + '/' + m.pickAvatar)")
         check(saved == "fox/false", f"the picture is saved and not asked for again ({saved})")
@@ -175,7 +175,20 @@ try:
         p.wait_for_selector(".details .hero h1")
         wait_js(p, "!!document.querySelector('.details [data-key=trailer]') && [...document.querySelectorAll('.details .row h2')].some(e => e.textContent === 'Trailers and extras')", 8000)
         check(p.evaluate("document.querySelectorAll('.details .card.wide').length") == 2, "the TV page lists the trailer and the featurette")
-        for _ in range(3):
+        # Watchlist: a title in the library goes on it and comes off again, and the highlight stays on the button
+        for _ in range(4):
+            if p.evaluate("(document.querySelector('.details .f.on') || {}).dataset?.key") == "watchlist":
+                break
+            k("ArrowRight")
+        wl = "document.querySelector('.details [data-key=watchlist]')"
+        check(p.evaluate(f"{wl}.textContent") == "Add to Watchlist", "a library title offers Add to Watchlist")
+        k("Enter")
+        wait_js(p, f"{wl} && {wl}.textContent === 'Remove from Watchlist' && {wl}.classList.contains('on')")
+        p.screenshot(path=str(OUT / "tv-watchlist-button.png"))
+        k("Enter")
+        wait_js(p, f"{wl} && {wl}.textContent === 'Add to Watchlist' && {wl}.classList.contains('on')")
+        wait_js(p, "!!document.querySelector('.details [data-key=trailer]')", 8000)
+        for _ in range(5):
             if p.evaluate("(document.querySelector('.details .f.on') || {}).dataset?.key") == "trailer":
                 break
             k("ArrowRight")
@@ -386,7 +399,7 @@ try:
         p.evaluate("(() => { const c = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.t').textContent === 'Shrinking'); c.click(); })()")
         # A title that isn't in the library has a page of its own
         wait_js(p, "(() => { const b = [...document.querySelectorAll('.screen:not([hidden]) .actions .btn')]; return b.length === 3; })()", 8000)
-        check(p.evaluate("[...document.querySelectorAll('.actions .btn')].map((b) => b.textContent).join('|')") == "Add to my list|Add and pick a release|Trailer", "a title you don't have opens a page: add it, pick a release, or watch the trailer")
+        check(p.evaluate("[...document.querySelectorAll('.actions .btn')].map((b) => b.textContent).join('|')") == "Add to Watchlist|Add and pick a release|Trailer", "a title you don't have opens a page: add it, pick a release, or watch the trailer")
         check(p.evaluate("document.querySelector('.details h1').textContent") == "Shrinking" and p.evaluate("document.querySelector('.details .chip').textContent") == "Not in your library", "the page says it's not in the library")
         shot("65b-tv-title")
         # Its trailer, before it's even on the list
@@ -407,7 +420,7 @@ try:
         check(True, "Add and pick a release opens Find releases for the new show, on a season")
         shot("76-tv-releases-new")
 
-        # My list: the menu key on a title opens Find releases
+        # Watchlist: the menu key on a title opens Find releases
         k("Escape")
         p.wait_for_timeout(1500)
         check(p.evaluate("document.querySelector('.details h1').textContent") == "Shrinking" and p.evaluate("!document.querySelector('.details .btn[data-key=add]')"), "Back from its releases lands on its library page, now that it's in Sonarr")
@@ -420,7 +433,7 @@ try:
         wait_js(p, "!!document.querySelector('.grid .card.on')", 4000)
         p.keyboard.press("ContextMenu")
         wait_js(p, "!!document.querySelector('.rel h1') && document.querySelector('.rel h1').textContent.length > 0", 10000)
-        check(True, f"the menu key on a My list title opens Find releases ({p.evaluate('document.querySelector(\".rel h1\").textContent')})")
+        check(True, f"the menu key on a Watchlist title opens Find releases ({p.evaluate('document.querySelector(\".rel h1\").textContent')})")
         shot("77-tv-list-menu-releases")
 
         check(not errs, f"no errors {errs}")

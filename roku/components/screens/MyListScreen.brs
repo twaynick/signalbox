@@ -91,7 +91,7 @@ sub handleApi(id as string, r as object)
   end if
   empty = m.top.FindNode("empty")
   if items.Count() = 0 then
-    empty.text = "Your list is empty. Use Search on the home screen to add a movie or show. Things on your Plex or Jellyfin watchlist show up here too."
+    empty.text = "Your Watchlist is empty. Use Search on the home screen to add a movie or show. Things on your Plex or Jellyfin watchlist show up here too."
   else
     empty.text = ""
     if m.top.visible and not m.list.HasFocus() then m.list.SetFocus(true)

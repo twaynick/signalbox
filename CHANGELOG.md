@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.68.2 · 2026-12-21
+- **The Watchlist button sits right next to Play** on movie and show pages, on the web, the Roku app and the other TV apps.
+- Roku app version 0.68.2.
+
+## 0.68.1 · 2026-12-21
+- **Arrows on rows.** Cast, seasons, extras, Recently added, Trending, Reading and every other row that scrolls sideways lost its scroll bar. The side with more fades out and has an arrow button to click. On phones and tablets you swipe, as before.
+- **Quieter scroll bars.** Pages, windows and lists have a slim dark scroll bar that turns your theme colour when the mouse is on it. In Firefox it stays dark, because Firefox can't change it under the mouse.
+- Roku app version 0.68.1 (number only).
+
+## 0.68.0 · 2026-12-21
+My list is now your Watchlist, and it can hold things you already have.
+- **My list is called Watchlist** everywhere: the web, the Roku app, the other TV apps and the docs.
+- **Add anything to it.** Movies and shows in your library have a bookmark button on their page, on the web and on TVs. Press it to remember a title for later, press it again to take it off. If it's on your Plex or Jellyfin watchlist already, the button says so.
+- **One line per title on Requests.** The same movie or show asked for in Pulsarr, Seerr and SignalBox, or by several people, is now one line with every name and every tag. Approve and Deny answer all of them at once. 4K requests, and different seasons waiting for an OK, stay separate.
+- **Titles in your library are recognised every time.** Radarr's and Sonarr's own lookup sometimes misses that they already have a title, which could turn adding one into a new request.
+- Roku app version 0.68.0.
+
 ## 0.67.0 · 2026-12-21
 Everyone's own Plex progress syncs now, not just the admin's.
 - **Connect Plex.** Each person can connect their own Plex account on their Account page, and their progress syncs both ways from then on. Your Plex server has to be shared with them.

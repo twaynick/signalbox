@@ -89,7 +89,7 @@ const allMovies = remember(60000, async () => {
 });
 
 /** A movie from the cached list. If it's missing or has no file yet, ask Radarr again (at most every
- *  few seconds): a download that just finished shows up as ready in My list before the cached list knows. */
+ *  few seconds): a download that just finished shows up as ready in your Watchlist before the cached list knows. */
 const lastFresh = new Map();
 async function findMovie(id) {
   let m = (await allMovies()).find((x) => x.id === Number(id));

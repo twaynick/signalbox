@@ -200,7 +200,7 @@ test('a member\'s request waits for approval, then goes to Radarr with the chose
   assert.equal(d.data.request.status, 'approved');
 });
 
-test('My list explains every state in plain words', async () => {
+test('Watchlist explains every state in plain words', async () => {
   const want = [['movie', 974576], ['movie', 516729], ['movie', 426063], ['movie', 900001], ['show', 422598], ['show', 371980]];
   for (const [type, extId] of want) {
     const r = await mom.call('/api/list', { method: 'POST', body: { type, extId } });
@@ -242,7 +242,7 @@ test('My list explains every state in plain words', async () => {
   mocks.state.movieQueue[0] = { ...mocks.state.movieQueue[0], sizeleft: 2.88e9, status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', statusMessages: [] };
 });
 
-test('My list (web and TV) says when a finished download is being unpacked, moved or imported', async () => {
+test('Watchlist (web and TV) says when a finished download is being unpacked, moved or imported', async () => {
   const conclave = async () => {
     await new Promise((r) => setTimeout(r, 2100)); // queue cache
     const { clearCaches } = await import('../src/services/downloads.js');

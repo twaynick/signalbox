@@ -232,7 +232,23 @@ end sub
 sub setButtons(given as object)
   m.lastButtons = given
   list = []
-  list.Append(given)
+  ' Right next to Play: remember it for later, whether or not it's downloaded (servers before 0.68 don't say)
+  mark = invalid
+  if m.data <> invalid and m.data.watchlist <> invalid and m.data.watchlist.extId <> invalid then
+    w = m.data.watchlist
+    if w.id <> invalid then
+      mark = { text: "Remove from Watchlist", icon: "marked", action: { watchlist: true } }
+    else if w.sources.Count() > 0 then
+      mark = { text: "On your Watchlist", icon: "marked", action: { watchlist: true } }
+    else
+      mark = { text: "Add to Watchlist", icon: "list", action: { watchlist: true } }
+    end if
+  end if
+  if given.Count() = 0 and mark <> invalid then list.Push(mark)
+  for i = 0 to given.Count() - 1
+    list.Push(given[i])
+    if i = 0 and mark <> invalid then list.Push(mark)
+  end for
   ' A movie with no file yet still gets its trailer (and Find releases for admins)
   noFile = m.data <> invalid and m.top.args.kind = "movie" and m.data.file = invalid
   if (given.Count() > 0 or noFile) and m.trailer <> invalid then
@@ -303,6 +319,10 @@ sub handleApi(id as string, r as object)
     m.subs = { tracks: [], note: errorText(r) }
     if r.ok and r.data <> invalid then m.subs = r.data
     if m.lastButtons <> invalid then setButtons(m.lastButtons)
+    return
+  end if
+  if id = "wlAdd" or id = "wlRemove" then
+    onWatchlist(id = "wlAdd", r)
     return
   end if
   if id = "mark" then
@@ -530,9 +550,54 @@ sub showProgress(pct as integer, text as string)
   m.top.FindNode("progress").text = text
 end sub
 
+' "Plex", "Jellyfin" or "Plex and Jellyfin": where else this title is on a watchlist
+function otherLists() as string
+  names = []
+  for each x in m.data.watchlist.sources
+    if x = "plex" then names.Push("Plex") else names.Push("Jellyfin")
+  end for
+  return names.Join(" and ")
+end function
+
+sub toggleWatchlist()
+  if m.saving = true then return
+  w = m.data.watchlist
+  other = otherLists()
+  if w.id = invalid and other <> "" then
+    showToast("It's on your " + other + " watchlist", "Take it off in " + other + ", and it leaves your Watchlist here too.")
+    return
+  end if
+  m.saving = true
+  if w.id <> invalid then
+    apiCall("wlRemove", "POST", "/api/tv/list/" + idText(w.id) + "/remove")
+  else
+    apiCall("wlAdd", "POST", "/api/tv/list", keepCase(["type", m.top.args.kind, "extId", w.extId]))
+  end if
+end sub
+
+sub onWatchlist(added as boolean, r as object)
+  m.saving = false
+  if not r.ok then
+    showToast("Couldn't change your Watchlist", errorText(r))
+    return
+  end if
+  if added then
+    showToast("Added to your Watchlist", m.data.title)
+    m.data.watchlist.id = r.data.request.id
+  else
+    note = m.data.title
+    if otherLists() <> "" then note = "It's still on your " + otherLists() + " watchlist, so it keeps showing there."
+    showToast("Removed from your Watchlist", note)
+    m.data.watchlist.id = invalid
+  end if
+  if m.lastButtons <> invalid then setButtons(m.lastButtons)
+end sub
+
 sub runAction(a as object)
   if a.yt = true then
     playYoutube()
+  else if a.watchlist = true then
+    toggleWatchlist()
   else if a.mark = true then
     apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(a.body))
   else if a.watchedMenu = true then
@@ -555,7 +620,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
-  ' * : Find releases, like on My list (or why it isn't there)
+  ' * : Find releases, like on your Watchlist (or why it isn't there)
   if key = "options" and m.data <> invalid then
     if m.global.canReleases = true then
       go("ReleasesScreen", { kind: m.top.args.kind, id: m.top.args.id })

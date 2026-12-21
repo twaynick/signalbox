@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- My list: each request's live progress, and why when it isn't moving -->
+<!-- Watchlist: each request's live progress, and why when it isn't moving -->
 <component name="MyListScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />
@@ -12,7 +12,7 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/MyListScreen.brs" />
   <children>
-    <Label id="title" text="My list" translation="[180,70]" color="0xFFFFFFFF" />
+    <Label id="title" text="Watchlist" translation="[180,70]" color="0xFFFFFFFF" />
     <Label id="live" translation="[1100,96]" width="640" horizAlign="right" color="0x8798ADFF" />
     <!-- Clipped to 5 rows so the next row never peeks out over the hint at the bottom -->
     <Group id="clip" clippingRect="[-12,-12,1584,778]" translation="[180,190]">
