@@ -12,7 +12,6 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/HomeScreen.brs" />
   <children>
-    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Backdrop id="backdrop" delay="0.25" />
     <!-- The highlighted title's trailer, with sound, behind the page after a few seconds (only one already on the server) -->
     <Video id="preview" width="1920" height="1080" enableUI="false" mute="false" loop="false" visible="false" opacity="0" />
@@ -31,9 +30,22 @@
     <Label id="empty" translation="[180,560]" width="1400" wrap="true" color="0x8798ADFF" />
     <!-- The menu: icons only; it opens out with names while you're in it -->
     <Group id="rail">
-      <Rectangle id="railBg" width="128" height="1080" color="0x0A0C10F2" />
-      <Rectangle id="railEdge" width="2" height="1080" translation="[128,0]" color="0x1F2733FF" />
-      <Poster uri="pkg:/images/mark_96.png" width="72" height="72" translation="[28,48]" />
+      <!-- Glass: a blurred copy of the backdrop (made by SignalBox, cut to this shape), then the tint and bright edge.
+           Open, it covers the posters under it, so there's a dark fill for when there's no copy. -->
+      <Group id="railShut" translation="[12,28]">
+        <MaskGroup maskUri="pkg:/images/rail_closed_mask.png" maskSize="[104,1024]">
+          <Backdrop id="glassShut" delay="0.25" size="[104,1024]" />
+        </MaskGroup>
+        <Poster uri="pkg:/images/rail_closed.png" width="104" height="1024" />
+      </Group>
+      <Group id="railOpen" translation="[12,28]" opacity="0">
+        <MaskGroup maskUri="pkg:/images/rail_open_mask.png" maskSize="[404,1024]">
+          <Rectangle width="404" height="1024" color="0x161B26FF" />
+          <Backdrop id="glassOpen" delay="0.25" size="[404,1024]" />
+        </MaskGroup>
+        <Poster uri="pkg:/images/rail_open.png" width="404" height="1024" />
+      </Group>
+      <Poster uri="pkg:/images/mark_96.png" width="72" height="72" translation="[28,64]" />
       <Group id="railItems" translation="[20,220]" />
       <!-- The name; on a shared TV it's also the switch-profile button (the last item in the menu) -->
       <Group id="whoBox" translation="[20,966]">
@@ -42,10 +54,10 @@
       </Group>
     </Group>
     <Timer id="refresh" duration="30" repeat="true" />
-    <!-- The menu slides open and shut -->
+    <!-- The menu fades open and shut -->
     <Animation id="railAnim" duration="0.16" easeFunction="outQuad">
-      <FloatFieldInterpolator id="railBgW" key="[0.0, 1.0]" keyValue="[128.0, 420.0]" fieldToInterp="railBg.width" />
-      <Vector2DFieldInterpolator id="railEdgeX" key="[0.0, 1.0]" keyValue="[[128.0, 0.0], [420.0, 0.0]]" fieldToInterp="railEdge.translation" />
+      <FloatFieldInterpolator id="railOpenO" key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="railOpen.opacity" />
+      <FloatFieldInterpolator id="railShutO" key="[0.0, 1.0]" keyValue="[1.0, 0.0]" fieldToInterp="railShut.opacity" />
     </Animation>
   </children>
 </component>

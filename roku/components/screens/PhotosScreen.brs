@@ -12,6 +12,7 @@ sub init()
   m.zone = "tabs"
   m.loading = false
   m.pics = []
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

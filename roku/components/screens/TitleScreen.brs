@@ -18,6 +18,7 @@ sub init()
   m.actions = []
   m.btnIndex = 0
   m.zone = "buttons"
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

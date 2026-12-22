@@ -1,11 +1,16 @@
+@font-face { font-family: 'Share Tech Mono'; src: url('share-tech-mono.woff2') format('woff2'); }
 * { box-sizing: border-box; }
 html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0c10; }
 body { color: #c8d6e5; font-family: system-ui, "LG Smart UI", "SamsungOne", sans-serif; font-size: 30px; }
 [hidden] { display: none !important; }
-#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; padding: 120px 160px; }
+#stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; z-index: 2; padding: 120px 160px; }
 #tv { position: absolute; left: 0; top: 0; width: 100%; height: 100%; border: 0; background: #0a0c10; }
-.word { font-family: monospace; font-size: 46px; letter-spacing: .18em; color: #c8d6e5; margin-bottom: 60px; }
+.word { font-family: 'Share Tech Mono', monospace; font-size: 46px; letter-spacing: .18em; color: #c8d6e5; margin-bottom: 60px; }
 .word b { color: #00e5ff; font-weight: 400; }
+/* While it connects: the name where the splash picture and the server's TV page have it, so nothing moves */
+.waiting .word { position: absolute; left: 0; top: 656px; width: 100%; margin: 0; text-align: center; font-size: 56px; line-height: 1; letter-spacing: .3em; text-indent: .3em; }
+.waiting #wait { position: absolute; left: 0; top: 900px; width: 100%; text-align: center; animation: late .3s 2s both; }
+@keyframes late { from { opacity: 0; } to { opacity: 1; } }
 h1 { font-size: 68px; color: #fff; margin: 0 0 20px; }
 p { margin: 0 0 16px; }
 .muted { color: #8798ad; }

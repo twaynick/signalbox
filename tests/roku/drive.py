@@ -16,7 +16,8 @@ pretend TMDB pictures are answered by a Playwright route in this process. Playwr
 while one of its own calls is running, so a plain sleep freezes the app on the first poster.
 """
 import json, subprocess, time, urllib.request, os, threading, io, hashlib, re
-from PIL import Image, ImageDraw, ImageFont
+from urllib.parse import parse_qs, urlsplit
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from playwright.sync_api import sync_playwright
 
 import pathlib
@@ -53,6 +54,17 @@ def _art(name):
     b = io.BytesIO(); im.save(b, 'JPEG', quality=80); return b.getvalue()
 
 
+def strip_png(url):
+    """What /api/tv/glass.png answers, from the made-up picture (the real one is fetched by the server, which has no internet here)."""
+    q = parse_qs(urlsplit(url).query)
+    w = int(q['w'][0]) // 4
+    im = Image.open(io.BytesIO(art_png(q['src'][0].rsplit('/', 1)[1]))).convert('RGB').resize((480, 270))
+    im = ImageEnhance.Color(im.filter(ImageFilter.GaussianBlur(7.5))).enhance(1.6).crop((3, 7, 3 + w, 7 + 256))
+    out = io.BytesIO()
+    im.save(out, 'PNG')
+    return out.getvalue()
+
+
 class TV:
     def __init__(self, user='tanner', pw='correct-horse-battery'):
         env = dict(os.environ, SB_MOCK_ART='1')
@@ -70,6 +82,7 @@ class TV:
         self.reqs = []
         self.pg.on('response', lambda r: self.reqs.append(f"{r.status} {r.url.split('/api/')[-1][:80]}") if '/api/' in r.url else None)
         self.pg.route('https://image.tmdb.org/**', lambda r: r.fulfill(status=200, content_type='image/jpeg', body=art_png(r.request.url.rsplit('/', 1)[1])))
+        self.pg.route('**/api/tv/glass.png*', lambda r: r.fulfill(status=200, content_type='image/png', headers={'Access-Control-Allow-Origin': '*'}, body=strip_png(r.request.url)))
         self.pg.route('https://static.tvmaze.com/**', lambda r: r.fulfill(status=200, content_type='image/jpeg', body=art_png(r.request.url.rsplit('/', 1)[1])))
         self.pg.goto(self.url)
         reg = {'sbdev.signalbox.server': self.url, 'sbdev.signalbox.token': tok['token'], 'sbdev.signalbox.mediaKey': tok['mediaKey'], 'sbdev.signalbox.shared': '0'}

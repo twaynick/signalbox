@@ -32,8 +32,15 @@ img { display: block; }
 [hidden] { display: none !important; }
 
 .boot { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; place-items: center; }
-.spin { width: 64px; height: 64px; border-radius: 50%; border: 5px solid rgba(var(--acc), .2); border-top-color: var(--cyan); animation: spin 1s linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
+.roll { width: 128px; height: 128px; }
+/* Startup, in vw so it's right before the stage is scaled. The LG app's own splash picture and start page have the
+   name in this exact spot, so only the logo seems to arrive. */
+#splash { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 99; background: var(--bg); transition: opacity .25s ease-out; }
+#splash.out { opacity: 0; }
+#splash > div { position: absolute; left: 0; top: 50%; width: 100vw; height: 56.25vw; margin-top: -28.125vw; }
+#splash img { position: absolute; left: 43.3333vw; top: 17.8125vw; width: 13.3333vw; height: 13.3333vw; }
+#splash p { position: absolute; left: 0; top: 34.1667vw; width: 100%; text-align: center; font: 400 2.9167vw/1 var(--mono); letter-spacing: .3em; text-indent: .3em; color: var(--text); }
+#splash b { font-weight: 400; color: #00e5ff; }
 
 /* Focus: one ring, everywhere */
 .f { outline: none; transition: transform .16s ease-out, box-shadow .16s ease-out, background-color .16s ease-out; }
@@ -152,11 +159,11 @@ img { display: block; }
 .person .face { width: 160px; height: 160px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 40px; color: var(--muted); }
 .person .face img { width: 100%; height: 100%; object-fit: cover; }
 /* Someone's own page */
-.who { display: flex; align-items: center; padding: 70px 80px 44px 64px; }
-.who .face { flex: none; width: 260px; height: 260px; margin-right: 48px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 80px; color: var(--muted); }
-.who .face img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
-.who h1 { font-size: 72px; font-weight: 800; margin: 0 0 8px; }
-.who .text { margin-top: 16px; max-width: 1240px; font-size: 26px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.who-page .who { display: flex; align-items: center; padding: 70px 80px 44px 64px; }
+.who-page .who .face { flex: none; width: 260px; height: 260px; margin-right: 48px; border-radius: 50%; overflow: hidden; background: linear-gradient(160deg, #1c2330, #10141b); display: grid; place-items: center; font-family: var(--mono); font-size: 80px; color: var(--muted); }
+.who-page .who .face img { width: 100%; height: 100%; object-fit: cover; object-position: center 20%; }
+.who-page .who h1 { font-size: 72px; font-weight: 800; margin: 0 0 8px; }
+.who-page .who .text { margin-top: 16px; max-width: 1240px; font-size: 26px; color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
 .person .t { margin-top: 12px; font-size: 24px; font-weight: 600; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .person .d { font-size: 20px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -400,3 +407,73 @@ img { display: block; }
 .nofgap .rel-tools > * { margin: 0 22px 22px 0; }
 .person.f.on { box-shadow: none; }
 .person.on .face { box-shadow: 0 0 0 5px var(--cyan), 0 0 28px rgba(var(--acc), .55); }
+
+/* ---------- Glass ----------
+   The menu, pop-ups and notes that float over a picture blur what's behind them. Everything else (cards, buttons,
+   panels) is only see-through: a TV can't blur a whole page of cards and still scroll smoothly.
+   TVs from before 2021 can't blur at all, so the floating parts start out nearly solid, and the TVs that can blur
+   get the clearer version at the end. */
+:root {
+  --rail: 148px; --radius: 18px; --muted: #a9b8ca; --line: rgba(255,255,255,.14); --line2: rgba(255,255,255,.1);
+  --edge: inset 0 2px 1px rgba(255,255,255,.36), inset 0 -2px 1px rgba(255,255,255,.12), inset 2px 0 1px rgba(255,255,255,.12), inset -2px 0 1px rgba(255,255,255,.12);
+  --edge-s: inset 0 1px 1px rgba(255,255,255,.3), inset 0 -1px 1px rgba(255,255,255,.1);
+  --glass: linear-gradient(160deg, rgba(255,255,255,.17), rgba(255,255,255,.05) 45%, rgba(255,255,255,.09));
+  --float: rgba(18,22,31,.95);
+}
+/* A soft wash of colour, so there's something for the glass to show */
+#stage { background: radial-gradient(60% 70% at 0% 0%, rgba(var(--acc),.26), transparent 70%), radial-gradient(60% 80% at 100% 35%, rgba(112,82,255,.32), transparent 70%), radial-gradient(70% 60% at 25% 100%, rgba(255,138,48,.16), transparent 70%), var(--bg); }
+
+/* The menu floats, and the picture carries on behind it */
+.main { overflow: visible; }
+.main > .backdrop, .main > .shade { left: -148px; }
+.shade { background: linear-gradient(90deg, rgba(10,12,16,.72) 8%, rgba(10,12,16,.38) 50%, transparent 82%), linear-gradient(0deg, rgba(10,12,16,.9) 6%, rgba(10,12,16,.35) 46%, transparent 74%); }
+.rail { left: 24px; top: 28px; bottom: 28px; width: 108px; padding: 30px 12px 26px; border: 0; border-radius: 44px; background: var(--glass), var(--float); box-shadow: var(--edge), 0 20px 60px rgba(0,0,0,.4); }
+.rail.open { box-shadow: var(--edge), 0 20px 80px rgba(0,0,0,.55); }
+.rail .mark, .nofgap .rail > .mark { margin: 0 0 56px 10px; }
+.rail .ri { border-radius: 40px; color: #d3deea; }
+.rail .ri.here:not(.on) { background: rgba(var(--acc),.2); box-shadow: inset 0 2px 1px rgba(255,255,255,.3); }
+.rail .who, .rail button.who { padding: 14px 4px; color: #d3deea; font-size: 20px; letter-spacing: .04em; }
+.rail button.who { border-radius: 30px; }
+.rail.open .who, .rail.open button.who { padding-left: 24px; }
+.rail button.who.on { color: var(--on-acc); }
+
+/* See-through, with a bright edge */
+.btn { border-radius: 38px; }
+.btn:not(.on), .field input:not(.on), .choice:not(.on), .swatch:not(.on) { background: var(--glass), rgba(16,20,28,.35); border-color: transparent; box-shadow: var(--edge); }
+.btn.primary:not(.on), .btn.sel:not(.on) { background: var(--glass), rgba(var(--acc),.2); }
+.btn.danger:not(.on) { background: var(--glass), rgba(255,84,112,.14); }
+.field input { border-radius: 42px; padding: 0 34px; }
+.choice, .swatch { border-radius: 30px; }
+.ep, .panel, .song { background: var(--glass), rgba(16,20,28,.3); border-color: transparent; }
+.ep:not(.on), .panel, .song:not(.on) { box-shadow: var(--edge); }
+.ep, .panel { border-radius: 26px; }
+.ep .still { border-radius: 14px; }
+.ep.on, .song.on { background: var(--glass), rgba(var(--acc),.16); }
+.chips .chip { background: var(--glass), rgba(16,20,28,.3); border-color: transparent; border-radius: 14px; color: var(--text); box-shadow: var(--edge-s); }
+.badge { border-color: transparent; border-radius: 14px; box-shadow: var(--edge-s); }
+
+/* Floating over the page */
+.dialog { background: rgba(5,6,8,.6); }
+.dialog .box, .np, .upnext, .toast { background: var(--glass), var(--float); border-color: transparent; }
+.dialog .box { border-radius: 44px; box-shadow: var(--edge), 0 30px 80px rgba(0,0,0,.6); }
+.np { border-radius: 30px; padding: 14px 28px 14px 14px; box-shadow: var(--edge), 0 10px 30px rgba(0,0,0,.5); }
+.np img { border-radius: 18px; }
+.upnext { border-radius: 36px; box-shadow: var(--edge), 0 20px 60px rgba(0,0,0,.5); }
+.upnext .upimg { border-radius: 18px; }
+.toast { border-radius: 34px; box-shadow: inset 0 0 0 2px rgba(0,255,157,.55), 0 20px 50px rgba(0,0,0,.5); }
+.toast.up { bottom: 150px; }
+.toast.warn { background: var(--glass), var(--float); box-shadow: inset 0 0 0 2px rgba(255,194,48,.6), 0 20px 50px rgba(0,0,0,.5); }
+.toast.bad { background: var(--glass), var(--float); box-shadow: inset 0 0 0 2px rgba(255,84,112,.6), 0 20px 50px rgba(0,0,0,.5); }
+.skipbtn { border-radius: 40px; }
+.yt-hint, .pv-hint { border-radius: 24px; box-shadow: var(--edge-s); }
+
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root { --float: rgba(16,20,28,.46); }
+  .rail, .dialog .box, .np, .toast { -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); }
+  .dialog .box, .np, .toast { --float: rgba(16,20,28,.6); }
+  /* A trailer is playing behind the menu: blurring every frame of a video is too much for a small TV stick */
+  .pv-on ~ .rail { --float: rgba(18,22,31,.86); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  /* Never over the player: a blur makes the TV draw the video itself instead of handing it to the video chip,
+     which costs smooth 4K and HDR */
+  .upnext, .toast.flat { --float: rgba(18,22,31,.88); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

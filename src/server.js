@@ -63,6 +63,7 @@ import * as books from './books.js';
 import * as progress from './progress.js';
 import { createReadStream, statSync } from 'node:fs';
 import * as transcode from './transcode.js';
+import * as glass from './glass.js';
 import * as tv from './tv.js';
 import * as markers from './markers.js';
 import * as extras from './extras.js';
@@ -75,6 +76,7 @@ import * as cast from './cast.js';
 import * as offline from './offline.js';
 import * as music from './music.js';
 import * as photos from './photos.js';
+import * as immichlib from './immichlib.js';
 import * as logos from './logos.js';
 import * as releases from './releases.js';
 import * as term from './term.js';
@@ -176,7 +178,7 @@ const id = (m) => Number(m[1]);
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), discover: discover.enabled(), photos: photos.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), bar: auth.barOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), discover: discover.enabled(), photos: photos.enabled(u), immich: immichlib.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
@@ -192,6 +194,7 @@ const routes = [
   }],
   ['POST', /^\/api\/me\/plex\/cancel$/, ANY, (_m, _b, _q, u) => plexlink.cancel(u)],
   ['POST', /^\/api\/me\/plex\/disconnect$/, ANY, async (_m, _b, _q, u) => { const r = plexlink.disconnect(u); await watchsync.relinked(u); return r; }],
+  ['POST', /^\/api\/me\/bar$/, ANY, (_m, b, _q, u) => auth.setBar(u, b.bar)],
   ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
@@ -284,7 +287,35 @@ const routes = [
   ['GET', /^\/api\/photos\/info\/([0-9a-f]{16})$/, ANY, (m, _b, _q, u) => photos.info(u, m[1])],
   ['POST', /^\/api\/music\/played\/([a-zA-Z0-9_-]{1,80})$/, ANY, (m, b) => music.scrobble(m[1], b.done !== false)],
   // Homelab cards (admins): photos, ad blocking, uptime, servers
-  ['GET', /^\/api\/photos$/, ADMIN, () => section(immich.overview)],
+  ['GET', /^\/api\/photos$/, ADMIN, async (_m, _b, _q, u) => {
+    const d = await section(immich.overview);
+    // The latest uploads are one person's own photos: only the admin whose library it is sees them
+    return immichlib.enabled(u) || !d.recent ? d : { ...d, recent: [] };
+  }],
+
+  // The Immich library, for the admin who connected it (immichlib.guard, checked for every /api/immich/ address)
+  ['GET', /^\/api\/immich\/home$/, ADMIN, () => immichlib.home()],
+  ['GET', /^\/api\/immich\/buckets$/, ADMIN, (_m, _b, q) => immichlib.buckets(q)],
+  ['GET', /^\/api\/immich\/bucket$/, ADMIN, (_m, _b, q) => immichlib.bucket(q)],
+  ['GET', /^\/api\/immich\/search$/, ADMIN, (_m, _b, q) => immichlib.search(q)],
+  ['GET', /^\/api\/immich\/asset\/([0-9a-f-]{36})$/, ADMIN, (m) => immichlib.asset(m[1])],
+  ['POST', /^\/api\/immich\/asset\/([0-9a-f-]{36})$/, ADMIN, (m, b) => immichlib.saveAsset(m[1], b)],
+  ['POST', /^\/api\/immich\/do$/, ADMIN, (_m, b) => immichlib.act(b)],
+  ['POST', /^\/api\/immich\/trash\/empty$/, ADMIN, (_m, b) => immichlib.emptyTrash(b)],
+  ['POST', /^\/api\/immich\/trash\/restore$/, ADMIN, () => immichlib.restoreTrash()],
+  ['GET', /^\/api\/immich\/albums$/, ADMIN, () => immichlib.albums()],
+  ['POST', /^\/api\/immich\/albums$/, ADMIN, (_m, b) => immichlib.newAlbum(b)],
+  ['GET', /^\/api\/immich\/album\/([0-9a-f-]{36})$/, ADMIN, (m) => immichlib.getAlbum(m[1])],
+  ['POST', /^\/api\/immich\/album\/([0-9a-f-]{36})$/, ADMIN, (m, b) => immichlib.saveAlbum(m[1], b)],
+  ['POST', /^\/api\/immich\/album\/([0-9a-f-]{36})\/(add|remove)$/, ADMIN, (m, b) => immichlib.albumAssets(m[1], b, m[2] === 'add')],
+  ['POST', /^\/api\/immich\/album\/([0-9a-f-]{36})\/delete$/, ADMIN, (m, b) => immichlib.removeAlbum(m[1], b)],
+  ['GET', /^\/api\/immich\/people$/, ADMIN, () => immichlib.people()],
+  ['GET', /^\/api\/immich\/person\/([0-9a-f-]{36})$/, ADMIN, (m) => immichlib.person(m[1])],
+  ['POST', /^\/api\/immich\/person\/([0-9a-f-]{36})$/, ADMIN, (m, b) => immichlib.savePerson(m[1], b)],
+  ['POST', /^\/api\/immich\/zip$/, ADMIN, (_m, b, _q, u) => immichlib.zipTicket(u, b)],
+  ['POST', /^\/api\/immich\/upload$/, ADMIN, (_m, b, _q, u) => immichlib.uploadStart(u, b)],
+  ['POST', /^\/api\/immich\/upload\/([0-9a-f]{32})\/finish$/, ADMIN, (m, _b, _q, u) => immichlib.uploadFinish(u, m[1])],
+  ['POST', /^\/api\/immich\/upload\/([0-9a-f]{32})\/cancel$/, ADMIN, (m, _b, _q, u) => immichlib.uploadCancel(u, m[1])],
   ['GET', /^\/api\/adblock$/, ADMIN, () => section(dns.overview)],
   ['POST', /^\/api\/adblock$/, ADMIN, (_m, b) => dns.setBlocking(b.minutes)],
   ['GET', /^\/api\/uptime$/, ADMIN, () => section(uptimekuma.combined)],
@@ -341,7 +372,7 @@ const routes = [
   // Settings → Services
   ['GET', /^\/api\/settings\/services$/, ADMIN, () => ({ services: catalog.listForAdmin() })],
   ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/test$/, ADMIN, (m, b) => services.test(m[1], b)],
-  ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/save$/, ADMIN, (m, b) => services.save(m[1], b)],
+  ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/save$/, ADMIN, (m, b, _q, u) => services.save(m[1], b, u)],
   ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/remove$/, ADMIN, (m) => services.remove(m[1])],
 
   // Settings → Requests
@@ -1135,7 +1166,7 @@ async function api(req, res, url) {
 
   // Signed in from here on (a TV's media key also works, for pictures and video only)
   let user = auth.who(req);
-  if (!user && req.method === 'GET' && /^\/api\/(stream\/|img\/|music\/(stream|cover)\/|photos\/(thumb|file)\/|play\/(movie|episode|extra)\/[\w-]+\/(hls\/|subs\/|bif$|thumb$))/.test(p)) {
+  if (!user && req.method === 'GET' && /^\/api\/(stream\/|img\/|tv\/glass\.png$|music\/(stream|cover)\/|photos\/(thumb|file)\/|play\/(movie|episode|extra)\/[\w-]+\/(hls\/|subs\/|bif$|thumb$))/.test(p)) {
     const t = tv.fromMediaKey(url);
     if (t) user = t.user;
     // A Chromecast or Apple TV playing something cast from a phone: only that item's media, from any page
@@ -1146,6 +1177,13 @@ async function api(req, res, url) {
     }
   }
   if (!user) return send(res, 401, { error: 'Please sign in' });
+
+  // The blurred bit of a backdrop behind the Roku menu
+  if (p === '/api/tv/glass.png' && req.method === 'GET') {
+    const img = await glass.menuStrip(url.searchParams.get('src'), url.searchParams.get('w'));
+    res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': String(img.length), 'Cache-Control': 'private, max-age=604800' }));
+    return res.end(img);
+  }
 
   // Media: video files straight from disk, book audio through Audiobookshelf
   // Music: the audio and the pictures, through SignalBox
@@ -1169,6 +1207,20 @@ async function api(req, res, url) {
     const st = await stat(f.path);
     const dl = url.searchParams.get('dl') === '1';
     return streamFile(req, res, { path: f.path, size: st.size, ext: f.ext }, { download: dl ? f.item.name : null });
+  }
+  // The Immich library: only the person it belongs to gets past here
+  if (p.startsWith('/api/immich/')) {
+    immichlib.guard(user);
+    const im = /^\/api\/immich\/(thumb|face|video|file)\/([0-9a-f-]{36})$/.exec(p);
+    if (im && (req.method === 'GET' || req.method === 'HEAD')) {
+      if (im[1] === 'thumb') return pipeImage(res, await immichlib.thumb(im[2], url.searchParams.get('size') === 'l', res));
+      if (im[1] === 'face') return pipeImage(res, await immichlib.face(im[2], res));
+      return im[1] === 'video' ? immichlib.video(req, res, im[2]) : immichlib.original(req, res, im[2]);
+    }
+    const z = /^\/api\/immich\/zip\/([0-9a-f]{32})$/.exec(p);
+    if (z && req.method === 'GET') return immichlib.zip(req, res, user, z[1]);
+    const part = /^\/api\/immich\/upload\/([0-9a-f]{32})$/.exec(p);
+    if (part && req.method === 'POST') return send(res, 200, await immichlib.uploadPart(req, user, part[1], Number(url.searchParams.get('at') || 0)));
   }
   // A finished download (the file as it is, or the copy made for phones)
   const off = /^\/api\/offline\/(movie|episode)\/(\d{1,10})\/file$/.exec(p);
@@ -1269,6 +1321,7 @@ async function api(req, res, url) {
     const other = { immich, homeassistant, paperless, reader: readers, frigate, mealie }[img[1]];
     // Homelab pictures (cameras, photos, documents) are on admin-only cards, so only admins get them
     if (other && user.role !== 'admin') return send(res, 403, { error: 'Only an admin can see that' });
+    if (img[1] === 'immich') immichlib.guard(user);
     return pipeImage(res, await (other ? other.image(url.searchParams) : media.image(img[1], url.searchParams)));
   }
 

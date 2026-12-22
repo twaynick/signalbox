@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, splash: true, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -37,6 +37,14 @@ sub init()
   ' A deep link (from Roku search or the home screen) waits until Home is up
   m.pending = linkFrom(m.global.launchArgs)
   m.top.ObserveField("deepLink", "onDeepLink")
+  ' The startup logo stays up until the first screen is ready (Home: once its rows have come in)
+  m.splash = m.top.FindNode("splash")
+  m.splash.ObserveField("drawn", "onSplashDrawn")
+  m.splash.ObserveField("gone", "onSplashGone")
+  m.global.ObserveField("launched", "onLaunched")
+  m.splash.skipDrawing = m.pending <> invalid
+  m.splash.CallFunc("begin")
+  m.splash.SetFocus(true)
   start()
 end sub
 
@@ -54,6 +62,7 @@ sub setPalette()
     PrimaryTextColor: "0xE6EDF5FF", SecondaryTextColor: "0x8798ADFF"
   }
   m.top.palette = pal
+  m.top.FindNode("glow").blendColor = accent().hex + "FF"
 end sub
 
 ' The person's colour theme (from SignalBox, so it matches the web app). Screens already up are drawn again.
@@ -101,6 +110,10 @@ end sub
 
 ' Where to begin: the address first, then linking, then (on a shared TV) who's watching
 sub start()
+  if m.global.token = "" and drawing() then
+    m.startLater = true
+    return
+  end if
   m.homeShown = false
   clearStack()
   if m.global.server = "" then
@@ -127,6 +140,10 @@ sub handleApi(id as string, r as object)
     return
   end if
   if id <> "me" then return
+  if drawing() then
+    m.meLater = r
+    return
+  end if
   if r.status = 401 then
     ' The TV was removed in SignalBox: link it again
     m.global.token = ""
@@ -176,6 +193,40 @@ sub push(name as string, args as object)
   m.stack.Push(node)
   fadeIn(node)
   node.takeFocus = true
+  if m.splash <> invalid then
+    m.splash.SetFocus(true) ' the buttons wait until there's something to see
+    if name <> "HomeScreen" then m.splash.ready = true
+  end if
+end sub
+
+' The startup logo is still drawing itself. Building a screen would make it stutter, so that waits until the wave rolls.
+function drawing() as boolean
+  return m.splash <> invalid and not m.splash.drawn
+end function
+
+sub onSplashDrawn()
+  if m.startLater = true then
+    m.startLater = false
+    start()
+  else if m.meLater <> invalid then
+    r = m.meLater
+    m.meLater = invalid
+    handleApi("me", r)
+  end if
+end sub
+
+sub onLaunched()
+  if m.splash <> invalid then m.splash.ready = true
+end sub
+
+' The logo has faded away: the first screen takes the remote
+sub onSplashGone()
+  if m.splash = invalid then return
+  m.top.RemoveChild(m.splash)
+  m.splash = invalid
+  m.global.splash = false
+  if m.stack.Count() > 0 then m.stack.Peek().takeFocus = true
+  if m.global.launched = true then m.top.signalBeacon("AppLaunchComplete")
 end sub
 
 ' A new screen fades in quickly instead of snapping on
@@ -294,7 +345,6 @@ sub onToast()
   m.top.FindNode("toastText").text = t.text
   m.top.FindNode("toastSub").text = t.sub
   ' An alert (something needs the admin) is amber or red with a bell and stays up longer; anything else is the green tick
-  tbox = m.top.FindNode("toastBox")
   ring = m.top.FindNode("toastRing")
   ic = m.top.FindNode("toastIcon")
   if t.alert = "bad" or t.alert = "warn" then
@@ -303,14 +353,12 @@ sub onToast()
     ring.blendColor = col - &h55
     ic.blendColor = col
     ic.uri = "pkg:/images/nav_bell.png"
-    tbox.blendColor = &h1A1410FF
     m.toastTimer.duration = 9
     toastSize(880)
   else
     ring.blendColor = &h00FF9DAA
     ic.blendColor = &h00FF9DFF
     ic.uri = "pkg:/images/nav_check.png"
-    tbox.blendColor = &h0E1A16FF
     m.toastTimer.duration = 5
     toastSize(580)
   end if
@@ -321,7 +369,9 @@ end sub
 
 ' Alerts get a wider toast, so a disk path or a service name fits; it stays anchored to the right edge
 sub toastSize(w as integer)
-  m.toast.translation = [1870 - w, 930]
+  y = 930
+  if m.top.FindNode("np").visible then y = 830 ' above the now-playing card
+  m.toast.translation = [1870 - w, y]
   m.top.FindNode("toastBox").width = w
   m.top.FindNode("toastRing").width = w
   m.top.FindNode("toastText").width = w - 110

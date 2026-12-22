@@ -15,7 +15,6 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/DetailsScreen.brs" />
   <children>
-    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Backdrop id="backdrop" />
     <!-- The trailer file, with sound, behind the page after a few seconds (Settings > Playback turns it off) -->
     <Video id="preview" width="1920" height="1080" enableUI="false" mute="false" loop="false" visible="false" opacity="0" />

@@ -11,6 +11,18 @@ sub init()
   m.top.FindNode("bdB").ObserveField("loadStatus", "onLoaded")
 end sub
 
+' Smaller than the screen: the picture already has the right shape, so it's only stretched to fit
+sub onSize()
+  for each id in ["bdA", "bdB"]
+    p = m.top.FindNode(id)
+    p.loadWidth = 0
+    p.loadHeight = 0
+    p.loadDisplayMode = "scaleToFill"
+    p.width = m.top.size[0]
+    p.height = m.top.size[1]
+  end for
+end sub
+
 sub onUri()
   m.want = m.top.uri
   if m.top.delay > 0 then

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The logo with its wave rolling, next to a label for as long as that label says "Loading…" (see watchLoading in common.brs) -->
+<component name="LoadingLogo" extends="Group">
+  <interface>
+    <field id="label" type="node" onChange="onLabel" />
+    <field id="at" type="float" onChange="onAt" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/widgets/LoadingLogo.brs" />
+  <children>
+    <Poster uri="pkg:/images/loading_box.png" width="96" height="96" />
+    <Sprite id="rolling" uri="pkg:/images/loading_wave.png" translation="[18,28]" cols="7" rows="6" frameWidth="60" frameHeight="40" />
+    <Animation id="roll" duration="1.4" repeat="true" easeFunction="linear">
+      <FloatFieldInterpolator id="rollOn" key="[0.0, 1.0]" keyValue="[0.0, 42.0]" />
+    </Animation>
+  </children>
+</component>

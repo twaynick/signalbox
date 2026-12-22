@@ -8,6 +8,7 @@ sub init()
   m.rows = m.top.FindNode("rows")
   m.rows.rowLabelFont = fnt("mono", 26)
   m.rows.ObserveField("rowItemSelected", "onSelect")
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

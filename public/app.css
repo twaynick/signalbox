@@ -247,7 +247,7 @@ main.page { width: 100%; max-width: 1200px; margin: 0 auto; padding: 40px 32px 6
 a.linky, a.linky:hover { color: inherit; }
 a.linky { display: block; cursor: pointer; }
 .mi h3 a.linky { display: inline; } /* the year stays next to the title */
-a.li.linky { display: flex; border-radius: 8px; margin: 0 -10px; padding-left: 10px; padding-right: 10px; transition: background .15s; }
+a.li.linky { display: flex; border-radius: 8px; margin: 0 -10px; padding-left: 10px !important; padding-right: 10px !important; transition: background .15s; }
 a.li.linky:hover { background: rgba(var(--acc),.04); }
 a.li.linky:hover b, a.req-open:hover b, .shelf a.linky:hover .t, .mi h3 a.linky:hover { color: var(--cyan); }
 a.linky .poster { transition: border-color .15s, box-shadow .15s, transform .15s; }
@@ -332,6 +332,11 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .empty b { color: var(--bright); display: block; margin-bottom: 4px; font-size: 16px; }
 .err-line { color: #ffb3c0; font-size: 14px; }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--cyan); border-radius: 50%; animation: spin .8s linear infinite; }
+/* Startup: the logo, over the page until it has drawn itself and the page is ready (splash.js) */
+#splash { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; background: var(--bg); transition: opacity .25s ease-out; }
+#splash.out { opacity: 0; pointer-events: none; }
+.roll { display: inline-block; vertical-align: -6px; margin-right: 4px; }
+.vwait .roll { margin-right: 0; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .lab-stats { margin-bottom: 14px; }
@@ -344,6 +349,13 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 @media (max-width: 640px) { .lab-halves { grid-template-columns: 1fr; } .lab-row { flex-wrap: wrap; } }
 
 /* Dashboard layout: Edit layout bar, cards in edit mode, and the getting-started guide */
+.bar-row { gap: 10px; }
+.bar-row svg { width: 20px; height: 20px; fill: var(--muted); flex: none; }
+#bar-in .bar-row svg { fill: var(--cyan); }
+.bar-row b { color: var(--white); }
+.bar-do { min-width: 84px; justify-content: center; }
+.bar-row .btn:disabled { opacity: .35; cursor: default; }
+#bar-card { scroll-margin-top: 84px; }
 .layout-bar { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin: -16px 0 14px; } /* sits beside the headline, so it adds no height */
 @media (max-width: 640px) { .layout-bar { margin-top: -10px; } }
 .layout-bar.card { justify-content: flex-start; margin: 0 0 20px; padding: 14px 18px; border-color: rgba(var(--acc),.4); flex-wrap: wrap; }
@@ -426,6 +438,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
     display: flex; align-items: center; gap: 12px; padding: 13px 14px; border-radius: 8px; color: var(--text); background: none; border: 0; width: 100%; text-align: left;
     font: inherit; font-family: var(--mono); font-size: 13px; letter-spacing: .1em; text-transform: uppercase; cursor: pointer;
   }
+  .more-sheet .more-edit { border-top: 1px solid var(--line2); border-radius: 0 0 8px 8px; margin-top: 4px; color: var(--muted); }
   .more-sheet a.on { color: var(--cyan); }
   .more-sheet svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
   body #player { bottom: calc(60px + env(safe-area-inset-bottom)); }
@@ -1437,6 +1450,75 @@ body.noscroll { overflow: hidden; }
   .phbar { padding: 10px 12px 24px; }
 }
 
+/* Immich library */
+button.thumb { padding: 0; cursor: zoom-in; width: 100%; }
+button.thumb:hover, button.thumb:focus-visible { border-color: var(--cyan); }
+.imtabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.imtabs::-webkit-scrollbar { display: none; }
+.imtabs a { flex: none; }
+.imtools { align-items: center; }
+.imtools select.input { width: auto; min-width: 150px; }
+.imtools svg, .imbar svg { width: 18px; height: 18px; fill: currentColor; flex: none; }
+.title-row h1 + .lbl { display: block; margin-top: 6px; }
+.imsearch { display: flex; gap: 8px; flex: 1; min-width: 260px; max-width: 520px; margin-left: auto; }
+.imsearch input { flex: 1; min-width: 0; }
+.phhead .imsearch select { min-width: 0; }
+.phw { position: relative; }
+.phck { position: absolute; top: 4px; left: 4px; width: 34px; height: 34px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; opacity: 0; transition: opacity .12s; }
+.phck svg { box-sizing: border-box; width: 24px; height: 24px; padding: 3px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.45); fill: transparent; box-shadow: 0 0 6px rgba(0,0,0,.5); }
+.phck:focus-visible { opacity: 1; outline: 2px solid var(--cyan); border-radius: 50%; }
+@media (hover: hover) { .phw:hover .phck { opacity: 1; } .phck:hover svg { border-color: var(--cyan); fill: #fff; } }
+.imlist.picking .phck { opacity: 1; }
+.imlist.picking .ph { cursor: pointer; }
+.phw.picked .ph { transform: scale(.9); border-radius: 8px; outline: 3px solid var(--cyan); }
+.phw .ph { transition: transform .12s; }
+.phw.picked .phck svg { background: var(--cyan); border-color: var(--cyan); fill: var(--on-acc); }
+.phfav { position: absolute; left: 7px; bottom: 5px; color: #fff; filter: drop-shadow(0 0 3px rgba(0,0,0,.8)); }
+.phfav svg { width: 18px; height: 18px; fill: currentColor; display: block; }
+.phmonth .phall { display: none; margin-left: 12px; vertical-align: middle; }
+.imlist.picking .phmonth .phall { display: inline-flex; }
+.imbar { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 14px; max-width: calc(100vw - 32px); padding: 10px 14px; border-radius: 12px; background: rgba(14,17,23,.97); border: 1px solid var(--cyan); box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+.imbar[hidden] { display: none; }
+.imbar .n { white-space: nowrap; font-size: 14px; }
+.imbar .acts { display: flex; gap: 8px; }
+body.impicking main.page { padding-bottom: 110px; }
+.impick { display: flex; flex-direction: column; max-height: 46vh; overflow: auto; border-top: 1px solid var(--line2); }
+.impick button { display: flex; align-items: center; gap: 12px; padding: 8px 4px; min-height: 60px; background: none; border: 0; border-bottom: 1px solid var(--line2); color: var(--text); text-align: left; cursor: pointer; font: inherit; }
+.impick button:hover b { color: var(--cyan); }
+.impick .pic { width: 44px; height: 44px; border-radius: 6px; overflow: hidden; background: var(--card2); flex: none; }
+.impick img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.impeople { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 24px 16px; }
+.impeople a { display: flex; flex-direction: column; align-items: center; gap: 10px; color: var(--text); text-align: center; min-width: 0; }
+.impeople .face { width: 112px; height: 112px; border-radius: 50%; overflow: hidden; background: var(--card2); border: 1px solid var(--line); }
+.impeople img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.impeople a:hover .face { border-color: var(--cyan); }
+.impeople a:hover b { color: var(--cyan); }
+.imup { position: fixed; right: 20px; bottom: 20px; z-index: 45; width: min(360px, calc(100vw - 32px)); padding: 14px 16px; box-shadow: 0 12px 40px rgba(0,0,0,.6); }
+.imup .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; margin: 12px 0 8px; }
+.imup .bar i { display: block; height: 100%; background: var(--cyan); transition: width .3s; }
+.imup .bad { margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--red); overflow-wrap: anywhere; max-height: 160px; overflow: auto; }
+.imup .bad li + li { margin-top: 6px; }
+body.imdrop::after { content: 'Drop to upload to Immich'; position: fixed; inset: 12px; z-index: 60; display: grid; place-items: center; border: 2px dashed var(--cyan); border-radius: 16px; background: rgba(10,12,16,.82); color: var(--cyan); font-size: 24px; font-weight: 700; pointer-events: none; }
+.phacts { display: flex; gap: 8px; margin-left: auto; }
+.phacts:empty { display: none; }
+.phview.im .phinfo { max-height: calc(100% - 96px); overflow: auto; }
+.phview.im .phinfo textarea { resize: vertical; min-height: 68px; padding: 10px 12px; font: inherit; line-height: 1.4; }
+@media (max-width: 720px) {
+  .imsearch { max-width: none; flex-basis: 100%; }
+  .imtools .btn { padding: 0 12px; }
+  .imbar { left: 0; right: 0; bottom: calc(58px + env(safe-area-inset-bottom)); transform: none; max-width: none; border-radius: 0; border-width: 1px 0; padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
+  .imbar .n { flex: 1; }
+  .imbar .acts { order: 3; width: 100%; justify-content: space-between; gap: 6px; }
+  .imbar .acts .btn { flex: 1; padding: 0 4px; min-height: 44px; }
+  .imbar .acts .btn span { display: none; }
+  .imup { right: 16px; bottom: calc(74px + env(safe-area-inset-bottom)); }
+  .phview.im .phstage { padding-bottom: calc(64px + env(safe-area-inset-bottom)); }
+  .phview.im .phacts { position: fixed; left: 0; right: 0; bottom: 0; margin: 0; justify-content: space-around; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(10,12,16,.92); border-top: 1px solid var(--line); }
+  .phview.im .phacts .vbtn { flex: 1; max-width: 90px; }
+  .phview.im .phinfo { left: 0; right: 0; top: auto; bottom: 0; width: auto; max-width: none; max-height: 70%; border-radius: 14px 14px 0 0; z-index: 4; background: #0e1117; padding-bottom: calc(18px + env(safe-area-inset-bottom)); }
+  .phview.im .phtitle b { font-size: 14px; white-space: normal; }
+}
+
 /* Terminal copy and paste */
 .clip-tmp { position: fixed; left: -9999px; top: 0; width: 1px; height: 1px; opacity: 0; }
 .term-view:focus { outline: none; }
@@ -1534,3 +1616,209 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
 [data-off~='climate'][data-off~='activity'] .ha-more { display: none; }
 /* Between a tablet and a desktop a third is too narrow for most cards, so thirds and two thirds become halves */
 @media (min-width: 901px) and (max-width: 1100px) { .s4, .s8 { grid-column: span 6; } }
+
+/* ---------- Glass ---------- */
+/* The look of iOS: floating glass for the bars and menus, see-through cards on a soft wash of the theme's colour.
+   Safari has no way to bend what's behind the glass, so it's blur, a tint and bright edges.
+   Only things that float over the page blur what's behind them. Cards, buttons and boxes scroll with the page and are
+   just see-through: a live blur on each of them would make scrolling stutter. Keep it that way for new cards. */
+:root {
+  --muted: #a9b8ca; --line: rgba(255,255,255,.13); --line2: rgba(255,255,255,.09); --radius: 22px;
+  --card2: #1a1f28;
+  --g-edge: inset 0 1px .5px rgba(255,255,255,.36), inset 0 -1px .5px rgba(255,255,255,.12), inset 1px 0 .5px rgba(255,255,255,.12), inset -1px 0 .5px rgba(255,255,255,.12);
+  --g-thin: inset 0 1px .5px rgba(255,255,255,.26), inset 0 0 0 .5px rgba(255,255,255,.13);
+  --g-sheen: linear-gradient(160deg, rgba(255,255,255,.13), rgba(255,255,255,.02) 45%, rgba(255,255,255,.07));
+  --g-fill: linear-gradient(160deg, rgba(255,255,255,.12), rgba(255,255,255,.045) 40%, rgba(255,255,255,.07));
+  --g-blur: blur(18px) saturate(1.7) brightness(1.08);
+}
+body { background: var(--bg); }
+/* The wash is a layer of its own, because iPhones don't keep a page's background still while it scrolls */
+body::before {
+  content: ''; position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: -2; pointer-events: none;
+  background: radial-gradient(90% 50% at 0% 8%, rgba(var(--acc),.28), transparent 70%), radial-gradient(90% 46% at 100% 40%, rgba(112,82,255,.32), transparent 70%), radial-gradient(100% 46% at 10% 92%, rgba(255,138,48,.17), transparent 70%), var(--bg);
+}
+
+
+/* Floating glass */
+.tabbar, .more-sheet, .top .brand, .top .find, .top .bell, .menu, .alert-panel, #player, .imbar, .toast {
+  background: var(--g-sheen), rgba(22,27,36,.5); border: 0; box-shadow: var(--g-edge), 0 8px 28px rgba(0,0,0,.42);
+  -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur);
+}
+/* Words to read need more behind them */
+.more-sheet, .menu, .imbar { background: var(--g-sheen), rgba(18,22,30,.66); }
+.alert-panel, #player, .toast { background: var(--g-sheen), rgba(18,22,30,.8); }
+
+/* See-through things that scroll with the page */
+.card, .svc, .search-top, .mi { border: 0; background: var(--g-fill); box-shadow: var(--g-thin); }
+.card, .svc, .mi { border-radius: 24px; }
+.mi.ready { box-shadow: var(--g-thin), 0 0 0 1px rgba(0,255,157,.3); }
+.mi.stuck { box-shadow: var(--g-thin), 0 0 0 1px rgba(255,84,112,.45); }
+.btn, .seg, .input, select.input, .theme-pick, .ha-tile { border-color: transparent; background-color: transparent; background-image: var(--g-fill); box-shadow: var(--g-thin); }
+.btn, .seg, .input, select.input { border-radius: 23px; }
+textarea.input { border-radius: 18px; }
+.input:focus { border-color: transparent; box-shadow: 0 0 0 2px var(--cyan); }
+.theme-pick[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--cyan) inset; }
+.btn.primary { background-image: linear-gradient(rgba(var(--acc),.2), rgba(var(--acc),.1)); }
+.btn.ghost { background-image: none; }
+.btn.small { padding: 0 13px; }
+.seg + .toolbar { margin-top: 12px; }
+.btn.play { background: var(--cyan); box-shadow: inset 0 1px .5px rgba(255,255,255,.75), 0 0 22px rgba(var(--acc),.35); }
+.btn.ib:not(.play) { background-color: rgba(22,27,36,.5); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.btn.ib.play { -webkit-backdrop-filter: none; backdrop-filter: none; }
+.seg button, .seg a { background: none; border-color: rgba(255,255,255,.1); }
+.seg button[aria-pressed='true'], .seg a[aria-current='page'] { background: rgba(var(--acc),.2); }
+.chip, .tag { border-radius: 8px; }
+.menu { border-radius: 22px; }
+.menu [role=menuitem] { border-radius: 16px; }
+/* Number bubbles in cards: room all round, so nothing touches the rounded ends */
+.stats { gap: 8px; }
+.stat { min-width: 64px; padding: 9px 14px 10px; border-radius: 18px; background: var(--g-fill); box-shadow: var(--g-thin); }
+
+
+/* ---------- Glass, on computers and tablets ---------- */
+@media (min-width: 641px) {
+  /* The wash suits a wide screen: the same three colours, further apart */
+  body::before { background: radial-gradient(56% 62% at 0% 0%, rgba(var(--acc),.24), transparent 70%), radial-gradient(52% 74% at 100% 38%, rgba(112,82,255,.3), transparent 70%), radial-gradient(60% 54% at 22% 100%, rgba(255,138,48,.15), transparent 70%), var(--bg); }
+
+  /* The bar at the top floats, and the page goes by underneath. The glass is on ::before, not on the bar itself: a blur
+     inside a blurred box only sees that box, so the alerts would have nothing behind them. */
+  .top { top: 12px; margin: 12px 24px 0; padding: 8px 14px 8px 18px; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top::before { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: -1; border-radius: 29px; pointer-events: none;
+    background: var(--g-sheen), rgba(18,22,30,.58); box-shadow: var(--g-edge), 0 10px 34px rgba(0,0,0,.4); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+  .top .brand { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top .find, .top .bell { background: rgba(255,255,255,.07); box-shadow: var(--g-thin); -webkit-backdrop-filter: none; backdrop-filter: none; color: #d3deea; }
+  .top .find { height: 40px; border-radius: 20px; }
+  .top .bell { width: 40px; height: 40px; }
+  .top .bell.bad { color: var(--red); }
+  .top .find:hover, .top .bell:hover, .top .find.on, .top .bell[aria-expanded=true] { background: rgba(255,255,255,.14); color: var(--white); }
+  .top .find kbd { border-color: rgba(255,255,255,.18); }
+  .nav { column-gap: 2px; }
+  .nl { padding: 9px 12px; border-radius: 20px; color: #d3deea; }
+  .nl:hover { background: rgba(255,255,255,.08); }
+  .nl.on { color: var(--cyan2); background: linear-gradient(rgba(var(--acc),.22), rgba(var(--acc),.1)); box-shadow: inset 0 1px .5px rgba(255,255,255,.35), inset 0 -1px .5px rgba(255,255,255,.12); }
+  .nl .count { top: -3px; right: -3px; }
+  .alert-panel { right: 0; top: calc(100% + 10px); border-radius: 26px; }
+
+  .menu { border-radius: 24px; padding: 8px; }
+  .toast { border-radius: 24px; box-shadow: var(--g-edge), 0 0 0 1px rgba(0,255,157,.4), 0 8px 28px rgba(0,0,0,.42); }
+  .toast.err { box-shadow: var(--g-edge), 0 0 0 1px rgba(255,84,112,.5), 0 8px 28px rgba(0,0,0,.42); }
+  #player { left: 50%; right: auto; bottom: 16px; width: min(1200px, calc(100vw - 48px)); transform: translateX(-50%); border-radius: 30px; }
+  .mini { padding: 12px 22px; }
+  #player .vbtn { border-radius: 20px; }
+  .chap { border-radius: 14px; }
+  .imbar { border-radius: 26px; padding: 10px 14px 10px 22px; }
+  body.has-player .toasts { bottom: 122px; }
+  body.has-player main.page { padding-bottom: 150px; }
+
+  /* Settings sections: one piece of glass down the side, or a row of buttons on a tablet */
+  .side { padding: 8px; border-radius: 26px; background: var(--g-fill); box-shadow: var(--g-thin); top: 96px; }
+  .side a { border: 0; border-radius: 18px; color: #d3deea; white-space: nowrap; }
+  .side a:hover { background: rgba(255,255,255,.07); }
+  .side a.on { color: var(--cyan2); background: rgba(var(--acc),.2); box-shadow: inset 0 1px .5px rgba(255,255,255,.3); }
+
+  /* Under the mouse */
+  .btn:not(.play):not(:disabled):hover { background-color: rgba(255,255,255,.08); box-shadow: var(--g-edge); }
+  .tile:hover, .card.tile:hover { box-shadow: var(--g-thin), 0 0 0 1px var(--cyan); }
+  .harrow { border-color: transparent; background: var(--g-sheen), rgba(18,22,30,.86); box-shadow: var(--g-edge), 0 6px 20px rgba(0,0,0,.4); }
+
+  /* Boxes over the page */
+  dialog.sheet { border: 0; border-radius: 30px; background: var(--g-sheen), rgba(18,22,30,.8); box-shadow: var(--g-edge), 0 24px 80px rgba(0,0,0,.6); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+  dialog.sheet::backdrop { background: rgba(5,7,10,.5); }
+  dialog.sheet.term-sheet { background: #07090d; border-radius: 18px; -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+  /* The artwork behind a page fades into the wash instead of into plain black, and starts behind the bar at the top */
+  .dback { top: -72px; -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
+  .dback::after { background: linear-gradient(90deg, rgba(10,12,16,.82) 0%, rgba(10,12,16,.66) 30%, rgba(10,12,16,.28) 64%, rgba(10,12,16,.08) 100%); }
+}
+/* Tablets and narrow windows: the pages get a row of their own under the logo, one line that slides sideways */
+@media (min-width: 641px) and (max-width: 1279px) {
+  .top { row-gap: 4px; }
+  .top .find { margin-left: auto; }
+  .top .nav { position: relative; order: 5; flex: 1 0 100%; min-width: 0; margin: 0 -6px; padding: 4px 4px 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .top .nav::-webkit-scrollbar { display: none; }
+  .top .nav > * { flex: none; }
+  .dback { top: -118px; }
+}
+/* People who ask their device for less see-through */
+@media (prefers-reduced-transparency: reduce) {
+  .tabbar, .more-sheet, .top .brand, .top .find, .top .bell, .menu, .alert-panel, #player, .imbar, .toast { background: #171c25; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+@media (min-width: 641px) and (prefers-reduced-transparency: reduce) {
+  .top::before, dialog.sheet { background: #171c25; -webkit-backdrop-filter: none; backdrop-filter: none; }
+  .top .brand, .top .find, .top .bell { background: none; }
+}
+
+/* ---------- Glass, on phones ---------- */
+@media (max-width: 640px) {
+  :root { --radius: 20px;
+    --g-bar: calc(max(14px, env(safe-area-inset-bottom) - 10px) + 66px); /* top of the bottom bar */
+  }
+  /* Top: no bar, just the pieces, with a fade behind them */
+  .top { padding: 8px 14px; column-gap: 8px; background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; pointer-events: none; }
+  .top > * { pointer-events: auto; }
+  .top::before { content: ''; position: absolute; top: 0; right: 0; bottom: -18px; left: 0; z-index: -1; pointer-events: none; background: linear-gradient(rgba(10,12,16,.82), rgba(10,12,16,.45) 55%, transparent); }
+  .top .brand { height: 44px; padding: 0 16px 0 9px; border-radius: 22px; }
+  .top .brand .word { font-size: 16px; }
+  .top .find, .top .bell { width: 44px; height: 44px; border-radius: 22px; color: var(--bright); }
+  .top .bell.bad { color: var(--red); }
+  .top .me .avatar { width: 44px; height: 44px; }
+  .alert-panel { top: calc(100% + 6px); border-radius: 24px; }
+
+  /* Bottom: a pill that floats, with a brighter spot over the open page */
+  .tabbar { left: 14px; right: 14px; bottom: max(14px, calc(env(safe-area-inset-bottom) - 10px)); padding: 5px; border-radius: 33px; }
+  .tab { color: #d3deea; padding: 9px 2px 7px; border-radius: 28px; }
+  .tab.on { color: var(--cyan2); background: linear-gradient(rgba(var(--acc),.2), rgba(var(--acc),.1)); box-shadow: inset 0 1px .5px rgba(255,255,255,.35), inset 0 -1px .5px rgba(255,255,255,.12); }
+  /* Press, hold and slide: the lens (slideBar in app.js) */
+  .tabbar { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; touch-action: none; transition: transform .2s ease-out; }
+  .tabbar.lensing { transform: scale(1.02); }
+  .tabbar.lensing > .tab.on { color: #d3deea; background: none; box-shadow: none; }
+  .tabbar.lensing > .tab.on svg { filter: none; }
+  .lens { position: absolute; left: 0; top: -7px; bottom: -7px; z-index: 2; pointer-events: none; will-change: transform; }
+  .lens::before, .lens::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: 40px; pointer-events: none; }
+  .lens::before { background: linear-gradient(rgba(255,255,255,.13), rgba(255,255,255,.04) 40%, rgba(255,255,255,.09)); box-shadow: 0 6px 22px rgba(0,0,0,.35); }
+  .lens::after { z-index: 3; box-shadow: inset 0 0 0 .75px rgba(255,255,255,.32), inset 0 2px 1.5px -.5px rgba(255,90,110,.8), inset 0 4px 2.5px -1px rgba(60,190,255,.8), inset 0 -2px 1.5px -.5px rgba(80,130,255,.85), inset 0 -4px 2.5px -1px rgba(255,190,70,.7), inset 5px 0 7px -5px rgba(255,255,255,.7), inset -5px 0 7px -5px rgba(255,255,255,.7); }
+  .lens-mid, .lens-rim { position: absolute; top: 0; bottom: 0; overflow: hidden; }
+  .lens-mid { left: var(--rim); right: var(--rim); }
+  .lens-mid .lens-row { margin-left: calc(var(--rim) * -1); }
+  .lens-rim { width: var(--rim); }
+  .lens-rim.l { left: 0; border-radius: 40px 0 0 40px; }
+  .lens-rim.r { right: 0; border-radius: 0 40px 40px 0; }
+  .lens-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 12px 5px; transform-origin: 0 50%; will-change: transform; }
+  .lens-row .tab { color: var(--cyan2); }
+  .lens-row .tab svg, .lens-row .tab span:not(.count) { transform: scale(1.07); }
+  /* A little rainbow where the glass bends. It's drawn once and then only moved. */
+  .lens-rim .lens-row { filter: drop-shadow(1.5px 0 0 rgba(255,70,90,.7)) drop-shadow(-1.5px 0 0 rgba(70,130,255,.7)); }
+  .lens { scale: .84 .8; transition: scale .22s cubic-bezier(.3,1.5,.5,1); }
+  .lens.up { scale: 1 1; }
+  .lens.down { scale: .8 .8; transition: scale .13s ease-in; }
+  .more-sheet { right: 14px; bottom: calc(var(--g-bar) + 8px); padding: 8px; border-radius: 28px; }
+  .more-sheet a, .more-sheet button { border-radius: 20px; }
+  .more-sheet a:not(.on) { color: var(--white); }
+  .more-sheet .more-edit { border-radius: 0 0 20px 20px; }
+  main.page { padding-bottom: calc(118px + env(safe-area-inset-bottom)); }
+  .toasts { left: 14px; right: 14px; bottom: calc(var(--g-bar) + 10px); max-width: none; z-index: 60; }
+  .toast { border-radius: 24px; box-shadow: var(--g-edge), 0 0 0 1px rgba(0,255,157,.4), 0 8px 28px rgba(0,0,0,.42); }
+  .toast.err { box-shadow: var(--g-edge), 0 0 0 1px rgba(255,84,112,.5), 0 8px 28px rgba(0,0,0,.42); }
+  /* The audiobook and music player sits above the bar, and Immich's selection bar does too */
+  body #player { left: 14px; right: 14px; bottom: calc(var(--g-bar) + 8px); border-radius: 26px; }
+  #player .vbtn { border-radius: 20px; }
+  html body.has-player main.page { padding-bottom: calc(262px + env(safe-area-inset-bottom)); }
+  body.has-player .toasts { bottom: calc(var(--g-bar) + 150px); }
+  .imbar { left: 14px; right: 14px; bottom: calc(var(--g-bar) + 8px); border-radius: 26px; }
+  .imup { bottom: calc(var(--g-bar) + 10px); background: #161b24; }
+
+  .dl-head { flex-direction: column; align-items: stretch; }
+  .dl-head > .btn { align-self: flex-end; }
+  .ha-split .btn { padding: 0 8px; letter-spacing: .03em; }
+  .side a { border: 0; border-radius: 18px; background: var(--g-fill); box-shadow: var(--g-thin); }
+  .side a.on { background: rgba(var(--acc),.2); }
+
+  /* Pictures behind a page fade away by themselves, so the wash carries on under them, and they reach up behind the top */
+  .dback { top: -62px; -webkit-mask-image: linear-gradient(#000 35%, transparent); mask-image: linear-gradient(#000 35%, transparent); }
+  .dback::after { background: linear-gradient(0deg, rgba(10,12,16,.6), rgba(10,12,16,.3)); }
+
+  /* Full-screen boxes keep a solid back */
+  dialog.sheet { background: radial-gradient(90% 40% at 0% 0%, rgba(var(--acc),.16), transparent 70%), radial-gradient(90% 40% at 100% 60%, rgba(112,82,255,.18), transparent 70%), #0d1016; border: 0; }
+  dialog.sheet.term-sheet { background: #07090d; }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) { .lens, .tabbar { transition: none; } }

@@ -1,10 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A full-screen background picture that fades from one to the next instead of popping in.
+<!-- A background picture (full screen, unless given a size) that fades from one to the next instead of popping in.
      While you move quickly along a row it waits (delay) for you to settle before loading anything,
      and the old picture stays up until the new one has loaded. -->
 <component name="Backdrop" extends="Group">
   <interface>
     <field id="uri" type="string" onChange="onUri" />
+    <field id="size" type="vector2d" onChange="onSize" />
     <field id="delay" type="float" value="0" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/widgets/Backdrop.brs" />

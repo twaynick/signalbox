@@ -12,6 +12,7 @@ sub init()
   m.episodes = m.top.FindNode("episodes")
   m.episodes.ObserveField("itemSelected", "onEpisode")
   m.zone = "episodes"
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

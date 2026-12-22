@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One picture out of a sheet of equal frames, counted from 0, left to right and then down. Changing "frame" only
+     slides the sheet behind a window, so nothing is loaded while it plays. -->
+<component name="Sprite" extends="Group">
+  <interface>
+    <field id="uri" type="string" alias="sheet.uri" />
+    <field id="cols" type="integer" value="1" onChange="onSize" />
+    <field id="rows" type="integer" value="1" onChange="onSize" />
+    <field id="frameWidth" type="integer" value="0" onChange="onSize" />
+    <field id="frameHeight" type="integer" value="0" onChange="onSize" />
+    <field id="frame" type="integer" value="0" onChange="onFrame" />
+    <field id="loadStatus" type="string" alias="sheet.loadStatus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/widgets/Sprite.brs" />
+  <children>
+    <Poster id="sheet" />
+  </children>
+</component>

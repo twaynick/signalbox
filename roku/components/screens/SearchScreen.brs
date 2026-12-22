@@ -9,7 +9,7 @@ sub init()
   t = theme()
   m.keyboard.keyColor = t.text
   m.keyboard.focusedKeyColor = t.bg
-  m.keyboard.focusBitmapUri = accentImg("btn_focus")
+  m.keyboard.focusBitmapUri = accentImg("key_focus")
   ' No picture behind the keys: a 9-patch there was drawn at its own small size, a stray box in the middle
   m.keyboard.keyboardBitmapUri = "pkg:/images/clear.png"
   if m.keyboard.HasField("showTextEditBox") then m.keyboard.showTextEditBox = false

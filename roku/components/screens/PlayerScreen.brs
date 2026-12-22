@@ -213,7 +213,7 @@ sub onState()
   ' Started from a deep link: Roku counts the launch as done once the video plays
   if s = "playing" and m.global.launched <> true then
     m.global.launched = true
-    m.top.signalBeacon("AppLaunchComplete")
+    if m.global.splash <> true then m.top.signalBeacon("AppLaunchComplete")
   end if
   if s = "paused" then sendProgress(true)
   if s = "finished" then

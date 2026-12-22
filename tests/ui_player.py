@@ -30,6 +30,7 @@ GREY_PNG = _png(20, 30, (52, 60, 74))
 
 def tmdb_stub(ctx):
     ctx.route("https://image.tmdb.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=GREY_PNG))
+    ctx.add_init_script("try { sessionStorage.setItem('sb.drawn', '1') } catch (e) {}")  # no waiting for the startup logo to draw
     return ctx
 
 

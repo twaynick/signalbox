@@ -140,9 +140,13 @@
       }
       try { localStorage.setItem(KEY, base); localStorage.setItem(KEY + '.last', base); } catch (e) { /* ignore */ }
       var q = 'app=' + (platform || 'lg') + '&name=' + encodeURIComponent(isSamsung ? 'Samsung TV' : 'LG TV') + (model ? '&model=' + encodeURIComponent(model) : '');
-      frame.onload = function () { if (!frame.hidden) try { frame.contentWindow.focus(); } catch (e) { /* ignore */ } };
+      // The name stays up on top of the frame until the TV page has drawn the same one
+      var shown = false;
+      var up = function () { if (shown || frame.hidden) return; shown = true; stage.hidden = true; };
+      frame.onload = function () { up(); if (!frame.hidden) try { frame.contentWindow.focus(); } catch (e) { /* ignore */ } };
       frame.src = base + '/tv/?' + q;
       show('tv');
+      setTimeout(up, 8000);
       try { frame.focus(); frame.contentWindow.focus(); } catch (e) { /* ignore */ }
     });
   }
@@ -160,7 +164,8 @@
   function show(which) {
     setup.hidden = which !== 'setup';
     wait.hidden = which !== 'wait';
-    stage.hidden = which === 'tv';
+    stage.hidden = false;
+    stage.className = which === 'setup' ? '' : 'waiting';
     frame.hidden = which !== 'tv';
   }
 

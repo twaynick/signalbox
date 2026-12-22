@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Photos · SignalBox docs</title>
-<meta name="description" content="SignalBox can show your photos and home videos the way Plex's photo libraries do. Point it at the folders where your pictures already live, and everyone ge">
+<meta name="description" content="This page is about photo folders on your server. If you use Immich, connect it and you can open and manage that library in SignalBox too.">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
@@ -24,6 +24,7 @@
 <main>
 <article>
 <h1>Photos</h1>
+<p>This page is about photo folders on your server. If you use Immich, <a href="/docs/services/immich/">connect it</a> and you can open and manage that library in SignalBox too.</p>
 <p>SignalBox can show your photos and home videos the way Plex's photo libraries do. Point it at the folders where your pictures already live, and everyone gets a <b>Photos</b> page with a timeline, albums and a slideshow. SignalBox only reads the folders. Nothing gets moved, renamed or uploaded anywhere.</p>
 <h2 id="add-your-photo-folders">Add your photo folders</h2>
 <ol><li>Give the SignalBox container read-only access to the folder. In <code>docker-compose.yml</code>, under <code>volumes</code>, add a line like this one (left side is the folder on your server, right side is where SignalBox sees it), then run <code>docker compose up -d</code>:</li></ol>

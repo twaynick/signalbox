@@ -40,7 +40,7 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
 - **Servers (Proxmox VE).** Each node's CPU, memory and disk, and every VM and container with **Start**, **Shut down** and **Reboot** (each asks once more before it acts). **Shell** and **Terminal** open a node's shell or a container's console right in SignalBox (WebSockets must pass through any reverse proxy in front of it). Some Proxmox versions don't let API tokens open terminals; for those, add an optional console sign-in in the Proxmox settings. Proxmox's self-signed certificate is trusted the first time you save it, and only that certificate after that.
 - **Uptime (Uptime Kuma).** Every monitor, down ones first, with response time, 24-hour uptime and certificates that expire within two weeks.
 - **Ad blocking (Pi-hole 6 and AdGuard Home).** Queries and blocked in the last 24 hours, together and per server, the most blocked domains, and **Pause for 5 min** / **Turn blocking back on** for both at once.
-- **Photos (Immich).** Photos, videos, library size, disk use, background jobs, use per person and the latest uploads.
+- **Photos (Immich).** Photos, videos, library size, disk use, background jobs, use per person and the latest uploads. The admin who connected it can open the whole library: browse, search, upload, make albums, favorite, archive and delete.
 - **Music (Lidarr and Navidrome).** A dashboard card with artists, albums, how many tracks are on disk, missing albums (with **Search for missing albums**), what's coming out in the next 30 days, what's downloading, and Navidrome's newest albums. Navidrome listeners show in Now playing.
 - **Emby.** Streams on Emby show in Now playing and new Emby titles in Recently added.
 - **Seerr and Pulsarr on Requests.** Their requests show on the Requests page next to SignalBox's own, with live progress from Radarr/Sonarr, and the ones waiting for an OK can be approved or declined right there.
@@ -71,7 +71,9 @@ Not in this version yet: audiobooks on the TV.
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"
 ```
 
-Press Enter to accept each default. By default, the container's **Console** in Proxmox logs you in as root automatically, the way the Proxmox community scripts do; answer no to keep a password prompt, then set one with `pct exec <CTID> -- passwd`. Update later with `signalbox-update` in that Console, or `pct exec <CTID> -- signalbox-update` from the host.
+Pick **Default Install** and it chooses everything itself, asking only for your media folder (and which storage to use, if you have more than one). Pick **Advanced Install** to go through every setting: container ID, hostname, disk, CPU, memory, storage, network, VLAN, DNS, port, graphics chip and so on. For no questions at all, set `YES=1` and any answers in front, like `CTID=120 MEDIA_DIR=/mnt/media YES=1 bash signalbox-lxc.sh`.
+
+By default, the container's **Console** in Proxmox logs you in as root automatically, the way the Proxmox community scripts do; answer no to keep a password prompt, then set one with `pct exec <CTID> -- passwd`. Update later with `signalbox-update` in that Console, or `pct exec <CTID> -- signalbox-update` from the host.
 
 ## Install (any Docker host)
 
@@ -190,6 +192,7 @@ It holds your service keys, so keep backups somewhere private (Proton Pass is fi
 npm test                           # end-to-end tests against pretend services (player tests need ffmpeg)
 python3 tests/ui.py tests/out      # browser check + screenshots, stage 1 (needs Playwright)
 python3 tests/ui_player.py tests/out   # browser check: library, video, books, audio
+python3 tests/ui_immich.py tests/out   # browser check: the Immich library
 node tests/dev.js                  # run against pretend services with sample people and requests
 ```
 

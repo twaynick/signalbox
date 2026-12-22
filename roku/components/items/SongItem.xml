@@ -9,7 +9,7 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/SongItem.brs" />
   <children>
-    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1640" height="72" opacity="0.6" />
+    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1640" height="72" />
     <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1640" height="72" opacity="0" />
     <Label id="n" translation="[28,0]" width="70" height="72" vertAlign="center" color="0x8798ADFF" />
     <Label id="title" translation="[100,0]" width="1100" height="72" vertAlign="center" color="0xE6EDF5FF" />

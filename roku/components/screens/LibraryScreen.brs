@@ -23,6 +23,7 @@ sub init()
   m.tab = "all"
   m.zone = "tabs"
   m.loading = ""
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

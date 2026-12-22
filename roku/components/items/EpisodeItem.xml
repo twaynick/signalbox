@@ -9,7 +9,7 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/EpisodeItem.brs" />
   <children>
-    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1240" height="176" opacity="0.85" />
+    <Poster id="bgBox" uri="pkg:/images/card.9.png" width="1240" height="176" />
     <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1240" height="176" opacity="0" />
     <Poster id="still" width="284" height="160" translation="[8,8]" loadWidth="284" loadHeight="160" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
     <Label id="num" width="284" height="160" translation="[8,8]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />

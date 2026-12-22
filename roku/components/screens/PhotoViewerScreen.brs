@@ -14,6 +14,7 @@ sub init()
   m.hide.ObserveField("fire", "onHide")
   m.playing = false
   m.info = false
+  watchLoading(m.top.FindNode("wait"))
 end sub
 
 sub onTakeFocus()

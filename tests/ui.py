@@ -58,6 +58,7 @@ GREY_PNG = _png(20, 30, (52, 60, 74))
 
 def tmdb_stub(ctx):
     ctx.route("https://image.tmdb.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=GREY_PNG))
+    ctx.add_init_script("try { sessionStorage.setItem('sb.drawn', '1') } catch (e) {}")  # no waiting for the startup logo to draw
     return ctx
 
 
@@ -78,6 +79,15 @@ try:
         b = pw.chromium.launch()
 
         # ---------- First run ----------
+        # The startup logo always finishes drawing, however fast the page is, and then gets out of the way
+        lp = b.new_page()
+        lp.goto(base)
+        lp.wait_for_timeout(1500)
+        check(lp.evaluate("!!document.querySelector('#splash:not(.out) img') && document.querySelector('#splash img').src.endsWith('/splash.svg')"), "the startup logo is still drawing after 1.5 s")
+        lp.wait_for_selector("#splash", state="detached", timeout=5000)
+        check(lp.locator("#app").inner_text() != "", "then the page is there")
+        lp.close()
+
         ctx = tmdb_stub(b.new_context(viewport={"width": 1280, "height": 900}))
         page = ctx.new_page()
         errs = watch(page, "setup", allow=(400, 403))

@@ -5,7 +5,7 @@ sub init()
   m.top.FindNode("heroMeta").font = fnt("regular", 28)
   m.top.FindNode("heroText").font = fnt("regular", 30)
   m.top.FindNode("empty").font = fnt("regular", 32)
-  m.top.FindNode("who").font = fnt("mono", 22)
+  m.top.FindNode("who").font = fnt("mono", 20)
   m.rows = m.top.FindNode("rows")
   m.rows.rowLabelFont = fnt("mono", 26)
   m.rows.ObserveField("rowItemFocused", "onItemFocused")
@@ -78,6 +78,7 @@ sub init()
     m.railNodes.Push({ hi: hi, who: true })
   end if
   m.railIndex = 0
+  m.railWasOpen = false
   paintRail()
 end sub
 
@@ -138,7 +139,8 @@ sub handleApi(id as string, r as object)
   ' (unless a deep link is about to play something: then the player sends it)
   if m.global.launched <> true and m.global.launchToPlayer <> true then
     m.global.launched = true
-    m.top.signalBeacon("AppLaunchComplete")
+    ' With the startup logo still up, the launch is done when that goes (MainScene says so)
+    if m.global.splash <> true then m.top.signalBeacon("AppLaunchComplete")
   end if
   if r.status = 401 then
     go("unlink")
@@ -226,10 +228,10 @@ sub handleApi(id as string, r as object)
   empty = m.top.FindNode("empty")
   if root.GetChildCount() = 0 then
     empty.text = "Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back."
-    if m.top.visible and not wasMenu then m.top.SetFocus(true)
+    if m.top.visible and not wasMenu and m.global.splash <> true then m.top.SetFocus(true)
   else
     empty.text = ""
-    if m.top.visible then
+    if m.top.visible and m.global.splash <> true then
       if wasMenu then
         openMenu()
       else if not m.rows.IsInFocusChain() then
@@ -288,8 +290,12 @@ sub onItemFocused()
   bd = m.top.FindNode("backdrop")
   if x.fanart <> invalid and x.fanart <> "" then
     bd.uri = mediaUrl(x.fanart)
+    m.top.FindNode("glassShut").uri = glassUrl(x.fanart, 104)
+    m.top.FindNode("glassOpen").uri = glassUrl(x.fanart, 404)
   else
     bd.uri = ""
+    m.top.FindNode("glassShut").uri = ""
+    m.top.FindNode("glassOpen").uri = ""
   end if
   queuePreview(previewKey(x))
 end sub
@@ -408,14 +414,15 @@ end sub
 sub paintRail()
   t = theme()
   open = inRail()
-  w = 128.0
-  if open then w = 420.0
-  bg = m.top.FindNode("railBg")
-  if bg.width <> w then
+  m.quiet = "0xD3DEEAFF" ' brighter than the usual grey: a picture shows through behind it
+  if open <> m.railWasOpen then
+    m.railWasOpen = open
+    into = 0.0
+    if open then into = 1.0
     anim = m.top.FindNode("railAnim")
     anim.control = "stop"
-    m.top.FindNode("railBgW").keyValue = [bg.width, w]
-    m.top.FindNode("railEdgeX").keyValue = [m.top.FindNode("railEdge").translation, [w, 0.0]]
+    m.top.FindNode("railOpenO").keyValue = [m.top.FindNode("railOpen").opacity, into]
+    m.top.FindNode("railShutO").keyValue = [m.top.FindNode("railShut").opacity, 1.0 - into]
     anim.control = "start"
   end if
   for i = 0 to m.railNodes.Count() - 1
@@ -431,11 +438,11 @@ sub paintRail()
         n.icon.blendColor = t.bg
         n.label.color = t.bg
       else if i = 0 then
-        n.icon.blendColor = t.bright
-        n.label.color = t.bright
+        n.icon.blendColor = t.cyan
+        n.label.color = t.cyan
       else
-        n.icon.blendColor = t.muted
-        n.label.color = t.muted
+        n.icon.blendColor = m.quiet
+        n.label.color = m.quiet
       end if
     end if
   end for
@@ -535,7 +542,7 @@ sub paintWho(on as boolean, open as boolean)
     m.whoLabel.color = t.bg
     m.whoSub.color = t.bg
   else
-    m.whoLabel.color = t.muted
-    m.whoSub.color = t.muted
+    m.whoLabel.color = m.quiet
+    m.whoSub.color = m.quiet
   end if
 end sub

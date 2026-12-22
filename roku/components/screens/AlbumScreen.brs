@@ -19,6 +19,7 @@ sub init()
   m.btnIndex = 0
   m.zone = "buttons"
   m.global.ObserveField("nowPlaying", "markPlaying")
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

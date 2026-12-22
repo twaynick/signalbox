@@ -28,10 +28,17 @@
 <h2 id="on-proxmox">On Proxmox</h2>
 <p>If you run Proxmox, there's a script that does everything for you. Run this on the Proxmox host as root:</p>
 <pre data-lang="sh"><code>bash -c &quot;$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)&quot;</code></pre>
-<p>It makes an unprivileged Debian LXC, installs Docker in it and starts SignalBox. You can just press Enter through the questions to take the defaults. It'll ask about:</p>
-<ul><li>the container ID, hostname, CPU cores, memory, disk, storage, network bridge and IP (DHCP unless you say otherwise)</li><li>your time zone, which is used for release dates and air times</li><li>whether to pass in your Intel or AMD graphics chip for converting video</li><li>a media folder on the host for the video player (it's mounted read-only, and you can leave it blank for now)</li><li>whether the container's Console in Proxmox should log you straight in as root</li></ul>
-<p>When it's done it prints the address to open and your <b>setup code</b>. Head to the <a href="/docs/first-setup/">first setup</a> from there.</p>
+<p>It makes an unprivileged Debian LXC, installs Docker in it and starts SignalBox. If you've used the Proxmox community scripts, it'll look familiar. The first screen gives you two choices:</p>
+<ul><li><b>Default Install</b> picks sensible settings and gets on with it. It only asks for your media folder, and which storage to use if you have more than one.</li><li><b>Advanced Install</b> goes through every setting: container ID, hostname, disk, CPU cores, memory, storage, network, time zone, port, graphics chip and so on. Each one starts with a good default, and Back takes you to the screen before.</li></ul>
+<p>The media folder is the one on the host with your movies and shows, for the video player. It's mounted read-only, and you can leave it blank for now. If you have an Intel or AMD graphics chip, it's passed in for converting video.</p>
+<p>When it's done it shows the address to open and your <b>setup code</b>. Head to the <a href="/docs/first-setup/">first setup</a> from there.</p>
+<p>If something goes wrong partway, it shows you the error and offers to remove the half-made container so you can start fresh.</p>
 <p>Updating later is one command: type <code>signalbox-update</code> in the container's Console, or run <code>pct exec &lt;CTID&gt; -- signalbox-update</code> from the host.</p>
+<h3 id="without-the-questions">Without the questions</h3>
+<p>You can give any answer up front, and <code>YES=1</code> skips the rest:</p>
+<pre data-lang="sh"><code>curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh
+CTID=120 MEDIA_DIR=/mnt/media YES=1 bash signalbox-lxc.sh</code></pre>
+<p>The top of the script lists every name you can set.</p>
 <h2 id="on-any-other-docker-machine">On any other Docker machine</h2>
 <p>Make an empty folder and save this in it as <code>docker-compose.yml</code>:</p>
 <pre data-lang="yaml"><code>services:

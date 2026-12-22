@@ -45,7 +45,7 @@ export const overview = remember(30000, async () => {
     call('/server/statistics'),
     call('/server/storage').catch(() => null),
     jobs().catch(() => []),
-    call('/search/metadata', { method: 'POST', body: { size: 8, order: 'desc', withDeleted: false } }).catch(() => null),
+    call('/search/metadata', { method: 'POST', body: { size: 8, order: 'desc', withDeleted: false, visibility: 'timeline' } }).catch(() => null),
   ]);
   const busy = q.filter((x) => x.active || x.waiting).map((x) => ({ ...x, label: NICE[x.name] || x.name }));
   return {
@@ -54,7 +54,7 @@ export const overview = remember(30000, async () => {
     disk: disk ? { usedBytes: num(disk.diskUseRaw), sizeBytes: num(disk.diskSizeRaw), pct: Math.round(num(disk.diskUsagePercentage) * 10) / 10 } : null,
     jobs: { busy, active: q.reduce((a, x) => a + x.active, 0), waiting: q.reduce((a, x) => a + x.waiting, 0), failed: q.reduce((a, x) => a + x.failed, 0) },
     recent: ((recent && recent.assets && recent.assets.items) || []).filter((a) => ASSET_ID.test(a.id || '')).map((a) => ({
-      id: a.id, video: a.type === 'VIDEO', at: a.fileCreatedAt || a.createdAt || null, thumb: `/api/img/immich?id=${a.id}`,
+      id: a.id, video: a.type === 'VIDEO', at: a.fileCreatedAt || a.createdAt || null, t: Date.parse(a.localDateTime || a.fileCreatedAt) || 0, fav: !!a.isFavorite, name: a.originalFileName || '', thumb: `/api/img/immich?id=${a.id}`,
     })),
   };
 });

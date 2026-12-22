@@ -318,6 +318,23 @@ export function setTheme(actor, theme) {
   return { theme };
 }
 
+/* ---------- The buttons along the bottom of the screen on their phone ---------- */
+
+// Pages by name, not address, so Photos stays put when someone switches between photo folders and Immich
+export const BAR_PAGES = ['home', 'library', 'music', 'photos', 'watchlist', 'requests', 'offline', 'books', 'account', 'downloads', 'settings'];
+
+/** Their buttons, left to right. Empty means automatic: the web page picks them. */
+export const barOf = (id) => ((userById(id) || {}).bar || []).filter((k) => BAR_PAGES.includes(k));
+
+export function setBar(actor, bar) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (!Array.isArray(bar) || bar.length > BAR_PAGES.length || !bar.every((k) => BAR_PAGES.includes(k))) throw new UpstreamError('Those buttons don\'t look right', 400);
+  if (bar.length) u.bar = [...new Set(bar)]; else delete u.bar;
+  store.save();
+  return { bar: barOf(u.id) };
+}
+
 /* ---------- How they like playback: skipping intros and credits, playing the next episode ---------- */
 
 const SKIPS = ['button', 'auto', 'off'];

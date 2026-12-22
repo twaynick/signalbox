@@ -18,6 +18,7 @@ import * as reader from './reader.js';
 import * as subs from './subs.js';
 import * as offline from './offline.js';
 import * as photos from './photos.js';
+import * as immichlib from './immichlib.js';
 import * as transcode from './transcode.js';
 import { UpstreamError } from './util.js';
 
@@ -118,6 +119,7 @@ export function run({ now = Date.now() } = {}) {
     }
     fit(kept, a.cap(), tally);
   }
+  immichlib.sweep(now); // uploads to Immich that stopped halfway
   tempLeftovers(tally, now);
   bif.pruneMissing(tally);
   conf().last = { at: now, files: tally.files, bytes: tally.bytes };

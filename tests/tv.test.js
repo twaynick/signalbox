@@ -276,6 +276,35 @@ test('YouTube trailers on a Roku: the server fetches one once, then the TV plays
   await call('/api/settings/trailers', { method: 'POST', body: { fetch: true }, cookie: adminCookie });
 });
 
+test('the blurred strip behind the Roku menu: made from the picture sites only, once per picture, for a linked TV', async () => {
+  const src = 'https://image.tmdb.org/t/p/w1280/backdrop.jpg';
+  const at = (s, w, k = personal.mediaKey) => call(`/api/tv/glass.png?src=${encodeURIComponent(s)}&w=${w}&k=${k}`, { raw: true });
+  const picture = execFileSync(process.env.SB_FFMPEG || 'ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc=s=300x169', '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'mjpeg', 'pipe:1']);
+  const real = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = (u, o) => {
+    if (!String(u).startsWith('https://')) return real(u, o);
+    asked.push(String(u));
+    return Promise.resolve(new Response(picture, { headers: { 'content-type': 'image/jpeg' } }));
+  };
+  try {
+    for (const [w, wide] of [[104, 26], [404, 101]]) {
+      const r = await at(src, w);
+      assert.equal(r.status, 200);
+      assert.equal(r.headers.get('content-type'), 'image/png');
+      const png = Buffer.from(await r.arrayBuffer());
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [wide, 256]);
+    }
+    assert.deepEqual(asked, ['https://image.tmdb.org/t/p/w300/backdrop.jpg'], 'the small copy, fetched once for both');
+    for (const bad of ['http://image.tmdb.org/t/p/w300/a.jpg', 'https://image.tmdb.org.evil.example/a.jpg', 'https://192.168.1.10/a.jpg', 'https://image.tmdb.org:8443/a.jpg', '/api/img/radarr', '']) {
+      assert.equal((await at(bad, 104)).status, 400, bad);
+    }
+    assert.equal((await at(src, 9999)).status, 400);
+    assert.equal((await at(src, 104, 'nope')).status, 401);
+    assert.equal(asked.length, 1);
+  } finally { globalThis.fetch = real; }
+});
+
 test('Home previews: a trailer already on the server plays behind Home; nothing gets downloaded for one', { skip }, async () => {
   const pad = (await tvGet(`/api/tv/preview/movie/2?${ROKU}`, personal.token)).data;
   assert.match(pad.url, /^\/api\/stream\/extra\/m2-[0-9a-f]{12}$/);

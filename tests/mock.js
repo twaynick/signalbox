@@ -13,12 +13,13 @@ import { dirname, join } from 'node:path';
 import { MOVIE_FILES, EPISODE_FILES, SEV_FILES } from './media.js';
 import * as ws from '../src/ws.js';
 import { handlers2, makeState2, minecraftServer, SECURE2 } from './mock2.js';
+import { immichHandler } from './mock-immich.js';
 import { makeEpub, makeCbz, PDF } from './books.js';
 
 export const PVE_LOGIN = { user: 'root@pam', password: 'pve-root-pass' };
 
 // A small two-tone poster so artwork shows up in screenshots (and doesn't 404)
-function posterPng(seed, w = 60, h = 90) {
+export function posterPng(seed, w = 60, h = 90) {
   let x = 0;
   for (const ch of String(seed)) x = (x * 31 + ch.charCodeAt(0)) >>> 0;
   const hue = x % 360;
@@ -1018,27 +1019,6 @@ function navidromeHandler() {
       return res.end(Buffer.concat([hdr, data]));
     }
     return sub({});
-  };
-}
-
-// Immich
-const IMMICH_IDS = Array.from({ length: 8 }, (_, i) => `0b6a${i}c3e-1f2d-4a5b-8c9d-${String(i).padStart(12, '0')}`);
-function immichHandler() {
-  return async (req, res, url) => {
-    const p = url.pathname;
-    if (p === '/api/server/version') return json(res, 200, { major: 2, minor: 4, patch: 1 });
-    if (req.headers['x-api-key'] !== KEYS.immich) return json(res, 401, { message: 'Invalid API key' });
-    if (p === '/api/server/statistics') return json(res, 200, { photos: 48213, videos: 1920, usage: 412e9, usagePhotos: 300e9, usageVideos: 112e9, usageByUser: [
-      { userName: 'Tanner', photos: 30111, videos: 1200, usage: 260e9 }, { userName: 'Mom', photos: 18102, videos: 720, usage: 152e9 }] });
-    if (p === '/api/server/storage') return json(res, 200, { diskUseRaw: 1.4e12, diskSizeRaw: 4e12, diskUsagePercentage: 35, diskAvailableRaw: 2.6e12 });
-    if (p === '/api/queues') return json(res, 200, [
-      { name: 'thumbnailGeneration', isPaused: false, statistics: { active: 2, waiting: 140, delayed: 0, failed: 0, completed: 0, paused: 0 } },
-      { name: 'smartSearch', isPaused: false, statistics: { active: 0, waiting: 0, delayed: 0, failed: 3, completed: 0, paused: 0 } },
-      { name: 'faceDetection', isPaused: false, statistics: { active: 0, waiting: 0, delayed: 0, failed: 0, completed: 0, paused: 0 } }]);
-    if (p === '/api/search/metadata' && req.method === 'POST') return json(res, 200, { assets: { items: IMMICH_IDS.map((id, i) => ({ id, type: i === 2 ? 'VIDEO' : 'IMAGE', fileCreatedAt: new Date(Date.now() - i * 3600e3).toISOString() })) } });
-    const th = /^\/api\/assets\/([0-9a-f-]+)\/thumbnail$/.exec(p);
-    if (th) return png(res, th[1], true);
-    return json(res, 404, {});
   };
 }
 
@@ -2232,7 +2212,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     tvmaze: tvmazeHandler(state), wikidata: wikidataHandler(state), seerr: seerrHandler(state), pulsarr: pulsarrHandler(state), plexDiscover: plexDiscoverHandler(state), plexTv: plexTvHandler(state),
     prowlarr: prowlarrHandler(state), bazarr: bazarrHandler(state), emby: embyHandler(state), tautulli: tautulliHandler(state),
     transmission: transmissionHandler(state), deluge: delugeHandler(state), nzbget: nzbgetHandler(state), lidarr: lidarrHandler(state), navidrome: navidromeHandler(state),
-    immich: immichHandler(state), pihole: piholeHandler(state), adguard: adguardHandler(state), uptimekuma: uptimeKumaHandler(state), proxmox: proxmoxHandler(state),
+    immich: immichHandler(state, KEYS.immich, media ? readFileSync(join(media.root, 'outside.mp4')) : null), pihole: piholeHandler(state), adguard: adguardHandler(state), uptimekuma: uptimeKumaHandler(state), proxmox: proxmoxHandler(state),
     docker: dockerHandler(state), portainer: portainerHandler(state), homeassistant: homeAssistantHandler(state), paperless: paperlessHandler(state), speedtest: speedtestHandler(state),
     glances: glancesHandler(state), beszel: beszelHandler(state), syncthing: syncthingHandler(state), tdarr: tdarrHandler(state), nextcloud: nextcloudHandler(state),
     gluetun: gluetunHandler(state), scrutiny: scrutinyHandler(state), gatus: gatusHandler(state), traefik: traefikHandler(state), npm: npmHandler(state), vaultwarden: vaultwardenHandler(state),

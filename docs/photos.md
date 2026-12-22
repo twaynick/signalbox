@@ -1,5 +1,7 @@
 # Photos
 
+This page is about photo folders on your server. If you use Immich, [connect it](/docs/services/immich/) and you can open and manage that library in SignalBox too.
+
 SignalBox can show your photos and home videos the way Plex's photo libraries do. Point it at the folders where your pictures already live, and everyone gets a **Photos** page with a timeline, albums and a slideshow. SignalBox only reads the folders. Nothing gets moved, renamed or uploaded anywhere.
 
 ## Add your photo folders

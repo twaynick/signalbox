@@ -6,7 +6,7 @@ import { Terminal } from './term.js';
 /* ================= Helpers ================= */
 
 const app = document.getElementById('app');
-const S = { me: null, connected: {}, version: '', timers: [], lastStates: new Map(), health: null };
+const S = { me: null, connected: {}, bar: [], version: '', timers: [], lastStates: new Map(), health: null };
 
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -151,6 +151,8 @@ function busy(btn, on, label) {
 function msg(box, text, kind = 'err') { clear(box, text ? h('div', { class: `msg ${kind}`, role: kind === 'err' ? 'alert' : 'status', text }) : null); }
 
 const logo = () => h('img', { src: 'logo.svg', width: 30, height: 30, alt: '' });
+// The logo with its wave rolling, wherever something is loading (buttons and to-do steps keep the small ring)
+const rolling = (px = 24) => h('img', { class: 'roll', src: 'loading.svg', width: px, height: px, alt: '' });
 const wordmark = () => h('span', { class: 'word' }, h('span', { class: 's', text: 'SIGNAL' }), h('span', { class: 'b', text: 'BOX' }));
 
 /* Watchlist state → color */
@@ -177,6 +179,7 @@ async function boot() {
   if (st.setup) return renderSetup();
   if (!st.user) return renderLogin(location.pathname === '/link' && !location.hash ? 'Sign in to link your TV.' : undefined);
   await loadMe();
+  await window.sbDrawn;
   route();
   offlineSync();
 }
@@ -186,9 +189,11 @@ async function loadMe() {
   S.me = d.user;
   S.connected = d.connected;
   S.photos = !!d.photos;
+  S.immich = !!d.immich; // this person's own Immich library
   S.version = d.version;
   S.canConvert = !!d.canConvert;
   S.play = d.play || null;
+  S.bar = d.bar || [];
   S.logos = !!d.logos;
   S.discover = d.discover !== false;
   S.dash = { order: [], hidden: [], cards: {}, guide: 'open', ...d.dashboard };
@@ -234,6 +239,15 @@ function route() {
   if (path === '/photos') return renderPhotos(new URLSearchParams(query || ''));
   if (path === '/photos/albums') return renderPhotoAlbums();
   if ((mm = /^\/photos\/album\/([0-9a-f]{8})$/.exec(path))) return renderPhotoAlbum(mm[1], new URLSearchParams(query || ''));
+  if (S.immich && path.startsWith('/immich')) {
+    const iq = new URLSearchParams(query || '');
+    if (path === '/immich') return renderImmich('timeline', iq);
+    if ((mm = /^\/immich\/(favorites|archive|trash)$/.exec(path))) return renderImmich(mm[1], iq);
+    if (path === '/immich/search') return renderImSearch(iq);
+    if (path === '/immich/albums') return renderImAlbums();
+    if (path === '/immich/people') return renderImPeople();
+    if ((mm = new RegExp(`^/immich/(album|person)/(${IM_ID})$`).exec(path))) return mm[1] === 'album' ? renderImAlbum(mm[2]) : renderImPerson(mm[2]);
+  }
   if (path === '/offline') return renderOffline();
   if ((mm = /^\/offline\/(movie|episode)\/(\d+)$/.exec(path))) return renderOfflineWatch(mm[1], mm[2]);
   if (path === '/books') return renderBooks(new URLSearchParams(query || ''));
@@ -323,9 +337,10 @@ function renderLogin(note) {
 /* ================= Shell ================= */
 
 function shell(active, ...content) {
+  if (S.immich && active === '/photos') active = '/immich'; // one Photos item in the menu for both
   const admin = S.me.role === 'admin';
   const c = S.connected;
-  const watchable = [c.radarr || c.sonarr ? ['/library', 'Library'] : null, c.navidrome ? ['/music', 'Music'] : null, S.photos ? ['/photos', 'Photos'] : null, c.audiobookshelf ? ['/books', 'Books'] : null].filter(Boolean);
+  const watchable = [c.radarr || c.sonarr ? ['/library', 'Library'] : null, c.navidrome ? ['/music', 'Music'] : null, S.immich ? ['/immich', 'Photos'] : S.photos ? ['/photos', 'Photos'] : null, c.audiobookshelf ? ['/books', 'Books'] : null].filter(Boolean);
   const saved = offlineList().length || OFF.jobs.size ? [['/offline', 'Offline']] : [];
   const links = admin
     ? [['/', 'Dashboard'], ...watchable, ['/list', 'Watchlist'], ...saved, ['/requests', 'Requests'], ['/downloads', 'Downloads'], ['/settings/services', 'Settings']]
@@ -341,9 +356,18 @@ function shell(active, ...content) {
   const bell = admin ? alertBell() : null;
   const find = h('a', { class: `find${active === '/search' ? ' on' : ''}`, href: '#/search', 'aria-label': 'Search everything', title: 'Search (press /)' },
     icon('search'), h('span', { class: 'find-t', text: 'Search' }), h('kbd', { text: '/' }));
+  let tabs = tabBar(links, active, tabCount);
   clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), find, nav, bell ? bell.el : null, me),
     h('main', { class: 'page', id: 'main' }, content),
-    tabBar(links, active, tabCount));
+    tabs);
+  // On a tablet the pages (and the sections of Settings) are one line that slides: start with the open one in view
+  for (const line of app.querySelectorAll('.top .nav, .side')) {
+    const on = line.querySelector('.on');
+    if (on && line.scrollWidth > line.clientWidth) line.scrollLeft = on.offsetLeft - (line.clientWidth - on.offsetWidth) / 2;
+  }
+  // Account → Bottom bar changes it on the spot
+  S.barLinks = links;
+  S.drawBar = () => { const next = tabBar(links, active, tabCount); tabs.replaceWith(next); tabs = next; };
   if (admin) {
     every(15000, async () => {
       try {
@@ -425,36 +449,150 @@ function alertBell() {
   return { el, refresh };
 }
 
-/* On phones the menu moves to a bar along the bottom; anything past four goes under More. */
+/* On phones the menu moves to a bar along the bottom; anything past four goes under More. Which ones is up to them. */
 const TAB = {
   '/': ['Home', 'home'], '/library': ['Library', 'grid'], '/books': ['Books', 'book'], '/list': ['Watchlist', 'list'],
-  '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/offline': ['Offline', 'saved'], '/music': ['Music', 'music'], '/photos': ['Photos', 'photo'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
+  '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/offline': ['Offline', 'saved'], '/music': ['Music', 'music'], '/photos': ['Photos', 'photo'], '/immich': ['Photos', 'photo'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
 };
+const BAR_ORDER = ['/', '/library', '/music', '/photos', '/immich', '/list', '/requests', '/offline', '/books', '/account', '/downloads', '/settings/services'];
+// The names a person's choice is saved under (src/auth.js BAR_PAGES)
+const BAR_KEY = { '/': 'home', '/library': 'library', '/music': 'music', '/photos': 'photos', '/immich': 'photos', '/list': 'watchlist', '/requests': 'requests', '/offline': 'offline', '/books': 'books', '/account': 'account', '/downloads': 'downloads', '/settings/services': 'settings' };
+/** Which pages sit in the bar and which go under More: the person's own pick, or the first ones they have. */
+function planBar(links) {
+  const own = links.map(([href]) => href);
+  const pages = BAR_ORDER.filter((x) => own.includes(x) || x === '/account');
+  // Four and More, or five when that's every page in the menu
+  const fits = (m) => m.length <= 4 || (m.length === 5 && own.every((x) => m.includes(x)));
+  let main = S.bar.map((k) => pages.find((x) => BAR_KEY[x] === k)).filter(Boolean);
+  if (!fits(main)) main = main.slice(0, 4);
+  if (!main.length) { main = pages.filter((x) => own.includes(x)); if (main.length > 5) main = main.slice(0, 4); }
+  const rest = pages.filter((x) => !main.includes(x));
+  return { main, rest, fits, more: rest.some((x) => own.includes(x)) };
+}
 function tabBar(links, active, count) {
-  const hrefs = links.map(([href]) => href);
-  const order = ['/', '/library', '/music', '/photos', '/list', '/requests', '/offline', '/books', '/account', '/downloads', '/settings/services'].filter((x) => hrefs.includes(x));
-  const main = order.length <= 5 ? order : order.slice(0, 4);
-  const extra = order.filter((x) => !main.includes(x));
+  const { main, rest, more } = planBar(links);
+  // An admin's Account page counts as Settings in the top menu, but it can have a button of its own here
+  if (location.hash.split('?')[0] === '#/account' && (more || main.includes('/account'))) active = '/account';
   const tab = (href) => h('a', { class: `tab${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null },
     icon(TAB[href][1]), h('span', { text: TAB[href][0] }), href === '/requests' ? count : null);
   const bar = h('nav', { class: 'tabbar', 'aria-label': 'Main' }, main.map(tab));
-  if (extra.length) {
-    const sheet = h('div', { class: 'more-sheet', id: 'more-sheet', hidden: true },
-      extra.map((href) => h('a', { class: active === href ? 'on' : '', href: `#${href}` }, icon(TAB[href][1]), TAB[href][0])),
-      extra.includes('/account') ? null : h('a', { href: '#/account' }, icon(TAB['/account'][1]), TAB['/account'][0]));
-    const btn = h('button', { type: 'button', class: `tab${extra.includes(active) ? ' on' : ''}`, 'aria-expanded': 'false', 'aria-controls': 'more-sheet' }, icon('more'), h('span', { text: 'More' }));
-    const close = () => { sheet.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sheet.hidden = !sheet.hidden;
-      btn.setAttribute('aria-expanded', String(!sheet.hidden));
+  slideBar(bar);
+  S.more = null;
+  if (!more) return bar;
+  const choose = h('a', { class: 'more-edit', href: '#/account?bar=1' }, icon('pencil'), 'Choose buttons');
+  const sheet = h('div', { class: 'more-sheet', id: 'more-sheet', hidden: true },
+    rest.map((href) => h('a', { class: active === href ? 'on' : '', href: `#${href}` }, icon(TAB[href][1]), TAB[href][0])), choose);
+  // Requests waiting still show when Requests itself is under More
+  const btn = h('button', { type: 'button', class: `tab${rest.includes(active) ? ' on' : ''}`, 'aria-expanded': 'false', 'aria-controls': 'more-sheet' }, icon('more'), h('span', { text: 'More' }), rest.includes('/requests') ? count : null);
+  const close = () => { sheet.hidden = true; btn.setAttribute('aria-expanded', 'false'); };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    sheet.hidden = !sheet.hidden;
+    btn.setAttribute('aria-expanded', String(!sheet.hidden));
+  });
+  sheet.addEventListener('click', (e) => { if (e.target.closest('a')) close(); });
+  // Already on that page: the address doesn't change, so go to the card from here
+  choose.addEventListener('click', () => { const c = document.getElementById('bar-card'); if (c) c.scrollIntoView(); });
+  S.more = { sheet, close };
+  bar.append(btn);
+  return h('div', null, sheet, bar);
+}
+
+/** Press and hold the bottom bar, then slide: the highlight lifts into a glass lens that follows the finger, and letting go
+ *  opens the button under it. The lens shows its own copy of the buttons, because Safari can't bend what's behind an
+ *  element; the copies at its rims are squeezed, which reads as glass. Everything that moves is a transform.
+ *  Touches are handled here from start to end (a quick tap is passed on as a click), since iPhones otherwise answer a
+ *  long press on a link with a preview of the page. Mouse, keyboard and screen readers click the buttons as usual. */
+function slideBar(bar) {
+  const HOLD = 170; const PAD = 13; const RIM = 11;
+  let hold = 0; let raf = 0; let id = null; let g = null; let startX = 0; let startY = 0; let from = null;
+  const stop = () => {
+    clearTimeout(hold); cancelAnimationFrame(raf); id = null; from = null;
+    if (g) { g.lens.remove(); g.tabs.forEach((t) => { t.style.maskImage = t.style.webkitMaskImage = ''; }); bar.classList.remove('lensing'); g = null; }
+  };
+  const near = (x) => g.mids.reduce((best, m, i) => (Math.abs(m - x) < Math.abs(g.mids[best] - x) ? i : best), 0);
+  const clamp = (x) => Math.max(g.mids[0], Math.min(g.mids[g.mids.length - 1], x));
+  const copy = (cls) => h('div', { class: cls }, h('div', { class: 'lens-row', style: `width:${bar.clientWidth}px` }, g.tabs.map((t) => {
+    const c = t.cloneNode(true);
+    c.className = 'tab'; c.removeAttribute('href'); c.removeAttribute('aria-current');
+    c.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id'));
+    return h('div', { class: 'tab' }, [...c.childNodes]);
+  })));
+  function draw() {
+    const { lens, w, x, tabs, lefts, rows } = g;
+    const v = g.still ? 0 : Math.min(.16, Math.abs(g.v) / 90);
+    lens.style.transform = `translate(${x - w / 2}px, 0) scale(${1 + v}, ${1 - v * .6})`;
+    rows[0].style.transform = `translate(${w / 2 - x}px, 0)`;
+    // The rims show a wider slice of the bar, squeezed into a few pixels
+    rows[1].style.transform = `scale(.45, 1) translate(${w / 2 - x + RIM * .4}px, 0)`;
+    rows[2].style.transform = `translate(${RIM}px, 0) scale(.45, 1) translate(${-(x + w / 2) - RIM * .4}px, 0)`;
+    // The real buttons are cut away under the lens, so nothing shows twice
+    tabs.forEach((t, i) => {
+      const a = x - w / 2 - lefts[i] + 4; const b = x + w / 2 - lefts[i] - 4;
+      t.style.maskImage = t.style.webkitMaskImage = b < 0 || a > t.offsetWidth ? '' : `linear-gradient(90deg, #000 ${a}px, transparent ${a}px, transparent ${b}px, #000 ${b}px)`;
     });
-    sheet.addEventListener('click', (e) => { if (e.target.closest('a')) close(); });
-    S.more = { sheet, close };
-    bar.append(btn);
-    return h('div', null, sheet, bar);
   }
-  return bar;
+  function step() {
+    if (!g) return;
+    if (!bar.isConnected) { stop(); return; } // the page was drawn again under the finger
+    const d = g.to - g.x;
+    g.v = g.still ? 0 : d * .3;
+    g.x = g.still || Math.abs(d) < .2 ? g.to : g.x + g.v;
+    draw();
+    if (g.done && Math.abs(g.to - g.x) < 1) {
+      const pick = g.pick;
+      g.lens.classList.add('down');
+      g.done = false;
+      setTimeout(() => { stop(); if (pick) pick.click(); }, g.still ? 0 : 130);
+      return;
+    }
+    raf = requestAnimationFrame(step);
+  }
+  function lift(x) {
+    const tabs = [...bar.querySelectorAll(':scope > .tab')];
+    const left = bar.getBoundingClientRect().left + bar.clientLeft;
+    const lefts = tabs.map((t) => t.offsetLeft);
+    g = { tabs, lefts, left, mids: tabs.map((t) => t.offsetLeft + t.offsetWidth / 2), w: tabs[0].offsetWidth + PAD * 2, v: 0, still: matchMedia('(prefers-reduced-motion: reduce)').matches };
+    // It lifts off from the open page's button when that's the one being pressed, else from under the finger
+    g.x = g.mids[near(x - left)];
+    g.to = clamp(x - left);
+    g.lens = h('div', { class: 'lens', 'aria-hidden': 'true', style: `width:${g.w}px;--rim:${RIM}px` }, copy('lens-mid'), copy('lens-rim l'), copy('lens-rim r'));
+    g.rows = [...g.lens.querySelectorAll('.lens-row')];
+    bar.append(g.lens);
+    bar.classList.add('lensing');
+    if (S.more && !S.more.sheet.hidden) S.more.close();
+    draw();
+    g.lens.offsetWidth; // so it grows from the button's size
+    g.lens.classList.add('up');
+    raf = requestAnimationFrame(step);
+  }
+  bar.addEventListener('touchstart', (e) => {
+    if (id !== null || e.touches.length > 1) { e.preventDefault(); return; }
+    e.preventDefault();
+    const t = e.changedTouches[0];
+    id = t.identifier; startX = t.clientX; startY = t.clientY; from = e.target.closest('.tab');
+    hold = setTimeout(() => lift(startX), HOLD);
+  }, { passive: false });
+  const mine = (e) => [...e.changedTouches].find((t) => t.identifier === id);
+  bar.addEventListener('touchmove', (e) => {
+    const t = mine(e);
+    if (!t) return;
+    e.preventDefault();
+    if (!g && Math.abs(t.clientX - startX) > 9) { clearTimeout(hold); lift(startX); }
+    if (g && !g.pick) { g.to = clamp(t.clientX - g.left); g.away = startY - t.clientY > 110; }
+  }, { passive: false });
+  bar.addEventListener('touchend', (e) => {
+    const t = mine(e);
+    if (!t) return;
+    e.preventDefault();
+    clearTimeout(hold);
+    if (!g) { const tap = from; stop(); if (tap && Math.abs(t.clientY - startY) < 24) tap.click(); return; }
+    // Sliding well off the bar before letting go changes nothing
+    if (g.away) { stop(); return; }
+    const i = near(clamp(t.clientX - g.left));
+    g.pick = g.tabs[i]; g.to = g.mids[i]; g.done = true;
+  });
+  bar.addEventListener('touchcancel', stop);
 }
 
 async function signOut() {
@@ -1629,7 +1767,7 @@ function openNewGuest(onMade, first = 'lxc') {
   load('');
 
   async function load(node) {
-    clear(body, h('p', { class: 'meta', style: 'margin-top:16px' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Asking Proxmox what it has…'));
+    clear(body, h('p', { class: 'meta', style: 'margin-top:16px' }, rolling(), ' Asking Proxmox what it has…'));
     try { F.o = await api(`/servers/new${node ? `?node=${encodeURIComponent(node)}` : ''}`); } catch (err) {
       return clear(body, h('p', { class: 'err-line', style: 'margin-top:16px', text: err.message }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => load(node) }));
     }
@@ -1857,6 +1995,7 @@ async function paintPhotos(body) {
     clear(body,
       h('div', { class: 'stats' }, statBox(d.photos.toLocaleString(), 'Photos'), statBox(d.videos.toLocaleString(), 'Videos'), statBox(fmtBytes(d.usageBytes), 'Library'),
         d.jobs.failed ? statBox(d.jobs.failed, 'Failed jobs', 'var(--red)') : null),
+      S.immich ? h('div', { class: 'btns', style: 'margin:14px 0' }, h('a', { class: 'btn primary', href: '#/immich', text: 'Open library' }), h('a', { class: 'btn', href: '#/immich/albums', text: 'Albums' })) : null,
       h('div', { class: 'week-cols' },
         h('div', { 'data-part': 'disk' },
           d.disk ? meter('Disk', d.disk.pct, `${fmtBytes(d.disk.usedBytes)} / ${fmtBytes(d.disk.sizeBytes)}`) : null,
@@ -1866,7 +2005,7 @@ async function paintPhotos(body) {
         h('div', { 'data-part': 'who' }, h('p', { class: 'lbl', text: 'By person' }),
           h('div', { class: 'divided' }, d.users.slice(0, 5).map((u) => h('div', { class: 'li', style: 'padding:6px 0' }, h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'meta', text: `${u.photos.toLocaleString()} photos · ${fmtBytes(u.usageBytes)}` })))))),
       d.recent.length ? h('div', { 'data-part': 'newest' }, h('p', { class: 'lbl', style: 'margin-top:14px', text: 'Latest uploads' }),
-        h('div', { class: 'thumbs' }, d.recent.map((a) => h('div', { class: 'thumb' }, h('img', { src: a.thumb, alt: '', loading: 'lazy' }), a.video ? h('span', { class: 'vid', text: '▶' }) : null)))) : null);
+        h('div', { class: 'thumbs' }, d.recent.map((a, i) => h('button', { class: 'thumb', type: 'button', 'aria-label': `Open ${a.video ? 'video' : 'photo'}, ${imTitle(a)}`, onclick: () => imViewer(d.recent.map((x) => ({ ...x, v: x.video })), i, { closed: load }) }, h('img', { src: a.thumb, alt: '', loading: 'lazy' }), a.video ? h('span', { class: 'vid', text: '▶' }) : null)))) : null);
   }
   load();
   every(60000, load);
@@ -2906,7 +3045,7 @@ function historySection() {
 
   async function load(reset, quiet) {
     const my = ++seq;
-    if (reset && !quiet) clear(list, h('p', { class: 'muted', style: 'padding:12px 0' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+    if (reset && !quiet) clear(list, h('p', { class: 'muted', style: 'padding:12px 0' }, rolling(), ' Loading…'));
     let d;
     try { d = await api(`/downloads/history?${new URLSearchParams({ status, offset: String(reset ? 0 : offset), limit: '30' })}`); } catch (err) { clear(list, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
@@ -3083,7 +3222,7 @@ function libraryCard() {
     const term = input.value.trim();
     if (term.length < 2) return hint();
     const my = ++seq;
-    clear(out, h('p', { class: 'muted', style: 'margin-top:12px' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), mode === 'have' ? ' Looking…' : ' Searching…'));
+    clear(out, h('p', { class: 'muted', style: 'margin-top:12px' }, rolling(), mode === 'have' ? ' Looking…' : ' Searching…'));
     try {
       if (mode === 'have') {
         const path = type === 'movie' ? 'movies' : type === 'show' ? 'shows' : 'all';
@@ -3235,7 +3374,7 @@ function renderList() {
     const term = input.value.trim();
     if (term.length < 2) { clear(results); return; }
     const my = ++seq;
-    clear(results, h('p', { class: 'muted', style: 'margin-top:16px' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Searching…'));
+    clear(results, h('p', { class: 'muted', style: 'margin-top:16px' }, rolling(), ' Searching…'));
     let d;
     try { d = await api(`/search?term=${encodeURIComponent(term)}&type=${type}`); } catch (err) { if (my === seq) clear(results, h('p', { class: 'err-line', style: 'margin-top:16px', text: err.message })); return; }
     if (my !== seq) return;
@@ -3337,7 +3476,7 @@ function renderSearch(q) {
     const my = ++seq;
     // Fixed slots keep the order steady while the answers arrive at different times
     const slots = { lib: h('div'), music: h('div'), books: h('div'), add: h('div') };
-    const waiting = h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Searching…');
+    const waiting = h('p', { class: 'muted' }, rolling(), ' Searching…');
     const none = h('p', { class: 'muted', hidden: true, text: `Nothing matches “${term}”.` });
     clear(out, waiting, slots.lib, slots.music, slots.books, slots.add, none);
     let left = 0;
@@ -4190,10 +4329,55 @@ function settingsAccount(body) {
     nameCard(),
     avatarCard(),
     themeCard(),
+    barCard(),
     playCard(),
     plexCard(),
     pinCard(),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form));
+}
+
+/** Which buttons sit in the bar along the bottom on a phone, and in what order. Saved as they go. */
+function barCard() {
+  const label = h('span', { class: 'lbl' });
+  const body = h('div');
+  const save = (bar) => {
+    S.bar = bar;
+    S.drawBar();
+    paint();
+    // Saved one after another, so a slower earlier save can't land on top of a newer one
+    S.barSaving = (S.barSaving || Promise.resolve()).then(() => api('/me/bar', { method: 'POST', body: { bar } })).catch((err) => toast('Couldn\'t save your buttons', err.message, 'err'));
+  };
+  const paint = () => {
+    const { main, rest, fits } = planBar(S.barLinks);
+    const keys = main.map((x) => BAR_KEY[x]);
+    // Picked, but not here right now (say, Music while Navidrome is disconnected): kept for when it's back
+    const away = S.bar.filter((k) => !keys.includes(k) && !rest.some((x) => BAR_KEY[x] === k));
+    const set = (next, then) => { save([...next.map((x) => BAR_KEY[x]), ...away]); if (then) then(); };
+    const focusOn = (href, what) => { const row = body.querySelector(`[data-page="${BAR_KEY[href]}"]`); const b = row && (row.querySelector(`[data-do="${what}"]:not(:disabled)`) || row.querySelector('button:not(:disabled)')); if (b) b.focus(); };
+    const swap = (i, d) => { const next = [...main]; [next[i], next[i + d]] = [next[i + d], next[i]]; return next; };
+    const row = (href, ...btns) => h('div', { class: 'li bar-row', 'data-page': BAR_KEY[href] }, icon(TAB[href][1]), h('b', { class: 'grow', text: TAB[href][0] }), btns);
+    label.textContent = S.bar.length ? 'Your own' : 'Automatic';
+    const full = rest.length > 0 && !rest.some((x) => fits([...main, x]));
+    clear(body,
+      h('p', { class: 'lbl', text: 'In the bar' }),
+      h('div', { class: 'bar-list', id: 'bar-in' }, main.map((href, i) => {
+        const name = TAB[href][0];
+        return row(href,
+          h('button', { class: 'btn small icon', type: 'button', 'data-do': 'up', 'aria-label': `Move ${name} up`, title: 'Move up', disabled: i === 0, text: '↑', onclick: () => set(swap(i, -1), () => focusOn(href, 'up')) }),
+          h('button', { class: 'btn small icon', type: 'button', 'data-do': 'down', 'aria-label': `Move ${name} down`, title: 'Move down', disabled: i === main.length - 1, text: '↓', onclick: () => set(swap(i, 1), () => focusOn(href, 'down')) }),
+          h('button', { class: 'btn small bar-do', type: 'button', 'data-do': 'remove', 'aria-label': `Take ${name} out of the bar`, disabled: main.length === 1, text: 'Remove', onclick: () => set(main.filter((x) => x !== href), () => focusOn(href, 'add')) }));
+      })),
+      rest.length ? h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Under More' }) : null,
+      full ? h('p', { class: 'hint', text: 'The bar is full. Remove a button to make room for another.' }) : null,
+      rest.length ? h('div', { class: 'bar-list', id: 'bar-more' }, rest.map((href) => row(href,
+        h('button', { class: 'btn small bar-do', type: 'button', 'data-do': 'add', 'aria-label': `Put ${TAB[href][0]} in the bar`, disabled: !fits([...main, href]), text: 'Add', onclick: () => set([...main, href], () => focusOn(href, 'remove')) })))) : null,
+      S.bar.length ? h('div', { class: 'btns', style: 'margin-top:14px' }, h('button', { class: 'btn', type: 'button', text: 'Back to automatic', onclick: () => save([]) })) : null);
+  };
+  paint();
+  const sec = h('section', { class: 'card', id: 'bar-card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Bottom bar' }), label),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'The buttons along the bottom of the screen on your phone. The top one here is the one on the left.' }), body);
+  if (/[?&]bar=1/.test(location.hash)) requestAnimationFrame(() => sec.scrollIntoView());
+  return sec;
 }
 
 /** Connect Plex: they sign in on Plex's own page, and their own watch progress syncs both ways from then on. */
@@ -4404,11 +4588,16 @@ const ICON = {
   list: 'M4 5h2.5v2.5H4zM9 5h11v2.5H9zM4 10.75h2.5v2.5H4zM9 10.75h11v2.5H9zM4 16.5h2.5V19H4zM9 16.5h11V19H9z',
   inbox: 'M12 2.5a6.5 6.5 0 0 0-6.5 6.5v4.2L3.5 16.5V18h17v-1.5l-2-3.3V9A6.5 6.5 0 0 0 12 2.5zM9.5 19.5a2.5 2.5 0 0 0 5 0z',
   down: 'M10.75 3h2.5v9.5l3.6-3.6 1.8 1.8L12 17.3l-6.65-6.6 1.8-1.8 3.6 3.6zM4 19h16v2.5H4z',
+  pencil: 'M4 16.8V20h3.2L17.6 9.6l-3.2-3.2zM15.6 5.2l3.2 3.2 1.5-1.5a1 1 0 0 0 0-1.4l-1.8-1.8a1 1 0 0 0-1.4 0z',
   gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
   person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
   tv: 'M3 5h18v12H3zM5 7v8h14V7zM8 19h8v2H8z',
   cast: 'M3 4h18v15h-7v-2h5V6H5v3H3zM3 11a10 10 0 0 1 10 10h-2a8 8 0 0 0-8-8zM3 15a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4zM3 19a2 2 0 0 1 2 2H3z',
   airplay: 'M3 4h18v12h-3.5l-1.6-2H19V6H5v8h2.1l-1.6 2H3zM12 13l6 8H6z',
+  heart: 'M12 20.6 4.1 12.9a5.1 5.1 0 0 1 7.2-7.2l.7.7.7-.7a5.1 5.1 0 0 1 7.2 7.2z',
+  heartline: 'M12 20.6 4.1 12.9a5.1 5.1 0 0 1 7.2-7.2l.7.7.7-.7a5.1 5.1 0 0 1 7.2 7.2zM12 17.4l6.4-6.2a2.8 2.8 0 0 0-4-4L12 9.7 9.6 7.2a2.8 2.8 0 0 0-4 4z',
+  archive: 'M3 4h18v5H3zM4.5 10.5h15V20h-15zM9 12.5v2.2h6v-2.2z', unarchive: 'M3 4h18v5H3zM4.5 10.5h15V20h-15zM12 11.8l-3.4 3.4h2.3v3h2.2v-3h2.3z',
+  upload: 'M10.75 17.3V7.8l-3.6 3.6-1.8-1.8L12 3l6.65 6.6-1.8 1.8-3.6-3.6v9.5zM4 19h16v2.5H4z', albumadd: 'M3 5h9.5v2.5h-7v11h11V13H19v8H3zM16 3h2.5v3.5H22V9h-3.5v3.5H16V9h-3.5V6.5H16z',
   photo: 'M3 5h18v14H3zM5 7v10h14V7zM6.5 15.5l3.5-4.5 2.6 3.1 1.9-2.1 3 3.5zM15.5 8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z',
   music: 'M9 3h11v12.5a3.5 3.5 0 1 1-2-3.2V7h-7v10.5a3.5 3.5 0 1 1-2-3.2z',
   saved: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm0 3v14h10V5zM11 7h2v5h2.5L12 15.5 8.5 12H11z',
@@ -4429,7 +4618,7 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', ICON[name]);
-  if (name === 'trailer' || name === 'checked' || name === 'trash') p.setAttribute('fill-rule', 'evenodd');
+  if (['trailer', 'checked', 'trash', 'heartline', 'archive', 'unarchive'].includes(name)) p.setAttribute('fill-rule', 'evenodd');
   s.append(p);
   return s;
 }
@@ -4508,7 +4697,7 @@ function renderLibrary(q) {
   function syncUrl() { history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}${sort.value !== 'added' ? `&sort=${sort.value}` : ''}`); }
   async function load(reset) {
     const my = ++seq;
-    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
+    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…')); }
     let d;
     try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60', status })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
@@ -4647,7 +4836,7 @@ function adminMenu(items) {
   return wrap;
 }
 
-const loadingPage = (active) => shell(active, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+const loadingPage = (active) => shell(active, h('p', { class: 'muted' }, rolling(), ' Loading…'));
 const failedPage = (main, err, back, backText) => clear(main, h('section', { class: 'card empty' },
   h('b', { text: 'Couldn\'t open this' }), h('span', { class: 'muted', text: err.message }),
   h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' },
@@ -5281,7 +5470,7 @@ function releasePanel(o) {
     P.job = d;
     if (d.status === 'searching') {
       const pct = Math.min(95, Math.round((d.elapsed / d.timeout) * 100));
-      clear(status, h('p', null, h('span', { class: 'spin', 'aria-hidden': 'true' }), ` Asking your indexers through ${d.app}… ${d.elapsed} s`),
+      clear(status, h('p', null, rolling(), ` Asking your indexers through ${d.app}… ${d.elapsed} s`),
         h('p', { class: 'hint', text: 'This usually takes 10 to 90 seconds. You can leave it open.' }), h('div', { style: 'margin-top:8px' }, bar(pct)));
       return;
     }
@@ -5712,7 +5901,7 @@ async function renderWatch(kind, id, q) {
   seek.addEventListener('touchend', () => setTimeout(hidePreview, 300));
 
   // Never a black screen forever: a spinner while it loads, and after 40 seconds with nothing playing, say what the server said
-  const spinner = h('div', { class: 'vwait', hidden: true }, h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { text: mode === 'direct' ? 'Loading…' : 'Converting… this takes a few seconds' }));
+  const spinner = h('div', { class: 'vwait', hidden: true }, rolling(40), h('span', { text: mode === 'direct' ? 'Loading…' : 'Converting… this takes a few seconds' }));
   root.append(spinner);
   video.addEventListener('waiting', () => { spinner.hidden = false; });
   video.addEventListener('playing', () => { spinner.hidden = true; });
@@ -6346,7 +6535,7 @@ function musicMissing(main) {
 async function renderMusic() {
   document.title = 'Music · SignalBox';
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Search artists, albums, songs', 'aria-label': 'Search music' });
-  const body = h('div', null, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const body = h('div', null, h('p', { class: 'muted' }, rolling(), ' Loading…'));
   const main = shell('/music', h('div', { class: 'title-row' }, h('h1', { text: 'Music' })), musicTabs('/music'), h('div', { class: 'toolbar' }, search), body);
   if (!S.connected.navidrome) { clear(body); musicMissing(main); return; }
   let home;
@@ -6382,7 +6571,7 @@ async function renderMusicAlbums(q) {
   if (!S.connected.navidrome) { musicMissing(main); return; }
   let offset = 0;
   const load = async (reset) => {
-    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
+    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…')); }
     let d;
     try { d = await api(`/music/albums?${new URLSearchParams({ sort: sort.value, offset: String(offset), size: '60' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (reset) clear(grid);
@@ -6589,7 +6778,7 @@ function renderBooks(q) {
   more.addEventListener('click', () => load(false));
   async function load(reset) {
     const my = ++seq;
-    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…')); }
+    if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…')); }
     let d;
     try { d = await api(`/books/list?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '48' })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
@@ -6606,7 +6795,7 @@ function renderBooks(q) {
 }
 
 async function renderBook(id) {
-  const main = shell('/books', h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const main = shell('/books', h('p', { class: 'muted' }, rolling(), ' Loading…'));
   let b;
   try { b = await api(`/books/item/${encodeURIComponent(id)}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
   document.title = `${b.title} · SignalBox`;
@@ -6750,7 +6939,7 @@ function stopAudio(keepBar) {
 /* ================= Photos ================= */
 
 function photoTabs(active) {
-  return h('nav', { class: 'seg', 'aria-label': 'Photos' }, [['/photos', 'Timeline'], ['/photos/albums', 'Albums']].map(([href, t]) =>
+  return h('nav', { class: 'seg', 'aria-label': 'Photos' }, [...(S.immich ? [['/immich', 'Immich']] : []), ['/photos', 'Timeline'], ['/photos/albums', 'Albums']].map(([href, t]) =>
     h('a', { href: `#${href}`, 'aria-current': active === href ? 'page' : null, text: t })));
 }
 const PH_THUMB = (id, size = 's') => `/api/photos/thumb/${id}${size === 'l' ? '?size=l' : ''}`;
@@ -6779,7 +6968,7 @@ function phAlbumCard(href, cover, name, count) {
 
 async function renderPhotos(q) {
   document.title = 'Photos · SignalBox';
-  const body = h('div', null, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const body = h('div', null, h('p', { class: 'muted' }, rolling(), ' Loading…'));
   const jump = h('select', { class: 'input', 'aria-label': 'Jump to a month', hidden: true });
   const count = h('span', { class: 'lbl' });
   const main = shell('/photos', h('div', { class: 'title-row' }, h('h1', { text: 'Photos' }), count), h('div', { class: 'phhead' }, photoTabs('/photos'), jump), body);
@@ -6836,7 +7025,7 @@ async function renderPhotos(q) {
 
 async function renderPhotoAlbums() {
   document.title = 'Albums · Photos · SignalBox';
-  const body = h('div', null, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Loading…'));
+  const body = h('div', null, h('p', { class: 'muted' }, rolling(), ' Loading…'));
   const main = shell('/photos', h('div', { class: 'title-row' }, h('h1', { text: 'Photos' })), h('div', { class: 'phhead' }, photoTabs('/photos/albums')), body);
   let home;
   try { home = await api('/photos/home'); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
@@ -6874,7 +7063,17 @@ async function renderPhotoAlbum(id, q) {
  * The full-screen viewer: arrows (or swipes) move through `items`, Esc closes, Space starts or
  * stops the slideshow, I shows the details. `more()` loads the next page when we reach the end.
  */
-function photoViewer(items, start, { slideshow = false, more = null } = {}) {
+const PH_FOLDERS = {
+  thumb: (id, size) => PH_THUMB(id, size), video: (x) => `/api/photos/file/${x.id}`, file: (x) => `/api/photos/file/${x.id}?dl=1`,
+  info: async (x) => {
+    const d = await api(`/photos/info/${x.id}`);
+    const row = (k, v) => (v ? h('div', { class: 'phrow' }, h('span', { class: 'lbl', text: k }), h('span', { text: v })) : null);
+    return [row(d.dated ? 'Taken' : 'File date', new Date(d.t).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })),
+      row('Camera', d.cam), row('Length', d.dur ? phDur(d.dur) : ''), row('File', d.name), row('Size', fmtBytes(d.size)),
+      row('Album', [d.album, d.dir].filter(Boolean).join(' / '))];
+  },
+};
+function photoViewer(items, start, { slideshow = false, more = null, src = PH_FOLDERS, closed: onClosed = null, stale = () => {} } = {}) {
   document.querySelector('.phview')?.remove();
   let i = start;
   let playing = false;
@@ -6889,36 +7088,50 @@ function photoViewer(items, start, { slideshow = false, more = null } = {}) {
   const dl = h('a', { class: 'vbtn', 'aria-label': 'Download the original', title: 'Download the original', download: '' }, icon('down'));
   const prev = h('button', { class: 'phnav prev', type: 'button', 'aria-label': 'Previous', onclick: () => go(-1) }, icon('back'));
   const next = h('button', { class: 'phnav next', type: 'button', 'aria-label': 'Next', onclick: () => go(1) }, h('span', { class: 'flip' }, icon('back')));
-  const view = h('div', { class: 'phview', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Photo viewer', tabindex: '-1' },
-    h('div', { class: 'phbar' }, h('div', { class: 'phtitle' }, title, when), h('div', { class: 'phtools' }, playBtn, btn('Details', 'i', () => toggleInfo()), dl, btn('Close', 'close', () => close()))),
+  const acts = h('div', { class: 'phacts' }); // what can be done with this one (Immich)
+  const ctl = {
+    refresh: () => paintBits(),
+    stale,
+    // This one is gone from the list: the next one takes its place
+    remove: (x) => { const k = items.indexOf(x); if (k >= 0) items.splice(k, 1); if (!items.length) return close(); if (k >= 0 && k < i) i--; i = Math.min(i, items.length - 1); return show(); },
+  };
+  const view = h('div', { class: `phview${src.kind ? ` ${src.kind}` : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Photo viewer', tabindex: '-1' },
+    h('div', { class: 'phbar' }, h('div', { class: 'phtitle' }, title, when), acts, h('div', { class: 'phtools' }, playBtn, btn('Details', 'i', () => toggleInfo()), dl, btn('Close', 'close', () => close()))),
     stage, prev, next, info);
   document.body.append(view);
   document.body.classList.add('noscroll');
   history.pushState({ phv: true }, '', location.href);
 
-  const preload = (x) => { if (x && !x.v) { const im = new Image(); im.src = PH_THUMB(x.id, 'l'); } };
+  const preload = (x) => { if (x && !x.v) { const im = new Image(); im.src = src.thumb(x.id, 'l'); } };
+  function paintBits() {
+    const x = items[i];
+    if (!x) return;
+    const when2 = new Date(x.t).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short', ...(src.wall ? utc : {}) });
+    title.textContent = x.name || when2;
+    when.textContent = x.name ? when2 : '';
+    if (src.tools) clear(acts, src.tools(x, ctl));
+    if (infoOn) paintInfo();
+  }
   function show() {
     const x = items[i];
     clearTimeout(timer);
-    title.textContent = x.name;
-    when.textContent = new Date(x.t).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' });
-    dl.href = `/api/photos/file/${x.id}?dl=1`;
+    paintBits();
+    dl.href = src.file(x);
     prev.hidden = i <= 0;
     next.hidden = i >= items.length - 1 && !more;
     let el;
     if (x.v) {
-      el = h('video', { src: `/api/photos/file/${x.id}`, controls: true, playsinline: true, autoplay: true, poster: PH_THUMB(x.id, 'l') });
+      el = h('video', { src: src.video(x), controls: true, playsinline: true, autoplay: true, poster: src.thumb(x.id, 'l') });
       el.addEventListener('ended', () => { if (playing) go(1); });
-      el.addEventListener('error', () => el.replaceWith(h('div', { class: 'phcant' }, h('p', { text: 'This browser can\'t play this video.' }), h('a', { class: 'btn', href: `/api/photos/file/${x.id}?dl=1`, text: 'Download it' }))), { once: true });
+      el.addEventListener('error', () => el.replaceWith(h('div', { class: 'phcant' }, h('p', { text: 'This browser can\'t play this video.' }), h('a', { class: 'btn', href: src.file(x), text: 'Download it' }))), { once: true });
     } else {
-      el = h('img', { src: PH_THUMB(x.id, 'l'), alt: x.name, decoding: 'async' });
-      el.addEventListener('error', () => el.replaceWith(h('div', { class: 'phcant' }, h('p', { text: 'SignalBox couldn\'t make a preview of this one.' }), h('a', { class: 'btn', href: `/api/photos/file/${x.id}?dl=1`, text: 'Download the original' }))), { once: true });
+      el = h('img', { src: src.thumb(x.id, 'l'), alt: x.name || title.textContent, decoding: 'async' });
+      el.addEventListener('error', () => el.replaceWith(h('div', { class: 'phcant' }, h('p', { text: 'SignalBox couldn\'t make a preview of this one.' }), h('a', { class: 'btn', href: src.file(x), text: 'Download the original' }))), { once: true });
       if (playing) timer = setTimeout(() => go(1), 5000);
     }
     clear(stage, el);
     preload(items[i + 1]);
     preload(items[i - 1]);
-    if (infoOn) paintInfo();
     if (i >= items.length - 3 && more) Promise.resolve(more()).then(() => { next.hidden = i >= items.length - 1 && !more; });
   }
   async function go(d) {
@@ -6939,16 +7152,15 @@ function photoViewer(items, start, { slideshow = false, more = null } = {}) {
     const x = items[i];
     clear(info, h('p', { class: 'muted', text: 'Loading…' }));
     let d;
-    try { d = await api(`/photos/info/${x.id}`); } catch (err) { clear(info, h('p', { class: 'err-line', text: err.message })); return; }
+    try { d = await src.info(x, ctl); } catch (err) { if (items[i] === x) clear(info, h('p', { class: 'err-line', text: err.message })); return; }
     if (items[i] !== x) return;
-    const row = (k, v) => (v ? h('div', { class: 'phrow' }, h('span', { class: 'lbl', text: k }), h('span', { text: v })) : null);
-    clear(info, h('h3', { text: 'Details' }),
-      row(d.dated ? 'Taken' : 'File date', new Date(d.t).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'short' })),
-      row('Camera', d.cam), row('Length', d.dur ? phDur(d.dur) : ''), row('File', d.name), row('Size', fmtBytes(d.size)),
-      row('Album', [d.album, d.dir].filter(Boolean).join(' / ')));
+    clear(info, h('h3', { text: 'Details' }), d);
   }
   function toggleInfo() { infoOn = !infoOn; info.hidden = !infoOn; if (infoOn) paintInfo(); }
   const key = (e) => {
+    // A question on top of the picture, or a text being typed, gets the keys first
+    if (document.querySelector('dialog[open]')) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName || '')) { if (e.key === 'Escape') { e.preventDefault(); view.focus(); } return; }
     if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'Escape') close();
     else if (e.key === ' ' && !(items[i] && items[i].v)) { e.preventDefault(); toggle(); } else if (e.key === 'i' || e.key === 'I') toggleInfo();
   };
@@ -6964,7 +7176,7 @@ function photoViewer(items, start, { slideshow = false, more = null } = {}) {
     else if (dy > 90) close();
   });
   let closed = false;
-  function teardown() {
+  function teardown(leaving = false) {
     if (closed) return;
     closed = true;
     clearTimeout(timer);
@@ -6972,14 +7184,558 @@ function photoViewer(items, start, { slideshow = false, more = null } = {}) {
     window.removeEventListener('popstate', onPop);
     view.remove();
     document.body.classList.remove('noscroll');
+    if (!leaving) onClosed?.();
   }
   function close() { if (history.state && history.state.phv) history.back(); else teardown(); }
   const onPop = () => teardown();
   document.addEventListener('keydown', key);
   window.addEventListener('popstate', onPop);
-  onLeave(teardown);
+  onLeave(() => teardown(true));
   view.focus();
   if (slideshow) toggle(true); else show();
+}
+
+/* ================= Immich: the library, and looking after it ================= */
+// Only for the admin who connected Immich (S.immich): it's that person's own library.
+
+const IM_ID = '[0-9a-f-]{36}';
+const imThumb = (id, size = 's') => `/api/immich/thumb/${id}${size === 'l' ? '?size=l' : ''}`;
+const imSay = (n, v) => `${n.toLocaleString()} ${v ? 'video' : 'photo'}${n === 1 ? '' : 's'}`;
+const utc = { timeZone: 'UTC' }; // Immich times are the clock where the photo was taken
+const imTitle = (x) => new Date(x.t).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short', ...utc });
+const post = (path, body = {}) => api(path, { method: 'POST', body });
+/** Long lists of photos go to the server 300 at a time */
+async function imEach(ids, fn) {
+  let last;
+  for (let i = 0; i < ids.length; i += 300) last = await fn(ids.slice(i, i + 300), last);
+  return last;
+}
+
+function imTabs(active) {
+  const tabs = [['/immich', 'Timeline'], ['/immich/favorites', 'Favorites'], ['/immich/albums', 'Albums'], ['/immich/people', 'People'], ['/immich/archive', 'Archive'], ['/immich/trash', 'Trash']];
+  if (S.photos) tabs.push(['/photos', 'Folders']);
+  return h('nav', { class: 'seg imtabs', 'aria-label': 'Photos' }, tabs.map(([href, t]) => h('a', { href: `#${href}`, 'aria-current': active === href ? 'page' : null, text: t })));
+}
+
+/** A small sheet with a question. Resolves with what `value` gives, or null when it's closed. */
+function imAsk({ title, label = '// Photos', body, yes, danger = false, value = () => true }) {
+  return new Promise((resolve) => {
+    let out = null;
+    const go = yes ? h('button', { class: `btn ${danger ? 'danger sure' : 'primary'}`, type: 'submit', text: yes }) : null;
+    const dlg = h('dialog', { class: 'sheet del', 'aria-label': title },
+      h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: label }), h('h2', { text: title })),
+        h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: () => dlg.close() })),
+      h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); const v = value(); if (v == null || v === '') return; out = v; dlg.close(); } },
+        body((v) => { out = v; dlg.close(); }), h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => dlg.close() }))));
+    dlg.addEventListener('close', () => { dlg.remove(); resolve(out); });
+    dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+    document.body.append(dlg);
+    dlg.showModal();
+  });
+}
+const imSure = (title, text, yes) => imAsk({ title, yes, danger: true, body: () => h('p', { class: 'muted', text }) });
+function imText(title, label, value = '', yes = 'Save') {
+  const input = h('input', { class: 'input', value, maxlength: 100, 'aria-label': label, placeholder: label, autocomplete: 'off' });
+  return imAsk({ title, yes, body: () => input, value: () => input.value.trim() });
+}
+
+/** Pick one of your albums, or make a new one, and put these photos in it */
+async function imAddToAlbum(ids) {
+  let list;
+  try { list = (await api('/immich/albums')).albums.filter((a) => a.canAdd); } catch (err) { toast('Couldn\'t get your albums', err.message, 'err'); return false; }
+  const name = h('input', { class: 'input', maxlength: 100, placeholder: 'Name for a new album', 'aria-label': 'Name for a new album', autocomplete: 'off' });
+  const pick = await imAsk({
+    title: `Add ${ids.length === 1 ? 'it' : `${ids.length.toLocaleString()} items`} to an album`, yes: 'Make a new album', value: () => (name.value.trim() ? { name: name.value.trim() } : null),
+    body: (choose) => [name, list.length ? h('div', { class: 'impick' }, list.map((a) => h('button', { type: 'button', onclick: () => choose(a) },
+      h('span', { class: 'pic' }, a.cover ? h('img', { src: imThumb(a.cover), alt: '', loading: 'lazy' }) : null), h('b', { class: 'grow ellipsis', text: a.name }), h('span', { class: 'meta', text: a.count.toLocaleString() })))) : null],
+  });
+  if (!pick) return false;
+  try {
+    let id = pick.id;
+    let count = 0;
+    let already = 0;
+    if (!id) id = (await post('/immich/albums', { name: pick.name })).id;
+    await imEach(ids, async (part) => { const r = await post(`/immich/album/${id}/add`, { ids: part }); count += r.count; already += r.already; });
+    toast(count ? `Added ${count.toLocaleString()} to ${pick.name}` : `Already in ${pick.name}`, count && already ? `${already.toLocaleString()} ${already === 1 ? 'was' : 'were'} there already` : '');
+    return true;
+  } catch (err) { toast('Couldn\'t add to that album', err.message, 'err'); return false; }
+}
+
+async function imDownload(ids) {
+  try {
+    const url = ids.length === 1 ? `/api/immich/file/${ids[0]}` : (await imEach(ids, (part, last) => post('/immich/zip', { ids: part, ...(last ? { token: last.token } : {}) }))).url;
+    const a = h('a', { href: url, download: '' });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    if (ids.length > 1) toast(`Downloading ${ids.length.toLocaleString()} items`, 'They come as one zip file');
+  } catch (err) { toast('Couldn\'t download those', err.message, 'err'); }
+}
+
+const IM_DONE = { favorite: 'Added to favorites', unfavorite: 'Removed from favorites', archive: 'Archived', unarchive: 'Back in the timeline', trash: 'Moved to the trash', restore: 'Restored', delete: 'Deleted for good' };
+/** Does one thing to some photos. Resolves true once Immich has done it. */
+async function imDo(what, items, { quiet = false } = {}) {
+  const mine = items.filter((x) => x.mine !== false);
+  if (!mine.length) { toast('Those belong to someone else', 'Only they can change them', 'err'); return false; }
+  const n = mine.length;
+  const things = n === 1 ? (mine[0].v ? 'this video' : 'this photo') : `${n.toLocaleString()} items`;
+  let days = 30;
+  if (what === 'trash') {
+    const home = await imHome();
+    days = home.trashDays;
+    if (!home.trash && !(await imSure(`Delete ${things}?`, 'The trash is turned off in Immich, so this can\'t be undone.', 'Delete for good'))) return false;
+  }
+  if (what === 'delete' && !(await imSure(`Delete ${things} for good?`, 'This removes the original files from Immich. It can\'t be undone.', 'Delete for good'))) return false;
+  let did = 0;
+  try {
+    await imEach(mine.map((x) => x.id), async (ids) => { await post('/immich/do', { do: what, ids, ...(what === 'delete' ? { confirm: true } : {}) }); did += ids.length; });
+  } catch (err) {
+    toast(did ? `Stopped after ${did.toLocaleString()} of ${n.toLocaleString()}` : 'That didn\'t work', err.message, 'err');
+    if (did) route();
+    return false;
+  }
+  for (const x of mine) { if (/favorite$/.test(what)) x.fav = what === 'favorite'; if (/archive$/.test(what)) x.arch = what === 'archive'; }
+  if (!quiet) toast(n === 1 ? IM_DONE[what] : `${IM_DONE[what]}: ${n.toLocaleString()} items`, [what === 'trash' && days ? `It stays there for ${days} days` : '', mine.length < items.length ? `${items.length - mine.length} belong to someone else and were left alone` : ''].filter(Boolean).join('. '));
+  return true;
+}
+let imHomeAt = 0;
+let imHomeP = null;
+function imHome(fresh = false) {
+  if (!imHomeP || fresh || Date.now() - imHomeAt > 60000) { imHomeAt = Date.now(); imHomeP = api('/immich/home').catch((err) => { imHomeP = null; throw err; }); }
+  return imHomeP;
+}
+
+/** What the full-screen viewer needs to know to show and change Immich photos */
+function imViewer(items, start, { gone = () => {}, changed = () => {}, view = '', ...opts } = {}) {
+  const src = {
+    kind: 'im', wall: true, thumb: imThumb, video: (x) => `/api/immich/video/${x.id}`, file: (x) => `/api/immich/file/${x.id}`,
+    tools: (x, ctl) => {
+      const b = (label, ico, fn, on = false) => h('button', { class: `vbtn${on ? ' on' : ''}`, type: 'button', 'aria-label': label, title: label, onclick: fn }, icon(ico));
+      const act = (what, leaves) => async () => { if (!(await imDo(what, [x], { quiet: /favorite$/.test(what) }))) return; if (leaves) { gone([x.id]); ctl.remove(x); } else { changed(x); ctl.refresh(); } };
+      if (view === 'trash') return [b('Restore', 'restart', act('restore', true)), b('Delete for good', 'trash', act('delete', true))];
+      return [
+        x.mine === false ? null : b(x.fav ? 'Remove from favorites' : 'Add to favorites', x.fav ? 'heart' : 'heartline', act(x.fav ? 'unfavorite' : 'favorite', x.fav && view === 'favorites'), x.fav),
+        b('Add to an album', 'albumadd', () => imAddToAlbum([x.id])),
+        x.mine === false ? null : b(x.arch ? 'Move out of the archive' : 'Archive', x.arch ? 'unarchive' : 'archive', act(x.arch ? 'unarchive' : 'archive', x.arch ? view === 'archive' : !['album', 'favorites', 'person'].includes(view)), x.arch),
+        x.mine === false ? null : b('Delete', 'trash', act('trash', true)),
+      ];
+    },
+    info: async (x, ctl) => {
+      const d = await api(`/immich/asset/${x.id}`);
+      const row = (k, v) => (v ? h('div', { class: 'phrow' }, h('span', { class: 'lbl', text: k }), h('span', null, v)) : null);
+      const links = (list, href) => (list.length ? list.map((p, i) => [i ? ', ' : null, h('a', { href: `${href}${p.id}`, text: p.name })]) : null);
+      const out = h('div');
+      const desc = h('textarea', { class: 'input', rows: 2, maxlength: 2000, placeholder: 'Add a description', 'aria-label': 'Description', disabled: d.mine === false });
+      desc.value = d.description;
+      const taken = h('input', { class: 'input', type: 'datetime-local', 'aria-label': 'Date taken', value: new Date(d.t).toISOString().slice(0, 16), disabled: d.mine === false });
+      const was = taken.value;
+      const save = h('button', { class: 'btn small primary', type: 'submit', text: 'Save', hidden: true });
+      const dirty = () => { save.hidden = desc.value.trim() === d.description && (taken.value === was || !taken.value); };
+      desc.addEventListener('input', dirty);
+      taken.addEventListener('input', dirty);
+      const form = h('form', { class: 'stack', onsubmit: async (e) => {
+        e.preventDefault();
+        busy(save, true, 'Saving…');
+        try {
+          const moved = taken.value && taken.value !== was;
+          await post(`/immich/asset/${x.id}`, { ...(desc.value.trim() !== d.description ? { description: desc.value } : {}), ...(moved ? { taken: taken.value } : {}) });
+          if (moved) { x.t = Date.parse(`${taken.value}Z`); ctl.stale(); }
+          toast('Saved');
+          ctl.refresh();
+        } catch (err) { msg(out, err.message); busy(save, false, 'Save'); }
+      } }, desc, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Taken' }), taken), out, save);
+      return [form,
+        row('People', links(d.people, '#/immich/person/')), row('Albums', links(d.albums, '#/immich/album/')), row('Place', d.place),
+        row('Camera', d.cam), row('Lens', d.lens), row('Shot', d.shot), row('Length', d.dur ? phDur(d.dur) : ''),
+        row('File', d.name), row('Size', [d.size ? fmtBytes(d.size) : '', d.w && d.h ? `${d.w} × ${d.h}` : ''].filter(Boolean).join(' · '))];
+    },
+  };
+  photoViewer(items, start, { ...opts, src });
+}
+
+/**
+ * A grid of Immich photos that can be picked and changed. `load(offset)` adds the next lot with
+ * put(items); months get their own heading unless `flat`. `tools` is where the Select button goes.
+ */
+function imGrid({ view, flat = false, album = null, tools, next, empty, onCount = () => {} }) {
+  const items = [];
+  const cells = new Map(); // id → the tile
+  const picked = new Set();
+  let picking = false;
+  let last = -1;
+  let grid = null;
+  let lastKey = '';
+  let stale = false;
+  const list = h('div', { class: 'imlist' });
+  const more = h('div', { class: 'phmore' });
+  const el = h('div', null, list, more);
+  const bar = h('div', { class: 'imbar', role: 'toolbar', 'aria-label': 'Selected photos', hidden: true });
+  const pickBtn = h('button', { class: 'btn', type: 'button', text: 'Select', onclick: () => setPicking(!picking) });
+  tools.append(pickBtn);
+  document.body.append(bar);
+  onLeave(() => { bar.remove(); document.body.classList.remove('impicking'); });
+
+  const chosen = () => items.filter((x) => picked.has(x.id));
+  function setPicking(on) {
+    picking = on;
+    if (!on) { picked.clear(); last = -1; for (const c of cells.values()) mark(c, false); }
+    list.classList.toggle('picking', on);
+    document.body.classList.toggle('impicking', on);
+    pickBtn.textContent = on ? 'Done' : 'Select';
+    paintBar();
+  }
+  function mark(cell, on) { cell.classList.toggle('picked', on); cell.querySelector('.phck').setAttribute('aria-pressed', String(on)); }
+  function pick(x, on, range) {
+    if (!picking) setPicking(true);
+    const i = items.indexOf(x);
+    const from = range && last >= 0 ? Math.min(last, i) : i;
+    const to = range && last >= 0 ? Math.max(last, i) : i;
+    for (let k = from; k <= to; k++) { if (on) picked.add(items[k].id); else picked.delete(items[k].id); mark(cells.get(items[k].id), on); }
+    last = i;
+    paintBar();
+  }
+  function paintBar() {
+    bar.hidden = !picking;
+    if (!picking) return;
+    const sel = chosen();
+    const some = sel.length > 0;
+    const run = (what, leaves) => async () => { const s = chosen(); if (!(await imDo(what, s))) return; const ids = s.filter((x) => x.mine !== false).map((x) => x.id); if (leaves) remove(ids); else for (const id of ids) paint(id); setPicking(false); };
+    const b = (label, ico, fn, cls = '') => h('button', { class: `btn small ${cls}`, type: 'button', disabled: !some, 'aria-label': label, title: label, onclick: fn }, icon(ico), h('span', { text: label }));
+    const allFav = some && sel.every((x) => x.fav);
+    const acts = view === 'trash' ? [b('Restore', 'restart', run('restore', true)), b('Delete for good', 'trash', run('delete', true), 'danger')] : [
+      b(allFav ? 'Unfavorite' : 'Favorite', allFav ? 'heart' : 'heartline', run(allFav ? 'unfavorite' : 'favorite', allFav && view === 'favorites')),
+      b('Add to album', 'albumadd', async () => { if (await imAddToAlbum(chosen().map((x) => x.id))) setPicking(false); }),
+      album && album.mine ? b('Take out of album', 'close', async () => {
+        const ids = chosen().map((x) => x.id);
+        try { await imEach(ids, (part) => post(`/immich/album/${album.id}/remove`, { ids: part })); } catch (err) { toast('That didn\'t work', err.message, 'err'); return; }
+        toast(`Taken out of ${album.name}`, 'Still in your library');
+        remove(ids);
+        setPicking(false);
+      }) : null,
+      album && album.mine && sel.length === 1 ? b('Use as cover', 'photo', async () => { try { await post(`/immich/album/${album.id}`, { cover: chosen()[0].id }); toast('That\'s the album cover now'); setPicking(false); } catch (err) { toast('That didn\'t work', err.message, 'err'); } }) : null,
+      view === 'archive' ? b('Unarchive', 'unarchive', run('unarchive', true)) : b('Archive', 'archive', run('archive', !['album', 'favorites', 'person'].includes(view))),
+      b('Download', 'down', () => imDownload(chosen().map((x) => x.id))),
+      b('Delete', 'trash', run('trash', true), 'danger'),
+    ];
+    clear(bar, h('b', { class: 'n', 'aria-live': 'polite', text: some ? `${sel.length.toLocaleString()} selected` : 'Tap photos to pick them' }), h('div', { class: 'acts' }, acts), h('button', { class: 'btn small ghost', type: 'button', text: 'Done', onclick: () => setPicking(false) }));
+  }
+
+  const open = (x) => imViewer(items, items.indexOf(x), { view, gone: remove, changed: (y) => paint(y.id), closed: () => { if (stale) { stale = false; route(); } }, stale: () => { stale = true; }, more: () => (next && !done ? load() : null) });
+  function tile(x) {
+    const what = `${x.v ? 'Video' : 'Photo'}, ${imTitle(x)}`;
+    const img = h('img', { src: imThumb(x.id), alt: '', loading: 'lazy', decoding: 'async' });
+    let tries = 0;
+    // Just uploaded: Immich needs a moment to make the small picture
+    img.addEventListener('error', () => { tries++; if (tries < 4) setTimeout(() => { img.src = `${imThumb(x.id)}?try=${tries}`; }, tries * 2500); else img.replaceWith(h('span', { class: 'phbroken', text: x.v ? 'VIDEO' : 'PHOTO' })); });
+    const cell = h('div', { class: 'phw' },
+      h('button', { class: `ph${x.v ? ' vid' : ''}`, type: 'button', 'aria-label': what, onclick: (e) => { if (picking) pick(x, !picked.has(x.id), e.shiftKey); else open(x); } },
+        img, h('span', { class: 'phfav', hidden: !x.fav }, icon('heart')), x.v ? h('span', { class: 'phdur', text: x.dur ? `▶ ${phDur(x.dur)}` : '▶' }) : null),
+      h('button', { class: 'phck', type: 'button', 'aria-label': `Select ${what}`, 'aria-pressed': 'false', onclick: (e) => pick(x, !picked.has(x.id), e.shiftKey) }, icon('check')));
+    cells.set(x.id, cell);
+    return cell;
+  }
+  function paint(id) { const x = items.find((y) => y.id === id); const c = cells.get(id); if (x && c) c.querySelector('.phfav').hidden = !x.fav; }
+  function remove(ids) {
+    for (const id of ids) {
+      const i = items.findIndex((x) => x.id === id);
+      if (i >= 0) items.splice(i, 1);
+      const c = cells.get(id);
+      if (!c) continue;
+      const g = c.parentElement;
+      c.remove();
+      cells.delete(id);
+      picked.delete(id);
+      if (g && !g.children.length && !flat) { if (g === grid) { grid = null; lastKey = ''; } g.previousElementSibling?.remove(); g.remove(); }
+    }
+    last = -1;
+    onCount(-ids.length);
+    if (!items.length && done) showEmpty();
+  }
+  function put(more2) {
+    for (const x of more2) {
+      if (cells.has(x.id)) continue;
+      const k = flat ? 'all' : new Date(x.t).toISOString().slice(0, 7);
+      if (k !== lastKey || !grid) {
+        lastKey = k;
+        grid = h('div', { class: 'phgrid' });
+        const g = grid;
+        add(list, flat ? null : h('h2', { class: 'phmonth' }, h('span', { text: new Date(x.t).toLocaleDateString(undefined, { month: 'long', year: 'numeric', ...utc }) }),
+          h('button', { class: 'btn small ghost phall', type: 'button', text: 'Select all', onclick: () => {
+            const inside = items.filter((y) => cells.get(y.id) && cells.get(y.id).parentElement === g);
+            const on = !inside.every((y) => picked.has(y.id));
+            for (const y of inside) { if (on) picked.add(y.id); else picked.delete(y.id); mark(cells.get(y.id), on); }
+            last = -1;
+            paintBar();
+          } })), grid);
+      }
+      items.push(x);
+      grid.append(tile(x));
+    }
+  }
+  function showEmpty() { clear(more, h('p', { class: 'muted', text: empty })); pickBtn.hidden = true; if (picking) setPicking(false); }
+
+  let done = false;
+  let loading = null;
+  /** The next lot; asks again until something came (a month can turn out empty) */
+  function load() {
+    if (loading || done) return loading || Promise.resolve();
+    loading = (async () => {
+      try {
+        for (let had = items.length; !done && items.length === had;) { const r = await next(); put(r.items); done = r.done; }
+        clear(more);
+        if (!items.length) showEmpty();
+      } catch (err) { done = true; clear(more, h('p', { class: 'err-line', text: err.message })); }
+      loading = null;
+    })();
+    return loading;
+  }
+  const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) fill(); }, { rootMargin: '1200px' });
+  // Short months may not reach the bottom of the screen: keep going until they do
+  async function fill() { let guard = 0; do { await load(); } while (!done && ++guard < 40 && el.isConnected && more.getBoundingClientRect().top < window.innerHeight + 1200); }
+  onLeave(() => { io.disconnect(); done = true; });
+  return { el, items, start: async () => { await fill(); io.observe(more); }, busy: () => picking };
+}
+
+/** Reads a view month by month, newest first */
+async function imMonths(query, from = '') {
+  const { months } = await api(`/immich/buckets?${query}`);
+  let i = from ? Math.max(0, months.findIndex((m) => m.m === from)) : 0;
+  return {
+    months, total: months.reduce((a, m) => a + m.n, 0),
+    next: async () => {
+      if (i >= months.length) return { items: [], done: true };
+      const r = await api(`/immich/bucket?${query}&b=${encodeURIComponent(months[i].b)}`);
+      i++;
+      return { items: r.items, done: i >= months.length };
+    },
+  };
+}
+
+function imSearchBox(q = '', by = 'smart') {
+  const input = h('input', { class: 'input', type: 'search', value: q, placeholder: 'Search: dog in the snow', 'aria-label': 'Search your photos', enterkeyhint: 'search', autocomplete: 'off' });
+  const how = h('select', { class: 'input', 'aria-label': 'Search by' }, [['smart', 'What\'s in it'], ['name', 'File name'], ['description', 'Description']].map(([v, t]) => h('option', { value: v, text: t, selected: v === by })));
+  const form = h('form', { class: 'imsearch', role: 'search', onsubmit: (e) => { e.preventDefault(); if (input.value.trim()) location.hash = `#/immich/search?${new URLSearchParams({ q: input.value.trim(), by: how.value })}`; } }, input, how);
+  how.addEventListener('change', () => { if (input.value.trim()) form.requestSubmit(); });
+  return form;
+}
+
+/** The page around every Immich view. Returns the places to fill. */
+function imPage(active, title, { album = null, search = null } = {}) {
+  document.title = `${title} · Photos · SignalBox`;
+  const count = h('span', { class: 'lbl' });
+  const tools = h('div', { class: 'btns imtools' });
+  const body = h('div', null, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+  const head = h('h1', { text: title });
+  const pickFiles = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*,.heic,.heif,.dng,.raw,.mkv', hidden: true, 'aria-label': 'Photos and videos to upload' });
+  pickFiles.addEventListener('change', () => { imUpload([...pickFiles.files], album); pickFiles.value = ''; });
+  if (active !== '/immich/trash') tools.append(pickFiles, h('button', { class: 'btn primary', type: 'button', onclick: () => pickFiles.click() }, icon('upload'), 'Upload'));
+  const main = shell('/immich', h('div', { class: 'title-row' }, h('div', null, head, count), tools), h('div', { class: 'phhead' }, imTabs(active), search || imSearchBox()), body);
+  // Dropping files anywhere on the page uploads them
+  if (active !== '/immich/trash') {
+    const files = (e) => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+    const over = (e) => { if (files(e)) { e.preventDefault(); document.body.classList.add('imdrop'); } };
+    const off = (e) => { if (!e.relatedTarget) document.body.classList.remove('imdrop'); };
+    const drop = (e) => { if (!files(e)) return; e.preventDefault(); document.body.classList.remove('imdrop'); imUpload([...e.dataTransfer.files], album); };
+    document.addEventListener('dragover', over);
+    document.addEventListener('dragleave', off);
+    document.addEventListener('drop', drop);
+    onLeave(() => { document.removeEventListener('dragover', over); document.removeEventListener('dragleave', off); document.removeEventListener('drop', drop); document.body.classList.remove('imdrop'); });
+  }
+  return { main, body, count, tools, head, fail: (err) => clear(body, h('p', { class: 'err-line', text: err.message })) };
+}
+
+const IM_VIEWS = {
+  timeline: ['/immich', 'Photos', 'No photos or videos yet. Upload some, or set up the Immich app on your phone.'],
+  favorites: ['/immich/favorites', 'Favorites', 'No favorites yet. Press the heart on a photo you like.'],
+  archive: ['/immich/archive', 'Archive', 'Nothing archived. Archived photos leave the timeline but stay in their albums.'],
+  trash: ['/immich/trash', 'Trash', 'The trash is empty.'],
+};
+async function renderImmich(view, q) {
+  const [active, title, empty] = IM_VIEWS[view];
+  const pg = imPage(active, title);
+  let data;
+  let home;
+  try { [data, home] = await Promise.all([imMonths(`view=${view}`, q.get('month') || ''), imHome()]); } catch (err) { pg.fail(err); return; }
+  if (!pg.body.isConnected) return;
+  let total = data.total;
+  const paintCount = () => { pg.count.textContent = view === 'timeline' && home.photos != null && total === home.photos + home.videos ? [imSay(home.photos), home.videos ? imSay(home.videos, true) : ''].filter(Boolean).join(' · ') : total ? plural(total, 'item').replace(/^\d+/, total.toLocaleString()) : ''; };
+  paintCount();
+  if (data.months.length > 1 && view === 'timeline') {
+    const years = new Map();
+    for (const m of data.months) { const y = m.m.slice(0, 4); if (!years.has(y)) years.set(y, []); years.get(y).push(m); }
+    const jump = h('select', { class: 'input', 'aria-label': 'Jump to a month' }, h('option', { value: '', text: 'Jump to…' }),
+      [...years].map(([y, ms]) => h('optgroup', { label: y }, ms.map((m) => h('option', { value: m.m, text: `${new Date(`${m.m}-15T12:00:00`).toLocaleDateString(undefined, { month: 'long' })} · ${m.n.toLocaleString()}`, selected: m.m === q.get('month') })))));
+    jump.addEventListener('change', () => { location.hash = jump.value ? `#/immich?month=${jump.value}` : '#/immich'; });
+    pg.tools.prepend(jump);
+  }
+  if (view === 'trash' && total) {
+    add(pg.tools, h('button', { class: 'btn', type: 'button', text: 'Restore all', onclick: async () => { try { const r = await post('/immich/trash/restore'); toast(`Restored ${r.count.toLocaleString()} items`); route(); } catch (err) { toast('That didn\'t work', err.message, 'err'); } } }),
+      h('button', { class: 'btn danger', type: 'button', text: 'Empty trash', onclick: async () => {
+        if (!(await imSure('Empty the trash?', `This deletes all ${total.toLocaleString()} items in it for good, with their original files.`, 'Delete for good'))) return;
+        try { const r = await post('/immich/trash/empty', { confirm: true }); toast(`Deleted ${r.count.toLocaleString()} items`); route(); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+      } }));
+  }
+  const grid = imGrid({ view, tools: pg.tools, next: data.next, empty, onCount: (d) => { total += d; home = { ...home, photos: null }; paintCount(); } });
+  clear(pg.body, view === 'trash' && total ? h('p', { class: 'muted', style: 'margin:0 0 16px', text: home.trash ? `Immich deletes these for good ${home.trashDays} days after they were put here.` : 'The trash is turned off in Immich, so these will be deleted soon.' }) : null, grid.el);
+  await grid.start();
+}
+
+async function renderImSearch(q) {
+  const query = q.get('q') || '';
+  const by = q.get('by') || 'smart';
+  const pg = imPage('', query ? `“${query}”` : 'Search', { search: imSearchBox(query, by) });
+  let page = 1;
+  const grid = imGrid({
+    view: 'search', flat: true, tools: pg.tools, empty: by === 'smart' ? 'Nothing found. If you just uploaded, Immich may still be looking through your photos.' : 'Nothing found.',
+    next: async () => { const r = await api(`/immich/search?${new URLSearchParams({ q: query, by, page: String(page) })}`); page = r.next || page; return { items: r.items, done: !r.next }; },
+  });
+  clear(pg.body, by === 'smart' ? h('p', { class: 'muted', style: 'margin:0 0 16px', text: 'Best matches first.' }) : null, grid.el);
+  await grid.start();
+}
+
+async function renderImAlbums() {
+  const pg = imPage('/immich/albums', 'Albums');
+  pg.tools.prepend(h('button', { class: 'btn', type: 'button', onclick: async () => {
+    const name = await imText('New album', 'Album name', '', 'Make album');
+    if (!name) return;
+    try { location.hash = `#/immich/album/${(await post('/immich/albums', { name })).id}`; } catch (err) { toast('Couldn\'t make that album', err.message, 'err'); }
+  } }, icon('plus'), 'New album'));
+  let d;
+  try { d = await api('/immich/albums'); } catch (err) { pg.fail(err); return; }
+  pg.count.textContent = d.albums.length ? plural(d.albums.length, 'album') : '';
+  clear(pg.body, d.albums.length ? h('div', { class: 'phalbums' }, d.albums.map((a) => h('a', { class: 'phalb', href: `#/immich/album/${a.id}` },
+    h('div', { class: 'phcover' }, a.cover ? h('img', { src: imThumb(a.cover, 'l'), alt: '', loading: 'lazy' }) : h('span', { class: 'phbroken', text: a.name.slice(0, 1).toUpperCase() })),
+    h('b', { text: a.name }), h('span', { class: 'lbl', text: `${plural(a.count, 'item')}${a.mine ? '' : ' · shared'}` })))) : h('p', { class: 'muted', text: 'No albums yet. Make one here, or pick some photos and add them to a new one.' }));
+}
+
+async function renderImAlbum(id) {
+  let al;
+  const wait = loadingPage('/immich');
+  let data;
+  try { al = await api(`/immich/album/${id}`); data = await imMonths(`view=album&id=${id}&order=${al.order}`); } catch (err) { failedPage(wait, err, '#/immich/albums', 'Back to albums'); return; }
+  if (!wait.isConnected) return;
+  const pg = imPage('/immich/albums', al.name, { album: al.canAdd ? al : null });
+  let total = data.total;
+  const paintCount = () => { pg.count.textContent = [plural(total, 'item'), al.shared ? 'shared' : ''].filter(Boolean).join(' · '); };
+  paintCount();
+  const grid = imGrid({ view: 'album', album: al, tools: pg.tools, next: data.next, empty: 'This album is empty. Upload into it, or add photos from the timeline.', onCount: (d) => { total += d; paintCount(); } });
+  if (al.mine) {
+    add(pg.tools, h('button', { class: 'btn', type: 'button', text: 'Edit', onclick: async () => {
+      const name = h('input', { class: 'input', value: al.name, maxlength: 100, 'aria-label': 'Album name' });
+      const about = h('textarea', { class: 'input', rows: 3, maxlength: 1000, 'aria-label': 'Description', placeholder: 'Description' });
+      about.value = al.description;
+      const v = await imAsk({ title: 'Edit album', yes: 'Save', body: () => [name, about], value: () => (name.value.trim() ? { name: name.value.trim(), description: about.value } : null) });
+      if (!v) return;
+      try { await post(`/immich/album/${id}`, v); route(); } catch (err) { toast('Couldn\'t save that', err.message, 'err'); }
+    } }), h('button', { class: 'btn danger', type: 'button', text: 'Delete album', onclick: async () => {
+      if (!(await imSure(`Delete “${al.name}”?`, 'Only the album goes away. The photos in it stay in your library.', 'Delete album'))) return;
+      try { await post(`/immich/album/${id}/delete`, { confirm: true }); toast(`Deleted ${al.name}`, 'The photos are still in your library'); location.hash = '#/immich/albums'; } catch (err) { toast('Couldn\'t delete that album', err.message, 'err'); }
+    } }));
+  }
+  clear(pg.body, al.description ? h('p', { class: 'muted', style: 'margin:0 0 18px;white-space:pre-line', text: al.description }) : null, grid.el);
+  await grid.start();
+}
+
+async function renderImPeople() {
+  const pg = imPage('/immich/people', 'People');
+  let d;
+  try { d = await api('/immich/people'); } catch (err) { pg.fail(err); return; }
+  pg.count.textContent = d.people.length ? `${d.people.length.toLocaleString()} found` : '';
+  clear(pg.body, d.people.length ? h('div', { class: 'impeople' }, d.people.map((p) => h('a', { href: `#/immich/person/${p.id}` },
+    h('span', { class: 'face' }, h('img', { src: `/api/immich/face/${p.id}`, alt: '', loading: 'lazy' })), h('b', { class: p.name ? '' : 'muted', text: p.name || 'Add a name' })))) : h('p', { class: 'muted', text: 'Nobody yet. Immich adds people here once it has looked through your photos for faces.' }));
+}
+
+async function renderImPerson(id) {
+  const wait = loadingPage('/immich');
+  let p;
+  let data;
+  try { [p, data] = await Promise.all([api(`/immich/person/${id}`), imMonths(`view=person&id=${id}`)]); } catch (err) { failedPage(wait, err, '#/immich/people', 'Back to people'); return; }
+  if (!wait.isConnected) return;
+  const pg = imPage('/immich/people', p.name || 'Who\'s this?');
+  let total = data.total;
+  const paintCount = () => { pg.count.textContent = plural(total, 'item'); };
+  paintCount();
+  const grid = imGrid({ view: 'person', tools: pg.tools, next: data.next, empty: 'No photos of this person.', onCount: (d) => { total += d; paintCount(); } });
+  add(pg.tools, h('button', { class: 'btn', type: 'button', text: p.name ? 'Change name' : 'Add a name', onclick: async () => {
+    const name = await imText(p.name ? 'Change name' : 'Who\'s this?', 'Name', p.name);
+    if (!name) return;
+    try { await post(`/immich/person/${id}`, { name }); route(); } catch (err) { toast('Couldn\'t save that name', err.message, 'err'); }
+  } }));
+  clear(pg.body, grid.el);
+  await grid.start();
+}
+
+/* Uploads carry on while you look around SignalBox; a small panel shows how far they are. */
+const UP = { queue: [], on: false, done: 0, dup: 0, bad: [], bytes: 0, sent: 0, el: null, stop: false, albums: new Map() };
+function imUpload(files, album = null) {
+  files = files.filter((f) => f.size > 0);
+  if (!files.length) return;
+  if (!UP.on) Object.assign(UP, { queue: [], done: 0, dup: 0, bad: [], bytes: 0, sent: 0, stop: false, albums: new Map() });
+  for (const f of files) { UP.queue.push({ f, album }); UP.bytes += f.size; }
+  if (!UP.on) runUploads(); else paintUp();
+}
+function paintUp(file = null) {
+  if (!UP.el) { UP.el = h('section', { class: 'imup card', 'aria-label': 'Uploads' }); document.body.append(UP.el); }
+  const total = UP.done + UP.dup + UP.bad.length + UP.queue.length;
+  const at = UP.done + UP.dup + UP.bad.length;
+  const pct = UP.bytes ? Math.min(100, Math.round((UP.sent / UP.bytes) * 100)) : 0;
+  const close = () => { UP.el.remove(); UP.el = null; };
+  const sum = [UP.done ? `${UP.done.toLocaleString()} added` : '', UP.dup ? `${UP.dup.toLocaleString()} already in Immich` : '', UP.bad.length ? `${UP.bad.length.toLocaleString()} didn't work` : ''].filter(Boolean).join(' · ');
+  clear(UP.el,
+    h('div', { class: 'row' }, h('b', { class: 'grow', role: 'status', text: UP.on ? `Uploading ${Math.min(at + 1, total).toLocaleString()} of ${total.toLocaleString()}` : UP.stop ? 'Upload stopped' : 'Upload finished' }),
+      UP.on ? h('button', { class: 'btn small ghost', type: 'button', text: 'Stop', onclick: () => { UP.stop = true; } }) : h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })),
+    UP.on ? [h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })), h('p', { class: 'meta ellipsis', text: file ? `${pct}% · ${file.name}` : `${pct}%` })] : h('p', { class: 'meta', text: sum || 'Nothing was uploaded' }),
+    UP.bad.length ? h('ul', { class: 'bad' }, UP.bad.slice(-6).map((x) => h('li', null, h('b', { text: x.name }), ` ${x.why}`))) : null);
+}
+async function runUploads() {
+  UP.on = true;
+  const warn = (e) => { e.preventDefault(); e.returnValue = ''; };
+  window.addEventListener('beforeunload', warn);
+  while (UP.queue.length && !UP.stop) {
+    const { f, album } = UP.queue[0];
+    const base = UP.sent;
+    paintUp(f);
+    try {
+      const r = await sendUpload(f, (n) => { UP.sent = base + n; paintUp(f); });
+      if (r.duplicate) UP.dup++; else UP.done++;
+      if (album && r.id) UP.albums.set(album.id, [...(UP.albums.get(album.id) || []), r.id]);
+    } catch (err) {
+      if (!UP.stop) UP.bad.push({ name: f.name, why: err.message });
+      if (err.message === 'Signed out') UP.stop = true;
+    }
+    UP.sent = base + f.size;
+    UP.queue.shift();
+  }
+  for (const [id, ids] of UP.albums) { try { await imEach(ids, (part) => post(`/immich/album/${id}/add`, { ids: part })); } catch (err) { UP.bad.push({ name: 'Album', why: `The files are in your library, but not in the album: ${err.message}` }); } }
+  UP.on = false;
+  UP.queue = [];
+  window.removeEventListener('beforeunload', warn);
+  paintUp();
+  imHomeP = null;
+  // Show the new ones, unless that would interrupt something
+  if (UP.done + UP.dup && /^#\/immich(\/album\/|\?|$)/.test(location.hash) && !document.querySelector('.phview, dialog[open], .imlist.picking') && window.scrollY < 200) route();
+}
+/** One file, in parts; a part that doesn't get through is tried again a few times */
+async function sendUpload(f, progress) {
+  const u = await post('/immich/upload', { name: f.name, size: f.size, mtime: f.lastModified });
+  const quit = () => { if (UP.stop) { post(`/immich/upload/${u.id}/cancel`).catch(() => {}); throw new Error('Stopped'); } };
+  for (let at = 0; at < f.size; at += u.part) {
+    for (let tries = 0; ; tries++) {
+      quit();
+      try {
+        const res = await fetch(`/api/immich/upload/${u.id}?at=${at}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-SignalBox': '1', 'Content-Type': 'application/octet-stream' }, body: f.slice(at, at + u.part) });
+        if (res.ok) break;
+        const d = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(d.error || `Error ${res.status}`), { final: res.status < 500 && ![400, 409].includes(res.status) });
+      } catch (err) {
+        if (err.final || tries >= 4) throw new Error(err instanceof TypeError ? 'The connection dropped' : err.message);
+        await new Promise((r) => setTimeout(r, 1000 * 2 ** tries));
+      }
+    }
+    progress(Math.min(f.size, at + u.part));
+  }
+  quit();
+  return post(`/immich/upload/${u.id}/finish`);
 }
 
 /* ================= Settings → Photos ================= */
@@ -7236,7 +7992,7 @@ function renderLink(q) {
   }
 
   async function find(c) {
-    clear(box, h('p', { class: 'muted' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), ' Finding your TV…'));
+    clear(box, h('p', { class: 'muted' }, rolling(), ' Finding your TV…'));
     let d;
     try { d = await api(`/tvs/pending?code=${encodeURIComponent(c)}`); } catch (err) { return manual(`${err.message}`); }
     const t = d.tv;
@@ -7348,7 +8104,7 @@ async function settingsTvs(body, q = new URLSearchParams()) {
   if (!code.value) code.focus();
 }
 
-boot();
+boot().finally(() => window.sbReady());
 
 /* ================= Reader: comics page by page, EPUBs chapter by chapter, PDFs in the browser's viewer ================= */
 

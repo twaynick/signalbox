@@ -17,6 +17,7 @@ import * as clients from './clients.js';
 import * as lidarr from './lidarr.js';
 import * as navidrome from './navidrome.js';
 import * as immich from './immich.js';
+import * as immichlib from '../immichlib.js';
 import * as dns from './dns.js';
 import * as uptimekuma from './uptimekuma.js';
 import * as proxmox from './proxmox.js';
@@ -169,6 +170,7 @@ export function clearAllCaches() {
   lidarr.clearCaches();
   navidrome.clearCaches();
   immich.clearCaches();
+  immichlib.clearCaches();
   dns.clearCaches();
   uptimekuma.clearCaches();
   proxmox.clearCaches();
@@ -260,11 +262,14 @@ export async function test(id, body) {
   return { ok: true, ms: Date.now() - t0, ...out };
 }
 
-export async function save(id, body) {
+export async function save(id, body, user = null) {
+  // An Immich key opens one person's own photos, so the library belongs to whoever typed the key in.
+  // Saving other changes (its address, say) without typing the key again doesn't move it to someone else.
+  const ownerId = id === 'immich' ? (body.key && user ? user.id : immichlib.ownerId(store.get().services.immich)) : null;
   const conn = fromForm(id, body);
   const { pin, ...out } = await attempt(id, conn); // never save something that doesn't answer
   // A self-signed certificate seen while testing is remembered, and from then on it's the only one accepted
-  store.get().services[id] = { ...conn, ...(pin ? { pin: { pem: pin.pem, fingerprint: pin.fingerprint } } : {}), enabled: true, version: out.version || '', savedAt: Date.now() };
+  store.get().services[id] = { ...conn, ...(pin ? { pin: { pem: pin.pem, fingerprint: pin.fingerprint } } : {}), ...(ownerId != null ? { ownerId } : {}), enabled: true, version: out.version || '', savedAt: Date.now() };
   store.saveNow();
   clearAllCaches();
   return { ok: true, ...out, url: conn.url, publicUrl: conn.publicUrl || '' };

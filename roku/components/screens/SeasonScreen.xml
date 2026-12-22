@@ -12,7 +12,6 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/SeasonScreen.brs" />
   <children>
-    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Backdrop id="backdrop" opacity="0.35" />
     <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
     <Label id="show" translation="[140,70]" width="1500" color="0x00E5FFFF" />

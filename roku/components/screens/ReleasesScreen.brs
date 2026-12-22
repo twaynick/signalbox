@@ -24,6 +24,7 @@ sub init()
   m.season = invalid
   m.job = invalid
   m.seq = 0
+  watchLoading(m.top.FindNode("status"))
 end sub
 
 sub onTakeFocus()

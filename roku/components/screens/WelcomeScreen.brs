@@ -149,7 +149,7 @@ sub showStep()
       g.translation = [i * 284, 0]
       ' The focused one gets a ring in its own colour, right on the edge
       ring = g.CreateChild("Poster")
-      ring.uri = "pkg:/images/tile_ring.9.png"
+      ring.uri = "pkg:/images/btn_ring.9.png"
       ring.width = 268
       ring.height = 248
       ring.translation = [-4, -4]

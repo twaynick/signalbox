@@ -12,7 +12,6 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/PersonScreen.brs" />
   <children>
-    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Group id="who" visible="false">
       <MaskGroup maskUri="pkg:/images/cast_mask.png" maskSize="[260,260]" translation="[140,72]">
         <Poster id="photo" width="260" height="260" loadWidth="260" loadHeight="390" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />

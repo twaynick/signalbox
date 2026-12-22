@@ -10,16 +10,28 @@ If you run Proxmox, there's a script that does everything for you. Run this on t
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"
 ```
 
-It makes an unprivileged Debian LXC, installs Docker in it and starts SignalBox. You can just press Enter through the questions to take the defaults. It'll ask about:
-- the container ID, hostname, CPU cores, memory, disk, storage, network bridge and IP (DHCP unless you say otherwise)
-- your time zone, which is used for release dates and air times
-- whether to pass in your Intel or AMD graphics chip for converting video
-- a media folder on the host for the video player (it's mounted read-only, and you can leave it blank for now)
-- whether the container's Console in Proxmox should log you straight in as root
+It makes an unprivileged Debian LXC, installs Docker in it and starts SignalBox. If you've used the Proxmox community scripts, it'll look familiar. The first screen gives you two choices:
+- **Default Install** picks sensible settings and gets on with it. It only asks for your media folder, and which storage to use if you have more than one.
+- **Advanced Install** goes through every setting: container ID, hostname, disk, CPU cores, memory, storage, network, time zone, port, graphics chip and so on. Each one starts with a good default, and Back takes you to the screen before.
 
-When it's done it prints the address to open and your **setup code**. Head to the [first setup](/docs/first-setup/) from there.
+The media folder is the one on the host with your movies and shows, for the video player. It's mounted read-only, and you can leave it blank for now. If you have an Intel or AMD graphics chip, it's passed in for converting video.
+
+When it's done it shows the address to open and your **setup code**. Head to the [first setup](/docs/first-setup/) from there.
+
+If something goes wrong partway, it shows you the error and offers to remove the half-made container so you can start fresh.
 
 Updating later is one command: type `signalbox-update` in the container's Console, or run `pct exec <CTID> -- signalbox-update` from the host.
+
+### Without the questions
+
+You can give any answer up front, and `YES=1` skips the rest:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh
+CTID=120 MEDIA_DIR=/mnt/media YES=1 bash signalbox-lxc.sh
+```
+
+The top of the script lists every name you can set.
 
 ## On any other Docker machine
 

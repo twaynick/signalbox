@@ -766,6 +766,22 @@ test('each person keeps their own dashboard layout, and the guide ticks off what
   assert.equal((await client().call('/api/guide')).status, 401);
 });
 
+test('everyone picks the buttons in their own bottom bar', async () => {
+  const set = (bar, who = admin) => who.call('/api/me/bar', { method: 'POST', body: { bar } });
+  const bar = async (who = admin) => (await who.call('/api/me')).data.bar;
+  assert.deepEqual(await bar(), [], 'automatic until picked');
+  assert.deepEqual((await set(['requests', 'home', 'requests'])).data, { bar: ['requests', 'home'] }, 'in their order, duplicates dropped');
+  assert.deepEqual(await bar(), ['requests', 'home']);
+  for (const bad of [['nope'], 'home', null, undefined, [1], Array(50).fill('home')]) assert.equal((await set(bad)).status, 400, JSON.stringify(bad));
+  assert.deepEqual(await bar(), ['requests', 'home'], 'a bad one changes nothing');
+  const m = client();
+  assert.equal((await admin.call('/api/people', { method: 'POST', body: { displayName: 'Barb', username: 'barb', password: 'barb-password-1' } })).status, 200);
+  assert.equal((await m.call('/api/login', { method: 'POST', body: { username: 'barb', password: 'barb-password-1' } })).status, 200);
+  assert.deepEqual(await bar(m), [], 'someone else has their own');
+  assert.deepEqual((await set([])).data, { bar: [] }, 'back to automatic');
+  assert.equal((await set(['home'], client())).status, 401);
+});
+
 test('everyone picks their own colour theme, kept on the server for the web and the TV', async () => {
   assert.equal((await admin.call('/api/me')).data.theme, 'cyan', 'cyan until picked');
   assert.equal((await admin.call('/api/me/theme', { method: 'POST', body: { theme: 'amber' } })).data.theme, 'amber');

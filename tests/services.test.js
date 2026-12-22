@@ -529,7 +529,7 @@ test('Pi-hole and AdGuard Home: totals together, one session reused, pause and r
 test('Immich: library, storage, jobs and latest uploads with thumbnails', async () => {
   const bad = await admin('/api/settings/services/immich/test', { url: mocks.urls.immich, key: 'nope' });
   assert.match(bad.data.error, /Immich refused that API key/);
-  assert.equal((await admin('/api/settings/services/immich/save', { url: mocks.urls.immich, key: KEYS.immich })).data.version, '2.4.1');
+  assert.equal((await admin('/api/settings/services/immich/save', { url: mocks.urls.immich, key: KEYS.immich })).data.version, '4.0.1');
   const p = (await admin('/api/photos')).data;
   assert.equal(p.photos, 48213);
   assert.equal(p.videos, 1920);

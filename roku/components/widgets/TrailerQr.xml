@@ -21,7 +21,7 @@
   <children>
     <Rectangle width="1920" height="1080" color="0x05060ACC" />
     <Group translation="[560,150]">
-      <Poster uri="pkg:/images/card.9.png" width="800" height="780" />
+      <Poster uri="pkg:/images/panel.9.png" width="800" height="780" />
       <Poster id="ring" uri="pkg:/images/ring.9.png" width="800" height="780" blendColor="0x00E5FF66" />
       <Label id="kicker" text="TRAILER" width="800" horizAlign="center" translation="[0,48]" color="0x00E5FFFF" />
       <Label id="titleLabel" width="700" horizAlign="center" translation="[50,90]" color="0xFFFFFFFF" />

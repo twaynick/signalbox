@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<!-- The SignalBox logo with its wave rolling, for anything that's loading -->
+<style>@media (prefers-reduced-motion:reduce){.still{display:inline}.move{display:none}}</style>
+<defs><linearGradient id="w" gradientUnits="userSpaceOnUse" x1="6.2" y1="0" x2="25.8" y2="0"><stop offset="0" stop-color="#ff9a3d" stop-opacity="0"/><stop offset=".16" stop-color="#ff9a3d"/><stop offset=".84" stop-color="#ff9a3d"/><stop offset="1" stop-color="#ff9a3d" stop-opacity="0"/>
+<animateTransform attributeName="gradientTransform" type="translate" from="0 0" to="16 0" begin="0s" dur="1.4s" repeatCount="indefinite"/></linearGradient></defs>
+<g class="still" display="none"><rect x="3" y="3" width="26" height="26" rx="7" stroke="#00e5ff" stroke-width="2.4"/><path d="M8 16c2.3-6.6 5.7-6.6 8 0s5.7 6.6 8 0" stroke="#ff9a3d" stroke-width="2.6"/></g>
+<g class="move"><rect x="3" y="3" width="26" height="26" rx="7" stroke="#00e5ff" stroke-width="2.4"/>
+<path d="M-8 16c2.3-6.6 5.7-6.6 8 0s5.7 6.6 8 0s5.7-6.6 8 0s5.7 6.6 8 0s5.7-6.6 8 0s5.7 6.6 8 0s5.7-6.6 8 0" stroke="url(#w)" stroke-width="2.6"><animateTransform attributeName="transform" type="translate" from="0 0" to="-16 0" begin="0s" dur="1.4s" repeatCount="indefinite"/></path></g>
+</svg>

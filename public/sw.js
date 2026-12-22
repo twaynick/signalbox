@@ -8,7 +8,7 @@
 
 const SHELL = 'sb-shell';
 const OFFLINE = 'sb-offline';
-const SHELL_FILES = ['/', '/app.js', '/term.js', '/app.css', '/logo.svg', '/fonts/exo-2-latin-400-normal.woff2', '/fonts/exo-2-latin-600-normal.woff2', '/fonts/exo-2-latin-800-normal.woff2', '/fonts/share-tech-mono-latin-400-normal.woff2'];
+const SHELL_FILES = ['/', '/app.js', '/term.js', '/app.css', '/logo.svg', '/splash.js', '/splash.svg', '/loading.svg', '/fonts/exo-2-latin-400-normal.woff2', '/fonts/exo-2-latin-600-normal.woff2', '/fonts/exo-2-latin-800-normal.woff2', '/fonts/share-tech-mono-latin-400-normal.woff2'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(SHELL).then((c) => c.addAll(SHELL_FILES)).catch(() => {}).then(() => self.skipWaiting()));

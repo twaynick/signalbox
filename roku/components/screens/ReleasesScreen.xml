@@ -13,7 +13,6 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/ReleasesScreen.brs" />
   <children>
-    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Label id="kicker" translation="[140,56]" color="0x00E5FFFF" />
     <Label id="title" translation="[140,92]" width="1640" color="0xFFFFFFFF" />
     <Label id="sub" translation="[140,170]" width="1640" color="0xC8D6E5FF" />

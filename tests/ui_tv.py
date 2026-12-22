@@ -57,6 +57,18 @@ try:
         ctx.route("https://image.tmdb.org/**", lambda r: r.fulfill(status=200, content_type="image/jpeg", body=art_png(r.request.url.rsplit("/", 1)[-1])))
         # YouTube isn't reachable from the tests: a plain page stands in for its player
         ctx.route("https://www.youtube-nocookie.com/**", lambda r: r.fulfill(status=200, content_type="text/html", body="<body style='margin:0;background:#a33'></body>"))
+        # The startup logo always finishes drawing, however fast the page is, and then gets out of the way
+        p = ctx.new_page()
+        p.goto(base + "/tv/")
+        p.wait_for_timeout(1500)
+        check(p.evaluate("!!document.querySelector('#splash:not(.out) img') && document.querySelector('#splash img').src.endsWith('/splash.svg')"), "the startup logo is still drawing after 1.5 s")
+        p.wait_for_selector("#splash", state="detached", timeout=5000)
+        check(p.is_visible(".code"), "then the first screen is there")
+        p.reload()
+        p.wait_for_selector("#splash", state="detached", timeout=2000)
+        check(True, "a reload doesn't draw it again")
+        p.close()
+        ctx.add_init_script("try { sessionStorage.setItem('sb.drawn', '1') } catch (e) {}")
         p = ctx.new_page()
         p.on("console", lambda m: errs.append(f"console: {m.text}") if m.type == "error" else None)
         p.on("pageerror", lambda e: errs.append(f"pageerror: {e}"))

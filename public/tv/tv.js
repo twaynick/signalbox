@@ -189,6 +189,11 @@ function media(url) {
 /* ---------- Fitting the 1920 × 1080 stage on the screen ---------- */
 
 const stage = document.getElementById('stage');
+
+// The startup logo (splash.js) goes once there's something to look at and it has finished drawing
+const hideSplash = () => window.sbReady();
+const splashUp = () => !!document.querySelector('#splash:not(.out)');
+const rolling = () => h('img', { class: 'roll', src: '../loading.svg', alt: '' });
 function fit() {
   const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
   const x = (window.innerWidth - 1920 * s) / 2, y = (window.innerHeight - 1080 * s) / 2;
@@ -281,6 +286,7 @@ function move(dir) {
 const screens = []; // { el, back, key, resume }
 
 function show(make, ...args) {
+  if (make !== mainScreen) hideSplash(); // Home takes it away itself, once its rows are there
   const prev = screens[screens.length - 1];
   if (prev) { prev.focusWas = current; prev.el.hidden = true; if (prev.pause) prev.pause(); }
   const sc = { el: h('div', { class: 'screen' }) };
@@ -310,7 +316,6 @@ function back() {
   if (prev.resume) prev.resume();
 }
 function clearScreens() {
-  stage.querySelectorAll(':scope > .boot').forEach((b) => b.remove());
   while (layers.length) closeLayer();
   for (const s of screens) { if (s.close) s.close(); s.el.remove(); }
   screens.length = 0;
@@ -375,6 +380,9 @@ let toastTimer = 0;
 function toast(title, sub = '', level = 'ok') {
   stage.querySelectorAll('.toast').forEach((t) => t.remove());
   const t = h('div', { class: `toast ${level === 'ok' ? '' : level}`, role: 'status' }, icon(level === 'ok' ? 'check' : 'bell'), h('div', {}, h('b', { text: title }), sub ? h('span', { text: sub }) : null));
+  // Above the now-playing card when it's up, and see-through but not blurred over a video (tv.css)
+  if (MU.np && !MU.np.hidden) t.classList.add('up');
+  if (stage.querySelector('.screen:not([hidden]) .player')) t.classList.add('flat');
   stage.append(t);
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), level === 'ok' ? 4000 : 9000);
@@ -403,6 +411,7 @@ const CODES = { 93: 'menu', 461: 'back', 10009: 'back', 4: 'back', 415: 'play', 
 document.addEventListener('keydown', (e) => {
   let k = KEYS[e.key] || CODES[e.keyCode];
   if (!k) return;
+  if (splashUp() && k !== 'back') { e.preventDefault(); return; } // nothing to press yet: the logo is still up
   const inInput = document.activeElement && document.activeElement.tagName === 'INPUT';
   if (inInput) {
     const inp = document.activeElement;
@@ -446,6 +455,7 @@ async function boot() {
   S.me = me;
   keep({ shared: me.tv.shared, name: me.tv.name });
   if (me.theme) document.documentElement.dataset.theme = me.theme;
+  await window.sbDrawn;
   if (me.tv.shared && !me.user) { show(profileScreen); return; }
   if (me.welcome || me.pickAvatar) { show(welcomeScreen); return; }
   show(mainScreen, 'home');
@@ -871,6 +881,7 @@ function homeSection(main, sec) {
     } catch (err) {
       if (!lastSig) rows.replaceChildren(h('p', { class: 'empty', text: err.message }));
     }
+    hideSplash();
     clearTimeout(timer);
     timer = setTimeout(load, 60000);
   };
@@ -932,21 +943,26 @@ function startPreview(sc, bd, local, yt) {
       if (!YT_ID.test(yt || '')) return;
       const f = h('iframe', { class: 'pvw yt', tabindex: '-1', title: '', allow: 'autoplay; encrypted-media', referrerpolicy: 'strict-origin-when-cross-origin',
         src: `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&mute=1&controls=0&loop=1&playlist=${yt}&playsinline=1&rel=0&disablekb=1&iv_load_policy=3` });
-      f.addEventListener('load', () => setTimeout(() => { f.classList.add('in'); bd.classList.add('pv-in'); }, 1800));
+      f.addEventListener('load', () => setTimeout(() => { f.classList.add('in'); playing(bd, true); }, 1800));
       bd.append(f);
     };
     if (!local) { tube(); return; }
     const v = h('video', { class: 'pvw', autoplay: true, loop: true, playsinline: true, tabindex: '-1', src: media(`/api/stream/extra/${local.id}`) });
     v.muted = true;
-    v.addEventListener('playing', () => { v.classList.add('in'); bd.classList.add('pv-in'); }, { once: true });
+    v.addEventListener('playing', () => { v.classList.add('in'); playing(bd, true); }, { once: true });
     v.addEventListener('error', () => { v.remove(); tube(); }, { once: true });
     bd.append(v);
   }, 4000);
 }
+/** The picture stays up while its trailer plays. The page is marked too, so the menu over it stops blurring (tv.css). */
+function playing(bd, on) {
+  bd.classList.toggle('pv-in', on);
+  if (bd.parentElement) bd.parentElement.classList.toggle('pv-on', on);
+}
 function stopPreview(sc, bd) {
   clearTimeout(sc.pvTimer);
   bd.querySelectorAll('.pvw').forEach((x) => { if (x.tagName === 'VIDEO') { x.pause(); x.removeAttribute('src'); x.load(); } x.remove(); });
-  bd.classList.remove('pv-in');
+  playing(bd, false);
 }
 
 /* ---------- Search ---------- */
@@ -996,7 +1012,7 @@ function personTile(c) {
 
 /** Someone from the cast: who they are, what they're in that you have, then the movies and shows you don't */
 function personScreen(sc, id) {
-  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, rolling()));
   sc.el.append(h('div', { class: 'screen who-page' }, vs));
   const load = async () => {
     let p;
@@ -1030,7 +1046,7 @@ function titleScreen(sc, kind, extId) {
   const bd = h('div', { class: 'backdrop' });
   const vs = h('div', { class: 'vs' });
   sc.el.append(h('div', { class: 'screen details' }, bd, h('div', { class: 'shade' }), vs));
-  vs.append(h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  vs.append(h('div', { class: 'boot' }, rolling()));
   let info = null;
   let yt = null;
   const load = async () => {
@@ -1366,7 +1382,7 @@ function albumCard(a) {
 
 function musicSection(main, sec) {
   const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Music' })));
-  const rows = h('div', { class: 'rows music' }, h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  const rows = h('div', { class: 'rows music' }, h('div', { class: 'boot' }, rolling()));
   vs.append(rows);
   main.append(vs);
   (async () => {
@@ -1382,7 +1398,7 @@ function musicSection(main, sec) {
 }
 
 function albumScreen(sc, id) {
-  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, rolling()));
   sc.el.append(h('div', { class: 'screen album' }, vs));
   let al = null;
   const rows = [];
@@ -1486,7 +1502,7 @@ function photosSection(main, sec) {
 }
 
 function photoAlbumScreen(sc, id, path) {
-  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, rolling()));
   sc.el.append(h('div', { class: 'screen phalbum' }, vs));
   (async () => {
     let a;
@@ -1494,9 +1510,9 @@ function photoAlbumScreen(sc, id, path) {
     const pics = a.items.filter((x) => !x.v).length;
     const actions = a.items.length ? h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' },
       h('button', { class: 'btn primary f', type: 'button', disabled: !pics, onclick: () => show(photoViewer, a.items, Math.max(0, a.items.findIndex((x) => !x.v)), { slideshow: true }) }, icon('play'), 'Slideshow')) : null;
-    vs.replaceChildren(h('div', { class: 'head' }, h('h1', { text: a.name }), actions, h('span', { class: 'count', text: `${a.count} ${a.count === 1 ? 'item' : 'items'}` })),
+    vs.replaceChildren(...[h('div', { class: 'head' }, h('h1', { text: a.name }), actions, h('span', { class: 'count', text: `${a.count} ${a.count === 1 ? 'item' : 'items'}` })),
       a.dirs.length ? h('div', { class: 'grid', 'data-group': 'dirs' }, a.dirs.map((x) => phAlbumCard(x, () => show(photoAlbumScreen, id, x.path)))) : null,
-      a.items.length ? h('div', { class: 'phgrid', 'data-group': 'pics' }, a.items.map((x, i) => phCard(x, () => show(photoViewer, a.items, i, {})))) : null);
+      a.items.length ? h('div', { class: 'phgrid', 'data-group': 'pics' }, a.items.map((x, i) => phCard(x, () => show(photoViewer, a.items, i, {})))) : null].filter(Boolean));
     focus(focusables(vs)[0]);
   })();
 }
@@ -1645,7 +1661,7 @@ function detailsScreen(sc, kind, id) {
   const bd = h('div', { class: 'backdrop' });
   const vs = h('div', { class: 'vs' });
   sc.el.append(h('div', { class: 'screen details' }, bd, h('div', { class: 'shade' }), vs));
-  vs.append(h('div', { class: 'boot' }, h('span', { class: 'spin' })));
+  vs.append(h('div', { class: 'boot' }, rolling()));
   let info = null;
   let people = null; // who's in a show or episode: it comes a moment after the page, and is kept for when it's drawn again
   const load = async () => {
@@ -2103,7 +2119,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   const osd = h('div', { class: 'osd' }, h('div', { class: 'top' }, title, sub), state,
     h('div', { class: 'bottom' }, h('div', { class: 'track' }, buf, pos, knob), h('div', { class: 'times' }, tNow, tEnd), hint));
   const capLine = h('span'), cap = h('div', { class: 'cap', hidden: true }, capLine);
-  const waitEl = h('div', { class: 'wait' }, h('span', { class: 'spin' }));
+  const waitEl = h('div', { class: 'wait' }, rolling());
   sc.el.append(h('div', { class: 'player' }, video, osd, cap, waitEl));
   let hls = null, plan = null, duration = 0, osdTimer = 0, saveTimer = 0, tried = false, seekTo = null, seekTimer = 0, cues = [], upNext = null, ended = false;
   const key = `${kind}:${id}`;

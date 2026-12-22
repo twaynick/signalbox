@@ -18,7 +18,7 @@
   <children>
     <Rectangle id="shade" width="1920" height="1080" color="0x05060ACC" />
     <Group id="box">
-      <Poster id="card" uri="pkg:/images/card.9.png" width="900" height="400" />
+      <Poster id="card" uri="pkg:/images/panel.9.png" width="900" height="400" />
       <Poster id="ring" uri="pkg:/images/ring.9.png" width="900" height="400" blendColor="0x00E5FF66" />
       <Label id="kickerLabel" translation="[56,48]" color="0x00E5FFFF" />
       <Label id="titleLabel" translation="[56,88]" width="790" color="0xFFFFFFFF" />

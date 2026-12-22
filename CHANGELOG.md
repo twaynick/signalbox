@@ -1,5 +1,86 @@
 # Changelog
 
+## 0.80.0 · 2026-12-22
+The glass look on computers and tablets, so SignalBox looks the same everywhere.
+- **The bar at the top floats,** and the page blurs as it goes by underneath. The page you're on is lit up in your colour.
+- **Menus, alerts, pop-ups and the audio player are floating glass too.** Cards and buttons are see-through, over a soft wash of colour that follows your theme.
+- **Movie and show artwork** runs up behind the bar and fades into the page, instead of into black.
+- **Tablets and narrow windows:** the menu is one line under the logo that slides sideways. With everything connected it used to take up to three lines.
+- Settings has its list of sections on one piece of glass.
+- If your computer or phone is set to reduce transparency, the glass turns solid.
+- Phones look the same as in 0.78.0.
+- Roku app version 0.80.0 (no changes on the TV).
+
+## 0.79.0 · 2026-12-22
+The glass look, on every TV: Roku, Android TV, Fire TV, LG and Samsung.
+- **The menu floats over the picture.** The artwork behind Home now fills the whole screen, and it shows through the menu, blurred.
+- **Buttons, rows and panels are see-through** with a bright edge, over a soft wash of colour. The corner by the menu is in the colour you picked.
+- **The highlight hasn't changed.** Whatever you're on is still filled or ringed in your colour, so it's easy to spot from the couch.
+- **On Roku,** SignalBox makes the blurred picture for the menu on your server, because a Roku can't blur by itself. It's a few KB for each title, kept in memory only.
+- **On older LG and Samsung TVs** (before 2021) the menu and pop-ups are a darker tint, because those TVs can't blur.
+- Nothing is blurred over a playing video, so 4K and HDR play as before.
+- Fixed: your name at the bottom of the menu was pushed off to the side on Android TV, Fire TV, LG and Samsung.
+- Fixed: a photo album without folders inside it showed the word "null" above the photos on those TVs.
+- Fixed: a note that popped up while music was on landed underneath the now-playing card.
+- Roku app version 0.79.0. TVs need both the new server and the new Roku app for the menu's glass.
+
+## 0.78.1 · 2026-12-22
+- **A cleaner opening.** The logo draws itself and stops there: the box first, then the orange wave in its place. The wave used to roll as it came in, and the app would cut it off partway through a roll. It's the same on the web, on phones and on every TV app.
+- If SignalBox still isn't ready about a second later, the wave starts rolling so you can see it's working. All the other loading screens keep the rolling wave.
+- Roku app version 0.78.1.
+
+## 0.78.0 · 2026-12-22
+A glass look on your phone, like the rest of iOS.
+- **The bars and menus are floating glass.** The page blurs behind the bottom bar, the More menu, the buttons at the top, alerts and the audio player.
+- **Cards are see-through,** over a soft wash of colour that follows your theme. Movie and show artwork now runs up behind the top of the screen.
+- **Press, hold and slide along the bottom bar.** A glass lens lifts off the button and follows your finger, and letting go opens the page under it. Slide well off the bar to change your mind. A normal tap works as before.
+- **Made to scroll smoothly.** Only the things that float blur what's behind them. Cards don't.
+- The small number bubbles inside cards have room around the numbers, and long client names on Downloads stay inside theirs.
+- Fixed: rows you can tap in the Subtitles card and a few others stuck out past the rest of the card.
+- It's for any phone, iPhone or Android. Computers and tablets look the same as before.
+- Roku app version 0.78.0 (no changes on the TV).
+
+## 0.77.0 · 2026-12-22
+Pick the buttons in your phone's bottom bar.
+- **Choose which buttons sit in the bar, and in what order.** It's under **Account → Bottom bar**, or press **More** and then **Choose buttons**. Whatever you leave out goes under **More**.
+- **Everyone has their own bar,** and it follows you to any phone you sign in on.
+- **It stays the way you set it.** Connecting Music or Photos no longer moves your buttons around once you've picked them. If you haven't, the bar still fills itself like before, and **Back to automatic** returns to that.
+- Requests waiting for your OK now show their number on **More** when Requests is in there.
+- Roku app version 0.77.0 (no changes on the TV).
+
+## 0.76.0 · 2026-12-22
+Your Immich library, inside SignalBox.
+- **Open your photos and videos.** Press **Open library** on the dashboard's Photos card, or **Photos** in the menu. You get your timeline, favorites, albums, people, archive and trash, and the latest uploads on the card open when you click them.
+- **Manage them.** Favorite, archive, download, delete and restore, one at a time or lots at once. Make albums, rename them, pick a cover, and add or remove photos. Fix a photo's date, write a description, or put a name to a face.
+- **Search by what's in the picture,** like "dog in the snow", or by file name or description.
+- **Upload from your phone or computer.** Pick files or drag them onto the page. Big videos go up in small parts, so they get through a Cloudflare tunnel and carry on after a dropped connection.
+- **Deleting is careful.** Photos go to Immich's trash first. Anything that can't be undone asks you first.
+- **Only you can see it.** The library belongs to the admin who typed the Immich key in. Other people can't open it, and other admins no longer see the latest uploads on the card.
+- Works with Immich 2, 3 and 4. Changing things needs a key with **All** permissions.
+- Your photo folders are still there, under **Folders**.
+- Roku app version 0.76.0 (no changes on the TV).
+
+## 0.75.0 · 2026-12-22
+A new look for the Proxmox install script.
+- **It looks and works like the Proxmox community scripts.** You get the big title, an icon for each setting, and a tick as each step finishes, with menus instead of typed questions.
+- **Default Install** picks everything itself. It only asks for your media folder, and which storage to use if you have more than one.
+- **Advanced Install** goes through every setting, and Back takes you to the screen before. New here: IPv6, VLAN tag, DNS server, the port, where the template is kept, and a verbose mode.
+- **Bad answers are caught before anything is made,** like an ID another container or VM is using, or a folder that isn't there.
+- **If a step fails, you see the error.** It then offers to remove the half-made container.
+- **It checks your graphics chip first.** Intel and AMD chips are passed in by default. NVIDIA cards aren't, because SignalBox can't use them this way.
+- The settings you can put in front of the command (like `CTID=120 YES=1`) still work.
+- Roku app version 0.75.0 (no changes on the TV).
+
+## 0.74.0 · 2026-12-22
+SignalBox opens with its own logo now.
+- **The logo draws itself when SignalBox opens.** The box is drawn first, then the orange wave comes in and keeps rolling until the page is ready. It's the same on the web, on phones and on every TV app.
+- **It never stops halfway.** SignalBox is often ready before the logo is, so the logo always finishes drawing first. That takes a little under 3 seconds. Reloading the page skips it, and so does opening a movie or show straight from your Roku's search.
+- **The rolling wave is the loading sign everywhere else too,** in place of the plain spinning ring and next to "Loading…" on the Roku. Buttons keep their small ring.
+- If your phone or computer is set to reduce motion, the logo stays still.
+- **The Roku home screen icon has the SignalBox name** under the logo.
+- **The iPhone home screen icon fits better.** The logo fills more of the icon. If SignalBox is already on your home screen, remove it and add it again to get the new one.
+- Roku app version 0.74.0.
+
 ## 0.73.0 · 2026-12-22
 Every episode has its own page, and shows have a cast.
 - **Episode pages.** Click an episode to open its page, with a bigger picture, the full description, who directed and wrote it, its guest stars, and the rest of the season underneath. You can play it, mark it watched, download it, or step to the previous and next one. The play button on an episode's picture still starts it straight away.

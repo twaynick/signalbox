@@ -9,11 +9,11 @@ ver="$(node -p "require('./package.json').version")"
 out="dist/tvapps"
 rm -rf "$out" && mkdir -p "$out/lg" "$out/samsung"
 
-cp tvapps/shell/index.html tvapps/shell/start.js tvapps/shell/start.css "$out/lg/"
+cp tvapps/shell/index.html tvapps/shell/start.js tvapps/shell/start.css tvapps/shell/share-tech-mono.woff2 "$out/lg/"
 cp tvapps/lg/*.png "$out/lg/"
 node -e "const fs=require('fs'),j=JSON.parse(fs.readFileSync('tvapps/lg/appinfo.json'));j.version=process.argv[1];fs.writeFileSync(process.argv[2],JSON.stringify(j,null,2)+'\n')" "$ver" "$out/lg/appinfo.json"
 
-cp tvapps/shell/index.html tvapps/shell/start.js tvapps/shell/start.css tvapps/samsung/icon.png "$out/samsung/"
+cp tvapps/shell/index.html tvapps/shell/start.js tvapps/shell/start.css tvapps/shell/share-tech-mono.woff2 tvapps/samsung/icon.png "$out/samsung/"
 sed "s/version=\"[0-9.]*\" viewmodes/version=\"$ver\" viewmodes/" tvapps/samsung/config.xml > "$out/samsung/config.xml"
 
 # LG: ares-package from LG's webOS CLI (npm @webos-tools/cli)

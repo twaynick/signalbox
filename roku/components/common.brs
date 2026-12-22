@@ -113,6 +113,12 @@ function mediaUrl(path as dynamic) as string
   return url
 end function
 
+' The blurred strip of a backdrop that shows through the menu (a Roku can't blur, so SignalBox does it)
+function glassUrl(fanart as string, width as integer) as string
+  if Left(fanart, 4) <> "http" then return ""
+  return mediaUrl("/api/tv/glass.png?w=" + width.ToStr() + "&src=" + fanart.EncodeUriComponent())
+end function
+
 function clockText(seconds as dynamic) as string
   s = Int(seconds)
   if s < 0 then s = 0
@@ -281,3 +287,9 @@ function centerChip(bg as object, tx as object, pad as integer, height as intege
   tx.translation = [0, 0]
   return total
 end function
+
+' Shows the rolling logo next to a label whenever it says "Loading…"
+sub watchLoading(label as object)
+  logo = label.GetParent().CreateChild("LoadingLogo")
+  logo.label = label
+end sub
