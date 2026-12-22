@@ -343,8 +343,10 @@ function wgeasyHandler() {
 }
 
 /* ---------- Caddy admin API ---------- */
-function caddyHandler() {
+function caddyHandler(st) {
   return (req, res, url) => {
+    // Like Caddy 2.11 and newer: anything that looks like a browser needs an allowed origin
+    if (st.caddyRefuses || 'sec-fetch-mode' in req.headers || 'origin' in req.headers) return json(res, 403, { error: "client is not allowed to access from origin ''" });
     if (url.pathname === '/config/') return json(res, 200, { apps: { http: { servers: { srv0: { listen: [':443'], routes: [
       { match: [{ host: ['jellyfin.example.com'] }], handle: [{ handler: 'subroute', routes: [{ handle: [{ handler: 'reverse_proxy', upstreams: [{ dial: '192.168.1.20:8096' }] }] }] }] },
       { match: [{ host: ['signalbox.example.com'] }], handle: [{ handler: 'reverse_proxy', upstreams: [{ dial: '192.168.1.20:8484' }] }] },
@@ -482,7 +484,7 @@ export function handlers2(st) {
     kodi: kodiHandler(st), jellystat: jellystatHandler(), maintainerr: maintainerrHandler(), storyteller: storytellerHandler(), romm: rommHandler(),
     lazylibrarian: lazylibrarianHandler(st), autobrr: autobrrHandler(), ombi: ombiHandler(st), jdownloader: jdHandler(st),
     photoprism: photoprismHandler(), filebrowser: filebrowserHandler(st), seafile: seafileHandler(), technitium: technitiumHandler(st),
-    opnsense: opnsenseHandler(), pfsense: pfsenseHandler(), wgeasy: wgeasyHandler(), caddy: caddyHandler(), cloudflared: cloudflareHandler(), pangolin: pangolinHandler(),
+    opnsense: opnsenseHandler(), pfsense: pfsenseHandler(), wgeasy: wgeasyHandler(), caddy: caddyHandler(st), cloudflared: cloudflareHandler(), pangolin: pangolinHandler(),
     netdata: netdataHandler(), healthchecks: healthchecksHandler(), crowdsec: crowdsecHandler(),
     karakeep: karakeepHandler(), linkwarden: linkwardenHandler(), n8n: n8nHandler(), gitea: forgeHandler(KEYS2.gitea, '1.25.1'), forgejo: forgeHandler(KEYS2.forgejo, '13.0.2+gitea-1.22.0'),
     tandoor: tandoorHandler(), gotify: gotifyHandler(st),

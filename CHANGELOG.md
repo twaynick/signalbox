@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.80.1 · 2026-12-22
+- **Fixed: Caddy wouldn't connect** and said it "didn't accept that key", even though Caddy has no key. Caddy 2.11 and newer took SignalBox for a web page and turned it away.
+- If Caddy does refuse SignalBox, the message now says what to check.
+- The Caddy guide says to restart Caddy after adding the `admin` line, because a reload stops with "host not allowed" the first time.
+- Roku app version 0.80.1 (no changes on the TV).
+
 ## 0.80.0 · 2026-12-22
 The glass look on computers and tablets, so SignalBox looks the same everywhere.
 - **The bar at the top floats,** and the page blurs as it goes by underneath. The page you're on is lit up in your colour.

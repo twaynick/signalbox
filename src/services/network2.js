@@ -108,9 +108,18 @@ export const wgeasyCard = remember(15000, async () => {
 
 /* ---------- Caddy: its admin API (no key; it has to listen beyond localhost) ---------- */
 
-function cd(path, conn) {
+const CADDY_REFUSED = 'Caddy answered but refused SignalBox. Check that the global options in your Caddyfile have "admin 0.0.0.0:2019", then restart Caddy (the first time, a reload isn\'t enough).';
+
+// Not request(): Node's fetch() always sends Sec-Fetch-Mode, and since 2.11 Caddy treats anything with that
+// header as a web page and answers 403 unless its origin is on the allowed list. pinnedRequest() uses node:http.
+async function cd(path, conn) {
   const s = conn || need('caddy');
-  return request(`${base(s)}${path}`, { service: 'Caddy', timeout: 6000 });
+  try {
+    return await pinnedRequest(`${base(s)}${path}`, { service: 'Caddy', timeout: 6000 });
+  } catch (err) {
+    if (err.upstream && (err.upstream.status === 401 || err.upstream.status === 403)) throw new UpstreamError(CADDY_REFUSED, 502, err.detail);
+    throw err;
+  }
 }
 
 /** Every host name in the config, with whether its route proxies somewhere. */

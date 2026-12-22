@@ -231,6 +231,16 @@ test('wg-easy, Caddy, Cloudflare Tunnels and Pangolin', async () => {
   assert.deepEqual(sec(t, 'Pangolin · Pangolin sites').rows.map((r) => r.right), ['Online', 'Offline']);
 });
 
+test('Caddy refusing says what to check, not that a key is wrong', async () => {
+  v2().caddyRefuses = true;
+  const r = await tryIt('caddy');
+  v2().caddyRefuses = false;
+  assert.notEqual(r.status, 200);
+  assert.match(r.data.error, /refused SignalBox.*admin 0\.0\.0\.0:2019.*restart Caddy/);
+  assert.doesNotMatch(r.data.error, /key|token/);
+  assert.equal((await tryIt('caddy')).status, 200);
+});
+
 test('Netdata, Healthchecks and CrowdSec', async () => {
   for (const id of ['netdata', 'healthchecks', 'crowdsec']) assert.equal((await save(id)).status, 200, id);
   const nd = (await admin('/api/lab/netdata')).data;

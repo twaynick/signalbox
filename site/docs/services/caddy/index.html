@@ -28,18 +28,19 @@
 <p class="lbl">// Network</p>
 <dl>
 <dt>What SignalBox shows</dt><dd>Every site it serves and where it points, upstreams that are failing</dd>
-<dt>What you need</dt><dd>No key: Caddy's admin API. It only listens on localhost by default, so add &quot;admin 0.0.0.0:2019&quot; to the global options of your Caddyfile, and only allow it on your LAN.</dd>
+<dt>What you need</dt><dd>No key: Caddy's admin API. It only listens on localhost by default, so add &quot;admin 0.0.0.0:2019&quot; to the global options of your Caddyfile, restart Caddy, and only allow it on your LAN.</dd>
 <dt>Usual port</dt><dd><code>2019</code></dd>
 <dt>Signs in with</dt><dd>Nothing (no key)</dd>
 <dt>Where in SignalBox</dt><dd>Settings → Services → Network → Caddy</dd>
 </dl>
 </div><p>Caddy is a web server and reverse proxy that handles HTTPS on its own. SignalBox reads its admin API to list your sites.</p>
 <h2 id="set-it-up">Set it up</h2>
-<ol><li>Caddy's admin API only listens on the machine itself by default. To let SignalBox reach it, add <code>admin 0.0.0.0:2019</code> to the global options block at the top of your Caddyfile, and only do that on a network you trust, since the admin API has no password.</li><li>In SignalBox, open <b>Settings → Services → Network → Caddy</b>.</li><li>Put in <code>http://</code> plus Caddy's address and port <code>2019</code>, and press <b>Test and save</b>.</li></ol>
+<ol><li>Caddy's admin API only listens on the machine itself by default. To let SignalBox reach it, add <code>admin 0.0.0.0:2019</code> to the global options block at the top of your Caddyfile, and only do that on a network you trust, since the admin API has no password.</li><li>Restart Caddy with <code>systemctl restart caddy</code> (or restart its container). A reload won't do it this first time: it stops with &quot;host not allowed&quot;, because the Caddy that's still running only accepts its old admin address. After this one restart, reloads work as usual.</li><li>In SignalBox, open <b>Settings → Services → Network → Caddy</b>.</li><li>Put in <code>http://</code> plus Caddy's address and port <code>2019</code>, and press <b>Test and save</b>.</li></ol>
 <h2 id="what-you-get">What you get</h2>
 <p>A <b>Caddy</b> card listing each site name and where it sends traffic, with any upstream that's failing marked in red.</p>
 <h2 id="good-to-know">Good to know</h2>
 <p>Caddy's admin API can change its whole config, so keep port 2019 off the internet. SignalBox only ever reads from it. There's no Open button for Caddy since it has no web page of its own.</p>
+<p>If the test says Caddy refused SignalBox, check that the <code>admin</code> line is there exactly as above and that you've restarted Caddy since adding it. SignalBox older than 0.80.1 can't connect to Caddy 2.11 or newer at all, so update SignalBox first.</p>
 </article>
 <p class="edit"><a href="https://github.com/twaynick/signalbox/blob/main/docs/services/caddy.md">Edit this page on GitHub</a></p>
 </main>
