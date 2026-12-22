@@ -173,6 +173,15 @@ function hexColor(s as dynamic) as string
   return "0x" + UCase(Mid(s, 2)) + "FF"
 end function
 
+' "2018-03-04T02:00:00Z" → "Mar 4, 2018"
+function dateText(iso as string) as string
+  d = CreateObject("roDateTime")
+  d.FromISO8601String(iso)
+  d.ToLocalTime()
+  months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+  return months[d.GetMonth() - 1] + " " + d.GetDayOfMonth().ToStr() + ", " + d.GetYear().ToStr()
+end function
+
 ' A content node with SignalBox's extra fields
 function item(parent as object, fields as object) as object
   n = parent.CreateChild("ContentNode")

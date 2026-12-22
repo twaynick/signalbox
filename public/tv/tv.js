@@ -98,6 +98,7 @@ const clock = (sec) => {
   const hh = Math.floor(sec / 3600), mm = Math.floor((sec % 3600) / 60), ss = sec % 60;
   return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
 };
+const airDay = (d) => (d ? new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '');
 const mins = (m) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`);
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -818,8 +819,8 @@ function homeSection(main, sec) {
     const list = [];
     list.push(row('Continue watching', (d.continue || []).map((x) => card(x, {
       sub: x.detail, pct: x.pct,
-      // OK opens the movie or show's page (like Plex); Play/Pause on the remote plays it straight away
-      onclick: () => (x.kind === 'episode' ? (x.seriesId ? show(detailsScreen, 'show', x.seriesId) : play(x.kind, x.id)) : show(detailsScreen, 'movie', x.id)),
+      // OK opens the movie or episode's page (like Plex); Play/Pause on the remote plays it straight away
+      onclick: () => show(detailsScreen, x.kind, x.id),
       onplay: () => play(x.kind, x.id),
       onfocus: () => hero({ title: x.title, facts: x.up ? `Up next · ${x.detail}` : x.detail, fanart: x.fanart, text: x.overview }, x.up ? 'Up next' : 'Continue watching'),
     }))));
@@ -1184,8 +1185,8 @@ function downloadsSection(main, sec) {
     h('div', { class: 'head' }, h('h1', { text: 'Downloads' }), h('span', { class: 'count', text: 'Updates live' })),
     h('div', { class: 'dl-top' }, h('div', {}, speed, sum), toggle),
     empty, list,
-    h('p', { class: 'dl-hint', text: 'Play/Pause on the remote pauses or resumes everything' })));
-  let paused = false, busy = false, timer = 0, ok = false;
+    h('p', { class: 'dl-hint', text: 'OK on a download to pause or remove it. Play/Pause on the remote pauses or resumes everything' })));
+  let paused = false, busy = false, timer = 0, ok = false, asking = false;
 
   const rowEl = (x, after) => {
     const bits = [];
@@ -1195,7 +1196,7 @@ function downloadsSection(main, sec) {
       if (x.leftBytes > 0) bits.push(`${dlSize(x.leftBytes)} to go`);
     }
     const why = after ? (x.why || '') : bits.join('  ·  ');
-    return h('button', { class: 'ep dl f', type: 'button', 'data-rid': after ? `after:${x.title}` : x.id },
+    return h('button', { class: 'ep dl f', type: 'button', 'data-rid': after ? `after:${x.title}` : x.id, onclick: after || !(x.can || []).length ? null : () => manage(x) },
       h('div', { class: 'dl-body' },
         h('div', { class: 'dl-line' }, h('h3', { text: x.title }), h('span', { class: `dl-label c-${STATE_COLOR[x.state] || 'cyan'}`, text: x.label })),
         h('div', { class: 'dl-bar' }, h('i', { class: `bg-${STATE_COLOR[x.state] || 'cyan'}`, style: `width:${Math.max(0, Math.min(100, x.pct || 0))}%` })),
@@ -1224,18 +1225,41 @@ function downloadsSection(main, sec) {
     sum.textContent = parts.join('  ·  ');
     // Keep the highlight on the same download when the list is redrawn
     const was = current && list.contains(current) ? current.dataset.rid : null;
+    const at = was ? [...list.children].indexOf(current) : 0;
     const rows = [...d.items.map((x) => rowEl(x, false)), ...d.after.map((x) => rowEl(x, true))];
     list.replaceChildren(...rows);
     empty.hidden = rows.length > 0;
     empty.textContent = rows.length ? '' : 'Nothing is downloading right now.';
-    if (was) { const again = rows.find((r) => r.dataset.rid === was); focus(again || rows[0] || toggle, { scroll: false }); }
+    if (was) { const again = rows.find((r) => r.dataset.rid === was); focus(again || rows[Math.min(at, rows.length - 1)] || toggle, { scroll: false }); }
     const top = screens[screens.length - 1];
     if (top && top.ready) top.ready();
   };
 
+  /** What to do with one download: pause, move up, remove. Removing asks once more. */
+  async function manage(x) {
+    asking = true;
+    const opts = [['pause', 'Pause'], ['resume', 'Resume'], ['top', 'Move to the top'], ['remove', 'Remove'], ['replace', 'Remove and find another']].filter(([k]) => x.can.includes(k));
+    const i = await ask({ kicker: 'Download', title: x.title, buttons: [...opts.map(([, label]) => label), 'Cancel'] });
+    let act = i >= 0 && opts[i] ? opts[i][0] : null;
+    if (act === 'remove' || act === 'replace') {
+      const text = act === 'replace' ? `${x.by} blocks this release and looks for a different one.` : x.client === 'rtorrent' ? 'What\'s already downloaded stays on the disk.' : `What's already downloaded is deleted too.${x.by ? ` ${x.by} may download it again later, because it's still wanted there.` : ''}`;
+      if (await ask({ kicker: 'Remove this download?', title: x.title, text, buttons: ['Remove', 'Keep it'], danger: 0 }) !== 0) act = null;
+    }
+    asking = false;
+    if (!act || busy) return;
+    busy = true;
+    try {
+      const d = await api('/api/tv/downloads/item', { method: 'POST', body: { id: x.id, act } });
+      toast(d.message, x.title);
+      if (!sec.closed) paint(d);
+    } catch (err) { toast('Couldn\'t do that', err.message, 'bad'); }
+    busy = false;
+  }
+
   const load = async () => {
     clearTimeout(timer);
-    try { paint(await api('/api/tv/downloads')); } catch (err) {
+    // Not while a question is up: it would lose its place in the list
+    try { const d = await api('/api/tv/downloads'); if (!asking) paint(d); } catch (err) {
       if (!ok) { empty.hidden = false; empty.textContent = err.message; }
     }
     if (!sec.closed) timer = setTimeout(load, 4000);
@@ -1615,7 +1639,7 @@ function nameScreen(sc) {
   focus(name);
 }
 
-/* ---------- Movie and show pages ---------- */
+/* ---------- Movie, show and episode pages ---------- */
 
 function detailsScreen(sc, kind, id) {
   const bd = h('div', { class: 'backdrop' });
@@ -1623,6 +1647,7 @@ function detailsScreen(sc, kind, id) {
   sc.el.append(h('div', { class: 'screen details' }, bd, h('div', { class: 'shade' }), vs));
   vs.append(h('div', { class: 'boot' }, h('span', { class: 'spin' })));
   let info = null;
+  let people = null; // who's in a show or episode: it comes a moment after the page, and is kept for when it's drawn again
   const load = async () => {
     try {
       info = await api(`/api/tv/${kind}/${id}`);
@@ -1656,15 +1681,17 @@ function detailsScreen(sc, kind, id) {
   };
   const paint = () => {
     const keepFocus = current && vs.contains(current) ? current.dataset.key : null;
-    const facts = [info.year, kind === 'movie' && info.runtime ? mins(info.runtime) : info.network, ...(info.genres || []).slice(0, 3)].filter(Boolean).join(' · ');
+    const isEp = kind === 'episode';
+    const facts = (isEp ? [info.runtime ? mins(info.runtime) : '', airDay(info.airDate), info.rating]
+      : [info.year, kind === 'movie' && info.runtime ? mins(info.runtime) : info.network, ...(info.genres || []).slice(0, 3)]).filter(Boolean).join(' · ');
     const actions = h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' });
     let progress = null;
-    if (kind === 'movie') {
+    if (kind === 'movie' || isEp) {
       const p = info.progress;
       const resume = p && !p.done && p.pos > 30;
       if (info.file) {
-        actions.append(ibtn('play', resume ? `Resume ${clock(p.pos)}` : 'Play', { class: 'primary', 'data-key': 'play', onclick: () => play('movie', info.id, { start: resume ? null : 0 }) }));
-        if (resume) actions.append(ibtn('restart', 'Start over', { 'data-key': 'over', onclick: () => play('movie', info.id, { start: 0 }) }));
+        actions.append(ibtn('play', resume ? `Resume ${clock(p.pos)}` : 'Play', { class: 'primary', 'data-key': 'play', onclick: () => play(kind, info.id, { start: resume ? null : 0 }) }));
+        if (resume) actions.append(ibtn('restart', 'Start over', { 'data-key': 'over', onclick: () => play(kind, info.id, { start: 0 }) }));
         if (resume && p.dur) progress = h('div', { class: 'progress' }, h('i', { style: `width:${Math.min(100, (p.pos / p.dur) * 100)}%` }));
       } else actions.append(h('span', { class: 'chip', text: 'Not downloaded yet' }));
     } else {
@@ -1688,22 +1715,23 @@ function detailsScreen(sc, kind, id) {
       if (pb) pb.after(wb); else actions.append(wb);
     }
     // Mark watched / unwatched, like Plex: the movie, or this season or the whole show
-    if (kind === 'movie' && info.file) {
+    if ((kind === 'movie' || isEp) && info.file) {
       const done = !!(info.progress && info.progress.done);
-      actions.append(ibtn(done ? 'checked' : 'check', done ? 'Mark unwatched' : 'Mark watched', { class: done ? 'seen' : '', 'data-key': 'watched', onclick: () => markWatched({ kind: 'movie', id: info.id, watched: !done }) }));
+      actions.append(ibtn(done ? 'checked' : 'check', done ? 'Mark unwatched' : 'Mark watched', { class: done ? 'seen' : '', 'data-key': 'watched', onclick: () => markWatched({ kind, id: info.id, watched: !done }) }));
     } else if (kind === 'show' && (info.episodes || []).length) {
       actions.append(ibtn('checked', 'Watched…', { 'data-key': 'watched', onclick: watchedMenu }));
     }
     // Admins on their own TV: search the indexers and grab a release, like Find releases on the web
-    if (S.me.releases) actions.append(ibtn('search', 'Find releases', { 'data-key': 'releases', onclick: () => show(releasesScreen, kind, info.id) }));
+    if (isEp) actions.append(ibtn('episodes', 'All episodes', { 'data-key': 'show', onclick: () => show(detailsScreen, 'show', info.seriesId) }));
+    if (S.me.releases) actions.append(ibtn('search', 'Find releases', { 'data-key': 'releases', onclick: () => (isEp ? show(releasesScreen, 'show', info.seriesId, info.season, info.id) : show(releasesScreen, kind, info.id)) }));
     let chips = null;
     if (info.file) {
       const pl = info.file.play || {};
       chips = h('div', { class: 'chips' }, [info.file.resolution ? info.file.resolution.replace(/^\d+x/, '') + 'p' : null, pl.label, info.file.subtitles ? `Subtitles: ${info.file.subtitles}` : null].filter(Boolean).map((t) => h('span', { class: 'chip', text: t })));
     }
     const parts = [h('div', { class: 'hero' },
-      h('div', { class: 'kicker', text: kind === 'movie' ? 'Movie' : 'Show' }),
-      h('h1', { text: info.title }), h('div', { class: 'facts', text: facts }),
+      h('div', { class: 'kicker', text: kind === 'movie' ? 'Movie' : isEp ? `${info.show} · Season ${info.season} · Episode ${info.number}` : 'Show' }),
+      h('h1', { class: isEp ? 'ep-title' : '', text: info.title }), h('div', { class: 'facts', text: facts }),
       info.overview ? h('div', { class: 'text', text: info.overview }) : null,
       chips, progress, actions)];
     if (kind === 'show') parts.push(seasonsPart());
@@ -1711,12 +1739,33 @@ function detailsScreen(sc, kind, id) {
       parts.push(h('section', { class: 'row section' }, h('h2', { text: 'Cast' }), h('div', { class: 'hs', 'data-group': 'cast' },
         info.cast.map(personTile))));
     }
+    const castSlot = h('div');
+    if (kind !== 'movie') parts.push(castSlot);
+    if (isEp && (info.episodes || []).length > 1) {
+      const r = row(`Season ${info.season}`, info.episodes.map((e) => {
+        const p = e.progress;
+        const el = card({ title: e.title, poster: e.still }, {
+          sub: `Episode ${e.number}`, pct: p && !p.done ? p.pct : 0, badge: p && p.done ? { text: 'Watched', color: 'green' } : null,
+          onclick: () => { if (e.id !== info.id) replace(detailsScreen, 'episode', e.id); }, onplay: () => play('episode', e.id),
+        });
+        el.classList.add('wide');
+        el.dataset.key = `ep${e.id}`;
+        return el;
+      }));
+      r.classList.add('section');
+      parts.push(r);
+    }
+    if (people) putCast(castSlot);
     const extrasSlot = h('div');
     const similar = h('div');
     parts.push(extrasSlot, similar);
     vs.replaceChildren(...parts);
     const again = keepFocus && vs.querySelector(`[data-key="${keepFocus}"]`);
     focus(again || focusables(vs)[0]);
+    if (kind !== 'movie' && !people) {
+      api(`/api/tv/${kind}/${id}/cast`).then((d) => { people = d; if (castSlot.isConnected) putCast(castSlot); }).catch(() => {});
+    }
+    if (isEp) return;
     // Trailers and extras from the movie's folder: a Trailer button up top, and a row of the rest
     api(`/api/tv/${kind}/${id}/extras`).then((d) => {
       const items = d.items || [];
@@ -1737,6 +1786,11 @@ function detailsScreen(sc, kind, id) {
       if (r) { r.classList.add('section'); similar.replaceWith(r); }
     }).catch(() => {});
   };
+  // Guest stars get a row of their own on an episode's page
+  const putCast = (slot) => {
+    const part = (title, list) => (list && list.length ? h('section', { class: 'row section' }, h('h2', { text: title }), h('div', { class: 'hs', 'data-group': title }, list.map(personTile))) : null);
+    slot.append(...[part('Guest stars', people.guests), part('Cast', people.cast)].filter(Boolean));
+  };
   let season = null;
   const seasonsPart = () => {
     const eps = info.episodes || [];
@@ -1749,15 +1803,16 @@ function detailsScreen(sc, kind, id) {
       list.replaceChildren(...eps.filter((e) => e.season === season).map((e) => {
         const p = e.progress;
         const pct = p && p.dur ? (p.done ? 100 : (p.pos / p.dur) * 100) : 0;
-        const el = h('button', { class: 'ep f', type: 'button', 'data-key': `ep${e.id}`, onclick: () => play('episode', e.id) },
+        const el = h('button', { class: 'ep f', type: 'button', 'data-key': `ep${e.id}`, onclick: () => show(detailsScreen, 'episode', e.id) },
           h('div', { class: 'still' }, e.still ? h('img', { src: media(e.still), alt: '', loading: 'lazy' }) : null, pct > 0 && !(p && p.done) ? h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null),
           h('div', {},
             h('div', { class: 'n', text: `Episode ${e.number}` }),
             h('h3', { text: e.title || `Episode ${e.number}` }),
-            h('div', { class: 'meta', text: [e.runtime ? mins(e.runtime) : '', e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : ''].filter(Boolean).join(' · ') }),
+            h('div', { class: 'meta', text: [e.runtime ? mins(e.runtime) : '', airDay(e.airDate)].filter(Boolean).join(' · ') }),
             p && p.done ? h('div', { class: 'done', text: 'WATCHED' }) : null,
             e.overview ? h('div', { class: 'ov', text: e.overview }) : null));
         el._ep = e;
+        el._play = () => play('episode', e.id);
         return el;
       }));
     };
@@ -1793,8 +1848,10 @@ function detailsScreen(sc, kind, id) {
     const i = await pick({ kicker: info.title, title: 'Mark as watched', items: opts.map((o) => o.text) });
     if (i >= 0) markWatched(opts[i].body);
   };
-  // The remote's menu (*) button on an episode marks it watched, or unwatched if it already is
+  // The remote's Play button plays the highlighted episode without opening its page, and the menu (*) button
+  // marks it watched, or unwatched if it already is
   sc.key = (k) => {
+    if (k === 'play' && current && current._play && vs.contains(current)) { current._play(); return true; }
     if (k !== 'menu' || !current || !current._ep || !vs.contains(current)) return false;
     const e = current._ep;
     markWatched({ kind: 'episode', id: e.id, watched: !(e.progress && e.progress.done) });
@@ -1826,7 +1883,7 @@ function pick({ kicker = '', title, items, start = 0 }) {
   });
 }
 
-function releasesScreen(sc, kind, id, startSeason) {
+function releasesScreen(sc, kind, id, startSeason, startEp) {
   const show_ = kind === 'show';
   const kicker = h('div', { class: 'kicker' });
   const title = h('h1', { text: '' });
@@ -1941,14 +1998,14 @@ function releasesScreen(sc, kind, id, startSeason) {
     const size = h('span', { class: `dl-label ${r.grabbed ? 'c-green' : 'c-cyan'}`, text: r.grabbed ? 'Grabbed' : r.size });
     const el = h('button', { class: `ep dl rel-row f${r.rejected ? ' bad' : ''}`, type: 'button', 'data-guid': r.guid, onclick: () => grab(r, el, size) },
       h('div', { class: 'dl-body' },
-        h('div', { class: 'dl-line' }, h('h3', { text: r.title }), size),
+        h('div', { class: 'dl-line' }, h('h3', { text: r.title }), h('div', { class: 'rel-size' }, size, r.perEp ? h('span', { class: 'rel-per', text: r.perEp }) : null)),
         h('div', { class: 'meta', text: r.facts }),
         r.why ? h('div', { class: `rel-why ${r.rejected ? 'c-amber' : 'c-green'}`, text: r.why }) : null));
     return el;
   }
   async function grab(r, el, size) {
     if (r.grabbed) { toast('Already grabbed', 'It\'s in Downloads.'); return; }
-    const i = await ask({ kicker: 'Grab this release', title: `${r.size} · ${P.info.title}`, text: r.rejected ? `${r.title}. ${r.why}.` : r.title, buttons: [r.rejected ? 'Grab anyway' : 'Grab it', 'Cancel'] });
+    const i = await ask({ kicker: 'Grab this release', title: `${r.size}${r.perEp ? ` (${r.perEp})` : ''} · ${P.info.title}`, text: r.rejected ? `${r.title}. ${r.why}.` : r.title, buttons: [r.rejected ? 'Grab anyway' : 'Grab it', 'Cancel'] });
     if (i !== 0 || P.grabbing) return;
     P.grabbing = true;
     try {
@@ -1995,6 +2052,7 @@ function releasesScreen(sc, kind, id, startSeason) {
       const list_ = seasons();
       if (!list_.length) { status.textContent = 'Sonarr doesn\'t list any seasons for this show yet.'; tools$(); focus(focusables(sc.el)[0]); return; }
       P.season = (list_.find((x) => x.number === startSeason) || list_.find((x) => x.want > x.have) || list_[0]).number;
+      if (startEp) P.ep = startEp;
     }
     await search(false);
     focus(tools.firstChild);

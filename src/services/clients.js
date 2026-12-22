@@ -9,6 +9,8 @@ import { cached, num, UpstreamError } from '../util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
+/** Forget the numbers but stay signed in: for a fresh look right before and after changing something. */
+export const refresh = () => { caches.forEach((c) => c.clear()); jd.refresh(); };
 export const clearCaches = () => { caches.forEach((c) => c.clear()); trSession = null; delugeCookie = null; jd.clearCaches(); };
 
 const basic = (s) => (s.username || s.password ? { Authorization: `Basic ${Buffer.from(`${s.username || ''}:${s.password || ''}`).toString('base64')}` } : {});
@@ -72,7 +74,7 @@ export const transmissionQueue = remember(1500, async () => {
     return {
       client: 'transmission', id: String(t.hashString || t.id), name: String(t.name || ''), percent: Math.floor(num(t.percentDone) * 1000) / 10,
       sizeBytes: num(t.sizeWhenDone || t.totalSize), leftBytes: num(t.leftUntilDone), speedBps: num(t.rateDownload),
-      secondsLeft: eta >= 0 ? eta : null, state: t.error ? 'error' : TR_STATE[t.status] || 'queued',
+      secondsLeft: eta >= 0 ? eta : null, held: t.status === 0, state: t.error ? 'error' : TR_STATE[t.status] || 'queued',
     };
   });
   const post = list.filter((t) => t.status === 2 && num(t.percentDone) >= 1)
@@ -88,9 +90,15 @@ export async function transmissionPause(paused) {
   caches.forEach((c) => c.clear());
 }
 
+export async function transmissionAct(act, id, files) {
+  const ids = [/^\d+$/.test(id) && id.length < 12 ? Number(id) : id];
+  if (act === 'remove') return trCall('torrent-remove', { ids, 'delete-local-data': !!files }, null, 20000);
+  return trCall({ pause: 'torrent-stop', resume: 'torrent-start', top: 'queue-move-top' }[act], { ids });
+}
+
 export async function transmissionHistory(n) {
   return (await trTorrents()).filter((t) => num(t.doneDate) > 0 && num(t.percentDone) >= 1).sort((a, b) => b.doneDate - a.doneDate).slice(0, n).map((t) => ({
-    client: 'transmission', name: String(t.name || ''), ok: !t.error, status: t.error ? 'Error' : TR_STATE[t.status] === 'seeding' ? 'Seeding' : 'Completed',
+    client: 'transmission', id: String(t.hashString || t.id), name: String(t.name || ''), ok: !t.error, status: t.error ? 'Error' : TR_STATE[t.status] === 'seeding' ? 'Seeding' : 'Completed',
     message: t.error ? String(t.errorString || '').slice(0, 200) : '', sizeBytes: num(t.sizeWhenDone || t.totalSize), finishedAt: num(t.doneDate) * 1000,
     seconds: num(t.addedDate) ? num(t.doneDate) - num(t.addedDate) : null, category: String(t.downloadDir || '').split('/').filter(Boolean).pop() || '',
   }));
@@ -180,10 +188,20 @@ export async function delugePause(paused) {
   caches.forEach((c) => c.clear());
 }
 
+export async function delugeAct(act, id, files) {
+  if (act === 'remove') {
+    if ((await delugeCall('core.remove_torrent', [id, !!files], null, 20000)) === false) throw new UpstreamError('Deluge couldn\'t remove it', 502);
+    return;
+  }
+  if (act === 'top') { await delugeCall('core.queue_top', [[id]]); return; }
+  const [two, one] = act === 'pause' ? ['core.pause_torrents', 'core.pause_torrent'] : ['core.resume_torrents', 'core.resume_torrent'];
+  try { await delugeCall(two, [[id]]); } catch { await delugeCall(one, [[id]]); }
+}
+
 export async function delugeHistory(n) {
   const ui = (await delugeUi()) || {};
-  return Object.values(ui.torrents || {}).filter((t) => num(t.progress) >= 100).sort((a, b) => num(b.completed_time || b.time_added) - num(a.completed_time || a.time_added)).slice(0, n).map((t) => ({
-    client: 'deluge', name: String(t.name || ''), ok: !/error/i.test(t.state || ''), status: String(t.state || ''),
+  return Object.entries(ui.torrents || {}).map(([hash, t]) => ({ ...t, hash })).filter((t) => num(t.progress) >= 100).sort((a, b) => num(b.completed_time || b.time_added) - num(a.completed_time || a.time_added)).slice(0, n).map((t) => ({
+    client: 'deluge', id: t.hash, name: String(t.name || ''), ok: !/error/i.test(t.state || ''), status: String(t.state || ''),
     message: /error/i.test(t.state || '') ? String(t.message || '').slice(0, 200) : '', sizeBytes: num(t.total_wanted),
     finishedAt: num(t.completed_time || t.time_added) * 1000, seconds: num(t.completed_time) && num(t.time_added) ? num(t.completed_time) - num(t.time_added) : null, category: String(t.label || ''),
   }));
@@ -227,7 +245,7 @@ export const nzbgetQueue = remember(1500, async () => {
     return {
       client: 'nzbget', id: String(g.NZBID), name: String(g.NZBName || ''), percent: size ? Math.floor(((size - left) / size) * 1000) / 10 : 0,
       sizeBytes: size, leftBytes: left, secondsLeft: state === 'downloading' && speed > 0 ? Math.round(left / speed) : null,
-      state: state === 'paused' || st.DownloadPaused ? 'paused' : state,
+      held: state === 'paused', state: state === 'paused' || st.DownloadPaused ? 'paused' : state,
     };
   });
   const post = list.filter((g) => NZB_PP[g.Status]).map((g) => ({
@@ -249,6 +267,15 @@ export async function nzbgetPause(paused) {
   caches.forEach((c) => c.clear());
 }
 
+const NZB_ACT = { pause: 'GroupPause', resume: 'GroupResume', top: 'GroupMoveTop', remove: 'GroupFinalDelete', stop: 'PostDelete', forget: 'HistoryDelete', retry: 'HistoryRedownload' };
+const nzbMajor = remember(10 * 60000, async () => parseInt(String(await nzbCall('version')), 10) || 18);
+export async function nzbgetAct(act, id) {
+  const cmd = NZB_ACT[act];
+  // Before version 18 there was an extra "offset" in the middle
+  const ok = await nzbCall('editqueue', (await nzbMajor()) < 18 ? [cmd, 0, '', [Number(id)]] : [cmd, '', [Number(id)]], null, 20000);
+  if (ok !== true) throw new UpstreamError('NZBGet couldn\'t do that. It may have just finished.', 409);
+}
+
 const NZB_WHY = {
   PAR: 'Repair failed', UNPACK: 'Unpacking failed', HEALTH: 'Too many missing articles', MOVE: 'Moving the files failed', SCRIPT: 'A post-processing script failed',
   BAD: 'Not a valid download', DUPE: 'Skipped as a duplicate', MANUAL: 'Deleted by hand', DAMAGED: 'Damaged files', SPACE: 'Out of disk space',
@@ -258,7 +285,7 @@ export async function nzbgetHistory(n) {
   return (Array.isArray(list) ? list : []).filter((x) => x.Kind !== 'DUP').slice(0, n).map((x) => {
     const status = String(x.Status || '');
     return {
-      client: 'nzbget', name: String(x.Name || x.NZBName || ''), ok: /^SUCCESS/.test(status), status: status.split('/')[0].toLowerCase().replace(/^./, (c) => c.toUpperCase()),
+      client: 'nzbget', id: String(x.NZBID || x.ID || ''), name: String(x.Name || x.NZBName || ''), ok: /^SUCCESS/.test(status), status: status.split('/')[0].toLowerCase().replace(/^./, (c) => c.toUpperCase()),
       message: /^(FAILURE|WARNING|DELETED)/.test(status) ? NZB_WHY[status.split('/')[1]] || `NZBGet says ${status}` : '', sizeBytes: big(x, 'FileSize') ?? mb(x.FileSizeMB),
       finishedAt: num(x.HistoryTime) * 1000, seconds: num(x.DownloadTimeSec) || null, category: String(x.Category || ''),
     };
@@ -377,7 +404,7 @@ export const rtorrentQueue = remember(1500, async () => {
     const left = Math.max(0, t.size - t.done);
     return {
       client: 'rtorrent', id: t.hash, name: t.name, percent: t.size ? Math.floor((t.done / t.size) * 1000) / 10 : 0, sizeBytes: t.size, leftBytes: left, speedBps: t.rate,
-      secondsLeft: t.rate > 0 ? Math.round(left / t.rate) : null,
+      secondsLeft: t.rate > 0 ? Math.round(left / t.rate) : null, held: !t.started || !t.active,
       state: t.message && /error|unregistered|tracker/i.test(t.message) && !t.rate ? 'error' : t.hashing ? 'checking' : !t.started || !t.active ? 'paused' : t.rate > 0 ? 'downloading' : 'queued',
     };
   });
@@ -393,9 +420,17 @@ export async function rtorrentPause(paused) {
   caches.forEach((c) => c.clear());
 }
 
+/** rTorrent only forgets a torrent: what it already downloaded stays on the disk. */
+export async function rtorrentAct(act, id) {
+  if (act === 'remove') return rtCall('d.erase', [id]);
+  if (act === 'pause') return rtCall('d.pause', [id]);
+  await rtCall('d.start', [id]); // in case it was stopped, not just paused
+  return rtCall('d.resume', [id]);
+}
+
 export async function rtorrentHistory(n) {
   return (await rtTorrents()).filter((t) => t.complete && t.finished).sort((a, b) => b.finished - a.finished).slice(0, n).map((t) => ({
-    client: 'rtorrent', name: t.name, ok: true, status: t.started && t.active ? 'Seeding' : 'Completed', message: '', sizeBytes: t.size, finishedAt: t.finished * 1000,
+    client: 'rtorrent', id: t.hash, name: t.name, ok: true, status: t.started && t.active ? 'Seeding' : 'Completed', message: '', sizeBytes: t.size, finishedAt: t.finished * 1000,
     seconds: t.startedAt && t.finished > t.startedAt ? t.finished - t.startedAt : null, category: t.label || t.dir.split('/').filter(Boolean).pop() || '',
   }));
 }
@@ -403,3 +438,4 @@ export async function rtorrentHistory(n) {
 export const QUEUES = { transmission: transmissionQueue, deluge: delugeQueue, nzbget: nzbgetQueue, rtorrent: rtorrentQueue, jdownloader: jd.queue };
 export const PAUSE = { transmission: transmissionPause, deluge: delugePause, nzbget: nzbgetPause, rtorrent: rtorrentPause, jdownloader: jd.pause };
 export const HISTORY = { transmission: transmissionHistory, deluge: delugeHistory, nzbget: nzbgetHistory, rtorrent: rtorrentHistory, jdownloader: jd.history };
+export const ACT = { transmission: transmissionAct, deluge: delugeAct, nzbget: nzbgetAct, rtorrent: rtorrentAct, jdownloader: jd.act };

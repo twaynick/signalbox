@@ -234,6 +234,7 @@ function jdHandler(st) {
       const out = (data) => enc(res, deviceToken, { data, rid: b.rid });
       switch (m[3]) {
         case '/downloadsV2/queryLinks': return out(links);
+        case '/downloadsV2/cleanup': { const ids = JSON.parse(b.params[0]); for (const x of ids) links.splice(links.findIndex((l) => l.uuid === x), 1); return out(true); }
         case '/downloadcontroller/getCurrentState': return out(st.jd.state);
         case '/downloadcontroller/getSpeedInBps': return out(st.jd.state === 'RUNNING' ? 4 * 2 ** 20 : 0);
         case '/downloadcontroller/pause': st.jd.state = b.params[0] === 'true' ? 'PAUSE' : 'RUNNING'; return out(true);

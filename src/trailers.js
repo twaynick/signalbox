@@ -74,6 +74,14 @@ export const tmdb = {
     const d = await askTmdb(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdbId}/credits`);
     return ((d && d.cast) || []).slice(0, 15).map((c) => ({ id: num(c.id) || null, name: String(c.name || ''), role: String(c.character || ''), photo: seerr.TMDB_FACE(c.profile_path) }));
   },
+  /** One episode: when it aired, who's in it, its guest stars and its crew. null when TMDB doesn't have it. */
+  async episode(tmdbId, season, number) {
+    const d = await askTmdb(`/tv/${tmdbId}/season/${season}/episode/${number}?append_to_response=credits`).catch((err) => { if (err.status === 404) return null; throw err; });
+    if (!d) return null;
+    const c = d.credits || {};
+    const people = (list) => (list || []).map((x) => ({ id: num(x.id) || null, name: String(x.name || ''), role: String(x.character || ''), photo: seerr.TMDB_FACE(x.profile_path) }));
+    return { at: Date.parse(d.air_date) || 0, cast: people(c.cast).slice(0, 15), guests: people(c.guest_stars || d.guest_stars), crew: (c.crew || d.crew || []).map((x) => ({ job: String(x.job || ''), name: String(x.name || '') })) };
+  },
   /** Someone's details and everything they've been in */
   async person(id) {
     const d = await askTmdb(`/person/${id}?append_to_response=combined_credits`);

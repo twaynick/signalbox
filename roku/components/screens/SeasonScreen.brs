@@ -22,6 +22,8 @@ sub onTakeFocus()
   focusZone(m.zone)
 end sub
 sub onResumed()
+  ' Back from an episode's page: stay on that one
+  if m.zone = "episodes" and m.episodes.content <> invalid then m.keepEp = m.episodes.itemFocused
   load() ' what's watched changed
 end sub
 sub onLeaving()
@@ -120,15 +122,6 @@ sub showSeason(i as integer)
   end if
 end sub
 
-' "2018-03-04T02:00:00Z" → "Mar 4, 2018"
-function dateText(iso as string) as string
-  d = CreateObject("roDateTime")
-  d.FromISO8601String(iso)
-  d.ToLocalTime()
-  months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-  return months[d.GetMonth() - 1] + " " + d.GetDayOfMonth().ToStr() + ", " + d.GetYear().ToStr()
-end function
-
 sub onSeasonFocused()
   if m.data = invalid then return
   i = m.list.itemFocused
@@ -141,11 +134,17 @@ end sub
 
 sub onEpisode()
   e = m.episodes.content.GetChild(m.episodes.itemSelected)
-  go("PlayerScreen", { kind: "episode", id: e.eid, from: -1 })
+  go("DetailsScreen", { kind: "episode", id: e.eid })
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
+  ' The remote's Play button plays an episode without opening its page
+  if key = "play" and m.zone = "episodes" and m.episodes.content <> invalid then
+    e = m.episodes.content.GetChild(m.episodes.itemFocused)
+    if e <> invalid then go("PlayerScreen", { kind: "episode", id: e.eid, from: -1 })
+    return true
+  end if
   ' * on an episode: mark it watched, or unwatched if it already is
   if key = "options" and m.zone = "episodes" and m.episodes.content <> invalid then
     e = m.episodes.content.GetChild(m.episodes.itemFocused)

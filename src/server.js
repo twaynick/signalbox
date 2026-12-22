@@ -69,6 +69,7 @@ import * as extras from './extras.js';
 import * as trailers from './trailers.js';
 import * as discover from './discover.js';
 import * as people from './people.js';
+import * as credits from './credits.js';
 import * as ytfetch from './ytfetch.js';
 import * as cast from './cast.js';
 import * as offline from './offline.js';
@@ -99,7 +100,7 @@ const TYPES = {
 
 const CSP = [
   "default-src 'self'", "script-src 'self' https://www.gstatic.com", "style-src 'self'", "font-src 'self'", "connect-src 'self'",
-  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com", "media-src 'self' blob:", "frame-src https://www.youtube-nocookie.com", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
+  "img-src 'self' data: https://image.tmdb.org https://artworks.thetvdb.com https://static.tvmaze.com", "media-src 'self' blob:", "frame-src https://www.youtube-nocookie.com", "frame-ancestors 'none'", "base-uri 'none'", "form-action 'self'",
 ].join('; ');
 // The LG and Samsung TV apps show the TV page (/tv/) inside their own start page, which is a local file on the TV.
 // Only those local pages may frame it; no website can.
@@ -236,7 +237,7 @@ const routes = [
   ['GET', /^\/api\/discover$/, ANY, (_m, _b, _q, u) => discover.forUser(u, { wait: 8000 })],
   // The page for a movie or show that isn't in the library: m[2] is its TMDB id (movies) or TVDB id (shows)
   ['GET', /^\/api\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/, ANY, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
-  ['GET', /^\/api\/person\/(\d{1,10})$/, ANY, (m, _b, _q, u) => people.person(u, m[1])],
+  ['GET', /^\/api\/person\/(\d{1,10}|tvmaze-\d{1,10})$/, ANY, (m, _b, _q, u) => people.person(u, m[1])],
   // Their own requests plus their Plex / Jellyfin watchlists
   ['GET', /^\/api\/list$/, ANY, (_m, _b, _q, u) => synced.myList(u)],
   ['POST', /^\/api\/list$/, ANY, (_m, b, _q, u) => requests.create(u, b)],
@@ -333,6 +334,7 @@ const routes = [
   // Downloads (admin)
   ['GET', /^\/api\/downloads$/, ADMIN, () => downloads.all()],
   ['POST', /^\/api\/downloads\/(pause|resume)$/, ADMIN, (m) => downloads.pauseAll(m[1] === 'pause')],
+  ['POST', /^\/api\/downloads\/item$/, ADMIN, (_m, b) => downloads.act(b)],
   ['GET', /^\/api\/downloads\/history$/, ADMIN, (_m, _b, q) => downloads.history(q)],
   ['POST', /^\/api\/downloads\/limit$/, ADMIN, (_m, b) => downloads.setLimit(b.pct)],
 
@@ -380,7 +382,9 @@ const routes = [
   ['GET', /^\/api\/releases\/job\/([\w-]{1,20})$/, ADMIN, (m) => releases.get(m[1])],
   ['POST', /^\/api\/releases\/grab$/, ADMIN, (_m, b) => releases.grab(b)],
   ['GET', /^\/api\/library\/(movie|show)\/(\d+)\/similar$/, ANY, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
-  ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episode(u, m[1])],
+  // Who's in it. Apart from the page itself, which doesn't wait for it
+  ['GET', /^\/api\/library\/(show|episode)\/(\d{1,10})\/cast$/, ANY, (m, _b, _q, u) => (m[1] === 'show' ? credits.forShow(u, m[2]) : credits.forEpisode(u, m[2]))],
+  ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episodePage(u, m[1])],
   // Trailers and extras next to the files (and Radarr's YouTube trailer, for the web)
   ['GET', /^\/api\/library\/(movie|show)\/(\d{1,10})\/extras$/, ANY, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
   // A trailer for anything, owned or not (search results, requests): m[2] is the TMDB id (movies) or TVDB id (shows)
@@ -700,10 +704,12 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
   ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
-  ['GET', /^\/api\/tv\/person\/(\d{1,10})$/, true, (m, _b, _q, u) => people.person(u, m[1])],
+  ['GET', /^\/api\/tv\/person\/(\d{1,10}|tvmaze-\d{1,10})$/, true, (m, _b, _q, u) => people.person(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
-  ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episode(u, m[1])],
+  // Who's in it. Apart from the page itself, which doesn't wait for it
+  ['GET', /^\/api\/tv\/(show|episode)\/(\d{1,10})\/cast$/, true, (m, _b, _q, u) => (m[1] === 'show' ? credits.forShow(u, m[2]) : credits.forEpisode(u, m[2]))],
+  ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episodePage(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d{1,10})\/extras$/, true, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/trailer\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
   ['GET', /^\/api\/tv\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, _q, u) => extraInfo(u, m[1])],
@@ -717,6 +723,12 @@ const tvRoutes = [
   // Downloads, for an admin on their own TV only (anyone can pick any profile on a shared TV, so not there)
   ['GET', /^\/api\/tv\/downloads$/, true, async (_m, _b, _q, u, t) => tvDownloads(adminTv(u, t))],
   ['POST', /^\/api\/tv\/downloads\/(pause|resume)$/, true, async (m, _b, _q, u, t) => { adminTv(u, t); const r = await downloads.pauseAll(m[1] === 'pause'); return { ...r, ...(await tvDownloads()) }; }],
+  ['POST', /^\/api\/tv\/downloads\/item$/, true, async (_m, b, _q, u, t) => {
+    adminTv(u, t);
+    const [client, ...rest] = String(b.id || '').split(':');
+    const r = await downloads.act({ client, id: rest.join(':'), act: b.act });
+    return { ...r, ...(await tvDownloads()) };
+  }],
   // Find releases, for an admin on their own TV: search the indexers through Radarr/Sonarr and grab one, like the web
   ['POST', /^\/api\/tv\/releases\/search$/, true, (_m, b, q, u, t) => { releaseTv(u, t); return releases.forTv(releases.start(b), q); }],
   ['GET', /^\/api\/tv\/releases\/job\/([\w-]{1,20})$/, true, (m, _b, q, u, t) => { releaseTv(u, t); return releases.forTv(releases.get(m[1]), q); }],
@@ -1017,8 +1029,9 @@ async function tvDownloads() {
   const st = (x) => (x.state === 'error' ? 'stuck' : x.state === 'paused' ? 'waiting' : x.state === 'queued' ? 'queued' : 'downloading');
   const label = (x) => (x.state === 'error' ? 'Error' : x.state === 'paused' ? 'Paused' : x.state === 'queued' ? 'Queued' : `${Math.floor(x.percent || 0)}%`);
   const items = (d.items || []).slice(0, 40).map((x) => ({
-    id: `${x.client}:${String(x.id).slice(0, 60)}`, title: String(x.name || '').slice(0, 160), state: st(x), label: label(x), pct: Math.max(0, Math.min(100, Number(x.percent) || 0)),
+    id: `${x.client}:${String(x.id).slice(0, 80)}`, title: String(x.name || '').slice(0, 160), state: st(x), label: label(x), pct: Math.max(0, Math.min(100, Number(x.percent) || 0)),
     client: x.client, speedBps: x.speedBps || 0, leftBytes: x.leftBytes || 0, secondsLeft: x.secondsLeft ?? null,
+    can: x.can || [], by: x.by || '',
   }));
   const after = [
     ...(d.postProcessing || []).map((x) => ({ title: String(x.name || '').slice(0, 160), label: String(x.stage || 'Unpacking').slice(0, 30), pct: Number(x.percent) || 0, state: 'unpacking', why: String(x.detail || '').slice(0, 160) })),

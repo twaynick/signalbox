@@ -8,7 +8,7 @@ sub init()
   m.top.FindNode("empty").font = fnt("regular", 34)
   hint = m.top.FindNode("hint")
   hint.font = fnt("mono", 24)
-  hint.text = "PLAY/PAUSE ON THE REMOTE PAUSES OR RESUMES EVERYTHING"
+  hint.text = "OK: PAUSE OR REMOVE ONE   ·   PLAY/PAUSE: EVERYTHING"
   m.buttons = m.top.FindNode("buttons")
   m.buttons.textFont = fnt("mono", 26)
   m.buttons.focusedTextFont = fnt("mono", 26)
@@ -21,6 +21,8 @@ sub init()
   m.refresh.ObserveField("fire", "load")
   m.paused = false
   m.busy = false
+  m.byId = {}
+  m.dialog = invalid
 end sub
 
 sub onTakeFocus()
@@ -40,6 +42,7 @@ sub onLeaving()
 end sub
 
 sub focusBest()
+  if m.dialog <> invalid then return
   if m.list.content <> invalid and m.list.content.GetChildCount() > 0 then
     m.list.SetFocus(true)
   else if m.buttons.visible then
@@ -50,7 +53,7 @@ sub focusBest()
 end sub
 
 sub load()
-  if not m.top.visible or m.busy then return
+  if not m.top.visible or m.busy or m.dialog <> invalid then return
   apiCall("downloads", "GET", "/api/tv/downloads")
 end sub
 
@@ -69,6 +72,16 @@ sub onButton()
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "one" then
+    m.busy = false
+    if not r.ok then
+      showToast("Couldn't do that", errorText(r))
+      return
+    end if
+    showToast(r.data.message, r.data.name)
+    paint(r.data)
+    return
+  end if
   if id = "set" then
     m.busy = false
     if not r.ok then
@@ -87,6 +100,8 @@ sub handleApi(id as string, r as object)
     m.refresh.control = "stop"
     return
   end if
+  ' Not while a question is up: the list would be redrawn under it
+  if m.dialog <> invalid or m.busy then return
   paint(r.data)
 end sub
 
@@ -125,7 +140,9 @@ sub paint(d as object)
   m.top.FindNode("sum").text = parts.Join("  ·  ")
 
   rows = []
+  m.byId = {}
   for each x in d.items
+    m.byId[x.id] = x
     why = ""
     if x.state = "downloading" then
       bits = []
@@ -161,7 +178,12 @@ sub paint(d as object)
     for each x in rows
       item(root, x)
     end for
+    at = m.list.itemFocused
     m.list.content = root
+    if at > 0 and rows.Count() > 0 then
+      if at > rows.Count() - 1 then at = rows.Count() - 1
+      m.list.jumpToItem = at
+    end if
   end if
   if rows.Count() = 0 then
     empty.text = "Nothing downloading right now."
@@ -183,7 +205,86 @@ end function
 
 sub onSelect()
   x = m.list.content.GetChild(m.list.itemSelected)
+  if x = invalid or m.busy then return
+  d = m.byId[x.rid]
+  if d <> invalid and d.can <> invalid and d.can.Count() > 0 then
+    manage(d)
+    return
+  end if
   if x.why <> "" then showToast(x.title, x.why) else showToast(x.title, x.label)
+end sub
+
+' ---------- One download: pause it, move it up, remove it ----------
+
+sub manage(d as object)
+  m.one = d
+  m.acts = []
+  names = []
+  words = [["pause", "Pause"], ["resume", "Resume"], ["top", "Move to the top"], ["remove", "Remove"], ["replace", "Remove and find another"]]
+  for each w in words
+    for each c in d.can
+      if c = w[0] then
+        m.acts.Push(w[0])
+        names.Push(w[1])
+      end if
+    end for
+  end for
+  names.Push("Cancel")
+  openDialog("DOWNLOAD", d.title, "", names, true, "onAct")
+end sub
+
+sub onAct()
+  i = m.dialog.buttonSelected
+  closeDialog()
+  if i < 0 or i >= m.acts.Count() then return
+  m.act = m.acts[i]
+  if m.act <> "remove" and m.act <> "replace" then
+    sendAct()
+    return
+  end if
+  text = "What's already downloaded is deleted too."
+  if m.one.client = "rtorrent" then text = "What's already downloaded stays on the disk."
+  if m.one.by <> invalid and m.one.by <> "" then
+    if m.act = "replace" then
+      text = m.one.by + " blocks this release and looks for a different one."
+    else
+      text = text + " " + m.one.by + " may download it again later, because it's still wanted there."
+    end if
+  end if
+  openDialog("REMOVE THIS DOWNLOAD?", m.one.title, text, ["Remove", "Keep it"], false, "onSure")
+end sub
+
+sub onSure()
+  i = m.dialog.buttonSelected
+  closeDialog()
+  if i = 0 then sendAct()
+end sub
+
+sub sendAct()
+  if m.busy then return
+  m.busy = true
+  apiCall("one", "POST", "/api/tv/downloads/item", keepCase(["id", m.one.id, "act", m.act]))
+end sub
+
+sub openDialog(kicker as string, title as string, message as string, buttons as object, stacked as boolean, handler as string)
+  d = m.top.CreateChild("SbDialog")
+  paintAccent(d)
+  d.kicker = kicker
+  d.title = title
+  d.message = message
+  d.stacked = stacked
+  d.buttons = buttons
+  d.ObserveField("buttonSelected", handler)
+  d.ObserveField("closed", "closeDialog")
+  m.dialog = d
+  d.SetFocus(true)
+end sub
+
+sub closeDialog()
+  if m.dialog = invalid then return
+  m.top.RemoveChild(m.dialog)
+  m.dialog = invalid
+  focusBest()
 end sub
 
 function dlRate(bps as dynamic) as string

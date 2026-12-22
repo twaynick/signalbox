@@ -207,7 +207,7 @@ const episodesOf = remember(30000, async (seriesId) => {
   const byId = new Map((files || []).map((f) => [f.id, f]));
   return (eps || []).map((e) => ({
     id: e.id, seriesId: e.seriesId, season: e.seasonNumber, number: e.episodeNumber, title: e.title || `Episode ${e.episodeNumber}`,
-    overview: blurb(e.overview, 400), airDate: e.airDateUtc || null, runtime: num(e.runtime), still: picture(e.images, 'screenshot', 'w500'),
+    overview: blurb(e.overview, 400), about: blurb(e.overview, 2000), airDate: e.airDateUtc || null, runtime: num(e.runtime), still: picture(e.images, 'screenshot', 'w500'),
     hasFile: !!e.hasFile, file: e.hasFile ? byId.get(e.episodeFileId) || null : null,
   })).sort((a, b) => a.season - b.season || a.number - b.number);
 });
@@ -363,11 +363,17 @@ export async function movie(user, id) {
   };
 }
 
-export async function show(user, id) {
+/** A show from the list, if there is one and this person may see it */
+export async function showFor(user, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   const s = (await allShows()).find((x) => x.id === Number(id));
   if (!s) throw new UpstreamError('That show isn\'t in Sonarr', 404);
   if (!ratingOk(user, s.rating)) throw blocked();
+  return s;
+}
+
+export async function show(user, id) {
+  const s = await showFor(user, id);
   const eps = await episodesOf(s.id);
   const prog = progressMap(user);
   const episodes = eps.filter((e) => e.season > 0 && e.hasFile).map((e) => ({
@@ -388,16 +394,18 @@ export async function show(user, id) {
       const mine = episodes.filter((e) => e.season === n);
       return { number: n, episodes: mine.length, watched: mine.filter((e) => e.progress && e.progress.done).length, poster: (s.seasonPosters && s.seasonPosters[n]) || s.poster };
     }),
-    ...adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : '', {
-      seasons: s.allSeasons, size: s.size,
-      // Every episode, on disk or not, so Find releases can search for just one
-      episodes: user && user.role === 'admin' ? eps.filter((e) => e.season > 0).map((e) => ({
-        id: e.id, season: e.season, number: e.number, title: e.title, hasFile: e.hasFile, runtime: e.runtime,
-        aired: !!(e.airDate && Date.parse(e.airDate) <= Date.now()),
-      })) : [],
-    }),
+    ...showAdmin(user, s, eps),
   };
 }
+
+const showAdmin = (user, s, eps) => adminExtras(user, 'sonarr', s.slug ? `/series/${encodeURIComponent(s.slug)}` : '', {
+  seasons: s.allSeasons, size: s.size,
+  // Every episode, on disk or not, so Find releases can search for just one
+  episodes: user && user.role === 'admin' ? eps.filter((e) => e.season > 0).map((e) => ({
+    id: e.id, season: e.season, number: e.number, title: e.title, hasFile: e.hasFile, runtime: e.runtime,
+    aired: !!(e.airDate && Date.parse(e.airDate) <= Date.now()),
+  })) : [],
+});
 
 /* ---------- More like this: other titles from your own library, nothing from outside ---------- */
 
@@ -560,6 +568,25 @@ export async function episode(user, id) {
     id: me.id, seriesId, show: s.title || '', season: me.season, number: me.number, title: me.title, poster: s.poster || null, fanart: s.fanart || null,
     file: fileShape(me.file), progress: progressOf(progressMap(user), `episode:${me.id}`),
     next: nxt ? { id: nxt.id, season: nxt.season, number: nxt.number, title: nxt.title, still: nxt.still || null } : null,
+  };
+}
+
+/** The page for one episode: what the player gets, plus its description, the episode before it and the rest of its season. */
+export async function episodePage(user, id) {
+  const base = await episode(user, id);
+  const s = await showFor(user, base.seriesId);
+  const all = await episodesOf(s.id);
+  const eps = all.filter((x) => x.season > 0 && x.hasFile);
+  const i = eps.findIndex((x) => x.id === base.id);
+  const me = eps[i];
+  const before = eps[i - 1] || null;
+  const prog = progressMap(user);
+  return {
+    ...base, overview: me.about, airDate: me.airDate, runtime: me.runtime, still: me.still, rating: s.rating,
+    prev: before ? { id: before.id, season: before.season, number: before.number, title: before.title } : null,
+    // This season's episodes on disk, this one included
+    episodes: eps.filter((x) => x.season === me.season).map((x) => ({ id: x.id, season: x.season, number: x.number, title: x.title, runtime: x.runtime, still: x.still, progress: progressOf(prog, `episode:${x.id}`) })),
+    ...showAdmin(user, s, all),
   };
 }
 

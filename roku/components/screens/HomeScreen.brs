@@ -164,7 +164,8 @@ sub handleApi(id as string, r as object)
       if x.up = true then sub_ = "Up next · " + x.detail
       kick = "CONTINUE WATCHING"
       if x.up = true then kick = "UP NEXT"
-      ' OK opens the movie or show's page (like Plex); the remote's Play button plays it straight away
+      ' OK opens the movie or episode's page (like Plex); the remote's Play button plays it straight away.
+      ' pageKind and pageId are the movie or show, for the trailer behind Home
       pageKind = "movie"
       pageId = x.id.ToStr()
       if x.kind = "episode" and x.seriesId <> invalid then
@@ -387,7 +388,7 @@ sub onItemSelected()
   x = focusedItem()
   if x = invalid then return
   if x.kind = "play" then
-    go("DetailsScreen", { kind: x.pageKind, id: x.pageId })
+    go("DetailsScreen", { kind: x.playKind, id: x.sid })
   else if x.kind = "list" then
     go("MyListScreen", {})
   else if x.kind = "album" then

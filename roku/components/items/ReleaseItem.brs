@@ -3,6 +3,7 @@ sub init()
   m.top.FindNode("title").font = fnt("semibold", 30)
   m.top.FindNode("size").font = fnt("mono", 30)
   m.top.FindNode("facts").font = fnt("regular", 26)
+  m.top.FindNode("perEp").font = fnt("mono", 22)
   m.top.FindNode("why").font = fnt("regular", 24)
 end sub
 
@@ -26,6 +27,7 @@ sub show()
     size.color = t.cyan
   end if
   m.top.FindNode("facts").text = c.facts
+  m.top.FindNode("perEp").text = UCase(orEmpty(c.perEp))
   why.text = c.why
   if c.rejected = true then
     why.color = t.amber

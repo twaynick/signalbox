@@ -34,7 +34,7 @@ function prune() {
 // A Roku lowercases the keys of the objects the app builds (BrightScript object literals aren't
 // case-preserving), so "pairId" arrives as "pairid". TV request bodies are matched to SignalBox's
 // field names whatever their case, which keeps already-installed copies of the app working.
-const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched', 'avatar', 'bg', 'previews'].map((f) => [f.toLowerCase(), f]));
+const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched', 'avatar', 'bg', 'previews', 'act'].map((f) => [f.toLowerCase(), f]));
 export function tvBody(body) {
   const out = {};
   for (const [k, v] of Object.entries(body || {})) out[TV_FIELDS.get(k.toLowerCase()) || k] = v;

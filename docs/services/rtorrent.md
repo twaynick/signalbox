@@ -13,6 +13,8 @@ rTorrent doesn't have a web page of its own, so it usually sits behind ruTorrent
 
 rTorrent joins the **Downloads** card and the Downloads page next to your other clients: what's downloading, how fast, how long is left, and finished torrents in the history. The pause button pauses and resumes rTorrent along with everything else.
 
+You can pause or remove a single torrent too. rTorrent doesn't delete files when a torrent is removed, so you'll have to clear those off the disk yourself.
+
 ## Good to know
 
 If the test says nothing answers XML-RPC, the endpoint isn't exposed at that address. In ruTorrent setups it's often the web server's `/RPC2` location, and some images (like crazy-max/rtorrent-rutorrent) put it on its own port.

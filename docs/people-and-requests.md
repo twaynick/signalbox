@@ -74,15 +74,17 @@ It's also the place to remember things for later. Movies and shows that are alre
 
 ## Cast
 
-Click someone in the **Cast** row (or press OK on them on a TV) and you get a page for that person. It starts with what you already have with them in it. Below that are other movies and shows they've been in, best known first, and each one opens a page where you can add it to your Watchlist. Profiles with a rating limit only see titles within it.
+Movies, shows and episodes all have a **Cast** row, and an episode's page lists its guest stars as well. Click someone (or press OK on them on a TV) and you get a page for that person. It starts with what you already have with them in it. Below that are other movies and shows they've been in, best known first, and each one opens a page where you can add it to your Watchlist. Profiles with a rating limit only see titles within it.
 
 The most complete list comes from TMDB, through Seerr if you've connected it or with a free TMDB key saved under **Settings → Video playback**. Without either, SignalBox asks [Wikidata](https://www.wikidata.org) instead, which needs no account. You still get the well-known titles, but no life story, and smaller parts can be missing.
+
+Radarr knows who's in your movies, but Sonarr doesn't keep a cast for shows. SignalBox gets that from Seerr or TMDB too, and from [TVmaze](https://www.tvmaze.com) if you haven't set up either. A brand new episode may not have its guest stars listed yet.
 
 ## Trending
 
 Home has a **Trending** row on the web and on the TV apps: popular movies and shows, whether you have them or not. The ones in your library say so and open their usual page. The rest open a page with the description, the trailer and **Add to Watchlist**, and adding one works just like adding it from Search, approvals included. Profiles with a rating limit only see titles within it.
 
-You don't need to connect anything extra. Movies come from Radarr, which already knows what's trending on TMDB. Sonarr doesn't have a list like that, so shows come from Seerr if you've connected it, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also adds the cast to the pages of titles you don't have.
+You don't need to connect anything extra. Movies come from Radarr, which already knows what's trending on TMDB. Sonarr doesn't have a list like that, so shows come from Seerr if you've connected it, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also adds the cast to the pages of movies you don't have.
 
 If you'd rather not have it, turn off **Show a Trending row on Home** under **Settings → Requests**. That also stops SignalBox looking anything up for it.
 

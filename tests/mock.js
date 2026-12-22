@@ -126,11 +126,11 @@ export function makeState({ hostile = false } = {}) {
       { tvdbId: 450001, title: 'Pluribus', year: 2025, network: 'Apple TV+', overview: 'The most miserable person on Earth must save the world from happiness.' },
     ],
     movieQueue: [
-      { movieId: 1, title: 'Conclave.2024.1080p.WEB-DL', size: 8e9, sizeleft: 2.88e9, timeleft: '00:06:10', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet' },
+      { id: 901, downloadId: 'SABnzbd_nzo_1', movieId: 1, title: 'Conclave.2024.1080p.WEB-DL', size: 8e9, sizeleft: 2.88e9, timeleft: '00:06:10', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet' },
     ],
     seriesQueue: [
-      { seriesId: 999, title: 'Other.Show.S01.1080p.WEB', size: 9e9, sizeleft: 0, timeleft: '00:00:00', status: 'completed', trackedDownloadState: 'importing', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet', episode: { seasonNumber: 1, episodeNumber: 1 } },
-      { seriesId: 10, title: 'The.Bear.S04E04.1080p', size: 2e9, sizeleft: 1.1e9, timeleft: '00:04:30', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'qBittorrent', protocol: 'torrent', episode: { seasonNumber: 4, episodeNumber: 4 } },
+      { id: 902, seriesId: 999, title: 'Other.Show.S01.1080p.WEB', size: 9e9, sizeleft: 0, timeleft: '00:00:00', status: 'completed', trackedDownloadState: 'importing', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet', episode: { seasonNumber: 1, episodeNumber: 1 } },
+      { id: 903, seriesId: 10, title: 'The.Bear.S04E04.1080p', size: 2e9, sizeleft: 1.1e9, timeleft: '00:04:30', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'qBittorrent', protocol: 'torrent', episode: { seasonNumber: 4, episodeNumber: 4 } },
     ],
     episodes: [
       ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: 300 + n, seriesId: 10, seasonNumber: 4, episodeNumber: n, title: ['Groundhog Day', 'Worms', 'Scallops', 'Soubise', 'Replicants', 'Sophie', 'Bears', 'Green'][n - 1], hasFile: n <= 3, episodeFileId: n <= 3 ? 3000 + n : 0, runtime: 32, airDateUtc: iso(now - (10 - n) * DAY), overview: `Episode ${n} of the fourth season.` })),
@@ -141,7 +141,7 @@ export function makeState({ hostile = false } = {}) {
       ...[1, 2, 3, 4].map((n) => ({ ...file(4000 + n, SEV_FILES(n), { videoCodec: 'x264', audioCodec: 'AAC' }), seriesId: 11 })),
     ],
     watch: { plexMom: [], plexTvPins: new Map(), plex: [], jellyfin: [], writes: [] },
-    sabPaused: false,
+    sabPaused: false, sabHeld: new Set(), sabGone: new Set(), sabTop: null, qbGone: new Set(), qbQueueing: true, nzbGone: new Set(), rtGone: new Set(), dlActs: [], autoRedownload: true,
     qbStopped: false,
     releaseDelay: 300,
     sabLimit: 100,
@@ -354,6 +354,12 @@ function arrHandler(state, kind) {
         return m ? json(res, 200, m) : json(res, 404, { message: 'NotFound' });
       }
       if (p === '/queue') return json(res, 200, { records: state.movieQueue });
+      if (/^\/queue\/\d+$/.test(p) && req.method === 'DELETE') {
+        state.dlActs.push(`radarr:block:${p.split('/').pop()}:${url.searchParams.get('blocklist')}:${url.searchParams.get('skipRedownload')}`);
+        state.movieQueue = state.movieQueue.filter((r) => String(r.id) !== p.split('/').pop());
+        return json(res, 200, {});
+      }
+      if (p === '/config/downloadclient') return json(res, 200, { autoRedownloadFailed: state.autoRedownload });
     } else {
       if (p === '/series/lookup') {
         const term = q.get('term') || '';
@@ -393,6 +399,12 @@ function arrHandler(state, kind) {
         return s ? json(res, 200, s) : json(res, 404, { message: 'NotFound' });
       }
       if (p === '/queue') return json(res, 200, { records: state.seriesQueue });
+      if (/^\/queue\/\d+$/.test(p) && req.method === 'DELETE') {
+        state.dlActs.push(`sonarr:block:${p.split('/').pop()}:${url.searchParams.get('blocklist')}:${url.searchParams.get('skipRedownload')}`);
+        state.seriesQueue = state.seriesQueue.filter((r) => String(r.id) !== p.split('/').pop());
+        return json(res, 200, {});
+      }
+      if (p === '/config/downloadclient') return json(res, 200, { autoRedownloadFailed: state.autoRedownload });
       if (p === '/episode') return json(res, 200, state.episodes.filter((e) => e.seriesId === Number(q.get('seriesId'))));
       if (p === '/episodefile') return json(res, 200, state.episodeFiles.filter((f) => f.seriesId === Number(q.get('seriesId'))));
       const ep = /^\/episode\/(\d+)$/.exec(p);
@@ -412,15 +424,24 @@ function sabHandler(state) {
     const mode = q.get('mode');
     if (mode === 'pause') { state.sabPaused = true; return json(res, 200, { status: true }); }
     if (mode === 'resume') { state.sabPaused = false; return json(res, 200, { status: true }); }
+    if (mode === 'queue' && q.get('name')) {
+      const v = q.get('value');
+      state.dlActs.push(`sab:${q.get('name')}:${v}:${q.get('del_files') || ''}`);
+      if (q.get('name') === 'delete') state.sabGone.add(v); else if (q.get('name') === 'pause') state.sabHeld.add(v); else state.sabHeld.delete(v);
+      return json(res, 200, { status: true, nzo_ids: [v] });
+    }
+    if (mode === 'switch') { state.dlActs.push(`sab:switch:${q.get('value')}:${q.get('value2')}`); state.sabTop = q.get('value'); return json(res, 200, { result: { position: 0, priority: 0 } }); }
+    if (mode === 'retry' || mode === 'cancel_pp') { state.dlActs.push(`sab:${mode}:${q.get('value')}`); state.sabGone.add(q.get('value')); return json(res, 200, { status: true }); }
+    if (mode === 'history' && q.get('name') === 'delete') { state.dlActs.push(`sab:history:${q.get('value')}:${q.get('del_files') || ''}`); state.sabGone.add(q.get('value')); return json(res, 200, { status: true }); }
     if (mode === 'history') {
       const now = Math.floor(Date.now() / 1000);
       const slots = [
         ...(state.sabExtraHistory || []),
-        { name: 'Wicked.2024.1080p.WEB-DL', status: 'Extracting', action_line: 'Unpacking: 03/10', bytes: 6.1e9, completed: 0, download_time: 0, category: 'movies' },
-        { name: 'The.Bear.S04E03.1080p', status: 'Completed', bytes: 1.9e9, completed: now - 3600, download_time: 140, category: 'tv', fail_message: '' },
-        { name: 'Broken.Movie.2023.1080p', status: 'Failed', bytes: 4.2e9, completed: now - 7200, download_time: 300, category: 'movies', fail_message: 'Repair failed, not enough repair blocks (14 short)' },
-        { name: 'Severance.S02E04.1080p', status: 'Completed', bytes: 2.4e9, completed: now - 86400, download_time: 200, category: 'tv', fail_message: '' },
-      ];
+        { nzo_id: 'SABnzbd_nzo_h1', name: 'Wicked.2024.1080p.WEB-DL', status: 'Extracting', action_line: 'Unpacking: 03/10', bytes: 6.1e9, completed: 0, download_time: 0, category: 'movies' },
+        { nzo_id: 'SABnzbd_nzo_h2', name: 'The.Bear.S04E03.1080p', status: 'Completed', bytes: 1.9e9, completed: now - 3600, download_time: 140, category: 'tv', fail_message: '' },
+        { nzo_id: 'SABnzbd_nzo_h3', name: 'Broken.Movie.2023.1080p', status: 'Failed', bytes: 4.2e9, completed: now - 7200, download_time: 300, category: 'movies', fail_message: 'Repair failed, not enough repair blocks (14 short)' },
+        { nzo_id: 'SABnzbd_nzo_h4', name: 'Severance.S02E04.1080p', status: 'Completed', bytes: 2.4e9, completed: now - 86400, download_time: 200, category: 'tv', fail_message: '' },
+      ].filter((x) => !state.sabGone.has(x.nzo_id));
       const list = q.get('failed_only') === '1' ? slots.filter((x) => x.status === 'Failed') : slots;
       return json(res, 200, { history: { noofslots: list.length, slots: list.slice(Number(q.get('start') || 0), Number(q.get('start') || 0) + Number(q.get('limit') || 10)) } });
     }
@@ -432,9 +453,9 @@ function sabHandler(state) {
         queue: {
           version: '4.4.1', paused: state.sabPaused, diskspace1: '812.40', diskspace2: '3120.55', speedlimit: String(state.sabLimit), speedlimit_abs: '', mbleft: '4546', timeleft: '0:08:12', status: state.sabPaused ? 'Paused' : 'Downloading', kbpersec: state.sabPaused ? '0' : '52000',
           slots: [
-            { nzo_id: 'SABnzbd_nzo_1', filename: 'Conclave.2024.1080p.WEB-DL', percentage: '64', mb: '7629', mbleft: '2746', timeleft: '0:06:10', status: state.sabPaused ? 'Paused' : 'Downloading' },
-            { nzo_id: 'SABnzbd_nzo_2', filename: 'Some.Show.S02E01.1080p', percentage: '0', mb: '1800', mbleft: '1800', timeleft: '0:00:00', status: 'Queued' },
-          ],
+            { nzo_id: 'SABnzbd_nzo_1', filename: 'Conclave.2024.1080p.WEB-DL', percentage: '64', mb: '7629', mbleft: '2746', timeleft: '0:06:10', status: state.sabPaused || state.sabHeld.has('SABnzbd_nzo_1') ? 'Paused' : 'Downloading' },
+            { nzo_id: 'SABnzbd_nzo_2', filename: 'Some.Show.S02E01.1080p', percentage: '0', mb: '1800', mbleft: '1800', timeleft: '0:00:00', status: state.sabHeld.has('SABnzbd_nzo_2') ? 'Paused' : 'Queued' },
+          ].filter((x) => !state.sabGone.has(x.nzo_id)).sort((a, b) => (b.nzo_id === state.sabTop) - (a.nzo_id === state.sabTop)),
         },
       });
     }
@@ -463,7 +484,17 @@ function qbHandler(state) {
         { hash: 'a'.repeat(40), name: 'The.Bear.S04E04.1080p', progress: 0.45, size: 2e9, amount_left: 1.1e9, eta: 270, state: state.qbStopped ? 'stoppedDL' : 'downloading', dlspeed: 9.5e6 },
         { hash: 'b'.repeat(40), name: 'Seeding.Thing.2023', progress: 1, size: 1e9, amount_left: 0, eta: 8640000, state: 'stalledUP', dlspeed: 0, added_on: Math.floor(Date.now() / 1000) - 9000, completion_on: Math.floor(Date.now() / 1000) - 5400 },
         { hash: 'c'.repeat(40), name: 'Moving.Movie.2022.2160p', progress: 1, size: 3e10, amount_left: 0, eta: 8640000, state: 'moving', dlspeed: 0, added_on: Math.floor(Date.now() / 1000) - 4000, completion_on: Math.floor(Date.now() / 1000) - 60 },
-      ]);
+      ].filter((t) => !state.qbGone.has(t.hash)));
+    }
+    if (p === '/torrents/delete' || p === '/torrents/topPrio' || p === '/torrents/stop' || p === '/torrents/start') {
+      const f = new URLSearchParams(await body(req));
+      if (f.get('hashes') !== 'all') {
+        state.dlActs.push(`qb:${p.split('/').pop()}:${f.get('hashes').slice(0, 4)}:${f.get('deleteFiles') || ''}`);
+        if (p === '/torrents/topPrio' && !state.qbQueueing) { res.writeHead(409); return res.end(); }
+        if (p === '/torrents/delete') state.qbGone.add(f.get('hashes'));
+        if (/stop|start/.test(p)) state.qbStopped = p === '/torrents/stop';
+        res.writeHead(200); return res.end();
+      }
     }
     if (p === '/torrents/stop') { state.qbStopped = true; res.writeHead(200); return res.end(); }
     if (p === '/torrents/start') { state.qbStopped = false; res.writeHead(200); return res.end(); }
@@ -618,6 +649,36 @@ function tvmazeHandler(state) {
     state.tvmazeCalls = (state.tvmazeCalls || 0) + 1;
     if (state.tvmazeDown) return json(res, 500, {});
     const show = (id, name, tvdb, weight, type = 'Scripted', days = ['Sunday']) => ({ id, name, type, weight, schedule: { days }, rating: { average: 8 }, externals: { thetvdb: tvdb } });
+    // A show's cast and episodes, an episode's guest stars and crew, and someone's parts. The real lookup answers with a redirect.
+    const who = (id, name, i, extra = {}) => ({ id, name, birthday: null, deathday: null, country: { name: 'United Kingdom' }, image: state.art ? { medium: `https://static.tvmaze.com/mock-person-${i}.jpg` } : null, ...extra });
+    const people = {
+      501: who(501, 'Ada Brooks', 0, { birthday: '1984-05-02' }), 502: who(502, 'Theo Lindqvist', 1), 503: who(503, 'Mara Okafor', 2), 504: who(504, 'Sam Whitlock', 3),
+      505: who(505, 'Ines Duarte', 4), 506: who(506, 'Ravi Menon', 5), 507: who(507, 'June Castellan', 6),
+    };
+    const part = (id, name, extra = {}) => ({ person: people[id], character: { name }, self: false, voice: false, ...extra });
+    if (url.pathname === '/lookup/shows') {
+      if (url.searchParams.get('thetvdb') !== '422598') return json(res, 404, null);
+      res.writeHead(301, { Location: 'https://api.tvmaze.com/shows/4' });
+      return res.end();
+    }
+    if (url.pathname === '/shows/4') {
+      const eps = state.episodes.filter((e) => e.seriesId === 10).map((e) => ({ id: 7000 + e.episodeNumber, season: 4, number: e.episodeNumber, name: e.title, airstamp: e.airDateUtc }));
+      return json(res, 200, { ...show(4, 'The Bear', 422598, 97), premiered: '2022-06-23', _embedded: {
+        cast: [part(502, 'Carmy'), part(503, 'Sydney'), part(504, 'Richie'), part(505, 'Tina'), part(505, 'Tina\'s mother')], episodes: state.tvmazeEpisodes ? state.tvmazeEpisodes(eps) : eps } });
+    }
+    const ep = /^\/episodes\/(\d+)$/.exec(url.pathname);
+    if (ep) {
+      return json(res, 200, { id: Number(ep[1]), _embedded: ep[1] === '7002' ? {
+        guestcast: [part(501, 'Health Inspector'), part(506, 'Uncle Jimmy', { voice: true }), part(504, 'Richie')],
+        guestcrew: [{ guestCrewType: 'Director', person: people[507] }, { guestCrewType: 'Writer', person: people[503] }],
+      } : { guestcast: [], guestcrew: [] } });
+    }
+    const p = /^\/people\/(\d+)(\/castcredits|\/guestcastcredits)?$/.exec(url.pathname);
+    if (p && people[p[1]]) {
+      if (!p[2]) return json(res, 200, people[p[1]]);
+      if (p[2] === '/castcredits') return json(res, 200, p[1] === '502' ? [{ self: false, _links: { character: { name: 'Carmy' } }, _embedded: { show: show(4, 'The Bear', 422598, 97) } }, { self: false, _links: { character: { name: 'Ned' } }, _embedded: { show: show(1, 'Shrinking', 403245, 98) } }] : []);
+      return json(res, 200, p[1] === '506' ? [{ self: false, _links: { character: { name: 'Uncle Jimmy' } }, _embedded: { episode: { id: 7002, _links: { show: { href: 'https://api.tvmaze.com/shows/4' } } } } }] : []);
+    }
     if (url.pathname === '/schedule/web') return json(res, 200, [{ _embedded: { show: show(1, 'Shrinking', 403245, 98) } }, { _embedded: { show: show(2, 'Severance', 371980, 99) } }, { _embedded: { show: show(3, 'No TheTVDB id', null, 100) } }]);
     if (url.pathname === '/schedule') return json(res, 200, [{ show: show(4, 'The Bear', 422598, 97) }, { show: show(5, 'Nightly News', 139911, 100, 'News') }, { show: show(6, 'Daily Soap', 75332, 100, 'Scripted', ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) }]);
     return json(res, 404, {});
@@ -630,6 +691,12 @@ function wikidataHandler(state) {
     const q = new URL(req.url, 'http://x').searchParams.get('query') || '';
     state.wikidataCalls = (state.wikidataCalls || 0) + 1;
     if (state.wikidataDown) return json(res, 500, {});
+    // Whose TMDB id is it, by name (birthdays come back too)
+    const named = /VALUES \?name \{ "([^"]+)"@en/.exec(q);
+    if (named) {
+      const hits = Object.entries(state.wikidata).filter(([, x]) => x.name === named[1]);
+      return json(res, 200, { results: { bindings: hits.map(([id, x]) => ({ id: { value: id }, born: { value: x.born } })) } });
+    }
     const p = state.wikidata[(/P4985 "(\d+)"/.exec(q) || [])[1]];
     const rows = !p ? [] : /wdt:P161/.test(q) ? p.works : [{ name: p.name, about: p.about, born: p.born }];
     return json(res, 200, { results: { bindings: rows.map((r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, { type: 'literal', value: String(v) }]))) } });
@@ -806,7 +873,16 @@ function transmissionHandler(state) {
       case 'session-stats': return okA({ downloadSpeed: torrents.reduce((a, t) => a + (t.status === 4 ? t.rateDownload : 0), 0), uploadSpeed: 0 });
       case 'free-space': return okA({ path: b.arguments.path, 'size-bytes': 1.2e12 });
       case 'torrent-get': return okA({ torrents: torrents.map((t) => Object.fromEntries((b.arguments.fields || Object.keys(t)).map((f) => [f, t[f]]))) });
+      case 'torrent-remove': case 'queue-move-top':
+        state.dlActs.push(`tr:${b.method}:${b.arguments.ids.join()}:${b.arguments['delete-local-data'] ?? ''}`);
+        if (b.method === 'torrent-remove') torrents.splice(0, torrents.length, ...torrents.filter((t) => !b.arguments.ids.includes(t.hashString)));
+        return okA({});
       case 'torrent-stop': case 'torrent-start':
+        if (b.arguments.ids) {
+          state.dlActs.push(`tr:${b.method}:${b.arguments.ids.join()}:`);
+          for (const t of torrents) if (b.arguments.ids.includes(t.hashString)) t.status = b.method === 'torrent-stop' ? 0 : 4;
+          return okA({});
+        }
         state.clientPauses.push(`transmission:${b.method}`);
         for (const t of torrents) if (t.percentDone < 1) t.status = b.method === 'torrent-stop' ? 0 : 4;
         return okA({});
@@ -835,6 +911,8 @@ function delugeHandler(state) {
       case 'web.connect': connected = true; return reply([]);
       case 'daemon.info': return reply('2.1.1');
       case 'web.update_ui': return reply({ torrents, stats: { download_rate: Object.values(torrents).reduce((a, t) => a + t.download_payload_rate, 0), upload_rate: 0, free_space: 9.8e11 }, connected });
+      case 'core.remove_torrent': state.dlActs.push(`deluge:remove:${b.params[0]}:${b.params[1]}`); delete torrents[b.params[0]]; return reply(true);
+      case 'core.queue_top': state.dlActs.push(`deluge:top:${b.params[0].join()}`); return reply(null);
       case 'core.pause_torrents': case 'core.resume_torrents':
         state.clientPauses.push(`deluge:${b.method}:${b.params[0].length}`);
         for (const id of b.params[0]) if (torrents[id].progress < 100) torrents[id].state = b.method === 'core.pause_torrents' ? 'Paused' : 'Downloading';
@@ -847,6 +925,11 @@ function delugeHandler(state) {
 // NZBGet JSON-RPC (positional params, HTTP basic auth)
 function nzbgetHandler(state) {
   let paused = false;
+  let held = false;
+  const groups = () => [
+    { NZBID: 41, NZBName: 'The.Bear.S04E02.1080p.WEB.h264', Status: paused || held ? 'PAUSED' : 'DOWNLOADING', FileSizeMB: 2600, RemainingSizeMB: 1300, Category: 'tv', PostInfoText: '' },
+    { NZBID: 40, NZBName: 'Conclave.2024.1080p.BluRay.x264', Status: 'UNPACKING', FileSizeMB: 9000, RemainingSizeMB: 0, Category: 'movies', PostInfoText: 'Unpacking Conclave.2024.1080p.BluRay.x264', PostStageProgress: 450 },
+  ];
   const now = Math.floor(Date.now() / 1000);
   const MB = 1048576;
   return async (req, res, url) => {
@@ -858,14 +941,19 @@ function nzbgetHandler(state) {
     switch (b.method) {
       case 'version': return ok('25.4');
       case 'status': return ok({ DownloadRateLo: paused ? 0 : 12.5 * MB, DownloadRateHi: 0, DownloadPaused: paused, FreeDiskSpaceMB: 812400, FreeDiskSpaceLo: 0, FreeDiskSpaceHi: 198, DaySizeMB: 9000, MonthSizeMB: 120000, RemainingSizeMB: 2600 });
-      case 'listgroups': return ok([
-        { NZBID: 41, NZBName: 'The.Bear.S04E02.1080p.WEB.h264', Status: paused ? 'PAUSED' : 'DOWNLOADING', FileSizeMB: 2600, RemainingSizeMB: 1300, Category: 'tv', PostInfoText: '' },
-        { NZBID: 40, NZBName: 'Conclave.2024.1080p.BluRay.x264', Status: 'UNPACKING', FileSizeMB: 9000, RemainingSizeMB: 0, Category: 'movies', PostInfoText: 'Unpacking Conclave.2024.1080p.BluRay.x264', PostStageProgress: 450 },
-      ]);
+      case 'listgroups': return ok(groups().filter((g) => !state.nzbGone.has(g.NZBID)));
+      case 'editqueue': {
+        const [cmd, param, ids] = b.params;
+        if (b.params.length !== 3 || param !== '' || !Array.isArray(ids)) return ok(false);
+        state.dlActs.push(`nzbget:${cmd}:${ids.join()}`);
+        if (/Delete|Redownload/.test(cmd)) state.nzbGone.add(ids[0]);
+        if (cmd === 'GroupPause') held = true; else if (cmd === 'GroupResume') held = false;
+        return ok(true);
+      }
       case 'history': return ok([
         { NZBID: 39, Name: 'Severance.S02E09.1080p.WEB', Status: 'SUCCESS/ALL', Kind: 'NZB', HistoryTime: now - 3600, FileSizeMB: 2100, DownloadTimeSec: 260, Category: 'tv' },
         { NZBID: 38, Name: 'Broken.Upload.2024', Status: 'FAILURE/PAR', Kind: 'NZB', HistoryTime: now - 7200, FileSizeMB: 800, DownloadTimeSec: 90, Category: 'movies' },
-      ]);
+      ].filter((x) => !state.nzbGone.has(x.NZBID)));
       case 'pausedownload': paused = true; state.clientPauses.push('nzbget:pause'); return ok(true);
       case 'resumedownload': paused = false; state.clientPauses.push('nzbget:resume'); return ok(true);
       default: return json(res, 200, { version: '1.1', error: { name: 'JsonRpcError', code: 1, message: 'Invalid procedure' } });
@@ -1918,12 +2006,13 @@ function rtorrentHandler(state) {
     const method = (/<methodName>([^<]+)<\/methodName>/.exec(xml) || [])[1];
     const strings = [...xml.matchAll(/<string>([^<]*)<\/string>/g)].map((m) => m[1]);
     if (method === 'system.client_version') return reply(res, v('0.9.8'));
+    if (/^d\.(erase|pause|start|resume)$/.test(method)) { state.dlActs.push(`rt:${method}:${strings[0]}`); if (method === 'd.erase') state.rtGone.add(strings[0]); return reply(res, v(0)); }
     if (method === 'd.multicall2') {
       if (strings.includes('d.pause=') || strings.includes('d.resume=')) { state.rtPauses.push(strings.includes('d.pause=') ? 'pause' : 'resume'); state.rtPaused = strings.includes('d.pause='); return reply(res, '<value><array><data/></array></value>'); }
       const rows = [
         ['AAAA1111', 'Debian 13 DVD', 4e9, 1e9, state.rtPaused ? 0 : 2500000, 1, state.rtPaused ? 0 : 1, 0, '', 0, 0, now - 600, '/downloads/linux', 'linux', 800e9],
         ['BBBB2222', 'Big Buck Bunny 4K', 2e9, 2e9, 0, 1, 1, 1, '', 0, now - 3600, now - 7200, '/downloads/movies', 'movies', 800e9],
-      ];
+      ].filter((r) => !state.rtGone.has(r[0]));
       const cols = strings.slice(2);
       return reply(res, `<value><array><data>${rows.map((r) => `<value><array><data>${cols.map((_, i) => v(r[i])).join('')}</data></array></value>`).join('')}</data></array></value>`);
     }

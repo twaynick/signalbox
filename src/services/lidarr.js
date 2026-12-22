@@ -32,6 +32,7 @@ export const musicQueue = remember(2000, async () => {
     const album = r.album && r.album.title ? r.album.title : '';
     const artist = r.artist && r.artist.artistName ? r.artist.artistName : '';
     return {
+      queueId: num(r.id), downloadId: String(r.downloadId || ''),
       title: r.title || [artist, album].filter(Boolean).join(' – '),
       album: [artist, album].filter(Boolean).join(' – ') || r.title || '',
       percent: size > 0 ? Math.max(0, Math.min(100, Math.round(((size - left) / size) * 100))) : 0,
@@ -41,6 +42,14 @@ export const musicQueue = remember(2000, async () => {
     };
   });
 });
+
+/** Same as arr.blockQueued(): off the queue, blocked, and Lidarr looks for another one (unless that's switched off there). */
+export async function blockMusic(queueId) {
+  await call(`/queue/${queueId}`, { method: 'DELETE', params: { removeFromClient: 'true', blocklist: 'true', skipRedownload: 'false' }, timeout: 20000 });
+  musicQueue.clear();
+  const c = await call('/config/downloadclient').catch(() => null);
+  return !(c && c.autoRedownloadFailed === false);
+}
 
 /** The dashboard's Music card. */
 export const overview = remember(60000, async () => {

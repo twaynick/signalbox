@@ -17,6 +17,7 @@ sub init()
   m.extras = m.top.FindNode("extras")
   m.extras.ObserveField("rowItemSelected", "onExtra")
   m.top.FindNode("extrasLabel").font = fnt("mono", 26)
+  m.top.FindNode("castLabel").font = fnt("mono", 26)
   m.page = m.top.FindNode("page")
   m.preview = m.top.FindNode("preview")
   m.preview.ObserveField("state", "onPreviewState")
@@ -203,6 +204,9 @@ end sub
 sub load()
   apiCall("item", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id)
   if m.subs = invalid then apiCall("subs", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/subtitles")
+  ' Who's in a show or episode is looked up on its own, so the page doesn't wait for it (a movie's comes with the page)
+  if m.top.args.kind <> "movie" and m.cast.content = invalid then apiCall("cast", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/cast")
+  if m.top.args.kind = "episode" then return
   if m.extras.content = invalid then apiCall("extras", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/extras")
   if m.similar.content = invalid then apiCall("similar", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/similar")
 end sub
@@ -216,11 +220,12 @@ function row() as object
   return m.cast
 end function
 
-' Where the focus is: the buttons, the row along the bottom, Trailers and extras, or More like this
-' (the page slides up for the last two). Zones without items are skipped.
+' Where the focus is: the buttons, the row along the bottom, a show's cast, Trailers and extras, or More like this
+' (the page slides up for the last three). Zones without items are skipped.
 function zones() as object
   out = ["buttons"]
   if hasItems(row()) then out.Push("row")
+  if m.top.args.kind = "show" and hasItems(m.cast) then out.Push("cast")
   if hasItems(m.extras) then out.Push("extras")
   if hasItems(m.similar) then out.Push("similar")
   return out
@@ -228,6 +233,7 @@ end function
 
 function zoneNode(z as string) as object
   if z = "row" then return row()
+  if z = "cast" then return m.cast
   if z = "extras" then return m.extras
   if z = "similar" then return m.similar
   return invalid
@@ -237,7 +243,7 @@ sub focusZone(z as string)
   if z <> "buttons" and not hasItems(zoneNode(z)) then z = "buttons"
   m.zone = z
   n = zoneNode(z)
-  if z = "extras" or z = "similar" then
+  if z = "cast" or z = "extras" or z = "similar" then
     m.page.translation = [0, -n.translation[1] + 640]
     n.SetFocus(true)
   else if z = "row" then
@@ -339,6 +345,10 @@ sub chips(list as object)
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "cast" then
+    showCast(r)
+    return
+  end if
   if id = "similar" then
     showSimilar(r)
     return
@@ -396,6 +406,7 @@ sub handleApi(id as string, r as object)
   d = r.data
   m.data = d
   isShow = m.top.args.kind = "show"
+  isEp = m.top.args.kind = "episode"
   m.top.FindNode("title").text = d.title
   bd = m.top.FindNode("backdrop")
   if d.fanart <> invalid and d.fanart <> "" then
@@ -408,9 +419,10 @@ sub handleApi(id as string, r as object)
   if d.runtime <> invalid and d.runtime > 0 then meta.Push(minutesText(d.runtime * 60))
   if d.network <> invalid and d.network <> "" then meta.Push(d.network)
   if d.rating <> invalid and d.rating <> "" then meta.Push(d.rating)
+  if isEp and orEmpty(d.airDate) <> "" then meta.Push(dateText(d.airDate))
   if d.genres <> invalid and d.genres.Count() > 0 then meta.Push(d.genres.Join(", "))
   m.top.FindNode("meta").text = meta.Join("  ·  ")
-  m.top.FindNode("overview").text = d.overview
+  m.top.FindNode("overview").text = orEmpty(d.overview)
   track = m.top.FindNode("track")
   fill = m.top.FindNode("fill")
   progress = m.top.FindNode("progress")
@@ -420,7 +432,14 @@ sub handleApi(id as string, r as object)
   progress.translation = [440, 472]
   buttons = []
   if not isShow then
-    m.top.FindNode("kicker").text = "MOVIE"
+    ' A movie or an episode: the same page, with one file to play
+    kind = m.top.args.kind
+    if isEp then
+      m.top.FindNode("title").font = fnt("bold", 64)
+      m.top.FindNode("kicker").text = UCase(d.show) + "  ·  SEASON " + d.season.ToStr() + "  ·  EPISODE " + d.number.ToStr()
+    else
+      m.top.FindNode("kicker").text = "MOVIE"
+    end if
     list = []
     if d.file <> invalid then
       list.Push(d.file.quality)
@@ -437,33 +456,30 @@ sub handleApi(id as string, r as object)
       progress.text = "Not downloaded yet"
       progress.translation = [0, 472]
     else if p <> invalid and p.done <> true and p.pos > 30 then
-      buttons.Push({ text: "Resume " + clockText(p.pos), icon: "play", primary: true, action: { kind: "movie", id: d.id.ToStr(), from: -1 } })
-      buttons.Push({ text: "Start over", icon: "restart", action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
+      buttons.Push({ text: "Resume " + clockText(p.pos), icon: "play", primary: true, action: { kind: kind, id: d.id.ToStr(), from: -1 } })
+      buttons.Push({ text: "Start over", icon: "restart", action: { kind: kind, id: d.id.ToStr(), from: 0 } })
       showProgress(p.pct, p.pct.ToStr() + "% watched  ·  " + minutesText(p.dur - p.pos) + " left")
     else
-      buttons.Push({ text: "Play", icon: "play", primary: true, action: { kind: "movie", id: d.id.ToStr(), from: 0 } })
+      buttons.Push({ text: "Play", icon: "play", primary: true, action: { kind: kind, id: d.id.ToStr(), from: 0 } })
       if p <> invalid and p.done = true then progress.text = "Watched"
     end if
     ' Mark watched / unwatched, like Plex
     if d.file <> invalid then
       if p <> invalid and p.done = true then
-        buttons.Push({ text: "Mark unwatched", icon: "checked", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", false] } })
+        buttons.Push({ text: "Mark unwatched", icon: "checked", action: { mark: true, body: ["kind", kind, "id", d.id, "watched", false] } })
       else
-        buttons.Push({ text: "Mark watched", icon: "check", action: { mark: true, body: ["kind", "movie", "id", d.id, "watched", true] } })
+        buttons.Push({ text: "Mark watched", icon: "check", action: { mark: true, body: ["kind", kind, "id", d.id, "watched", true] } })
       end if
     end if
-    ' Cast along the bottom
-    root = CreateObject("roSGNode", "ContentNode")
-    line = root.CreateChild("ContentNode")
-    if d.cast <> invalid then
-      for each c in d.cast
-        item(line, { title: c.name, ShortDescriptionLine1: c.role, HDPosterUrl: mediaUrl(c.photo), pid: orEmpty(c.id) })
-      end for
-    end if
-    m.cast.content = root
-    m.cast.visible = line.GetChildCount() > 0
     m.seasons.visible = false
-    if m.cast.visible then m.top.FindNode("rowLabel").text = "CAST" else m.top.FindNode("rowLabel").text = ""
+    if isEp then
+      buttons.Push({ text: "All episodes", icon: "episodes", action: { season: d.season } })
+      showSeasonRow()
+    else
+      ' Cast along the bottom
+      fillCast([d.cast])
+      if m.cast.visible then m.top.FindNode("rowLabel").text = "CAST" else m.top.FindNode("rowLabel").text = ""
+    end if
   else
     m.top.FindNode("kicker").text = "SHOW"
     eps = d.episodes.Count()
@@ -499,12 +515,63 @@ sub handleApi(id as string, r as object)
     end for
     m.seasons.content = root
     m.seasons.visible = line.GetChildCount() > 0
-    m.cast.visible = false
     if m.seasons.visible then m.top.FindNode("rowLabel").text = "SEASONS" else m.top.FindNode("rowLabel").text = ""
   end if
   setButtons(buttons)
   placeSimilar()
   if m.top.visible then focusZone(m.zone)
+end sub
+
+' The Cast row, from one or more lists of people
+sub fillCast(lists as object)
+  root = CreateObject("roSGNode", "ContentNode")
+  line = root.CreateChild("ContentNode")
+  for each people in lists
+    if people <> invalid then
+      for each c in people
+        item(line, { title: c.name, ShortDescriptionLine1: c.role, HDPosterUrl: mediaUrl(c.photo), pid: orEmpty(c.id) })
+      end for
+    end if
+  end for
+  m.cast.content = root
+  m.cast.visible = line.GetChildCount() > 0
+end sub
+
+' Who's in a show (its own row, under the seasons) or an episode (along the bottom, guest stars first).
+' Servers before 0.73 don't know; then there's no row.
+sub showCast(r as object)
+  if not r.ok or r.data = invalid or r.data.cast = invalid then return
+  fillCast([r.data.guests, r.data.cast])
+  if m.top.args.kind = "show" then
+    m.top.FindNode("castLabel").visible = m.cast.visible
+  else if m.cast.visible then
+    words = "CAST"
+    if r.data.guests <> invalid and r.data.guests.Count() > 0 then words = "GUEST STARS AND CAST"
+    m.top.FindNode("rowLabel").text = words
+  end if
+  placeSimilar()
+end sub
+
+' On an episode's page the extras row holds the rest of its season, starting on this one
+sub showSeasonRow()
+  eps = m.data.episodes
+  if eps = invalid or eps.Count() < 2 then return
+  root = CreateObject("roSGNode", "ContentNode")
+  line = root.CreateChild("ContentNode")
+  at = 0
+  for i = 0 to eps.Count() - 1
+    e = eps[i]
+    sub_ = "Episode " + e.number.ToStr()
+    if e.progress <> invalid and e.progress.done = true then sub_ = sub_ + " · Watched"
+    if e.id = m.data.id then at = i
+    item(line, { title: e.title, ShortDescriptionLine1: sub_, HDPosterUrl: mediaUrl(e.still), sid: e.id.ToStr() })
+  end for
+  m.extras.content = root
+  m.extras.jumpToRowItem = [0, at]
+  m.extras.visible = true
+  label = m.top.FindNode("extrasLabel")
+  label.text = "SEASON " + m.data.season.ToStr()
+  label.visible = true
 end sub
 
 sub showSimilar(r as object)
@@ -565,6 +632,11 @@ end sub
 
 sub onExtra()
   x = m.extras.content.GetChild(0).GetChild(m.extras.rowItemSelected[1])
+  if m.top.args.kind = "episode" then
+    ' Another episode takes this one's place, so Back still leaves
+    if x.sid <> idText(m.top.args.id) then go("DetailsScreen", { kind: "episode", id: x.sid }, true)
+    return
+  end if
   go("PlayerScreen", { kind: "extra", id: x.sid, from: 0 })
 end sub
 
@@ -573,7 +645,13 @@ end sub
 sub placeSimilar()
   r = row()
   y = 640
+  if m.top.args.kind = "episode" then y = 606
   if r.visible then y = r.translation[1] + r.itemSize[1] + 24
+  if m.top.args.kind = "show" and m.cast.visible then
+    m.top.FindNode("castLabel").translation = [140, y]
+    m.cast.translation = [132, y + 34]
+    y = y + 34 + m.cast.itemSize[1] + 24
+  end if
   if m.extras.visible then
     m.top.FindNode("extrasLabel").translation = [140, y]
     m.extras.translation = [132, y + 34]
@@ -662,11 +740,22 @@ sub runAction(a as object)
   else if a.subs = true then
     pickSubs()
   else if a.releases = true then
-    go("ReleasesScreen", { kind: m.top.args.kind, id: m.top.args.id })
+    openReleases()
   else if a.season <> invalid then
-    go("SeasonScreen", { showId: m.top.args.id, season: a.season })
+    showId = m.top.args.id
+    if m.top.args.kind = "episode" then showId = m.data.seriesId.ToStr()
+    go("SeasonScreen", { showId: showId, season: a.season })
   else
     go("PlayerScreen", { kind: a.kind, id: a.id, from: a.from })
+  end if
+end sub
+
+' Find releases for this title, or for just this episode
+sub openReleases()
+  if m.top.args.kind = "episode" then
+    go("ReleasesScreen", { kind: "show", id: m.data.seriesId.ToStr(), season: m.data.season, ep: m.data.id })
+  else
+    go("ReleasesScreen", { kind: m.top.args.kind, id: m.top.args.id })
   end if
 end sub
 
@@ -680,7 +769,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   ' * : Find releases, like on your Watchlist (or why it isn't there)
   if key = "options" and m.data <> invalid then
     if m.global.canReleases = true then
-      go("ReleasesScreen", { kind: m.top.args.kind, id: m.top.args.id })
+      openReleases()
       return true
     else if m.global.releasesWhy <> invalid and m.global.releasesWhy <> "" then
       showToast("Find releases isn't available here", m.global.releasesWhy)

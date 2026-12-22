@@ -52,11 +52,13 @@ If you're an admin and the TV is linked to you (not a Shared TV), the menu on th
 
 Press the **Play/Pause** button on the remote to pause or resume everything, or use the **Pause all** button at the top.
 
+Press **OK** on a download to pause just that one, move it to the top or remove it. If Radarr or Sonarr asked for it, there's also **Remove and find another**.
+
 Shared TVs never show it, even when you pick your own profile. Anyone in the room can pick any profile on a Shared TV, so I kept it off those.
 
 ## Finding releases from the TV
 
-Admins on their own TV also get **Find releases**, the same hand-picked search as the ⋯ menu on the web. Open a movie or show and pick **Find releases** next to the play button. SignalBox asks your indexers through Radarr or Sonarr, which usually takes 10 to 90 seconds, then lists what came back with the size, quality, indexer and age of each one.
+Admins on their own TV also get **Find releases**, the same hand-picked search as the ⋯ menu on the web. Open a movie or show and pick **Find releases** next to the play button. SignalBox asks your indexers through Radarr or Sonarr, which usually takes 10 to 90 seconds, then lists what came back with the size, quality, indexer and age of each one. Season packs also show their size per episode under the total, so a 14 GB pack of ten episodes reads as 1.4 GB an episode and is easy to compare with single episodes.
 
 For a show it starts on the season that's missing the most, and on season packs when there are any. The buttons along the top change the season, search one episode instead of the whole season, switch between season packs, single episodes or everything, sort by size or age, and narrow it to one quality. Releases Radarr or Sonarr turned down are shown in amber with the reason. Press **OK** on a release and confirm to grab it. It goes to your download client through Radarr or Sonarr, just like a grab on the web, and shows up under Downloads a moment later.
 
@@ -74,4 +76,6 @@ Remove one there and it'll ask to be linked again next time it opens.
 
 ## Watched and unwatched
 
-On a movie, use **Mark watched** or **Mark unwatched**. On a show, **Watched…** marks the next episode, a season or the whole show. In a season, press **\*** on an episode to mark just that one. Once you've seen a whole show, **Watch again** starts it from the first episode.
+In a season, press **OK** on an episode to open its page, with the full description, the guest stars and the rest of the season. To start it straight away, press **Play** on the remote instead.
+
+On a movie, use **Mark watched** or **Mark unwatched**. On a show, **Watched…** marks the next episode, a season or the whole show. In a season, press **\*** on an episode to mark just that one, or use **Mark watched** on the episode's own page. Once you've seen a whole show, **Watch again** starts it from the first episode.

@@ -1,9 +1,9 @@
 // Download clients: SABnzbd and NZBGet (usenet), qBittorrent, Transmission and Deluge (torrents), shown as one list.
 
 import { need, svc } from './catalog.js';
-import { queue as arrQueue } from './arr.js';
+import { blockQueued, queue as arrQueue } from './arr.js';
 import * as more from './clients.js';
-import { musicQueue } from './lidarr.js';
+import { blockMusic, musicQueue } from './lidarr.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
@@ -37,7 +37,7 @@ const hms = (t) => {
 };
 
 const sabQueue = remember(1500, async () => {
-  const q = await sabCall({ mode: 'queue', limit: '20' });
+  const q = await sabCall({ mode: 'queue', limit: '100' });
   const queue = q && q.queue;
   if (!queue) throw new UpstreamError('SABnzbd sent an unexpected answer');
   const paused = queue.paused === true || queue.paused === 'True' || queue.status === 'Paused';
@@ -256,15 +256,16 @@ export async function all() {
   const leftBytes = items.reduce((a, x) => a + (x.leftBytes || 0), 0);
   const sab = clients.find((c) => c.client === 'sabnzbd');
   const nzb = clients.find((c) => c.client === 'nzbget' && c.today != null);
-  const [usage, sabPost, imports] = await Promise.all([
+  const [usage, sabPost, imports, wanted] = await Promise.all([
     sab ? sabUsage().catch(() => null) : null,
     sab ? sabPostProcessing().catch(() => []) : [],
     importsNow().catch(() => []),
+    tracked(),
   ]);
   return {
     configured: true,
     clients: clients.map((c) => ({ client: c.client, name: c.name, paused: c.paused, speedBps: c.speedBps, count: c.items.length })),
-    items,
+    items: items.map((x) => withActions(x, wanted, queueActions(x))),
     speedBps,
     // The numbers for the dashboard's Downloads card
     leftBytes,
@@ -275,7 +276,7 @@ export async function all() {
     month: usage || nzb ? (usage ? usage.month : 0) + (nzb ? nzb.month || 0 : 0) : null,
     limit: sab ? { client: 'sabnzbd', pct: sab.limitPct } : null,
     // Downloaded, not in the library yet: unpacking and moving, then Radarr/Sonarr importing
-    postProcessing: [...sabPost, ...clients.flatMap((c) => c.post || [])],
+    postProcessing: [...sabPost, ...clients.flatMap((c) => c.post || [])].map((x) => withActions(x, wanted, USENET.has(x.client) && x.id ? ['stop'] : [])),
     imports,
     errors,
   };
@@ -317,36 +318,153 @@ export async function pauseAll(paused) {
   return { ok: true, errors };
 }
 
+/* ---------- One download at a time: pause, move up, remove, stop unpacking, retry ---------- */
+
+const NAMES = { sabnzbd: 'SABnzbd', nzbget: 'NZBGet', qbittorrent: 'qBittorrent', transmission: 'Transmission', deluge: 'Deluge', rtorrent: 'rTorrent', jdownloader: 'JDownloader' };
+// These can delete a torrent's (or a link's) files along with it. rTorrent only forgets the torrent.
+const DELETES_FILES = new Set(['qbittorrent', 'transmission', 'deluge', 'jdownloader']);
+
+function queueActions(x) {
+  if (!x.id) return [];
+  if (x.client === 'jdownloader') return ['remove']; // it only pauses everything at once
+  const held = x.held ?? /^(paused|error|missing files)$/.test(x.state);
+  return [held ? 'resume' : 'pause', ...(x.client === 'rtorrent' ? [] : ['top']), 'remove'];
+}
+const historyActions = (x) => (!x.id ? [] : !x.ok && USENET.has(x.client) ? ['retry', 'remove'] : ['remove']);
+
+/** What Radarr, Sonarr and Lidarr are waiting for, by download id and by name. Quietly empty when they don't answer. */
+async function tracked() {
+  const apps = [['radarr', 'Radarr', () => arrQueue('movie')], ['sonarr', 'Sonarr', () => arrQueue('show')], ['lidarr', 'Lidarr', () => musicQueue()]].filter(([id]) => svc(id));
+  const found = new Map();
+  const parts = await Promise.allSettled(apps.map(([, , get]) => get()));
+  parts.forEach((p, i) => {
+    if (p.status !== 'fulfilled') return;
+    for (const r of p.value) {
+      if (!r.queueId) continue;
+      const hit = { app: apps[i][0], name: apps[i][1], queueId: r.queueId };
+      for (const k of [r.downloadId && `id:${r.downloadId.toLowerCase()}`, r.title && `name:${r.title}`]) if (k && !found.has(k)) found.set(k, hit);
+    }
+  });
+  return found;
+}
+const trackerOf = (x, wanted) => wanted.get(`id:${String(x.id || '').toLowerCase()}`) || wanted.get(`name:${x.name}`) || null;
+
+/** `can`: the buttons it gets. `by`: the app that asked for it, which can also block it and look for another. */
+function withActions({ held, ...x }, wanted, can) {
+  const t = can.includes('remove') ? trackerOf(x, wanted) : null;
+  return { ...x, can: t ? [...can, 'replace'] : can, by: t ? t.name : null, files: can.includes('remove') && DELETES_FILES.has(x.client) };
+}
+
+const refresh = () => { caches.forEach((c) => c.clear()); more.refresh(); };
+const queueOf = (client) => (client === 'sabnzbd' ? sabQueue() : client === 'qbittorrent' ? qbQueue() : more.QUEUES[client]());
+
+/** The download as the client has it right now, so a tap on an old screen can't hit something else (or everything). */
+async function findNow(client, id, where) {
+  if (where === 'history') return (await historyOf(client, 2000)).find((x) => x.id === id);
+  const q = await queueOf(client);
+  if (where === 'post') return (client === 'sabnzbd' ? await sabPostProcessing() : q.post).find((x) => x.id === id);
+  return q.items.find((x) => x.id === id);
+}
+
+async function sabAct(act, item) {
+  const value = item.id;
+  let r;
+  if (act === 'pause' || act === 'resume') r = await sabCall({ mode: 'queue', name: act, value });
+  else if (act === 'top') r = await sabCall({ mode: 'switch', value, value2: '0' });
+  else if (act === 'remove') r = await sabCall({ mode: 'queue', name: 'delete', value, del_files: '1' }, null, 20000);
+  else if (act === 'retry') r = await sabCall({ mode: 'retry', value }, null, 20000);
+  // Still waiting to be unpacked: take it out. Already being unpacked: stop that, and SABnzbd files it under failed.
+  else if (act === 'stop' && item.stage !== PP_STAGE.queued) r = await sabCall({ mode: 'cancel_pp', value }, null, 20000);
+  else r = await sabCall({ mode: 'history', name: 'delete', value, ...(act === 'stop' || !item.ok ? { del_files: '1' } : {}) }, null, 20000);
+  if (r && (r.error || r.status === false)) throw new UpstreamError(r.error ? `SABnzbd says: ${String(r.error).slice(0, 80)}` : 'SABnzbd couldn\'t do that. It may have just finished.', 502);
+}
+
+async function qbAct(act, item, files) {
+  const post = async (path, form = {}) => qbFetch(`/torrents/${path}`, { method: 'POST', form: { hashes: item.id, ...form }, timeout: 20000 });
+  let res;
+  if (act === 'remove') res = await post('delete', { deleteFiles: files ? 'true' : 'false' });
+  else if (act === 'top') res = await post('topPrio');
+  else {
+    res = await post(act === 'pause' ? 'stop' : 'start'); // qBittorrent 5's names
+    if (res.status === 404) res = await post(act);
+  }
+  if (act === 'top' && res.status === 409) throw new UpstreamError('Turn on "Torrent Queueing" in qBittorrent (Options → BitTorrent) to move downloads up.', 409);
+  if (!res.ok) throw new UpstreamError(`qBittorrent answered ${res.status}`, 502);
+}
+
+/** Do one thing to one download. `where`: queue (default), post (unpacking) or history. */
+export async function act(b) {
+  const client = String(b.client || '');
+  const id = String(b.id || '');
+  const what = String(b.act || '');
+  const where = ['post', 'history'].includes(b.where) ? b.where : 'queue';
+  if (!NAMES[client] || !svc(client)) throw new UpstreamError('That download client isn\'t connected', 400);
+  if (!/^[\w-]{1,80}$/.test(id)) throw new UpstreamError('Bad id', 400);
+  refresh();
+  const item = await findNow(client, id, where);
+  if (!item) throw new UpstreamError(where === 'queue' ? 'That one isn\'t in the queue any more. It may have just finished.' : 'That one isn\'t there any more.', 409);
+  const allowed = where === 'queue' ? [...queueActions(item), 'pause', 'resume'].filter((a) => client !== 'jdownloader' || a === 'remove') : where === 'post' ? (USENET.has(client) ? ['stop'] : []) : historyActions(item);
+  const removes = what === 'remove' || what === 'replace';
+  if (!allowed.includes(what === 'replace' ? 'remove' : what)) throw new UpstreamError(`${NAMES[client]} can't do that from here`, 400);
+  // Leaving the queue takes the half-finished files along. From History they stay, unless asked.
+  const files = removes && DELETES_FILES.has(client) && (where === 'queue' || b.files === true);
+  let message;
+  try {
+    let searching = true;
+    let app = null;
+    if (what === 'replace') {
+      app = trackerOf(item, await tracked());
+      if (!app) throw new UpstreamError('Radarr or Sonarr isn\'t keeping track of this one any more, so it can only be removed.', 409);
+      searching = app.app === 'lidarr' ? await blockMusic(app.queueId) : await blockQueued(app.app === 'radarr' ? 'movie' : 'show', app.queueId);
+      more.refresh();
+      caches.forEach((c) => c.clear());
+    }
+    // They take it out of the client themselves; this is for when the client still has it
+    if (what !== 'replace' || await findNow(client, id, where).catch(() => null)) {
+      const doing = what === 'replace' ? 'remove' : what;
+      if (client === 'sabnzbd') await sabAct(doing === 'remove' && where === 'history' ? 'forget' : doing, item);
+      else if (client === 'qbittorrent') await qbAct(doing, item, files);
+      else await more.ACT[client](doing === 'remove' && where === 'history' && client === 'nzbget' ? 'forget' : doing, id, files);
+    }
+    message = {
+      pause: 'Paused', resume: 'Resumed', top: 'Moved to the top', stop: 'Stopped', retry: 'Downloading it again',
+      remove: where === 'history' ? 'Removed from history' : 'Removed from the queue',
+      replace: app && (searching ? `Removed. ${app.name} is looking for another one` : `Removed and blocked. ${app.name} won't search by itself because "Redownload Failed" is off in its settings`),
+    }[what];
+  } finally { refresh(); }
+  return { ok: true, message, name: item.name };
+}
+
 /* ---------- History: what finished (or failed), newest first, from both clients ---------- */
+
+/** One client's finished and failed downloads, newest first. */
+async function historyOf(client, n, want = 'all') {
+  const lots = Math.min(2000, n * (want === 'all' ? 1 : 3) + 20);
+  if (client === 'sabnzbd') {
+    const d = await sabCall({ mode: 'history', start: '0', limit: String(lots), ...(want === 'failed' ? { failed_only: '1' } : {}) }, null, 15000);
+    return ((d && d.history && d.history.slots) || []).filter((x) => !PP_STAGE[String(x.status || '').toLowerCase()]).map((x) => ({
+      client: 'sabnzbd', id: String(x.nzo_id || ''), name: String(x.name || ''), ok: String(x.status) === 'Completed', status: String(x.status || ''),
+      message: String(x.fail_message || '').slice(0, 200), sizeBytes: num(x.bytes), finishedAt: num(x.completed) * 1000,
+      seconds: num(x.download_time) || null, category: String(x.category || ''),
+    }));
+  }
+  if (client === 'qbittorrent') {
+    const list = await qbJson(`/torrents/info?filter=completed&sort=completion_on&reverse=true&limit=${Math.min(2000, n + 20)}`);
+    return (Array.isArray(list) ? list : []).filter((t) => num(t.completion_on) > 0 && !/^(moving|checking)/i.test(t.state || '')).map((t) => ({
+      client: 'qbittorrent', id: String(t.hash || ''), name: String(t.name || ''), ok: !/error|missing/i.test(t.state || ''), status: String(t.state || ''),
+      message: /error|missing/i.test(t.state || '') ? 'qBittorrent reports a problem with the files' : '', sizeBytes: num(t.size),
+      finishedAt: num(t.completion_on) * 1000, seconds: num(t.completion_on) && num(t.added_on) ? num(t.completion_on) - num(t.added_on) : null, category: String(t.category || ''),
+    }));
+  }
+  return more.HISTORY[client](lots);
+}
 
 export async function history(q) {
   const limit = Math.max(1, Math.min(200, Math.floor(num(q.get('limit'), 30)) || 30));
   const offset = Math.max(0, Math.min(2000, Math.floor(num(q.get('offset')))));
   const want = q.get('status') === 'failed' ? 'failed' : q.get('status') === 'done' ? 'done' : 'all';
   const n = offset + limit;
-  const jobs = [];
-  if (svc('sabnzbd')) {
-    jobs.push(sabCall({ mode: 'history', start: '0', limit: String(Math.min(2000, n * (want === 'all' ? 1 : 3) + 20)), ...(want === 'failed' ? { failed_only: '1' } : {}) }, null, 15000).then((d) => {
-      const h = (d && d.history) || {};
-      return {
-        items: (h.slots || []).filter((x) => !PP_STAGE[String(x.status || '').toLowerCase()]).map((x) => ({
-          client: 'sabnzbd', name: String(x.name || ''), ok: String(x.status) === 'Completed', status: String(x.status || ''),
-          message: String(x.fail_message || '').slice(0, 200), sizeBytes: num(x.bytes), finishedAt: num(x.completed) * 1000,
-          seconds: num(x.download_time) || null, category: String(x.category || ''),
-        })),
-      };
-    }));
-  }
-  if (svc('qbittorrent')) {
-    jobs.push(qbJson(`/torrents/info?filter=completed&sort=completion_on&reverse=true&limit=${Math.min(2000, n + 20)}`).then((list) => ({
-      items: (Array.isArray(list) ? list : []).filter((t) => num(t.completion_on) > 0 && !/^(moving|checking)/i.test(t.state || '')).map((t) => ({
-        client: 'qbittorrent', name: String(t.name || ''), ok: !/error|missing/i.test(t.state || ''), status: String(t.state || ''),
-        message: /error|missing/i.test(t.state || '') ? 'qBittorrent reports a problem with the files' : '', sizeBytes: num(t.size),
-        finishedAt: num(t.completion_on) * 1000, seconds: num(t.completion_on) && num(t.added_on) ? num(t.completion_on) - num(t.added_on) : null, category: String(t.category || ''),
-      })),
-    })));
-  }
-  for (const id of MORE) if (svc(id)) jobs.push(more.HISTORY[id](Math.min(2000, n * (want === 'all' ? 1 : 3) + 20)).then((items) => ({ items })));
+  const jobs = Object.keys(NAMES).filter((id) => svc(id)).map((id) => historyOf(id, n, want).then((items) => ({ items })));
   if (!jobs.length) return { configured: false, items: [], total: 0, errors: [] };
   const parts = await Promise.allSettled(jobs);
   const errors = parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message);
@@ -354,9 +472,9 @@ export async function history(q) {
   if (want === 'failed') items = items.filter((x) => !x.ok);
   if (want === 'done') items = items.filter((x) => x.ok);
   items.sort((a, b) => b.finishedAt - a.finishedAt);
-  const usage = svc('sabnzbd') ? await sabUsage().catch(() => null) : null;
+  const [usage, wanted] = await Promise.all([svc('sabnzbd') ? sabUsage().catch(() => null) : null, tracked()]);
   return {
-    configured: true, offset, items: items.slice(offset, offset + limit), more: items.length > offset + limit,
+    configured: true, offset, items: items.slice(offset, offset + limit).map((x) => withActions(x, wanted, historyActions(x))), more: items.length > offset + limit,
     today: usage ? usage.today : null, month: usage ? usage.month : null, errors,
   };
 }

@@ -113,6 +113,8 @@ export async function test(conn) {
   return { version: '', note: `Found ${sess.deviceName}${sess.devices.length > 1 ? ` (of ${sess.devices.length})` : ''}`, speed: num(sp) };
 }
 
+export const refresh = () => { lastQueue = null; };
+
 const LINK_QUERY = { bytesLoaded: true, bytesTotal: true, speed: true, status: true, running: true, finished: true, enabled: true, eta: true, finishedDate: true, packageUUIDs: null };
 let lastQueue = null;
 
@@ -144,10 +146,16 @@ export async function pause(paused) {
   lastQueue = null;
 }
 
+export async function act(what, id, files) {
+  if (what !== 'remove') throw new UpstreamError('JDownloader can\'t do that from here', 400);
+  await action('/downloadsV2/cleanup', [[Number(id)], [], 'DELETE_ALL', files ? 'REMOVE_LINKS_AND_DELETE_FILES' : 'REMOVE_LINKS_ONLY', 'SELECTED']);
+  lastQueue = null;
+}
+
 export async function history(n) {
   const q = await queue();
   return q.finished.sort((a, b) => num(b.finishedDate) - num(a.finishedDate)).slice(0, n).map((l) => ({
-    client: 'jdownloader', name: str(l.name), ok: !/error|failed/i.test(String(l.status || '')), status: str(l.status || 'Finished', 40), message: '', sizeBytes: num(l.bytesTotal),
+    client: 'jdownloader', id: str(l.uuid, 40), name: str(l.name), ok: !/error|failed/i.test(String(l.status || '')), status: str(l.status || 'Finished', 40), message: '', sizeBytes: num(l.bytesTotal),
     finishedAt: num(l.finishedDate) || null, seconds: null, category: '',
   }));
 }

@@ -191,6 +191,7 @@ export const queue = remember(2000, async (kind) => {
     const size = num(r.size);
     const left = num(r.sizeleft);
     return {
+      queueId: num(r.id),
       libraryId: kind === 'movie' ? num(r.movieId) : num(r.seriesId),
       episode: r.episode ? { season: num(r.episode.seasonNumber), number: num(r.episode.episodeNumber) } : null,
       title: r.title || '',
@@ -208,6 +209,16 @@ export const queue = remember(2000, async (kind) => {
     };
   });
 });
+
+/** Take a download off Radarr/Sonarr's queue (and out of the client), block that release and look for another one.
+ *  Gives back whether they'll search by themselves: "Redownload Failed" can be switched off in their settings. */
+export async function blockQueued(kind, queueId) {
+  const { call } = client(kind);
+  await call(`/queue/${queueId}`, { method: 'DELETE', params: { removeFromClient: 'true', blocklist: 'true', skipRedownload: 'false' }, timeout: 20000 });
+  queue.clear();
+  const c = await call('/config/downloadclient').catch(() => null);
+  return !(c && c.autoRedownloadFailed === false);
+}
 
 export const movie = remember(10000, async (id) => {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);

@@ -20,7 +20,7 @@
     <Label id="count" translation="[140,196]" width="1500" color="0x8798ADFF" />
     <LabelList id="seasonList" translation="[140,280]" itemSize="[300,72]" itemSpacing="[0,8]" numRows="9" vertFocusAnimationStyle="floatingFocus" color="0x8798ADFF" focusedColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" />
     <MarkupList id="episodes" translation="[520,264]" itemComponentName="EpisodeItem" itemSize="[1240,176]" itemSpacing="[0,14]" numRows="4" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
-    <Label id="hint" translation="[520,1036]" width="1240" color="0x5B6B7FFF" text="PRESS * ON AN EPISODE TO MARK IT WATCHED OR UNWATCHED" />
+    <Label id="hint" translation="[520,1036]" width="1240" color="0x5B6B7FFF" text="PLAY STARTS AN EPISODE  ·  * MARKS IT WATCHED OR UNWATCHED" />
     <Label id="status" translation="[520,290]" width="1200" wrap="true" color="0x8798ADFF" />
   </children>
 </component>

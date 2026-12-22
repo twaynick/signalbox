@@ -230,6 +230,13 @@ try:
         k("ContextMenu")
         wait_js(p, "!!document.querySelector('.ep.on') && !document.querySelector('.ep.on .done')", 8000)
         check(True, "and again marks it unwatched")
+        # OK opens the episode's own page: who's in it, and the rest of its season
+        k("Enter")
+        wait_js(p, "!!document.querySelector('.screen:not([hidden]) h1.ep-title')", 8000)
+        wait_js(p, "[...document.querySelectorAll('.screen:not([hidden]) .row h2')].some((e) => /^Season /.test(e.textContent))", 8000)
+        p.wait_for_timeout(800)
+        shot("63d-tv-episode")
+        check(focused_last(p).startswith(("Play", "Resume")), f"an episode opens its page, on Play ({focused_last(p)})")
         k("Enter")
         p.wait_for_selector(".player video")
         wait_js(p, "(() => { const v = document.querySelector('.player video'); return v && v.currentTime > 0.5; })()", 20000)
@@ -248,6 +255,7 @@ try:
         k("ArrowRight")
         k("Enter")  # Watch credits
         wait_js(p, "!document.querySelector('.upnext')", 4000)
+        k("Escape")  # to the episode, then the show, then the Library
         k("Escape")
         k("Escape")
         p.wait_for_timeout(800)
@@ -328,6 +336,19 @@ try:
         p.keyboard.press("MediaPlayPause")
         wait_js(p, "document.querySelector('.dl-speed').textContent !== 'Paused'")
         check(True, "and resumes it")
+        # OK on a download: what to do with it, and removing asks once more
+        k("Enter")
+        wait_js(p, "!!document.querySelector('.dialog .list .btn')")
+        opts = p.evaluate("[...document.querySelectorAll('.dialog .list .btn')].map((b) => b.textContent)")
+        title = p.evaluate("document.querySelector('.dialog h2').textContent")
+        check(opts[:3] == ["Pause", "Move to the top", "Remove"], f"OK on a download offers {opts}")
+        k("ArrowDown", 2)
+        k("Enter")
+        wait_js(p, "[...document.querySelectorAll('.dialog .list .btn')].some((b) => b.textContent === 'Keep it')")
+        shot("67b-tv-remove-download")
+        k("Enter")
+        wait_js(p, f"![...document.querySelectorAll('.dl h3')].some((e) => e.textContent === {title!r})")
+        check(p.evaluate("document.activeElement.classList.contains('dl') || !!document.querySelector('.dl.on, .dl.focus')"), "it's gone, and the highlight stays in the list")
 
         # ---------- Search ----------
         k("ArrowLeft", 4)

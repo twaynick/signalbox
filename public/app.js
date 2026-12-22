@@ -109,7 +109,7 @@ function atHome() {
 }
 /** The address to open a service at from here: the LAN one at home, the remote one away (falling back to whichever is set). */
 const pickUrl = (local, remote) => (atHome() ? local || remote : remote || local) || null;
-const SAFE_IMG = /^(\/api\/img\/|\/api\/music\/cover\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/)/;
+const SAFE_IMG = /^(\/api\/img\/|\/api\/music\/cover\/|https:\/\/image\.tmdb\.org\/|https:\/\/artworks\.thetvdb\.com\/|https:\/\/static\.tvmaze\.com\/)/;
 
 function poster(src, title, cls = '', fallback = null) {
   const box = h('div', { class: `poster ${cls}`, 'aria-hidden': 'true' });
@@ -221,7 +221,8 @@ function route() {
   let mm;
   if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
   if ((mm = /^\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/.exec(path))) return renderTitle(mm[1], mm[2]);
-  if ((mm = /^\/person\/(\d{1,10})$/.exec(path))) return renderPerson(mm[1]);
+  if ((mm = /^\/person\/(\d{1,10}|tvmaze-\d{1,10})$/.exec(path))) return renderPerson(mm[1]);
+  if ((mm = /^\/episode\/(\d+)$/.exec(path))) return renderEpisode(mm[1]);
   if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
   if ((mm = /^\/show\/(\d+)\/season\/(\d{1,3})$/.exec(path))) return renderSeason(mm[1], mm[2]);
   if ((mm = /^\/watch\/(movie|episode|extra)\/(\d+|[ms]\d+-[0-9a-f]{12})$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
@@ -2723,8 +2724,8 @@ async function paintSubtitles(body) {
 /** Subtitle chips for a movie page (from Bazarr): what it has, and what's missing. */
 function subtitleChips(kind, id) {
   const box = h('div', { class: 'chips subs-chips', hidden: true });
-  if (!S.connected.bazarr) {
-    // No Bazarr: what SignalBox itself finds in the file and next to it (a show: its first episode)
+  if (!S.connected.bazarr || kind === 'episode') {
+    // No Bazarr (or one episode): what SignalBox itself finds in the file and next to it (a show: its first episode)
     api(`/library/${kind}/${id}/subtitles`).then((d) => {
       const langs = [...new Set((d.tracks || []).filter((t) => !t.forced).map((t) => t.label.replace(/ \(.*\)$/, '')))];
       add(box, langs.length ? h('span', { class: 'chip ok', title: d.from ? `Subtitles in ${d.from}` : 'Subtitles in the file or next to it', text: `Subtitles: ${langs.slice(0, 4).join(', ')}${langs.length > 4 ? ` +${langs.length - 4}` : ''}` })
@@ -2872,13 +2873,14 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
 
 /** Finished downloads that aren't done yet: SABnzbd unpacking or repairing, qBittorrent moving files,
  *  and Radarr/Sonarr importing them into the library. A bar when there's a percentage, else a moving stripe. */
-function postRows(d, max = 20) {
+function postRows(d, max = 20, acts = null) {
   const rows = [...(d.postProcessing || []).map((x) => ({ ...x, imp: false })), ...(d.imports || []).map((x) => ({ ...x, imp: true }))].slice(0, max);
   return rows.map((r) => h('div', { class: 'pp-row' },
     h('div', { class: 'row' },
       svcLogo(r.client, SVC_NAME[r.client] || r.client, 20, true),
       h('span', { class: 'grow ellipsis pp-name', title: r.name, text: r.name }),
-      h('span', { class: `mono pp-stage${r.problem ? ' amber' : ''}`, text: r.imp ? `${r.by} · ${r.stage}` : r.percent != null ? `${r.stage} · ${r.percent}%` : r.stage })),
+      h('span', { class: `mono pp-stage${r.problem ? ' amber' : ''}`, text: r.imp ? `${r.by} · ${r.stage}` : r.percent != null ? `${r.stage} · ${r.percent}%` : r.stage }),
+      acts && (r.can || []).includes('stop') ? acts(r) : null),
     r.problem ? null : r.percent != null ? bar(r.percent, 'var(--violet)') : h('div', { class: 'trk busy', role: 'progressbar', 'aria-label': r.stage }, h('i')),
     r.problem && r.detail ? h('div', { class: 'meta pp-why', text: r.detail }) : null));
 }
@@ -2917,15 +2919,93 @@ function historySection() {
     more.hidden = !d.more;
   }
   function histRow(it) {
+    const can = it.can || [];
+    const again = can.includes('retry') ? dlBtn('restart', `Download ${it.name} again`, async (e) => { if (await dlAct(it, 'retry', { where: 'history', btn: e.currentTarget })) load(true, true); }) : null;
+    const bin = can.includes('remove') ? dlBtn('trash', `Remove ${it.name} from history`, () => removeDownloads([it], { where: 'history', done: () => load(true, true) })) : null;
     return h('div', { class: `hist-row${it.ok ? '' : ' bad'}` },
       h('div', { class: 'row' },
         svcLogo(it.client, SVC_NAME[it.client] || it.client, 20, true),
         h('span', { class: 'grow ellipsis hist-name', title: it.name, text: it.name }),
         it.ok ? null : h('span', { class: 'tag hist-failed', text: 'Failed' }),
-        h('span', { class: 'mono hist-size', text: it.sizeBytes ? fmtBytes(it.sizeBytes) : '' })),
+        h('span', { class: 'mono hist-size', text: it.sizeBytes ? fmtBytes(it.sizeBytes) : '' }),
+        again || bin ? h('span', { class: 'dl-acts' }, again, bin) : null),
       h('div', { class: 'meta' }, [it.finishedAt ? ago(it.finishedAt) : null, it.seconds ? `took ${fmtLeft(it.seconds)}` : null, it.category || null].filter(Boolean).join(' · ')),
       it.message ? h('div', { class: 'meta hist-why', text: it.message }) : null);
   }
+}
+
+/* ---------- Managing downloads: the small buttons on each row, and the question before removing ---------- */
+
+const dlKey = (it) => `${it.client}:${it.id}`;
+const dlBtn = (ic, label, onclick) => h('button', { class: 'dl-btn', type: 'button', 'aria-label': label, title: label.length > 60 ? null : label, onclick }, icon(ic));
+
+/** Do one thing to one download. Says how it went, and gives back whether it worked. */
+async function dlAct(it, act, { where = 'queue', files = false, btn = null, quiet = false } = {}) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await api('/downloads/item', { method: 'POST', body: { client: it.client, id: it.id, act, where, files } });
+    if (!quiet) toast(r.message, it.name);
+    return r;
+  } catch (err) {
+    if (quiet) throw err;
+    toast('Couldn\'t do that', err.message, 'err');
+    return null;
+  } finally { if (btn) btn.disabled = false; }
+}
+
+/** Asks before removing one download or several. `done` gets the ones that went. */
+function removeDownloads(items, { where = 'queue', done = () => {} } = {}) {
+  const hist = where === 'history';
+  const many = items.length > 1;
+  const names = [...new Set(items.map((x) => SVC_NAME[x.client] || x.client))].join(' and ');
+  const wanted = items.filter((x) => (x.can || []).includes('replace'));
+  const apps = [...new Set(wanted.map((x) => x.by))].join(' and ');
+  const rt = items.some((x) => x.client === 'rtorrent');
+  const usenet = items.every((x) => USENET.has(x.client));
+  let act = 'remove';
+  const opt = (value, head, text, on) => h('label', { class: 'del-opt' },
+    h('input', { type: 'radio', name: 'dl-what', checked: on, onchange: () => { act = value; } }),
+    h('span', { class: 'grow' }, h('b', { text: head }), h('span', { class: 'hint', text })));
+  const files = h('input', { type: 'checkbox' });
+  const what = hist
+    ? (usenet ? 'This only clears it from the list. Finished files stay where they are.' : `This takes it out of ${names}${items[0].client === 'jdownloader' ? '' : ' and stops sharing it'}. The files stay on your disk.`)
+    : rt ? `What's already downloaded ${many ? 'by rTorrent ' : ''}stays on the disk, because rTorrent doesn't delete files.` : 'What\'s already downloaded is deleted too.';
+  const out = h('div');
+  const go = h('button', { class: 'btn danger sure', type: 'submit', text: many ? `Remove ${items.length}` : 'Remove' });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const f = h('form', { class: 'stack', novalidate: true },
+    many ? h('ul', { class: 'dl-names' }, items.slice(0, 8).map((x) => h('li', { class: 'ellipsis', text: x.name })), items.length > 8 ? h('li', { text: `and ${items.length - 8} more` }) : null) : null,
+    h('p', { class: 'hint', text: what }),
+    wanted.length ? h('div', { class: 'del-opts', role: 'radiogroup', 'aria-label': 'What to do' },
+      opt('remove', 'Just remove', `${apps} may download ${many ? 'them' : 'it'} again later, because ${many ? 'they\'re' : 'it\'s'} still wanted there.`, true),
+      opt('replace', 'Remove and find another', `${apps} blocks this release and looks for a different one.${wanted.length < items.length ? ' The ones it didn\'t ask for are just removed.' : ''}`, false)) : null,
+    hist && items.some((x) => x.files) ? h('label', { class: 'mini-switch' }, files, h('span', { text: 'Delete the downloaded files too' })) : null,
+    out, h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close })));
+  const dlg = h('dialog', { class: 'sheet del', 'aria-label': many ? `Remove ${items.length} downloads` : `Remove ${items[0].name}` },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: hist ? '// Remove from history' : '// Remove from the queue' }), h('h2', { class: 'dl-title', text: many ? `${items.length} downloads` : items[0].name })),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })), f);
+  let left = items;
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(go, true, 'Removing…');
+    const gone = [];
+    const stuck = [];
+    let why = '';
+    let last = null;
+    for (const it of left) {
+      try { last = await dlAct(it, act === 'replace' && (it.can || []).includes('replace') ? 'replace' : 'remove', { where, files: files.checked, quiet: true }); gone.push(it); } catch (err) { stuck.push(it); why = err.message; }
+    }
+    if (gone.length) done(gone);
+    if (!stuck.length) { close(); toast(many ? `Removed ${gone.length} ${gone.length === 1 ? 'download' : 'downloads'}` : last.message, many ? (act === 'replace' ? `${apps} will look for others` : '') : items[0].name); return; }
+    left = stuck;
+    busy(go, false, many ? `Try the other ${stuck.length} again` : 'Try again');
+    msg(out, many ? `${stuck.length} of them couldn't be removed. ${why}` : why);
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
 }
 
 /** Full / 50% / 25% buttons for SABnzbd's speed limit. Hidden until SABnzbd reports its limit. */
@@ -3495,9 +3575,24 @@ function renderDownloads() {
   const list = h('div', { class: 'divided' });
   const ppList = h('div', { class: 'divided' });
   const ppCard = h('section', { class: 'card pp-card', style: 'margin-top:20px', hidden: true, 'aria-label': 'Unpacking and moving' }, h('div', { class: 'card-head' }, h('h2', { text: 'Unpacking & moving' })), ppList);
+  // Rows are kept and updated in place, so a button never disappears under your finger while the numbers change
+  const rows = new Map();
+  const gone = new Map(); // just removed: hidden until the client's own list catches up
+  const picked = new Map();
+  let picking = false;
+  let now = [];
+  const selectBtn = h('button', { class: 'btn small', type: 'button', text: 'Select', hidden: true, 'aria-pressed': 'false', onclick: () => setPicking(!picking) });
+  const allBtn = h('button', { class: 'btn small', type: 'button', text: 'Select all', onclick: () => {
+    const every_ = picked.size < now.length;
+    picked.clear();
+    if (every_) now.forEach((it) => picked.set(dlKey(it), it));
+    paintPicked();
+  } });
+  const binBtn = h('button', { class: 'btn small danger', type: 'button', onclick: () => { if (picked.size) removeDownloads([...picked.values()], { done: (xs) => { hide(xs); if (!picked.size) setPicking(false); } }); } });
+  const pickBar = h('div', { class: 'dl-pick', hidden: true }, allBtn, binBtn);
   const main = shell('/downloads',
     h('div', { class: 'title-row' }, h('h1', { text: 'Downloads' }), h('div', { class: 'btns' }, pause, resume)),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, clients), list), ppCard);
+    h('section', { class: 'card' }, h('div', { class: 'card-head dl-head' }, clients, selectBtn), pickBar, list), ppCard);
   add(main, historySection());
   void main;
   for (const [btn, action] of [[pause, 'pause'], [resume, 'resume']]) {
@@ -3507,7 +3602,9 @@ function renderDownloads() {
       busy(btn, false);
     });
   }
-  every(2000, async () => {
+  every(2000, load);
+
+  async function load() {
     let d;
     try { d = await api('/downloads'); } catch (err) { clear(list, h('p', { class: 'err-line', text: err.message })); return; }
     if (!d.configured) {
@@ -3519,18 +3616,86 @@ function renderDownloads() {
       const [n, u] = fmtSpeed(cl.speedBps);
       return h('span', { class: 'pill' }, svcLogo(cl.client, cl.name, 18), h('span', { class: `dot${cl.paused ? ' off' : ''}` }), `${cl.name} · ${cl.paused ? 'paused' : `${n} ${u}`} · ${cl.count}`);
     }), (d.errors || []).map((e) => h('span', { class: 'err-line', text: e })));
-    const pp = postRows(d);
+    const stop = (r) => h('span', { class: 'dl-acts' }, dlBtn('close', `Stop unpacking ${r.name}`, async (e) => { if (await dlAct(r, 'stop', { where: 'post', btn: e.currentTarget })) load(); }));
+    const pp = postRows(d, 20, stop);
     ppCard.hidden = !pp.length;
-    clear(ppList, pp);
-    if (!d.items.length) return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), pp.length ? 'Nothing downloading. Finished ones are being unpacked below.' : 'Nothing downloading right now.'));
-    clear(list, d.items.map((it) => h('div', { style: 'padding:14px 0' },
-      h('div', { class: 'row dl-top' },
+    refill(ppList, [d.postProcessing, d.imports], pp);
+    for (const [k, at] of gone) if (Date.now() - at > 10000) gone.delete(k);
+    now = d.items.filter((it) => !gone.has(dlKey(it)));
+    for (const k of picked.keys()) { const it = now.find((x) => dlKey(x) === k); if (it) picked.set(k, it); else picked.delete(k); }
+    paintList(pp.length);
+  }
+
+  function paintList(unpacking = !ppCard.hidden) {
+    selectBtn.hidden = !now.length;
+    if (!now.length) {
+      rows.clear();
+      if (picking) setPicking(false);
+      return clear(list, h('div', { class: 'empty' }, h('b', { text: 'Queue is empty' }), unpacking ? 'Nothing downloading. Finished ones are being unpacked below.' : 'Nothing downloading right now.'));
+    }
+    const keep = now.map((it) => {
+      const k = dlKey(it);
+      const row = rows.get(k) || dlRow();
+      rows.set(k, row);
+      row.show(it);
+      return row.el;
+    });
+    for (const [k] of rows) if (!now.some((it) => dlKey(it) === k)) rows.delete(k);
+    for (const el of [...list.childNodes]) if (!keep.includes(el)) el.remove();
+    keep.forEach((el, i) => { if (list.childNodes[i] !== el) list.insertBefore(el, list.childNodes[i] || null); });
+    paintPicked();
+  }
+  function hide(items) { for (const it of items) { gone.set(dlKey(it), Date.now()); picked.delete(dlKey(it)); } now = now.filter((it) => !gone.has(dlKey(it))); paintList(); load(); }
+  function setPicking(on) {
+    picking = on;
+    picked.clear();
+    selectBtn.textContent = on ? 'Done' : 'Select';
+    selectBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    list.classList.toggle('picking', on);
+    pickBar.hidden = !on;
+    paintPicked();
+  }
+  function paintPicked() {
+    allBtn.textContent = now.length && picked.size === now.length ? 'Select none' : 'Select all';
+    binBtn.textContent = picked.size ? `Remove ${picked.size}` : 'Remove';
+    binBtn.disabled = !picked.size;
+    for (const [k, row] of rows) row.tick.checked = picked.has(k);
+  }
+  /** One row. show(it) puts the newest numbers in without redrawing the buttons. */
+  function dlRow() {
+    let it = null;
+    const tick = h('input', { type: 'checkbox', class: 'dl-tick', onchange: () => { if (tick.checked) picked.set(dlKey(it), it); else picked.delete(dlKey(it)); paintPicked(); } });
+    const top = h('div', { class: 'row dl-top' });
+    const line = h('div', { class: 'grow' });
+    const state = h('span', { class: 'mono dl-state' });
+    const run = async (e, act) => { if (await dlAct(it, act, { btn: e.currentTarget })) load(); };
+    const hold = dlBtn('pause', '', (e) => run(e, (it.can || []).includes('resume') ? 'resume' : 'pause'));
+    const first = dlBtn('top', '', (e) => run(e, 'top'));
+    const bin = dlBtn('trash', '', () => removeDownloads([it], { done: hide }));
+    const label = (b, text) => { if (b.title !== text) { b.title = text; b.setAttribute('aria-label', `${text}: ${it.name}`); } };
+    const el = h('div', { class: 'dl-row' }, tick, h('div', { class: 'dl-main' }, top, h('div', { class: 'row dl-line' }, line, state, h('span', { class: 'dl-acts' }, hold, first, bin))));
+    let held = null;
+    const show = (x) => {
+      it = x;
+      const can = it.can || [];
+      tick.setAttribute('aria-label', `Select ${it.name}`);
+      hold.hidden = !can.includes('pause') && !can.includes('resume');
+      first.hidden = !can.includes('top');
+      first.disabled = now[0] === it;
+      bin.hidden = !can.includes('remove');
+      if (held !== can.includes('resume')) { held = can.includes('resume'); clear(hold, icon(held ? 'play' : 'pause')); }
+      label(hold, held ? 'Resume' : 'Pause');
+      label(first, 'Move to the top');
+      label(bin, 'Remove');
+      state.textContent = it.state;
+      refill(line, null, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)'));
+      refill(top, null,
         svcLogo(it.client, SVC_NAME[it.client] || it.client, 22, true),
         h('span', { class: 'grow ellipsis dl-name', style: 'color:var(--bright)', title: it.name, text: it.name }),
-        h('span', { class: 'mono dl-meta', style: 'color:var(--muted);font-size:13px;white-space:nowrap', text: `${Math.round(it.percent)}% · ${fmtBytes(it.leftBytes)} left${it.secondsLeft != null && it.state === 'downloading' ? ` · ${fmtLeft(it.secondsLeft)}` : ''}` })),
-      h('div', { class: 'row', style: 'margin-top:8px' }, h('div', { class: 'grow' }, bar(it.percent, it.state === 'downloading' ? 'var(--cyan)' : 'var(--muted)')),
-        h('span', { class: 'mono', style: 'font-size:12px;width:110px;text-align:right;color:var(--muted);text-transform:uppercase;letter-spacing:.1em', text: it.state })))));
-  });
+        h('span', { class: 'mono dl-meta', style: 'color:var(--muted);font-size:13px;white-space:nowrap', text: `${Math.round(it.percent)}% · ${fmtBytes(it.leftBytes)} left${it.secondsLeft != null && it.state === 'downloading' ? ` · ${fmtLeft(it.secondsLeft)}` : ''}` }));
+    };
+    return { el, tick, show };
+  }
 }
 
 /* ================= Settings ================= */
@@ -4250,6 +4415,7 @@ const ICON = {
   plus: 'M10.75 4h2.5v6.75H20v2.5h-6.75V20h-2.5v-6.75H4v-2.5h6.75z',
   search: 'M10.5 3a7.5 7.5 0 0 1 6 12l4.75 4.75-1.75 1.75-4.75-4.75A7.5 7.5 0 1 1 10.5 3zm0 2.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
   check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6L20.5 8.8 18.7 7z',
+  trash: 'M9 3h6l1 1.5h4V7H4V4.5h4zM5.5 8.5h13L17.6 21H6.4zM9.25 11v7.5h1.5V11zM13.25 11v7.5h1.5V11z', top: 'M4 3h16v2.5H4zM12 7l6.65 6.6-1.8 1.8-3.6-3.6V21h-2.5v-9.2l-3.6 3.6-1.8-1.8z',
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
   restart: 'M12 4a8 8 0 1 1-7.9 9.3h2.05A6 6 0 1 0 7.76 7.76L10.5 10.5H3.5v-7l2.85 2.85A7.96 7.96 0 0 1 12 4z',
   trailer: 'M4 10h16v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM3.4 8.6 2.9 6.7a1.5 1.5 0 0 1 1.05-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.5 1.9zM6.6 4.7l3.2 2.9 2.4-.65-3.2-2.9zM12.4 3.15l3.2 2.9 2.4-.65-3.2-2.9z',
@@ -4263,7 +4429,7 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', ICON[name]);
-  if (name === 'trailer' || name === 'checked') p.setAttribute('fill-rule', 'evenodd');
+  if (name === 'trailer' || name === 'checked' || name === 'trash') p.setAttribute('fill-rule', 'evenodd');
   s.append(p);
   return s;
 }
@@ -4382,8 +4548,8 @@ async function paintContinue(section, onlyBooks = false) {
   section.hidden = false;
   clear(list, items.map((it) => (onlyBooks
     ? pcard(`#/book/${it.id}`, it.cover, it.title, `${it.pct}% · ${hoursMin(it.left)} left`, { pct: it.pct, book: true })
-    // The card opens the movie or show's page (like Plex); the play button on the poster picks up where you left off
-    : pcard(it.kind === 'episode' ? (it.seriesId ? `#/show/${it.seriesId}` : `#/watch/episode/${it.id}`) : `#/movie/${it.id}`, it.poster, it.title, it.kind === 'episode' ? `${it.up ? 'Up next · ' : ''}${it.detail}` : `${hoursMin(it.left)} left`, { pct: it.pct, play: `#/watch/${it.kind}/${it.id}` }))));
+    // The card opens the movie or episode's page (like Plex); the play button on the poster picks up where you left off
+    : pcard(it.kind === 'episode' ? `#/episode/${it.id}` : `#/movie/${it.id}`, it.poster, it.title, it.kind === 'episode' ? `${it.up ? 'Up next · ' : ''}${it.detail}` : `${hoursMin(it.left)} left`, { pct: it.pct, play: `#/watch/${it.kind}/${it.id}` }))));
 }
 
 /* ================= Movie, show and season pages (laid out like Plex, matching the TV app) ================= */
@@ -4763,8 +4929,104 @@ async function renderShow(id) {
       h('div', { class: 'row-scroll seasons' }, seasons.map((x) => pcard(`#/show/${s.id}/season/${x.number}`, x.poster, `Season ${x.number}`,
         x.watched && x.watched < x.episodes ? `${x.watched} of ${x.episodes} watched` : plural(x.episodes, 'episode'),
         { pct: x.episodes ? Math.round((x.watched / x.episodes) * 100) : 0, done: x.episodes > 0 && x.watched === x.episodes, fallback: s.poster })))) : null,
+    castRows('show', s.id),
     extrasRow('show', s.id, main.querySelector('.dbtns')),
     moreLikeThis('show', s.id));
+}
+
+/** Who's in a show, or in one episode of it (guest stars get a row of their own). It's looked up while the page is
+ *  already on screen, since it can come from outside. `crew` is a line on the page for the director and writers. */
+function castRows(kind, id, crew = null) {
+  const box = h('div', { hidden: true });
+  const part = (title, list) => (list.length ? h('section', { class: 'drow', 'aria-label': title }, h('h2', { class: 'lbl', text: title }), h('div', { class: 'row-scroll people' }, list.map(personCard))) : null);
+  api(`/library/${kind}/${id}/cast`).then((d) => {
+    if (!box.isConnected) return;
+    const by = [['Directed by', d.directors], ['Written by', d.writers]].filter(([, l]) => l && l.length).map(([t, l]) => `${t} ${l.join(', ')}`);
+    if (crew && by.length) { crew.textContent = by.join(' · '); crew.hidden = false; }
+    const guests = d.guests || [];
+    if (!guests.length && !d.cast.length) return;
+    clear(box, part('Guest stars', guests), part('Cast', d.cast),
+      d.credit === 'tvmaze' ? h('p', { class: 'hint' }, 'Cast from ', h('a', { href: 'https://www.tvmaze.com', target: '_blank', rel: 'noopener noreferrer', text: 'TVmaze' })) : null);
+    box.hidden = false;
+  }).catch(() => {});
+  return box;
+}
+
+const airDay = (d) => (d ? new Date(d).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '');
+
+/** An episode's picture, or its number when there isn't one */
+function stillOf(e, cls = 'still') {
+  const ph = () => h('span', { class: 'ph', text: `E${e.number}` });
+  const box = h('div', { class: cls, 'aria-hidden': 'true' });
+  if (e.still && SAFE_IMG.test(e.still)) {
+    const img = h('img', { src: e.still, alt: '', loading: 'lazy' });
+    img.addEventListener('error', () => { img.remove(); box.prepend(ph()); });
+    box.append(img);
+  } else box.append(ph());
+  const p = e.progress;
+  if (p && !p.done && p.pos > 0) box.append(h('div', { class: 'pbar' }, h('i', { style: `width:${p.pct}%` })));
+  if (p && p.done) box.append(h('span', { class: 'seen', text: '✓' }));
+  return box;
+}
+
+/** One episode: its picture and description, who's in it, and the rest of its season */
+async function renderEpisode(id) {
+  const main = loadingPage('/library');
+  let e;
+  try { e = await api(`/library/episode/${id}`); } catch (err) { if (main.isConnected) failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
+  if (!main.isConnected) return; // they've gone to another page already
+  document.title = `${e.show} · ${epLabel(e)} · ${e.title} · SignalBox`;
+  const p = e.progress;
+  const done = !!(p && p.done);
+  const resume = p && !p.done && p.pos > 30;
+  const chips = fileChips(e.file);
+  const blocked = chips.blocked;
+  const season = `#/show/${e.seriesId}/season/${e.season}`;
+  const crew = h('p', { class: 'ecrew muted', hidden: true });
+  const play = `#/watch/episode/${e.id}`;
+  const step = (x, text, cls) => (x ? h('a', { class: `btn small ${cls}`, href: `#/episode/${x.id}`, title: `${epLabel(x)} · ${x.title}`, text }) : null);
+  clear(main,
+    backdrop(e.fanart, e.poster),
+    h('div', { class: 'enav' }, h('a', { class: 'lbl back', href: season, text: `← Season ${e.season}` }),
+      h('nav', { class: 'btns', 'aria-label': 'Other episodes' }, step(e.prev, '‹ Previous', 'eprev'), step(e.next, 'Next ›', 'enext'))),
+    h('section', { class: 'dhero epage', 'aria-label': e.title },
+      blocked ? stillOf(e, 'still estill') : h('a', { class: 'estill-a', href: play, tabindex: '-1', 'aria-hidden': 'true' }, stillOf(e, 'still estill'), h('span', { class: 'go', text: '▶' })),
+      h('div', { class: 'etop' },
+        h('div', { class: 'ekick' }, h('a', { href: `#/show/${e.seriesId}`, text: e.show }), h('span', { class: 'lbl', text: `Season ${e.season} · Episode ${e.number}` })),
+        h('h1', { text: e.title }),
+        facts([e.runtime ? hoursMin(e.runtime * 60) : null, airDay(e.airDate), e.rating, done ? 'Watched' : null]),
+        chips.el,
+        // The file's own line lists its subtitles already, so this only looks when it doesn't
+        e.file && e.file.subtitles ? null : subtitleChips('episode', e.id),
+        e.overview ? h('p', { class: 'dsum', text: e.overview }) : null,
+        crew,
+        h('div', { class: 'dbtns ibtns' },
+          ibtn('a', 'play', resume ? `Resume at ${clock(p.pos)}` : done ? 'Watch again' : 'Play', { class: `play${blocked ? ' disabled' : ''}`, href: done ? `${play}?from=0` : play, 'aria-disabled': blocked ? 'true' : null, onclick: blocked ? (ev) => ev.preventDefault() : null }),
+          resume ? ibtn('a', 'restart', 'Start over', { href: `${play}?from=0` }) : null,
+          (() => {
+            const b = ibtn('button', done ? 'checked' : 'check', done ? 'Mark unwatched' : 'Mark watched', { class: done ? 'seen' : '' });
+            b.addEventListener('click', () => markWatched({ kind: 'episode', id: e.id, watched: !done }, b, () => { const y = window.scrollY; return renderEpisode(id).then(() => window.scrollTo(0, y)); }));
+            return b;
+          })(),
+          offlineButton(() => [epMeta({ id: e.seriesId, title: e.show }, e)]),
+          adminMenu([
+            { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: e.seriesId, title: e.show, app: 'Sonarr', seasons: e.admin.seasons, episodes: e.admin.episodes, season: e.season, ep: e.number }) },
+            e.admin && (e.admin.open || e.admin.openRemote) ? { label: 'Open in Sonarr ↗', href: pickUrl(e.admin.open, e.admin.openRemote) } : null,
+          ])),
+        resume ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null)),
+    castRows('episode', e.id, crew),
+    e.episodes.length > 1 ? h('section', { class: 'drow', 'aria-label': `Season ${e.season}` }, h('h2', { class: 'lbl', text: `Season ${e.season}` }),
+      h('div', { class: 'row-scroll extras eprow' }, e.episodes.map((x) => h('a', { class: 'xcard', href: `#/episode/${x.id}`, 'aria-current': x.id === e.id ? 'page' : null },
+        stillOf(x, 'still xthumb'), h('b', { class: 'ellipsis', text: x.title }), h('span', { class: 'muted', text: `Episode ${x.number}` }))))) : null);
+  // Start the season row on this episode
+  const row = main.querySelector('.eprow');
+  const cur = row && row.querySelector('[aria-current]');
+  if (cur) {
+    requestAnimationFrame(() => {
+      const c = cur.getBoundingClientRect(), r = row.getBoundingClientRect();
+      row.scrollLeft += c.left - r.left - (r.width - c.width) / 2;
+    });
+  }
 }
 
 function episodeRow(e, isNext) {
@@ -4772,25 +5034,16 @@ function episodeRow(e, isNext) {
   const started = p && !p.done && p.pos > 0;
   const hint = e.file ? playHint(e.file.play) : null;
   const blocked = !!(hint && hint.blocked);
-  const still = h('div', { class: 'still', 'aria-hidden': 'true' });
-  if (e.still && SAFE_IMG.test(e.still)) {
-    const img = h('img', { src: e.still, alt: '', loading: 'lazy' });
-    img.addEventListener('error', () => { img.remove(); still.prepend(h('span', { class: 'ph', text: `E${e.number}` })); });
-    still.append(img);
-  } else still.append(h('span', { class: 'ph', text: `E${e.number}` }));
-  still.append(h('span', { class: 'go', text: '▶' }));
-  if (started) still.append(h('div', { class: 'pbar' }, h('i', { style: `width:${p.pct}%` })));
-  if (p && p.done) still.append(h('span', { class: 'seen', text: '✓' }));
-  const air = e.airDate ? new Date(e.airDate).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : '';
-  const label = `Play episode ${e.number}, ${e.title}${p && p.done ? ', watched' : ''}`;
-  return h(blocked ? 'div' : 'a', { class: `erow${p && p.done ? ' done' : ''}${blocked ? ' off' : ''}`, 'data-ep': e.number, href: blocked ? null : `#/watch/episode/${e.id}`, 'aria-label': blocked ? null : label },
-    still,
+  // The row opens the episode's page, and the round button on the picture plays it (next to the link, so they don't nest)
+  const row = h('a', { class: `erow${p && p.done ? ' done' : ''}${blocked ? ' off' : ''}`, 'data-ep': e.number, href: `#/episode/${e.id}`, 'aria-label': `Episode ${e.number}, ${e.title}${p && p.done ? ', watched' : ''}` },
+    stillOf(e),
     h('div', { class: 'etext' },
       h('div', { class: 'enum' }, h('span', { text: `Episode ${e.number}` }), isNext ? h('span', { class: 'chip up', text: started ? 'Resume' : 'Up next' }) : null, p && p.done ? h('span', { class: 'chip ok', text: 'Watched' }) : null),
       h('b', { class: 'etitle', text: e.title }),
-      facts([e.runtime ? `${e.runtime} min` : null, air, started ? `${hoursMin(p.dur - p.pos)} left` : null, hint && !blocked ? hint.label : null]),
+      facts([e.runtime ? `${e.runtime} min` : null, airDay(e.airDate), started ? `${hoursMin(p.dur - p.pos)} left` : null, hint && !blocked ? hint.label : null]),
       e.overview ? h('p', { class: 'ov', text: e.overview }) : null,
       blocked ? h('p', { class: 'err-line', text: `${hint.head}. ${hint.text}` }) : null));
+  return [row, blocked ? null : h('a', { class: 'eplay', href: `#/watch/episode/${e.id}`, 'aria-label': `Play episode ${e.number}, ${e.title}`, title: started ? 'Play from where you left off' : 'Play', text: '▶' })];
 }
 
 async function renderSeason(id, n) {
@@ -4955,7 +5208,7 @@ function releasePanel(o) {
   const eps = o.episodes || [];
   const P = {
     season: show ? (o.season || (o.seasons.find((x) => x.want > x.have) || o.seasons[0] || {}).number) : null,
-    ep: null, mode: 'all', sort: 'best', limit: 40, job: null, poll: null, seq: 0,
+    ep: (show && o.ep) || null, mode: 'all', sort: 'best', limit: 40, job: null, poll: null, seq: 0,
   };
   const sub = h('p', { class: 'muted', style: 'margin-top:4px' });
   const status = h('div', { class: 'rel-status', role: 'status' });
@@ -5233,7 +5486,7 @@ async function renderWatch(kind, id, q) {
   const title = isEp ? info.show : isExtra ? info.parent.title : info.title;
   const sub = isEp ? `S${info.season} · E${info.number} · ${info.title}` : isExtra ? `${info.label} · ${info.title}` : (info.year ? String(info.year) : '');
   document.title = `${title} · SignalBox`;
-  const backHref = isEp ? `#/show/${info.seriesId}` : isExtra ? `#/${info.parent.kind}/${info.parent.id}` : `#/movie/${info.id}`;
+  const backHref = isEp ? `#/episode/${info.id}` : isExtra ? `#/${info.parent.kind}/${info.parent.id}` : `#/movie/${info.id}`;
   const key = `${kind}:${info.id}`;
   const caps = browserCaps();
   let remote = null; // while this video plays on a Chromecast: { player, ctl, at(), seek(), detach() }

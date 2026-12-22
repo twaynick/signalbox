@@ -11,6 +11,8 @@ Deluge is a torrent client. SignalBox talks to it through its Web UI.
 
 Your torrents on the Downloads card and page, with **Pause all**, **Resume all** and History.
 
+On the Downloads page you can also pause one torrent, move it to the top or remove it. Removing an unfinished torrent deletes its files. Removing a finished one from History keeps them, unless you tick the box to delete them too.
+
 ## Good to know
 
 If the Web UI isn't connected to a Deluge daemon yet, SignalBox connects it to the first one it knows about.

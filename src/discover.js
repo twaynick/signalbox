@@ -13,6 +13,7 @@ import * as library from './library.js';
 import { tmdb } from './trailers.js';
 import * as requests from './requests.js';
 import { tvdbOf, clearCaches as forgetPeople } from './people.js';
+import { showCast, clearCaches as forgetCredits } from './credits.js';
 import { cached, isInt, num, request, UpstreamError } from './util.js';
 
 const KEEP = 6 * 3600e3; // how long a list is good for
@@ -117,7 +118,7 @@ const make = {
 const fresh = () => ({ movie: { at: 0, items: [], source: null, busy: null }, show: { at: 0, items: [], source: null, busy: null } });
 let lists = fresh();
 /** A service was connected, changed or removed: start over with what's connected now. */
-export const clearCaches = () => { lists = fresh(); movieInfo.clear(); showInfo.clear(); forgetPeople(); };
+export const clearCaches = () => { lists = fresh(); movieInfo.clear(); showInfo.clear(); forgetPeople(); forgetCredits(); };
 
 function update(kind) {
   const l = lists[kind];
@@ -174,7 +175,8 @@ const lookup = cached(3600e3, async (kind, extId) => {
   return { ...x, fanart: picture(m.images, 'fanart', 'w1280'), runtime: num(m.runtime), genres: (m.genres || []).slice(0, 3), allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null };
 });
 
-/** The cast comes from TMDB, through Seerr or the optional key; without either the page just has no cast. */
+/** A movie's cast comes from TMDB, through Seerr or the optional key; without either the page just has no cast.
+ *  A show's can also come from TVmaze (credits.js). */
 const cast = cached(DAY, async (kind, tmdbId) => {
   if (svc('seerr')) {
     const list = await seerr.cast(kind, tmdbId).catch(() => []);
@@ -197,7 +199,7 @@ export async function title(user, kind, id) {
   if (!library.ratingOk(user, rating)) throw new UpstreamError('That one isn\'t available on this profile', 403);
   const mine = store.get().requests.find((r) => r.userId === user.id && r.type === kind && r.extId === extId && r.status !== 'denied');
   const [people, like, progress] = await Promise.all([
-    x.tmdbId || kind === 'movie' ? cast(kind, kind === 'movie' ? extId : x.tmdbId).catch(() => []) : [],
+    kind === 'movie' ? cast(kind, extId).catch(() => []) : showCast(x.tmdbId || null, extId).then((r) => r.cast, () => []),
     library.likeThis(user, kind, x).catch(() => ({ items: [] })),
     mine ? requests.progressOf(mine) : null,
   ]);

@@ -446,7 +446,7 @@ test('Downloads on the TV: an admin\'s own TV only, with pause and resume', { sk
   assert.equal(d.status, 200);
   assert.ok(d.data.items.length > 0);
   for (const x of d.data.items) {
-    assert.deepEqual(Object.keys(x).sort(), ['client', 'id', 'label', 'leftBytes', 'pct', 'secondsLeft', 'speedBps', 'state', 'title']);
+    assert.deepEqual(Object.keys(x).sort(), ['by', 'can', 'client', 'id', 'label', 'leftBytes', 'pct', 'secondsLeft', 'speedBps', 'state', 'title']);
     assert.ok(['downloading', 'queued', 'waiting', 'stuck'].includes(x.state));
   }
   assert.equal(d.data.clients[0].name, 'SABnzbd');
@@ -456,10 +456,21 @@ test('Downloads on the TV: an admin\'s own TV only, with pause and resume', { sk
   assert.ok(Array.isArray(p.data.items), 'gives back the new list');
   assert.equal((await call('/api/tv/downloads/resume', { method: 'POST', headers: { Authorization: `Bearer ${mine.token}` } })).data.paused, false);
 
+  // One at a time, from the remote
+  const one = (body, token = mine.token) => call('/api/tv/downloads/item', { method: 'POST', body, headers: { Authorization: `Bearer ${token}` } });
+  const first = d.data.items[0];
+  assert.ok(first.can.includes('remove') && first.can.includes('pause'));
+  const gone = await one({ id: first.id, act: 'remove' });
+  assert.equal(gone.status, 200);
+  assert.equal(gone.data.items.some((x) => x.id === first.id), false, 'the new list comes back without it');
+  assert.equal((await one({ id: first.id, act: 'remove' })).status, 409);
+  mocks.state.sabGone.clear();
+
   // Not for members, and not on a shared TV, even with the admin's profile picked
   const momTv = await link('Kitchen TV', momCookie);
   assert.equal((await tvGet('/api/tv/me', momTv.token)).data.downloads, false);
   assert.equal((await tvGet('/api/tv/downloads', momTv.token)).status, 403);
+  assert.equal((await one({ id: first.id, act: 'remove' }, momTv.token)).status, 403);
   assert.equal((await call('/api/tv/downloads/pause', { method: 'POST', headers: { Authorization: `Bearer ${momTv.token}` } })).status, 403);
   const shared = await link('Family TV', adminCookie, true);
   const adminId = (await tvGet('/api/tv/me', shared.token)).data.profiles.find((x) => x.name === 'tanner').id;
@@ -533,8 +544,9 @@ test('Find releases on the TV: an admin\'s own TV searches, filters and grabs; n
   assert.equal(pack.size, '14.6 GB');
   assert.match(pack.facts, /WEBDL-1080p  ·  Usenet  ·  NZBGeek  ·  /);
   assert.match(pack.why, /Season pack/);
-  assert.match(pack.why, /1\.5 GB an episode/);
-  assert.deepEqual(Object.keys(pack).sort(), ['facts', 'grabbed', 'guid', 'indexerId', 'pack', 'rejected', 'size', 'title', 'why']);
+  assert.equal(pack.perEp, '1.5 GB an episode');
+  assert.doesNotMatch(pack.why, /an episode/);
+  assert.deepEqual(Object.keys(pack).sort(), ['facts', 'grabbed', 'guid', 'indexerId', 'pack', 'perEp', 'rejected', 'size', 'title', 'why']);
   // Filters and sorting happen on the server, so both TV apps get the same thing
   const all = (await tvGet(`/api/tv/releases/job/${job.job}?mode=all&sort=size`, mine.token)).data;
   assert.equal(all.rows.length, 5);

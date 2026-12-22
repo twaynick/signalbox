@@ -11,6 +11,8 @@ Transmission is a torrent client.
 
 Your torrents on the Downloads card and page, with **Pause all**, **Resume all** and History. Anything from Transmission 2.x up to 4.x works.
 
+On the Downloads page you can also pause one torrent, move it to the top or remove it. Removing an unfinished torrent deletes its files. Removing a finished one from History keeps them, unless you tick the box to delete them too.
+
 ## Good to know
 
 If `rpc-whitelist-enabled` is on in Transmission, add SignalBox's IP to `rpc-whitelist`. Otherwise you'll get "answered 403".

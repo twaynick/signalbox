@@ -2,7 +2,9 @@
 //   The list comes from TMDB, through Seerr or with the optional key (Settings → Video playback).
 //   With neither, Wikidata has it (no account needed): ids only, so Radarr and Sonarr fill in posters and ratings.
 //   Wikidata leaves out smaller parts, so there your own movies are also checked against Radarr's cast lists.
-// People go by their TMDB id everywhere, which is also what Radarr's cast lists use.
+// People go by their TMDB id everywhere, which is also what Radarr's cast lists use. The exception is a show's cast when
+// it came from TVmaze (credits.js): "tvmaze-123" is matched to a TMDB id through Wikidata by name and birthday, and
+// someone it can't match gets a page from what TVmaze itself knows.
 
 import * as store from './store.js';
 import { svc } from './services/catalog.js';
@@ -10,6 +12,7 @@ import * as seerr from './services/seerr.js';
 import * as library from './library.js';
 import { movieInfo, showInfo } from './discover.js';
 import { tmdb } from './trailers.js';
+import { tvmaze, tvmazeImage } from './credits.js';
 import { cached, isInt, num, request, UpstreamError } from './util.js';
 
 const DAY = 86400e3;
@@ -89,6 +92,50 @@ async function fromWikidata(id) {
   return { name: /^Q\d+$/.test(p.name || '') ? '' : text(p.name, 120), about: text(p.about, 200), bio: '', born: day(p.born), died: day(p.died), place: /^Q\d+$/.test(p.place || '') ? '' : text(p.place, 120), photo: null, credits };
 }
 
+/* ---------- Someone from a TVmaze cast list ---------- */
+
+/** Their TMDB id, by name and birthday. A name alone isn't enough: two actors can share one. 0 when it can't be sure. */
+async function tmdbPerson(name, born) {
+  if (!name || !born) return 0;
+  const q = JSON.stringify(name); // the same escapes work in SPARQL
+  const rows = await sparql(`SELECT DISTINCT ?id ?born WHERE { VALUES ?name { ${q}@en ${q}@mul } ?p rdfs:label ?name; wdt:P4985 ?id; wdt:P569 ?born. } LIMIT 20`);
+  const ids = [...new Set(rows.filter((r) => day(r.born) === born && isInt(r.id)).map((r) => num(r.id)))];
+  return ids.length === 1 ? ids[0] : 0;
+}
+
+/** { tmdbId, photo } or { page }: what TVmaze knows, in the same shape as the lists above. Shows only: it has no movies. */
+const fromTvmaze = cached(DAY, async (id) => {
+  const p = await tvmaze(`/people/${id}`).catch((err) => { throw err.status === 404 ? new UpstreamError('Couldn\'t find that person', 404) : err; });
+  const tmdbId = await tmdbPerson(text(p.name, 120), day(p.birthday)).catch(() => 0);
+  if (tmdbId) return { tmdbId, photo: tvmazeImage(p) };
+  const [cast, guest] = await Promise.all([
+    tvmaze(`/people/${id}/castcredits?embed=show`),
+    tvmaze(`/people/${id}/guestcastcredits?embed=episode`).catch(() => []),
+  ]);
+  const byShow = new Map();
+  const put = (s, role) => {
+    const extId = num(s && s.externals && s.externals.thetvdb);
+    if (!extId) return;
+    const seen = byShow.get(extId);
+    if (seen) { if (role && !seen.role.includes(role)) seen.role = [seen.role, role].filter(Boolean).join(' / '); return; }
+    byShow.set(extId, { type: 'show', extId, tmdbId: null, title: text(s.name, 200), year: num(String(s.premiered || '').slice(0, 4)) || null, poster: null, role, guest: false, score: num(s.weight) });
+  };
+  const roleOf = (c) => (c.self ? 'Self' : text(c._links && c._links.character && c._links.character.name, 80));
+  for (const c of cast || []) put(c._embedded && c._embedded.show, roleOf(c));
+  // Guest parts only come with a link to the show, so just the first few are looked up (TVmaze allows 20 calls in 10 seconds)
+  const guestIn = new Map();
+  for (const c of guest || []) {
+    const e = c._embedded && c._embedded.episode;
+    const s = /\/shows\/(\d+)$/.exec((e && e._links && e._links.show && e._links.show.href) || '');
+    if (s && !guestIn.has(s[1])) guestIn.set(s[1], roleOf(c));
+  }
+  await Promise.all([...guestIn].slice(0, 8).map(async ([sid, role]) => put(await tvmaze(`/shows/${sid}`).catch(() => null), role)));
+  return { page: {
+    name: text(p.name, 120), about: '', bio: '', born: day(p.birthday), died: day(p.deathday), place: text(p.country && p.country.name, 120), photo: tvmazeImage(p),
+    credits: [...byShow.values()].sort((a, b) => b.score - a.score), full: false,
+  } };
+});
+
 /* ---------- Everything about one person, kept a day ---------- */
 
 const known = cached(DAY, async (id) => {
@@ -100,7 +147,7 @@ const known = cached(DAY, async (id) => {
   try { return { ...await fromWikidata(id), full: false }; } catch (err) { throw error || err; }
 });
 /** A service or key was added or removed: ask again, whoever has the list now. */
-export const clearCaches = () => { known.clear(); library.forgetCasts(); };
+export const clearCaches = () => { known.clear(); fromTvmaze.clear(); library.forgetCasts(); };
 
 /** Radarr's or Sonarr's details for the first few (posters, and ratings for kids' limits), a few at a time.
  *  When it takes too long the rest are left out for now; what's been looked up is kept for next time. */
@@ -150,19 +197,21 @@ function facts(p) {
 }
 
 export async function person(user, id) {
-  if (!isInt(id) || !num(id)) throw new UpstreamError('Bad id', 400);
-  const pid = num(id);
+  const maze = /^tvmaze-(\d{1,10})$/.exec(id);
+  if (!maze && (!isInt(id) || !num(id))) throw new UpstreamError('Bad id', 400);
+  const match = maze ? await fromTvmaze(num(maze[1])) : null;
+  const pid = match ? match.tmdbId || 0 : num(id); // 0: only TVmaze knows them
   const outside = !svc('seerr') && !tmdb.ready();
   const [found, movies, shows, early] = await Promise.all([
-    known(pid).catch((err) => ({ err })),
+    pid ? known(pid).catch((err) => ({ err })) : match.page,
     svc('radarr') ? library.allMovies().catch(() => []) : [],
     svc('sonarr') ? library.allShows().catch(() => []) : [],
-    outside ? library.castIndex(pid) : null,
+    outside && pid ? library.castIndex(pid) : null,
   ]);
   const failed = found.err;
   const p = failed ? { name: '', about: '', bio: '', born: '', died: '', place: '', photo: null, credits: [], full: false } : found;
   // Your own movies' cast lists fill the gaps when the list isn't TMDB's own
-  const own = p.full ? { movies: [] } : early || await library.castIndex(pid);
+  const own = p.full || !pid ? { movies: [] } : early || await library.castIndex(pid);
   const name = p.name || own.name || '';
   if (!name && !p.credits.length && !own.movies.length) throw failed || new UpstreamError('Couldn\'t find that person', 404);
 
@@ -203,7 +252,7 @@ export async function person(user, id) {
   const has = (x) => x.hasFile;
   // Tracked but not downloaded: with the rest, marked
   return {
-    id: pid, name: name || 'Unknown', photo: p.photo || own.photo || null, facts: facts(p), bio: p.bio,
+    id: pid || id, name: name || 'Unknown', photo: p.photo || own.photo || (match && match.photo) || null, facts: facts(p), bio: p.bio,
     library: inLibrary.filter(has),
     movies: [...inLibrary.filter((x) => !has(x) && x.type === 'movie'), ...m],
     shows: [...inLibrary.filter((x) => !has(x) && x.type === 'show'), ...s],

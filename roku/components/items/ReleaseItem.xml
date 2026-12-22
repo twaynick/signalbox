@@ -13,7 +13,8 @@
     <Poster id="ring" uri="pkg:/images/card_focus.9.png" width="1640" height="132" opacity="0" />
     <Label id="title" translation="[30,16]" width="1300" color="0xFFFFFFFF" />
     <Label id="size" translation="[1340,16]" width="270" horizAlign="right" color="0x00E5FFFF" />
-    <Label id="facts" translation="[30,58]" width="1580" color="0xC8D6E5FF" />
+    <Label id="perEp" translation="[1340,60]" width="270" horizAlign="right" color="0xC8D6E5FF" />
+    <Label id="facts" translation="[30,58]" width="1290" color="0xC8D6E5FF" />
     <Label id="why" translation="[30,92]" width="1580" color="0x8798ADFF" />
   </children>
 </component>

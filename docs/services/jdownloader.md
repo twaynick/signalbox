@@ -13,6 +13,8 @@ JDownloader 2 handles direct downloads from file hosts. SignalBox reaches it thr
 
 JDownloader's downloads join the **Downloads** card and page with everything else: progress, speed and time left. The pause and resume buttons work for it too, and finished downloads show in the history.
 
+You can remove downloads from the Downloads page as well. Removing an unfinished one deletes what's there so far. JDownloader pauses everything at once, so there's no pause button for a single download.
+
 ## Good to know
 
 Your password never leaves SignalBox. It's used to make the signing keys, the way My.JDownloader expects, and only your email and the signed requests go out.

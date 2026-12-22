@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.73.0 · 2026-12-22
+Every episode has its own page, and shows have a cast.
+- **Episode pages.** Click an episode to open its page, with a bigger picture, the full description, who directed and wrote it, its guest stars, and the rest of the season underneath. You can play it, mark it watched, download it, or step to the previous and next one. The play button on an episode's picture still starts it straight away.
+- **Cast on show pages.** Shows in your library have a Cast row like movies do, and clicking someone opens their page. The cast comes from Seerr or TMDB if you've set one up, and from TVmaze if you haven't, so there's nothing to connect.
+- **On your TV too.** In a season, press OK on an episode to open its page, or the Play button on the remote to start it. The Roku app and the Android TV, Fire TV, LG and Samsung apps all have the new pages.
+- **Continue watching opens the episode.** Picking an episode there used to open the show's page. The play button on it still picks up where you left off.
+- **Shows that aren't in your library** have a cast without Seerr or a TMDB key as well.
+- Roku app version 0.73.0.
+
+## 0.72.0 · 2026-12-22
+Manage your downloads without opening the download client.
+- **Remove downloads.** Every row on the Downloads page has a trash button, for SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, rTorrent and JDownloader. Press **Select** to remove several at once. Half-finished files are deleted too, except with rTorrent, which leaves them on the disk.
+- **Remove and find another.** If Radarr, Sonarr or Lidarr asked for the download, you can have them block that release and look for a different one.
+- **Pause one, or move it to the top.** Next to the trash button. JDownloader can only pause everything at once, and rTorrent has no queue order to change.
+- **Stop unpacking** a SABnzbd or NZBGet download that's stuck.
+- **Tidy up History.** Remove old entries, and download failed SABnzbd and NZBGet ones again. For torrents and JDownloader you can delete the files as well. That's off unless you tick it.
+- **On your TV too.** On the Downloads screen, press OK on a download to pause it, move it up or remove it.
+- The Downloads page shows up to 100 SABnzbd downloads now. It used to stop at 20.
+- Roku app version 0.72.0.
+
+## 0.71.2 · 2026-12-22
+- **Size per episode in Find releases on the TV.** Season packs on the Roku, Android TV, Fire TV, LG and Samsung now show their size per episode under the total size, like "1.5 GB an episode". Releases that cover a few episodes show it too. Before, it was mixed into the green line under each release, and only sometimes.
+- Roku app version 0.71.2.
+
 ## 0.71.1 · 2026-12-21
 - **The dashboard stays put while you scroll on an iPhone.** Cards refresh every few seconds, and in Safari 27 each refresh could throw the page ahead, sometimes by half a screen. That was worse further down, with more cards above you. Safari's part in it is switched off now, and the Watchlist, Downloads, Requests and Services cards are only redrawn when something in them changed.
 - Roku app version 0.71.1 (number only).

@@ -10,3 +10,5 @@ NZBGet is a Usenet downloader.
 ## What you get
 
 NZBGet's downloads sit right alongside SABnzbd's and your torrents: on the Downloads card and page, with **Pause all** and **Resume all**, unpacking and repairing with a percentage, the data you've used, and a History that explains failures in plain words (like "Repair failed").
+
+On the Downloads page you can pause a single download, move it to the top or remove it, stop one that's stuck unpacking, and download a failed one again from History.

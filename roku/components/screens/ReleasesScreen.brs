@@ -291,6 +291,8 @@ sub handleApi(id as string, r as object)
         end for
       end if
       if m.season = invalid then m.season = list[0].number
+      ' Opened from an episode's page: just that one
+      if m.top.args.ep <> invalid then m.ep = m.top.args.ep
     end if
     search(false)
     return
@@ -362,7 +364,7 @@ sub paint(d as object)
   end if
   root = CreateObject("roSGNode", "ContentNode")
   for each x in d.rows
-    item(root, { title: x.title, size: x.size, facts: x.facts, why: x.why, rejected: x.rejected, grabbed: x.grabbed, guid: x.guid, indexerId: x.indexerId })
+    item(root, { title: x.title, size: x.size, perEp: orEmpty(x.perEp), facts: x.facts, why: x.why, rejected: x.rejected, grabbed: x.grabbed, guid: x.guid, indexerId: x.indexerId })
   end for
   m.list.content = root
   if d.total = 0 then

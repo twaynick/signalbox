@@ -161,9 +161,12 @@ export function forTv(v, q = new URLSearchParams()) {
       !r.fullSeason && r.episodes.length ? (r.episodes.length === 1 ? `E${r.episodes[0]}` : `E${r.episodes[0]}-E${r.episodes.at(-1)}`) : null,
       r.languages.length && !(r.languages.length === 1 && r.languages[0] === 'English') ? r.languages.join(', ') : null,
     ].filter(Boolean).join('  ·  ');
-    const tags = [r.fullSeason ? 'Season pack' : null, r === smallest ? 'Smallest pack' : null, r.fullSeason && eps ? `${gb(r.size / eps)} an episode` : null].filter(Boolean);
+    const tags = [r.fullSeason ? 'Season pack' : null, r === smallest ? 'Smallest pack' : null, ].filter(Boolean);
+    // Size per episode, under the total: a pack over the season's episodes, a multi-episode release over its own
+    const n = r.fullSeason ? eps : r.episodes.length > 1 ? r.episodes.length : 0;
+    const perEp = n && r.size ? `${gb(r.size / n)} an episode` : '';
     return {
-      guid: r.guid, indexerId: r.indexerId, title: r.title, size: gb(r.size), facts,
+      guid: r.guid, indexerId: r.indexerId, title: r.title, size: gb(r.size), perEp, facts,
       why: r.rejected ? `${r.fullSeason ? 'Season pack  ·  ' : ''}${v.app} turned it down: ${r.rejections.join(' · ')}` : tags.join('  ·  '),
       rejected: r.rejected, grabbed: !!r.grabbed, pack: r.fullSeason,
     };

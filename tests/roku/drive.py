@@ -70,6 +70,7 @@ class TV:
         self.reqs = []
         self.pg.on('response', lambda r: self.reqs.append(f"{r.status} {r.url.split('/api/')[-1][:80]}") if '/api/' in r.url else None)
         self.pg.route('https://image.tmdb.org/**', lambda r: r.fulfill(status=200, content_type='image/jpeg', body=art_png(r.request.url.rsplit('/', 1)[1])))
+        self.pg.route('https://static.tvmaze.com/**', lambda r: r.fulfill(status=200, content_type='image/jpeg', body=art_png(r.request.url.rsplit('/', 1)[1])))
         self.pg.goto(self.url)
         reg = {'sbdev.signalbox.server': self.url, 'sbdev.signalbox.token': tok['token'], 'sbdev.signalbox.mediaKey': tok['mediaKey'], 'sbdev.signalbox.shared': '0'}
         self.pg.evaluate("(r)=>{for(const [k,v] of Object.entries(r)) localStorage.setItem(k,v)}", reg)
