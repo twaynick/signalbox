@@ -14,6 +14,12 @@
   <children>
     <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Backdrop id="backdrop" delay="0.25" />
+    <!-- The highlighted title's trailer, with sound, behind the page after a few seconds (only one already on the server) -->
+    <Video id="preview" width="1920" height="1080" enableUI="false" mute="false" loop="false" visible="false" opacity="0" />
+    <Timer id="hpTimer" duration="3.5" />
+    <Animation id="pvFade" duration="1.2" easeFunction="outQuad">
+      <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="preview.opacity" />
+    </Animation>
     <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
     <Group id="hero" translation="[180,96]">
       <Label id="heroKicker" color="0x00E5FFFF" />

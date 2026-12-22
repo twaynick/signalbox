@@ -127,7 +127,7 @@ Search results, your Watchlist and Requests all have a **Trailer** button too, s
 
 ### Previews behind the page
 
-Stay on a movie or show page for a few seconds and its trailer starts playing behind the artwork, muted, the way Plex does it. A trailer file next to the movie is used first, then the YouTube one. With [Trailarr](/docs/services/trailarr/) connected, a Roku asks it for a trailer file when a page has none yet, and the preview starts once it's there. Anyone who finds that distracting can turn it off under **Settings → Account → Playback** on the web, or **Settings → Playback** on a TV. It also stays off on devices set to reduce motion.
+Stay on a movie or show page for a few seconds and its trailer starts playing behind the artwork, the way Plex and Netflix do it. On the web and the TV page it's muted (browsers don't allow sound until you press something); on a Roku it plays with sound, once through, and Home does the same for a highlighted poster. A trailer file next to the movie is used first, then the YouTube one. With [Trailarr](/docs/services/trailarr/) connected, a Roku asks it for a trailer file when a page has none yet, and the preview starts once it's there. Anyone who finds that distracting can turn it off under **Settings → Account → Playback** on the web, or **Settings → Playback** on a TV. It also stays off on devices set to reduce motion.
 
 ### On a Roku
 

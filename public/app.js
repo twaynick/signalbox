@@ -32,6 +32,19 @@ function add(el, ...kids) {
   return el;
 }
 const clear = (el, ...kids) => { el.replaceChildren(); return add(el, kids); };
+/** Like clear(), for lists that are fetched again every few seconds: when nothing changed, the page isn't touched.
+ *  Swapping a card for an identical one can move the page under someone who's scrolling (Safari 27 and later).
+ *  `data` is what the rows were made from, so buttons never keep working on an older answer. */
+function refill(el, data, ...kids) {
+  const next = add(document.createElement('div'), kids);
+  // Compared with what was last drawn, not with the page: a poster that didn't load has turned into initials there
+  const key = `${JSON.stringify(data)}\n${next.innerHTML}`;
+  const last = el._drawn;
+  if (last && last.key === key && last.first === el.firstChild) return el;
+  el.replaceChildren(...next.childNodes);
+  el._drawn = { key, first: el.firstChild };
+  return el;
+}
 
 async function api(path, { method = 'GET', body } = {}) {
   const headers = {};
@@ -885,9 +898,9 @@ function renderDashboard() {
     if (tab !== 'pending') list.sort((a, b) => (b.decidedAt || b.createdAt) - (a.decidedAt || a.createdAt));
     if (!list.length) {
       const EMPTY = { pending: ['All caught up', 'New requests from your people show up here.'], approved: ['None yet', 'Requests you approve show up here.'], denied: ['None', 'Requests you turn down show up here.'] };
-      return clear(waitBody, h('div', { class: 'empty' }, h('b', { text: EMPTY[tab][0] }), EMPTY[tab][1]));
+      return refill(waitBody, [], h('div', { class: 'empty' }, h('b', { text: EMPTY[tab][0] }), EMPTY[tab][1]));
     }
-    clear(waitBody, wideOnly(4, list.slice(0, 8).map((it) => (tab === 'pending' ? pendingRow(it, () => {}) : decidedRow(it)))));
+    refill(waitBody, list.slice(0, 8), wideOnly(4, list.slice(0, 8).map((it) => (tab === 'pending' ? pendingRow(it, () => {}) : decidedRow(it)))));
   };
   if (admin && (c.radarr || c.sonarr)) {
     waitBody = h('div', { class: 'divided cols2' });
@@ -1073,7 +1086,7 @@ function renderDashboard() {
         ? [`${down.length} signal${down.length === 1 ? '' : 's'} `, h('span', { style: 'color:var(--red);text-shadow:0 0 22px rgba(255,84,112,.5)', text: 'down.' })]
         : ['All signals ', h('span', { class: 'glow', text: 'green.' })]));
       // The tile opens the service itself (its remote address when away from home); the gear goes to its settings
-      clear(svcBody, hlt.services.map((x) => {
+      refill(svcBody, hlt.services, hlt.services.map((x) => {
         const open = x.links ? pickUrl(x.links.local, x.links.remote) : null;
         return h('div', { class: 'card tile svc-tile', style: 'padding:14px 16px' },
           h('div', { class: 'row' }, svcLogo(x.id, x.name, 24),
@@ -1123,7 +1136,7 @@ function renderDashboard() {
         clear(listBody, h('div', { class: 'empty' }, h('b', { text: 'Nothing on your Watchlist yet' }), 'Add a movie or show and watch it come in here.', h('div', { style: 'margin-top:14px' }, h('a', { class: 'btn primary', href: '#/list', text: 'Find something' }))));
         return;
       }
-      clear(listBody, wideOnly(admin ? 4 : 6, d.items.slice(0, 8).map((it) => {
+      refill(listBody, d.items, wideOnly(admin ? 4 : 6, d.items.slice(0, 8).map((it) => {
         const color = STATE_COLOR[it.progress.state] || 'var(--cyan)';
         return maybeLink(listHref(it), { class: 'li' }, poster(it.poster, it.title),
           h('div', { class: 'grow' },
@@ -2848,9 +2861,9 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
       stat('This month', d.month != null ? fmtBytes(d.month) : null)));
   const pp = wideOnly(3, postRows(d, 6));
   const ppBox = pp.length ? h('div', { class: 'pp-box', 'data-part': 'unpacking' }, h('p', { class: 'lbl', text: 'Unpacking & moving' }), h('div', { class: 'divided' }, pp)) : null;
-  if (!d.items.length) return clear(body, errs, head, h('div', { class: `empty${pp.length ? ' dl-none' : ''}`, style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'), ppBox);
+  if (!d.items.length) return refill(body, d, errs, head, h('div', { class: `empty${pp.length ? ' dl-none' : ''}`, style: 'padding:14px 0 4px' }, h('b', { text: 'Queue is empty' }), 'Nothing downloading right now.'), ppBox);
   // On a wide card with something unpacking: the queue on the left, unpacking on the right. Otherwise the bars run right across.
-  clear(body, errs, head, h('div', { class: `dl-cols${ppBox ? ' both' : ''}` }, h('div', { class: 'divided dl-queue' }, h('p', { class: 'lbl dl-queue-lbl', text: 'Downloading' }), wideOnly(3, d.items.slice(0, 6).map((it) => h('a', { class: 'linky dl-item', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
+  refill(body, d, errs, head, h('div', { class: `dl-cols${ppBox ? ' both' : ''}` }, h('div', { class: 'divided dl-queue' }, h('p', { class: 'lbl dl-queue-lbl', text: 'Downloading' }), wideOnly(3, d.items.slice(0, 6).map((it) => h('a', { class: 'linky dl-item', href: '#/downloads', style: 'display:block;padding:11px 0;color:inherit' },
     h('div', { class: 'row' }, h('span', { class: 'tag', style: `color:${USENET.has(it.client) ? 'var(--amber)' : 'var(--green)'}`, text: USENET.has(it.client) ? 'NZB' : 'TOR' }),
       h('span', { class: 'grow ellipsis', style: 'font-size:14px;color:var(--bright)', text: it.name }),
       h('span', { class: 'mono', style: 'font-size:12px;color:var(--muted);white-space:nowrap', text: it.state === 'downloading' ? `${Math.round(it.percent)}% · ${fmtLeft(it.secondsLeft)}` : it.state })),

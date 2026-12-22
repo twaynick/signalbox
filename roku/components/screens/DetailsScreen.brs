@@ -67,7 +67,7 @@ sub onVisible()
   end if
 end sub
 
-' The trailer file plays muted behind the page, like Plex and Netflix. Played as it is when the TV can,
+' The trailer file plays (with sound, once through) behind the page, like Netflix. Played as it is when the TV can,
 ' otherwise converted while it plays (a trailer is short, and it stops when the page closes).
 sub startPreview()
   if m.pvPlan = invalid or not m.top.visible or m.qrBox <> invalid then return
@@ -75,7 +75,7 @@ sub startPreview()
   c.url = mediaUrl(m.pvPlan.url)
   if m.pvPlan.streamFormat <> invalid and m.pvPlan.streamFormat <> "" then c.streamFormat = m.pvPlan.streamFormat
   m.preview.content = c
-  m.preview.mute = true
+  m.preview.mute = false
   m.preview.opacity = 0
   m.preview.visible = true
   m.preview.control = "play"
@@ -87,6 +87,9 @@ sub onPreviewState()
     m.top.FindNode("pvFade").control = "start"
   else if st = "error" then
     m.pvPlan = invalid ' this TV can't play it: don't try again
+    stopPreview()
+  else if st = "finished" then
+    ' Once through, like Netflix: back to the picture (it plays again after coming back to the page)
     stopPreview()
   end if
 end sub
@@ -538,7 +541,7 @@ sub showExtras(r as object)
     if m.trailer = invalid and x.type = "trailer" then m.trailer = x.id
   end for
   m.extras.content = root
-  ' The muted preview behind the page: only from a trailer file, and only if this person wants it
+  ' The preview behind the page: only from a trailer file, and only if this person wants it
   wants = true
   if GetInterface(r.data.previews, "ifBoolean") <> invalid then wants = r.data.previews
   m.wantsPreview = wants

@@ -16,8 +16,8 @@
   <children>
     <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
     <Backdrop id="backdrop" />
-    <!-- The trailer file, muted, behind the page after a few seconds (Settings > Playback turns it off) -->
-    <Video id="preview" width="1920" height="1080" enableUI="false" mute="true" loop="true" visible="false" opacity="0" />
+    <!-- The trailer file, with sound, behind the page after a few seconds (Settings > Playback turns it off) -->
+    <Video id="preview" width="1920" height="1080" enableUI="false" mute="false" loop="false" visible="false" opacity="0" />
     <Timer id="pvTimer" duration="4" />
     <Animation id="pvFade" duration="1.2" easeFunction="outQuad">
       <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="preview.opacity" />

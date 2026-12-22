@@ -751,12 +751,16 @@ try:
         check(page.locator(".dl-item:visible").count() > 3, "and more of the queue")
         page.locator("#home").screenshot(path=str(OUT / "18-home-half.png"))
         check(page.locator(".g > .card > .card-head .shelf, .g > .card > .card-head .row-scroll").count() == 0, "posters sit under a card's title, not beside it")
+        # A refresh with nothing new leaves the cards alone, so the page can't move while someone scrolls
+        page.evaluate("() => { window._same = [...document.querySelectorAll('.g > .card[data-card=\"my-list\"] .li, .g > .card[data-card=\"waiting-for-your-ok\"] .li')]; }")
+        page.wait_for_timeout(7000)
+        check(page.evaluate("_same.length > 3 && _same.every((n) => n.isConnected)"), "a refresh with nothing new doesn't redraw the cards")
         # A narrower card with a long list scrolls inside and keeps its place when it's redrawn; a full-width one doesn't
         box = page.locator('.g > .card[data-card="waiting-for-your-ok"] > .card-scroll')
         check(box.evaluate("(b) => b.clientHeight <= 420 && b.scrollHeight > b.clientHeight && b.classList.contains('more')"), "a narrow Requests card scrolls inside")
         box.evaluate("(b) => { b.scrollTop = 40; }")
         page.wait_for_timeout(400)
-        box.evaluate("(b) => { b.querySelector('.divided').firstElementChild.dataset.old = '1'; }")
+        box.evaluate("(b) => { const list = b.querySelector('.divided'); list.firstElementChild.dataset.old = '1'; list._drawn = null; }")
         page.wait_for_function("() => { const g = document.querySelector('.g > .card[data-card=waiting-for-your-ok] .divided').firstElementChild; return g && !g.dataset.old; }", timeout=20000)
         check(box.evaluate("(b) => b.scrollTop") == 40, "and stays where it was scrolled to")
         box.evaluate("(b) => { b.scrollTop = 9999; }")

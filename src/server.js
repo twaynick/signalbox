@@ -753,32 +753,54 @@ const tvRoutes = [
     if (st.state !== 'ready') throw new UpstreamError(st.why || 'The trailer isn\'t on the server yet', 409);
     return { mode: 'direct', url: `/api/stream/yt/${m[1]}`, streamFormat: 'mp4', resume: 0, duration: 0, why: [], title: 'Trailer', next: null, markers: null, prefs: auth.playPrefsOf(u.id), subtitles: [], previews: null, audioTracks: [] };
   }],
-  ['GET', /^\/api\/tv\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, async (m, _b, q, u) => {
-    await library.guard(u, m[1], m[2]);
-    const file = await library.fileFor(m[1], m[2]);
-    const tl = await transcode.tools();
-    const caps = tvCaps(q);
-    const info = m[1] === 'movie' ? await library.movie(u, m[2]) : m[1] === 'extra' ? await extraInfo(u, m[2]) : await library.episode(u, m[2]);
-    const resume = info.progress && !info.progress.done && info.progress.pos > 30 ? Math.floor(info.progress.pos) : 0;
-    const title = m[1] === 'movie' ? info.title : m[1] === 'extra' ? `${info.parent.title} · ${info.label} · ${info.title}` : `${info.show} · S${info.season} · E${info.number} · ${info.title}`;
-    const ext = file.ext.replace('.', '');
-    const fmt = ext === 'mkv' ? 'mkv' : 'mp4';
-    if (!tl.ffmpeg) return { mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt, resume, duration: 0, why: [], title, next: info.next || null, markers: null, prefs: auth.playPrefsOf(u.id) };
-    const p = await transcode.probe(file);
-    let d = transcode.decide(p, caps, { audio: q.get('audio') });
-    // The TV tried the file as it is and couldn't play it: convert, whatever the decision said
-    if (q.get('force') === '1' && d.mode === 'direct') d = { ...d, mode: 'full', why: ['This TV couldn\'t play the file as it is'], height: Math.min(caps.maxHeight, transcode.settings().maxHeight, (p.video && p.video.height) || 1080) };
-    if (d.mode === 'none') throw new UpstreamError(d.why.join('. '), 422);
-    // Captions follow the TV's own caption setting; previews show while fast-forwarding (made in the background the first time)
-    const subtitles = (await subs.tracks(file, p)).map((t) => ({ url: `/api/play/${m[1]}/${m[2]}/subs/${t.id}.vtt`, language: t.language, label: t.label, forced: t.forced }));
-    const previews = bif.ready(file) ? `/api/play/${m[1]}/${m[2]}/bif` : null;
-    const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, subtitles, previews };
-    if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
-    if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
-    const qs = new URLSearchParams({ audio: String(d.audio), height: String(d.height || 1080) });
-    return { ...base, mode: 'hls', height: d.height, url: `/api/play/${m[1]}/${m[2]}/hls/index.m3u8?${qs}`, streamFormat: 'hls' };
-  }],
+  ['GET', /^\/api\/tv\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, q, u) => tvPlay(m, q, u)],
+  // Home: a trailer to play behind the page while a poster stays highlighted. Only one already on the server
+  // (a trailer file, or a YouTube one fetched before), so moving along a row never starts downloads.
+  ['GET', /^\/api\/tv\/preview\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q, u) => homePreview(m[1], m[2], q, u)],
 ];
+
+/** How a TV plays a movie, episode or extra (m[1] kind, m[2] id): the file as it is, or converted HLS */
+async function tvPlay(m, q, u) {
+    await library.guard(u, m[1], m[2]);
+  const file = await library.fileFor(m[1], m[2]);
+  const tl = await transcode.tools();
+  const caps = tvCaps(q);
+  const info = m[1] === 'movie' ? await library.movie(u, m[2]) : m[1] === 'extra' ? await extraInfo(u, m[2]) : await library.episode(u, m[2]);
+  const resume = info.progress && !info.progress.done && info.progress.pos > 30 ? Math.floor(info.progress.pos) : 0;
+  const title = m[1] === 'movie' ? info.title : m[1] === 'extra' ? `${info.parent.title} · ${info.label} · ${info.title}` : `${info.show} · S${info.season} · E${info.number} · ${info.title}`;
+  const ext = file.ext.replace('.', '');
+  const fmt = ext === 'mkv' ? 'mkv' : 'mp4';
+  if (!tl.ffmpeg) return { mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt, resume, duration: 0, why: [], title, next: info.next || null, markers: null, prefs: auth.playPrefsOf(u.id) };
+  const p = await transcode.probe(file);
+  let d = transcode.decide(p, caps, { audio: q.get('audio') });
+  // The TV tried the file as it is and couldn't play it: convert, whatever the decision said
+  if (q.get('force') === '1' && d.mode === 'direct') d = { ...d, mode: 'full', why: ['This TV couldn\'t play the file as it is'], height: Math.min(caps.maxHeight, transcode.settings().maxHeight, (p.video && p.video.height) || 1080) };
+  if (d.mode === 'none') throw new UpstreamError(d.why.join('. '), 422);
+  // Captions follow the TV's own caption setting; previews show while fast-forwarding (made in the background the first time)
+  const subtitles = (await subs.tracks(file, p)).map((t) => ({ url: `/api/play/${m[1]}/${m[2]}/subs/${t.id}.vtt`, language: t.language, label: t.label, forced: t.forced }));
+  const previews = bif.ready(file) ? `/api/play/${m[1]}/${m[2]}/bif` : null;
+  const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, subtitles, previews };
+  if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
+  if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
+  const qs = new URLSearchParams({ audio: String(d.audio), height: String(d.height || 1080) });
+  return { ...base, mode: 'hls', height: d.height, url: `/api/play/${m[1]}/${m[2]}/hls/index.m3u8?${qs}`, streamFormat: 'hls' };
+}
+
+async function homePreview(kind, id, q, u) {
+  const none = { none: true };
+  if (!auth.playPrefsOf(u.id).previews) return none;
+  const x = (kind === 'movie' ? await library.allMovies() : await library.allShows()).find((y) => y.id === Number(id));
+  if (!x || !library.ratingOk(u, x.rating)) return none;
+  const t = (await extras.list(kind, id).catch(() => [])).find((e) => e.type === 'trailer' && e.season == null);
+  if (t) {
+    const plan = await tvPlay([null, 'extra', t.id], q, u).catch(() => null);
+    return plan && (plan.mode === 'direct' || plan.mode === 'hls') ? { url: plan.url, streamFormat: plan.streamFormat } : none;
+  }
+  let kept = false;
+  try { kept = !!x.trailer && ytfetch.enabled() && ytfetch.status(x.trailer, { start: false }).state === 'ready'; } catch { /* not a YouTube id */ }
+  if (kept) return { url: `/api/stream/yt/${x.trailer}`, streamFormat: 'mp4' };
+  return none;
+}
 
 /** Which subtitles a movie, episode or show has (a show: its first episode with a file), for the pages' Subtitles list */
 async function subtitlesOf(kind, id) {

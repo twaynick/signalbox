@@ -24,6 +24,9 @@
 .theme-dot { width: 22px; height: 22px; border-radius: 50%; box-shadow: 0 0 12px currentColor; background: currentColor; }
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
+/* Safari only (iPhone, iPad, Mac): since version 27 it tries to hold the page still when something above changes, but
+   when a card up there redraws it moves the page ahead instead, up to half a screen. Other browsers get this right. */
+@supports (font: -apple-system-body) { html, body, .card-scroll { overflow-anchor: none; } }
 body {
   background-color: var(--bg);
   background-image: linear-gradient(rgba(var(--acc),.03) 1px, transparent 1px), linear-gradient(90deg, rgba(var(--acc),.03) 1px, transparent 1px);

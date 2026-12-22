@@ -12,6 +12,15 @@ sub init()
   m.rows.ObserveField("rowItemSelected", "onItemSelected")
   m.refresh = m.top.FindNode("refresh")
   m.refresh.ObserveField("fire", "load")
+  ' Trailer previews behind Home, like on the title pages
+  m.preview = m.top.FindNode("preview")
+  m.preview.ObserveField("state", "onPreviewState")
+  m.hpTimer = m.top.FindNode("hpTimer")
+  m.hpTimer.ObserveField("fire", "askHomePreview")
+  m.wantKey = ""
+  m.playKey = ""
+  m.doneKey = ""
+  m.top.ObserveField("visible", "onHomeVisible")
 
   ' The menu: Home, Search, Watchlist, Library, (Music), (Photos), (Downloads), Settings.
   ' On a shared TV the name in the bottom corner comes last: it's the switch-profile button.
@@ -111,6 +120,7 @@ sub onResumed()
 end sub
 sub onLeaving()
   m.refresh.control = "stop"
+  stopHomePreview()
 end sub
 
 sub load()
@@ -119,6 +129,10 @@ sub load()
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "hpreview" then
+    onHomePreview(r)
+    return
+  end if
   if id <> "home" then return
   ' The first Home answer (rows or an error) means the app has finished starting
   ' (unless a deep link is about to play something: then the player sends it)
@@ -275,6 +289,97 @@ sub onItemFocused()
     bd.uri = mediaUrl(x.fanart)
   else
     bd.uri = ""
+  end if
+  queuePreview(previewKey(x))
+end sub
+
+' ---------- Trailer previews: stay on a poster for a few seconds and its trailer plays behind the page ----------
+
+function hpId(v as dynamic) as string
+  if v = invalid then return ""
+  if GetInterface(v, "ifString") <> invalid then return v
+  if GetInterface(v, "ifInt") <> invalid or GetInterface(v, "ifFloat") <> invalid then return Int(v).ToStr()
+  return ""
+end function
+
+' "movie/12" or "show/3" for a title in the library, "" for anything else (albums, the Watchlist tile, titles not added)
+function previewKey(x as object) as string
+  kind = ""
+  id = ""
+  if x.kind = "movie" or x.kind = "show" then
+    kind = x.kind
+    id = hpId(x.sid)
+  else if x.kind = "play" then
+    kind = hpId(x.pageKind)
+    id = hpId(x.pageId)
+  else if x.kind = "trend" then
+    kind = hpId(x.mkind)
+    id = hpId(x.lib)
+  end if
+  if (kind <> "movie" and kind <> "show") or id = "" or id = "0" then return ""
+  return kind + "/" + id
+end function
+
+sub queuePreview(key as string)
+  if key <> "" and key = m.playKey then return ' the same title (the rows were refreshed): keep playing
+  if key <> "" and key = m.doneKey then return ' already played through on this title
+  m.doneKey = ""
+  stopHomePreview()
+  m.wantKey = key
+  if key <> "" and m.top.visible then m.hpTimer.control = "start"
+end sub
+
+sub askHomePreview()
+  if m.wantKey = "" or not m.top.visible then return
+  m.askKey = m.wantKey
+  q = ""
+  if m.global.caps <> invalid then q = "?" + m.global.caps
+  apiCall("hpreview", "GET", "/api/tv/preview/" + m.wantKey + q)
+end sub
+
+sub onHomePreview(r as object)
+  if not r.ok or r.data = invalid or r.data.url = invalid then return
+  if m.askKey <> m.wantKey or not m.top.visible then return ' moved on meanwhile
+  c = CreateObject("roSGNode", "ContentNode")
+  c.url = mediaUrl(r.data.url)
+  if r.data.streamFormat <> invalid then c.streamFormat = r.data.streamFormat
+  m.playKey = m.wantKey
+  m.preview.content = c
+  m.preview.mute = false
+  m.preview.opacity = 0
+  m.preview.visible = true
+  m.preview.control = "play"
+end sub
+
+sub onPreviewState()
+  st = m.preview.state
+  if st = "playing" and m.preview.opacity = 0 then
+    m.top.FindNode("pvFade").control = "start"
+  else if st = "error" or st = "finished" then
+    ' Once through, then back to the picture; it doesn't start again until another title is picked
+    m.doneKey = m.playKey
+    stopHomePreview()
+  end if
+end sub
+
+sub stopHomePreview()
+  m.hpTimer.control = "stop"
+  m.playKey = ""
+  if m.preview.visible then
+    m.top.FindNode("pvFade").control = "stop"
+    m.preview.control = "stop"
+    m.preview.content = invalid
+    m.preview.visible = false
+    m.preview.opacity = 0
+  end if
+end sub
+
+' Another screen on top: the preview stops, and starts again on the way back
+sub onHomeVisible()
+  if m.top.visible then
+    if m.wantKey <> "" and m.playKey = "" then m.hpTimer.control = "start"
+  else
+    stopHomePreview()
   end if
 end sub
 

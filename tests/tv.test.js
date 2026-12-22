@@ -276,6 +276,21 @@ test('YouTube trailers on a Roku: the server fetches one once, then the TV plays
   await call('/api/settings/trailers', { method: 'POST', body: { fetch: true }, cookie: adminCookie });
 });
 
+test('Home previews: a trailer already on the server plays behind Home; nothing gets downloaded for one', { skip }, async () => {
+  const pad = (await tvGet(`/api/tv/preview/movie/2?${ROKU}`, personal.token)).data;
+  assert.match(pad.url, /^\/api\/stream\/extra\/m2-[0-9a-f]{12}$/);
+  assert.equal(pad.streamFormat, 'mp4');
+  const before = mocks.state.trailarr.downloads.length;
+  const wicked = (await tvGet(`/api/tv/preview/movie/6?${ROKU}`, personal.token)).data;
+  assert.deepEqual(wicked, { none: true }, 'no trailer file and no kept YouTube one');
+  assert.equal(mocks.state.trailarr.downloads.length, before, 'Trailarr was not asked');
+  assert.equal((await tvGet(`/api/tv/preview/movie/999?${ROKU}`, personal.token)).data.none, true);
+  const tvPost = (path, body) => call(path, { method: 'POST', headers: { Authorization: `Bearer ${personal.token}` }, body });
+  await tvPost('/api/tv/play', { previews: false });
+  assert.deepEqual((await tvGet(`/api/tv/preview/movie/2?${ROKU}`, personal.token)).data, { none: true }, 'turned off in Settings');
+  await tvPost('/api/tv/play', { previews: true });
+});
+
 test('Trailarr: a show with no trailer asks Trailarr once, then the TV plays the file it saved', { skip }, async () => {
   const before = (await tvGet('/api/tv/show/10/extras', personal.token)).data;
   assert.equal(before.trailarr, false, 'not connected yet');

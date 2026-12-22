@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.71.1 · 2026-12-21
+- **The dashboard stays put while you scroll on an iPhone.** Cards refresh every few seconds, and in Safari 27 each refresh could throw the page ahead, sometimes by half a screen. That was worse further down, with more cards above you. Safari's part in it is switched off now, and the Watchlist, Downloads, Requests and Services cards are only redrawn when something in them changed.
+- Roku app version 0.71.1 (number only).
+
+## 0.71.0 · 2026-12-21
+- **Trailers behind Roku Home.** Stay on a poster for a few seconds and its trailer plays behind the title and description, like on the movie and show pages. Only trailers already on your server play there, so moving along a row never starts downloads.
+- **Roku trailer previews have sound now,** on Home and on movie and show pages. They play once through, then the picture comes back.
+- Roku app version 0.71.0.
+
 ## 0.70.4 · 2026-12-21
 - **Trailer previews on the Roku play again.** Sit on a movie or show page for a few seconds and the trailer plays quietly behind the title and buttons.
   - With Trailarr connected, a title with no trailer file yet asks Trailarr for one, and the preview starts once it's downloaded. If Trailarr can't get it, the server fetches the YouTube trailer instead.
