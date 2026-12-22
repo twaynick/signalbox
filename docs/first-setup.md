@@ -34,7 +34,7 @@ Up top you'll see a **Getting started** list. It ticks things off as you set the
 
 ### Make it yours
 
-Press **Edit layout** at the top right of the dashboard. Drag a card to move it, or use the arrows if you're on a phone. Every card can be a third, half, two thirds or the full width of the page: pick a size, or pull the card's right edge. **Auto** gives it its usual size and stretches it to fill the row. **Hide** takes a card off your dashboard without disconnecting anything, and **Show** puts it back. Changes save as you go, and **Reset to default** undoes the lot.
+Press **Edit layout** at the top right of the dashboard. Drag a card to move it, or use the arrows if you're on a phone. Every card can be a third, half, two thirds or the full width of the page: pick a size, or pull the card's right edge. **Auto** gives it its usual size and stretches it to fill the row. Your rows stay the same on a wide monitor, an upright one and a tablet; only phones stack the cards in one column. **Hide** takes a card off your dashboard without disconnecting anything, and **Show** puts it back. Changes save as you go, and **Reset to default** undoes the lot.
 
 Cards rearrange themselves to suit their size. A full-width Downloads card puts the queue on the left and unpacking on the right, for example, and a small one keeps to the essentials. A card narrower than the page scrolls inside when its list gets long, so it doesn't stretch everything next to it. On a phone every card is full width, whatever size you picked, and nothing scrolls inside.
 

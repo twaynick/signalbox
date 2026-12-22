@@ -833,7 +833,7 @@ function editCards(grid) {
       sec.draggable = false;
       edge.setPointerCapture(e.pointerId);
       const left = sec.getBoundingClientRect().left;
-      const col = (grid.clientWidth + 20) / 12;
+      const col = (grid.clientWidth + parseFloat(getComputedStyle(grid).columnGap)) / 12;
       const was = sec.dataset.size || '';
       sec.classList.add('sizing');
       const move = (ev) => {
@@ -945,6 +945,7 @@ function renderDashboard() {
   else add(heroTitle, ['Hi ', h('span', { class: 'glow', text: `${S.me.displayName}.` })]);
 
   const main = shell('/', hero);
+  main.classList.add('dash');
 
   if (admin && !anyService) {
     clear(heroTitle, 'Let\'s get ', h('span', { class: 'glow', text: 'connected.' }));

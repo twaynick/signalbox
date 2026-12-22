@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.81.0 · 2026-12-22
+Your dashboard keeps its layout on every screen.
+- **The same rows everywhere.** Three cards side by side on a wide monitor are now three side by side on an upright monitor and on a tablet too. They used to turn into halves, which left a card alone next to an empty space, or into one long column.
+- **What's in the cards adapts instead.** The gaps shrink first, then long lines wrap, so the text stays the same size and nothing gets cut off. Phones still stack the cards in one column.
+- **The numbers at the top stay on one row** on tablets.
+- **The menu fits on one line** on upright monitors and tablets on their side. It used to take two, and the name beside the logo makes room for it.
+- Edit layout has the card sizes on tablets now.
+- Roku app version 0.81.0 (no changes on the TV).
+
+## 0.80.2 · 2026-12-22
+- **Fixed: the loading logo on iPhones, iPads and Safari.** The orange wave slid out of the box and left it nearly empty before starting over. It rolls inside the box now, like everywhere else. The opening had the same problem on slow connections.
+- Roku app version 0.80.2 (no changes on the TV).
+
 ## 0.80.1 · 2026-12-22
 - **Fixed: Caddy wouldn't connect** and said it "didn't accept that key", even though Caddy has no key. Caddy 2.11 and newer took SignalBox for a web page and turned it away.
 - If Caddy does refuse SignalBox, the message now says what to check.

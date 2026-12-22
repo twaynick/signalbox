@@ -876,3 +876,9 @@ test('people change their own name; an admin can change it back and lock it', as
   assert.equal((await client().call('/api/me/name', { method: 'POST', body: { name: 'X' } })).status, 401);
   for (const p of (await admin.call('/api/people')).data.people) if (['nina', 'omar'].includes(p.username)) await admin.call(`/api/people/${p.id}/remove`, { method: 'POST', body: {} });
 });
+
+test('the rolling wave works in Safari, which does not animate gradientTransform', () => {
+  for (const f of ['loading.svg', 'splash.svg']) {
+    assert.doesNotMatch(readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8'), /gradientTransform|animateTransform/, `public/${f}: move the wave by its points (d), or its faded edges slide out of the box on iPhones`);
+  }
+});

@@ -377,8 +377,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .card-edge::after { content: ''; position: absolute; right: 4px; top: calc(50% - 22px); width: 4px; height: 44px; border-radius: 2px; background: rgba(var(--acc),.45); transition: background .15s ease-out; }
 .card-edge:hover::after, .sizing .card-edge::after { background: var(--cyan); }
 .g.editing > .card.sizing { outline: 2px solid var(--cyan); }
-/* Everything is one column on phones and small tablets, so there's no size to pick */
-@media (max-width: 900px) { .ce-size, .card-edge { display: none; } }
+/* Everything is one column on phones, so there's no size to pick */
+@media (max-width: 720px) { .ce-size, .card-edge { display: none; } }
 .card-edit .grip { color: var(--muted); font-size: 18px; cursor: grab; }
 .card-edit b { color: var(--white); }
 .btn.icon { width: 32px; padding: 0; justify-content: center; font-size: 15px; }
@@ -396,8 +396,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .guide-step.done b { color: var(--muted); }
 .guide-opt { margin-left: 10px; font-size: 10px; }
 
+@media (max-width: 720px) { .s8, .s7, .s6, .s5, .s4 { grid-column: span 12; } }
 @media (max-width: 900px) {
-  .s8, .s7, .s6, .s5, .s4 { grid-column: span 12; }
   .settings { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; flex-direction: row; overflow-x: auto; }
   .form-grid { grid-template-columns: 1fr; }
@@ -1541,6 +1541,8 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
   .guest .g-stats, .ct .ct-status, .proxy-target, .drive-info { display: none; }
 }
 @container card (max-width: 400px) {
+  .head-logos > :nth-child(n+6) { display: none; }
+  .ha-grid { grid-template-columns: minmax(0, 1fr); }
   .recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .recent-grid:not(.album-grid) > :nth-child(n+4) { display: none; }
   .lab-halves { grid-template-columns: minmax(0, 1fr); }
@@ -1560,11 +1562,48 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
   .ha-chips { margin-left: 0; }
   .cam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@container card (max-width: 300px) {
+  .guest .btns.slots { display: flex; }
+}
+/* A third of a tablet held upright is narrower than a phone (about 200px), so long lines wrap and grids go to one column */
+@container card (max-width: 270px) {
+  .card-head { gap: 8px 10px; }
+  .card-head h2 { font-size: 18px; min-width: 0; }
+  .head-logos > :nth-child(n+4) { display: none; }
+  .head-logos > .svc-logo, .head-logos > .mono-logo { width: 22px; height: 22px; }
+  .node-grid, .mon-grid, .ha-grid, .host-grid, .cam-grid, .ts-grid, .ha-toggles, .ha-doors { grid-template-columns: minmax(0, 1fr); }
+  .seg.small button { padding: 0 6px; letter-spacing: .04em; }
+  .seg.counts { display: flex; }
+  .seg.counts button { flex: 1 1 auto; justify-content: center; gap: 4px; padding: 0 4px; font-size: 10px; }
+  .seg.counts .n { padding: 0 5px; }
+  .li { gap: 10px; }
+  .li > .grow { flex: 1 1 50%; min-width: 0; overflow-wrap: anywhere; }
+  .li > .grow ~ .meta { white-space: normal; text-align: right; min-width: min-content; }
+  .li > .grow > .row:not(.wrap) { flex-wrap: wrap; gap: 2px 8px; }
+  .li > .grow > .row:not(.wrap) > .grow { flex: 1 0 100%; }
+  .proxy-site { flex-wrap: wrap; }
+  .proxy-site > .proxy-state { flex: 1 0 100%; text-align: left; padding-left: 18px; }
+  .lab-row { flex-wrap: nowrap; }
+  .lab-row:has(> .btns) { flex-wrap: wrap; }
+  .lab-row a.ellipsis, .lab-row b.ellipsis { display: block; }
+  .lab-right { flex: 0 1 auto; white-space: normal; text-align: right; max-width: 50%; }
+  .mon { flex-wrap: wrap; }
+  .mon .grow { flex: 1 1 60%; min-width: 0; }
+  .node { padding: 10px; }
+  .node > .row { flex-wrap: wrap; }
+  .node > .row > .grow { flex: 1 1 auto; }
+  .node-head { flex-wrap: wrap; }
+  .node-head > .grow { flex: 1 1 auto; }
+  .ha-row { flex-wrap: wrap; }
+  .sync-state { white-space: normal; overflow-wrap: anywhere; min-width: 0; }
+  .btns > .btn { max-width: 100%; white-space: normal; }
+  .toolbar > * { min-width: 0 !important; flex-basis: 100% !important; }
+}
 .dl-queue-lbl, .dl-none { display: none; }
 /* A card narrower than the page keeps to a sensible height and scrolls inside. Full-width cards show everything, and so do
    phones, where a box that scrolls inside the page would get in the way of your thumb. The box reaches a little past the
    text on both sides, so hover glows aren't cut off and the scroll bar sits in the card's margin (--bar is its width). */
-@media (min-width: 901px) {
+@media (min-width: 721px) {
   .g:not(.editing) > .card:not(.s12) > .card-scroll { max-height: 420px; overflow: hidden auto; margin: 0 -18px 0 -12px; padding: 0 calc(18px - var(--bar, 0px)) 0 12px; border-radius: 6px; }
   .card-scroll.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 44px), transparent); mask-image: linear-gradient(#000 calc(100% - 44px), transparent); }
 }
@@ -1614,8 +1653,16 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
 [data-off~='offline'] [data-part='offline'],
 [data-off~='stats'] [data-part='stats'] { display: none !important; }
 [data-off~='climate'][data-off~='activity'] .ha-more { display: none; }
-/* Between a tablet and a desktop a third is too narrow for most cards, so thirds and two thirds become halves */
-@media (min-width: 901px) and (max-width: 1100px) { .s4, .s8 { grid-column: span 6; } }
+/* The cards keep the same rows on every screen wider than 720px (phones stack them). On an upright monitor or a tablet
+   the space around and inside the cards shrinks first, so what's in them keeps as much width as it can. */
+@media (min-width: 721px) and (max-width: 1199px) {
+  .dash { padding-left: clamp(16px, 2.6vw, 32px); padding-right: clamp(16px, 2.6vw, 32px); }
+  .dash > .tiles { grid-template-columns: repeat(auto-fit, minmax(126px, 1fr)); gap: clamp(12px, 1.5vw, 16px); }
+  .dash > .tiles .tile { padding: clamp(14px, 1.8vw, 22px); }
+  .dash > .tiles .big { font-size: clamp(25px, 3.4vw, 34px); }
+  .dash .g { gap: clamp(12px, 1.5vw, 20px); }
+  .dash .g > .card { padding: clamp(14px, 1.8vw, 22px); }
+}
 
 /* ---------- Glass ---------- */
 /* The look of iOS: floating glass for the bars and menus, see-through cards on a soft wash of the theme's colour.
@@ -1730,8 +1777,19 @@ textarea.input { border-radius: 18px; }
   .dback { top: -72px; -webkit-mask-image: linear-gradient(#000 45%, transparent); mask-image: linear-gradient(#000 45%, transparent); }
   .dback::after { background: linear-gradient(90deg, rgba(10,12,16,.82) 0%, rgba(10,12,16,.66) 30%, rgba(10,12,16,.28) 64%, rgba(10,12,16,.08) 100%); }
 }
+/* An upright monitor or a tablet on its side: everything still fits on one line, a little closer together. With a lot
+   of pages connected, the pages slide sideways between the logo and the buttons. */
+@media (min-width: 1000px) and (max-width: 1279px) { .top .word { display: none; } }
+@media (min-width: 1000px) and (max-width: 1439px) {
+  .top { flex-wrap: nowrap; column-gap: 10px; }
+  .top .find, .top .bell-wrap, .top .me, .top .brand { flex: none; }
+  .top .nav { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding: 4px 4px 4px 0; column-gap: 0; }
+  .top .nav::-webkit-scrollbar { display: none; }
+  .top .nav > * { flex: none; }
+  .top .nl { padding: 9px 10px; }
+}
 /* Tablets and narrow windows: the pages get a row of their own under the logo, one line that slides sideways */
-@media (min-width: 641px) and (max-width: 1279px) {
+@media (min-width: 641px) and (max-width: 999px) {
   .top { row-gap: 4px; }
   .top .find { margin-left: auto; }
   .top .nav { position: relative; order: 5; flex: 1 0 100%; min-width: 0; margin: 0 -6px; padding: 4px 4px 2px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
