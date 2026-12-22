@@ -28,6 +28,11 @@ sub init()
   m.ytTimer.duration = 2
   m.ytTimer.ObserveField("fire", "askYoutube")
   m.ytAsks = 0
+  ' Asks every 5 seconds while Trailarr downloads a trailer for the preview
+  m.taTimer = m.top.CreateChild("Timer")
+  m.taTimer.duration = 5
+  m.taTimer.ObserveField("fire", "askTrailarr")
+  m.taAsks = 0
   m.ytState = "" ' "", fetching, ready or failed
   m.trailarr = false ' Trailarr connected: titles here get their trailer from it
   m.wantsPreview = false
@@ -55,13 +60,15 @@ end sub
 sub onVisible()
   if m.top.visible then
     if m.pvPlan <> invalid then m.pvTimer.control = "start"
+    ' Came back while Trailarr was still getting it: keep asking
+    if m.pvPlan = invalid and m.trailer = invalid and m.trailarr and m.taAsks > 0 and m.taAsks < 36 then m.taTimer.control = "start"
   else
     stopPreview()
   end if
 end sub
 
-' The trailer file plays muted behind the page, like Plex. Only a file the TV can play as it is:
-' a preview never starts a conversion on the server.
+' The trailer file plays muted behind the page, like Plex and Netflix. Played as it is when the TV can,
+' otherwise converted while it plays (a trailer is short, and it stops when the page closes).
 sub startPreview()
   if m.pvPlan = invalid or not m.top.visible or m.qrBox <> invalid then return
   c = CreateObject("roSGNode", "ContentNode")
@@ -147,6 +154,38 @@ sub onYoutube(r as object)
     if m.pvPlan <> invalid and m.top.visible and m.qrBox = invalid then m.pvTimer.control = "start"
   else if st = "fetching" and m.ytAsks < 90 then
     m.ytTimer.control = "start"
+  end if
+end sub
+
+' How this TV plays the trailer file (with what it can decode, so it plays as it is whenever it can)
+sub askPreviewPlan()
+  if m.trailer = invalid then return
+  q = ""
+  if m.global.caps <> invalid then q = "?" + m.global.caps
+  apiCall("pvplan", "GET", "/api/tv/play/extra/" + m.trailer + q)
+end sub
+
+sub askTrailarr()
+  if not m.top.visible and m.taAsks > 0 then return ' left the page: stop asking
+  m.taAsks = m.taAsks + 1
+  path = "/api/tv/trailer/get/" + m.top.args.kind + "/" + idText(m.top.args.id)
+  if m.youtube <> invalid then path = path + "?yt=" + m.youtube
+  apiCall("tastat", "GET", path)
+end sub
+
+sub onTrailarr(r as object)
+  st = "failed"
+  if r.ok and r.data <> invalid then st = orEmpty(r.data.state)
+  if st = "ready" and r.data.extra <> invalid then
+    m.trailer = orEmpty(r.data.extra)
+    if m.lastButtons <> invalid then setButtons(m.lastButtons)
+    askPreviewPlan()
+  else if st = "fetching" and m.taAsks < 36 then
+    m.taTimer.control = "start"
+  else if m.youtube <> invalid and m.ytState = "" then
+    ' Trailarr couldn't (or isn't reachable): the server fetches the YouTube one instead
+    m.ytAsks = 0
+    askYoutube()
   end if
 end sub
 
@@ -309,8 +348,13 @@ sub handleApi(id as string, r as object)
     onYoutube(r)
     return
   end if
+  if id = "tastat" then
+    onTrailarr(r)
+    return
+  end if
   if id = "pvplan" then
-    if r.ok and r.data <> invalid and r.data.mode = "direct" and r.data.url <> invalid then
+    ' As it is, or converted on the fly (HLS) when this TV can't play the file itself
+    if r.ok and r.data <> invalid and (r.data.mode = "direct" or r.data.mode = "hls") and r.data.url <> invalid then
       m.pvPlan = r.data
       if m.top.visible then m.pvTimer.control = "start"
     end if
@@ -500,7 +544,10 @@ sub showExtras(r as object)
   m.wantsPreview = wants
   m.trailarr = (GetInterface(r.data.trailarr, "ifBoolean") <> invalid and r.data.trailarr = true)
   if m.trailer <> invalid and wants then
-    apiCall("pvplan", "GET", "/api/tv/play/extra/" + m.trailer)
+    askPreviewPlan()
+  else if wants and m.trailarr and m.taAsks = 0 then
+    ' In Radarr/Sonarr with Trailarr: Trailarr gets the trailer file, then it plays behind the page
+    askTrailarr()
   else if m.youtube <> invalid and wants and m.ytState = "" and not m.trailarr then
     ' No trailer file: the server starts fetching the YouTube one now, so it's ready for a preview (and the Trailer button)
     m.ytAsks = 0

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.70.4 · 2026-12-21
+- **Trailer previews on the Roku play again.** Sit on a movie or show page for a few seconds and the trailer plays quietly behind the title and buttons.
+  - With Trailarr connected, a title with no trailer file yet asks Trailarr for one, and the preview starts once it's downloaded. If Trailarr can't get it, the server fetches the YouTube trailer instead.
+  - A trailer file the Roku can't play as it is (for example with Dolby audio) is converted while it plays, instead of being skipped.
+- Roku app version 0.70.4.
+
 ## 0.70.3 · 2026-12-21
 - **Every service logo is in a circle,** in the logo's own colour: dashboard cards, Services tiles, Settings, and the small ones in lists. They're all the same shape now and match the stacked Radarr and Sonarr logo.
 - Roku app version 0.70.3 (number only).
