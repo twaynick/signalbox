@@ -78,6 +78,7 @@ import * as music from './music.js';
 import * as photos from './photos.js';
 import * as immichlib from './immichlib.js';
 import * as logos from './logos.js';
+import * as links from './links.js';
 import * as releases from './releases.js';
 import * as term from './term.js';
 import * as ws from './ws.js';
@@ -196,6 +197,13 @@ const routes = [
   ['POST', /^\/api\/me\/plex\/disconnect$/, ANY, async (_m, _b, _q, u) => { const r = plexlink.disconnect(u); await watchsync.relinked(u); return r; }],
   ['POST', /^\/api\/me\/bar$/, ANY, (_m, b, _q, u) => auth.setBar(u, b.bar)],
   ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
+  // The Links card: their own links to anything
+  ['GET', /^\/api\/me\/links$/, ANY, (_m, _b, _q, u) => links.list(u)],
+  ['POST', /^\/api\/me\/links$/, ANY, (_m, b, _q, u) => links.add(u, b)],
+  ['POST', /^\/api\/me\/links\/order$/, ANY, (_m, b, _q, u) => links.arrange(u, b)],
+  ['POST', /^\/api\/me\/links\/(\d{1,10})$/, ANY, (m, b, _q, u) => links.edit(u, m[1], b)],
+  ['POST', /^\/api\/me\/links\/(\d{1,10})\/delete$/, ANY, (m, _b, _q, u) => links.remove(u, m[1])],
+  ['POST', /^\/api\/me\/links\/(\d{1,10})\/refresh$/, ANY, (m, _b, _q, u) => links.refresh(u, m[1])],
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
   ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
@@ -1315,6 +1323,14 @@ async function api(req, res, url) {
     if (!buf) { res.writeHead(404, headers({ 'Cache-Control': 'no-store' })); return res.end(); }
     res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': buf.length, 'Cache-Control': 'private, max-age=604800' }));
     return res.end(buf);
+  }
+  const li = /^\/api\/me\/links\/(\d{1,10})\/icon$/.exec(p);
+  if (li && req.method === 'GET') {
+    const ic = await links.icon(user, li[1]);
+    if (!ic) { res.writeHead(404, headers({ 'Cache-Control': 'no-store' })); return res.end(); }
+    // It came from somebody else's site, and an SVG can hold scripts: opened by itself, it may do nothing at all
+    res.writeHead(200, headers({ 'Content-Type': ic.type, 'Content-Length': String(ic.body.length), 'Cache-Control': 'private, max-age=604800', 'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox" }));
+    return res.end(ic.body);
   }
   const img = /^\/api\/img\/(plex|jellyfin|emby|kodi|audiobookshelf|navidrome|immich|homeassistant|paperless|reader|frigate|mealie)$/.exec(p);
   if (img && req.method === 'GET') {

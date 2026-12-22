@@ -17,7 +17,7 @@ Almost everything is set inside SignalBox under **Settings**. A handful of thing
 - `SB_HLS_DIR` is where videos being converted for TVs and iPhones are written while they play. It's the container's `/tmp` unless you change it. SignalBox only stays about three minutes ahead of the viewer, and removes the folder when they stop watching.
 - `SB_UPDATE_URL=off` stops SignalBox checking GitHub for a newer version. Normally it looks at the list of releases every 6 hours and shows **SignalBox x.y is out** under the bell when there's one. Nothing about your server is sent.
 - `SB_DISCOVER_COUNTRY=GB` picks whose TV schedule the Trending row uses when its shows come from TVmaze (two letters, `US` if you leave it out).
-- `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy.
+- `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy. It also stops the Links card getting icons from the sites you add.
 - `SB_FFMPEG` and `SB_FFPROBE` let you use a different ffmpeg or ffprobe from the one in the image.
 - `SB_DRI_DEVICE` is the graphics device used for converting, if yours isn't `/dev/dri/renderD128`.
 

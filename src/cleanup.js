@@ -19,6 +19,7 @@ import * as subs from './subs.js';
 import * as offline from './offline.js';
 import * as photos from './photos.js';
 import * as immichlib from './immichlib.js';
+import * as links from './links.js';
 import * as transcode from './transcode.js';
 import { UpstreamError } from './util.js';
 
@@ -34,6 +35,7 @@ export const AREAS = [
   { id: 'bif', label: 'Fast-forward previews', about: 'The pictures a TV shows while skipping through a video. Made again in quiet time when Video playback says so.', dir: () => cache('bif'), keep: /\.bif$/, cap: () => bif.CACHE_MAX, ages: false },
   { id: 'photos', label: 'Photo thumbnails', about: 'Smaller copies for the Photos page. Made again when a photo is looked at.', dir: () => cache('photos', 'thumbs'), keep: /./, cap: () => photos.capBytes(), ages: true },
   { id: 'subs', label: 'Subtitles', about: 'Subtitles taken out of video files. Made again when they\'re turned on.', dir: () => cache('subs'), keep: /\.vtt$/, cap: () => subs.CACHE_MAX, ages: true },
+  { id: 'links', label: 'Link icons', about: 'The icons on everyone\'s Links card. Fetched from the site again when they\'re needed.', dir: () => links.dir(), keep: /^[0-9a-f]{32}$/, cap: () => links.CACHE_MAX, ages: true },
   { id: 'books', label: 'Books', about: 'Books downloaded from Kavita, Komga or Calibre-Web to read here. Downloaded again when opened.', dir: () => cache('books'), keep: /\.(epub|pdf|cbz|cbr|zip|mobi|azw3?|fb2)$/i, cap: () => reader.CACHE_MAX, ages: true, before: () => reader.clearCaches() },
 ];
 const HALF_MADE = /\.part(-\d+)?(\.\w+)?$|\.tmp$|\.part-\d+/; // written to, then renamed when finished

@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.82.0 · 2026-12-22
+Your own links on the dashboard.
+- **A Links card.** Press Add link, type an address, and it's on your dashboard. Give it a name, a short note, and a group like Homelab or Work if you want. Everyone has their own links, and nobody else sees them.
+- **Each site's icon, in a circle** like the other logos. SignalBox gets it from the site and works out how it fits: a full background goes right to the edge, and a black icon gets a light circle. A site without an icon shows its first two letters.
+- **Links to your services get their usual logo.** Radarr at radarr.example.com looks like Radarr, even behind a sign-in page like Cloudflare Access.
+- Don't like a site's icon? Give the link the address of another picture.
+- **Edit** on the card moves links around (drag them or use the arrows), moves whole groups, and changes or removes a link.
+- On phones and narrow cards, links look like a home screen: the icon with the name under it.
+- For safety, only an admin's links can get an icon from an address on your home network. Everyone else's icons come from public websites only.
+- Settings → Cached files shows the saved icons and can empty them.
+- Roku app version 0.82.0 (no changes on the TV).
+
 ## 0.81.0 · 2026-12-22
 Your dashboard keeps its layout on every screen.
 - **The same rows everywhere.** Three cards side by side on a wide monitor are now three side by side on an upright monitor and on a tablet too. They used to turn into halves, which left a card alone next to an empty space, or into one long column.

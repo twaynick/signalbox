@@ -1529,6 +1529,33 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
   .term-head .term-clip { padding: 0 9px; }
 }
 
+/* Links: each person's own bookmarks. A site's icon sits in a circle like the service logos */
+.svc-logo.link-ic.fill { overflow: hidden; }
+.svc-logo.link-ic.fill img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.svc-logo.link-ic:not(.fill) img { border-radius: 4px; }
+.links-btns { margin-left: auto; flex-wrap: nowrap; }
+.links-hint { margin: 0 0 12px; }
+.lk-group + .lk-group { margin-top: 18px; }
+.lk-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; min-height: 20px; }
+.lk-head h3 { margin: 0 6px 0 0; font-weight: 400; min-width: 0; overflow-wrap: anywhere; }
+.lk-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; }
+.lk, .lk-open { display: flex; align-items: center; gap: 12px; min-width: 0; color: var(--text); text-align: left; }
+.lk { position: relative; padding: 10px 14px 10px 10px; border-radius: 18px; background: var(--g-fill); box-shadow: var(--g-thin); }
+a.lk:hover, .lk-open:hover b { color: var(--cyan); }
+a.lk:hover { background-color: rgba(var(--acc),.08); }
+.lk-t { min-width: 0; flex: 1; }
+.lk-t b, .lk-t small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-t b { color: var(--bright); font-size: 15px; line-height: 1.3; }
+.lk:hover .lk-t b { color: var(--cyan); }
+.lk-t small { color: var(--muted); font-size: 12.5px; }
+.lk.edit { flex-direction: column; align-items: stretch; gap: 8px; cursor: grab; }
+.lk.edit.dragging { opacity: .4; }
+.lk.to-l::before, .lk.to-r::after { content: ''; position: absolute; top: 6px; bottom: 6px; width: 3px; border-radius: 3px; background: var(--cyan); }
+.lk.to-l::before { left: -7px; } .lk.to-r::after { right: -7px; }
+.lk-open { width: 100%; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+.lk-move { display: flex; justify-content: flex-end; gap: 6px; }
+@media (min-width: 641px) { dialog.sheet.link-sheet { width: min(560px, calc(100vw - 32px)); } }
+
 /* Dashboard cards lay themselves out by their own width, not the screen's: a third (about 320px inside), a half (510px),
    two thirds (700px) or full (1090px). On phones every card is full width, which is about the same as a third. */
 .g > .card { container: card / inline-size; position: relative; }
@@ -1561,6 +1588,18 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
   .svc-tiles .tile b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .ha-chips { margin-left: 0; }
   .cam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Links on a narrow card or a phone: icons with the name underneath, like a home screen */
+@container card (max-width: 460px) {
+  .lk-grid { grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
+  .lk { padding: 12px 6px 10px; }
+  a.lk, .lk-open { flex-direction: column; gap: 8px; text-align: center; }
+  .lk .svc-logo, .lk .mono-logo { width: 46px; height: 46px; }
+  .lk-t { width: 100%; flex: none; }
+  .lk-t small { display: none; }
+  .lk-t b { font-size: 13px; white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .lk-move { justify-content: center; }
+  .lk-move .btn { padding: 0 9px; }
 }
 @container card (max-width: 300px) {
   .guest .btns.slots { display: flex; }

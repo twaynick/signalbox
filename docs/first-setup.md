@@ -42,6 +42,16 @@ Lots of cards also list their parts. Tap one to leave it out. If you don't have 
 
 Everyone's layout is their own, so hiding the Cameras card for yourself doesn't hide it for anyone else. When you connect a new service, its card shows up next to where it would normally sit, and you can move it from there.
 
+### Your own links
+
+The **Links** card is for the sites you open a lot. Press **Add link** and type an address, like `github.com` or `192.168.1.10`. The name, note and group are optional. Links with the same group sit together under its name.
+
+SignalBox gets each site's icon and puts it in a circle like the other logos. A link to one of your services, like `radarr.example.com`, gets that service's logo. If a site has no icon, or the server can't reach it, you'll see the first two letters of the name. You can also type a **Picture address** to use any other picture on the web.
+
+**Edit** on the card is how you move, change and remove links. Drag them, or use the arrows. Your links are yours alone: other people have their own card.
+
+If you're not an admin, icons only come from public websites. A link to something on the home network still works, it just shows letters.
+
 ## What next
 
 - Add the people you live with: [People and requests](/docs/people-and-requests/).

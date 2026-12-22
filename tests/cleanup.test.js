@@ -92,7 +92,7 @@ test('Settings → Cached files: sizes, emptying one cache or all of them', () =
   put(cache('subs', 'y.vtt'), 100);
   put(cache('trailers', 'busybusybus.part-9.mp4'), 100);
   const s = cleanup.status();
-  assert.deepEqual(s.areas.map((x) => x.id), ['trailers', 'offline', 'bif', 'photos', 'subs', 'books']);
+  assert.deepEqual(s.areas.map((x) => x.id), ['trailers', 'offline', 'bif', 'photos', 'subs', 'links', 'books']);
   const subs = s.areas.find((x) => x.id === 'subs');
   assert.equal(subs.files, 2); // ancient.vtt went in the last clean-up
   assert.ok(subs.cap > 0);

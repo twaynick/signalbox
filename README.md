@@ -185,6 +185,7 @@ It holds your service keys, so keep backups somewhere private (Proton Pass is fi
 - **Cast pages:** the movies and shows on someone's page come from TMDB, through Seerr or your own TMDB key if you set one up. Otherwise SignalBox asks [Wikidata](https://www.wikidata.org) when you open the page. Only that person's TMDB id is sent, or their name if they came from TVmaze.
 - **Show casts and guest stars:** these come from Seerr or TMDB the same way. Otherwise SignalBox asks [TVmaze](https://www.tvmaze.com) (data under CC BY-SA) when you open a show or an episode, using that show's TheTVDB id. Your browser or TV loads the photos from TVmaze as well.
 - **Service logos:** SignalBox downloads each connected service's logo once from the [dashboard-icons](https://github.com/homarr-labs/dashboard-icons) project and keeps it in the config volume. Browsers only ever load logos from SignalBox itself. To keep SignalBox from contacting that site, set `SB_LOGOS=off`; services then show their first two letters. The logos remain their owners' trademarks.
+- **Link icons:** the icons on the Links card come straight from each site, through SignalBox (`SB_LOGOS=off` stops this too). Links added by people who aren't admins can only make the server contact public addresses, checked on every redirect, so they can't be used to look around your network.
 
 ## Develop and test
 

@@ -1050,6 +1050,10 @@ function renderDashboard() {
     grid.append(sec);
   }
 
+  // Links: their own bookmarks (everyone)
+  const linksSec = linksCard();
+  grid.append(linksSec);
+
   // Recently added (everyone, if a media server is connected)
   let recentBody;
   if (c.plex || c.jellyfin || c.emby || c.kodi) {
@@ -1237,6 +1241,7 @@ function renderDashboard() {
       }));
     });
   }
+  if (shown(linksSec)) linksSec.load();
   if (shown(idxBody)) paintIndexers(idxBody);
   if (shown(subBody)) paintSubtitles(subBody);
   if (shown(weekBody)) paintWeek(weekBody);
@@ -3873,6 +3878,241 @@ function svcLogo(id, name, size = 40, labelled = false) {
   const ring = h('span', { class: `svc-logo${ROUND_LOGOS.has(id) ? ' round' : ''}${DARK_LOGOS.has(id) ? ' dark' : ''}`, style: `--c:${LOGO_COLOR[id] || '#9aa6bd'}` }, img);
   img.addEventListener('error', () => ring.replaceWith(letterTile(id, name, size, labelled)), { once: true });
   return ring;
+}
+
+/* ================= Links: a person's own bookmarks, on the dashboard ================= */
+
+const LINK_TILE = ['#5fd4f4', '#f7a94b', '#a58bfa', '#5ed69a', '#ff8fae', '#ffd04d', '#7fb0ff'];
+const linkLetters = (name) => h('span', { class: 'mono-logo', 'aria-hidden': 'true', style: `background:${LINK_TILE[[...name].reduce((a, c) => a + c.codePointAt(0), 0) % LINK_TILE.length]}`, text: [...name.replace(/[^\p{L}\p{N}]/gu, '') || '?'].slice(0, 2).join('') });
+
+/** How an icon should sit in its circle, from the picture itself: { fit, dark, color }, or null when there's nothing in it.
+ *  fit: 'fill' = its background goes right up to the circle's edge, 'inside' = the whole icon with room around it. */
+function studyIcon(img) {
+  const N = 48;
+  const w = img.naturalWidth || N;
+  const ht = img.naturalHeight || N;
+  if (w < 2 && ht < 2) return null;
+  const c = h('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const k = N / Math.max(w, ht);
+  g.drawImage(img, (N - w * k) / 2, (N - ht * k) / 2, w * k, ht * k);
+  const d = g.getImageData(0, 0, N, N).data;
+  const out = [];
+  const hues = Array.from({ length: 12 }, () => [0, 0, 0, 0]);
+  let inside = 0, solid = 0, seen = 0, dim = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const i = (y * N + x) * 4;
+    const [r, gr, b, a] = [d[i], d[i + 1], d[i + 2], d[i + 3]];
+    const far = Math.hypot(x - 23.5, y - 23.5);
+    if (far < 22.5) { inside++; if (a > 200) solid++; }
+    if (a < 100) continue;
+    if (far > 24.5) out.push([r, gr, b]);
+    seen++;
+    if (0.3 * r + 0.59 * gr + 0.11 * b < 70) dim++;
+    const hi = Math.max(r, gr, b), sat = hi - Math.min(r, gr, b);
+    if (sat < 40) continue;
+    const hue = (hi === r ? (gr - b) / sat + 6 : hi === gr ? (b - r) / sat + 2 : (r - gr) / sat + 4) % 6;
+    const bin = hues[Math.min(11, Math.floor(hue * 2))];
+    bin[0] += r * sat; bin[1] += gr * sat; bin[2] += b * sat; bin[3] += sat;
+  }
+  if (seen < N * N * 0.01) return null;
+  // The corners a circle cuts off may only be background: all one colour, or already see-through
+  const mid = [0, 1, 2].map((n) => out.map((p) => p[n]).sort((a, b) => a - b)[out.length >> 1]);
+  const plain = out.filter((p) => Math.abs(p[0] - mid[0]) + Math.abs(p[1] - mid[1]) + Math.abs(p[2] - mid[2]) < 70).length;
+  const fill = solid > inside * 0.96 && plain >= out.length * 0.92;
+  const top = hues.reduce((a, b) => (b[3] > a[3] ? b : a));
+  let color = '#9aa6bd';
+  if (top[3] > seen * 3) {
+    const rgb = [0, 1, 2].map((n) => top[n] / top[3]);
+    const lift = Math.max(1, 200 / Math.max(...rgb)); // a very dark ring would disappear against the card
+    color = `rgb(${rgb.map((v) => Math.round(Math.min(255, v * lift))).join(',')})`;
+  }
+  return { fit: fill ? 'fill' : 'inside', dark: !fill && solid < inside * 0.96 && dim > seen * 0.6, color };
+}
+const studied = new Map(); // icon address → what studyIcon said, so a redraw doesn't flicker
+
+/** A link's picture: the service's logo, the site's icon in a circle, or its first letters. */
+function linkLogo(l) {
+  if (l.svc && CATEGORY[l.svc]) return svcLogo(l.svc, l.name);
+  const letters = linkLetters(l.name);
+  if (!l.picture) return letters;
+  const src = `/api/me/links/${l.id}/icon?v=${encodeURIComponent(l.v)}`;
+  const img = h('img', { src, alt: '', decoding: 'sync', draggable: 'false' }); // sync: a big one would leave its circle empty for a moment
+  const ring = h('span', { class: 'svc-logo link-ic', 'aria-hidden': 'true' }, img);
+  const dress = (s) => { ring.style.setProperty('--c', s.color); ring.classList.toggle('fill', s.fit === 'fill'); ring.classList.toggle('dark', s.dark); };
+  if (studied.has(src)) { dress(studied.get(src)); return ring; }
+  // Letters until it's here: the first time, the server still has to get it from the site
+  img.addEventListener('load', () => {
+    let s = { fit: 'inside', dark: false, color: '#9aa6bd' };
+    try { s = studyIcon(img); } catch { /* some browsers don't let a page look at a picture's colours */ }
+    if (!s) return;
+    dress(s);
+    studied.set(src, s);
+    letters.replaceWith(ring);
+  }, { once: true });
+  return letters;
+}
+
+/** Links by group, in the order the groups first come up. The ones without a group are first. */
+function linkGroups(links) {
+  const by = new Map([['', []]]);
+  for (const l of links) { if (!by.has(l.group)) by.set(l.group, []); by.get(l.group).push(l); }
+  if (!by.get('').length) by.delete('');
+  return [...by];
+}
+
+/** The Links card. Everyone has their own. */
+function linksCard() {
+  const body = h('div', { class: 'links-body' });
+  const addBtn = h('button', { class: 'btn small', type: 'button', text: 'Add link', disabled: true });
+  const editBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Edit', hidden: true, 'aria-pressed': 'false' });
+  // While the whole layout is being edited, dragging belongs to the cards
+  const sec = card('Links', S.dashEdit ? null : h('div', { class: 'btns links-btns' }, editBtn, addBtn), body);
+  sec.id = 'links';
+  sec.classList.add('s12');
+  let data = null;
+  let editing = false;
+  let dragging = null;
+
+  const show = (d) => { data = d; paint(); };
+  const sheet = (l) => linkSheet(l, data, show);
+  let saving = Promise.resolve();
+  let last = 0;
+  /** Shown right away, then saved. One after another, and only the last answer is drawn, so quick taps don't jump back. */
+  const arrange = (links, extra = {}) => {
+    const n = ++last;
+    show({ ...data, links });
+    saving = saving.then(async () => {
+      try { const d = await api('/me/links/order', { method: 'POST', body: { ids: links.map((x) => x.id), ...extra } }); if (n === last) show(d); } catch (err) { toast('Couldn\'t save the order', err.message, 'err'); if (n === last) sec.load(); }
+    });
+  };
+  const swap = (arr, i, j) => { const a = [...arr]; [a[i], a[j]] = [a[j], a[i]]; return a; };
+  const arrow = (text, label, f, off, go) => h('button', { class: 'btn small icon', type: 'button', 'data-f': f, 'aria-label': label, title: label, text, disabled: off, onclick: go });
+  /** Drop the one being dragged before or after another, which can be in another group */
+  const drop = (l, after) => {
+    const it = dragging;
+    dragging = null;
+    if (!it || it === l) return;
+    const rest = data.links.filter((x) => x !== it);
+    rest.splice(rest.indexOf(l) + (after ? 1 : 0), 0, { ...it, group: l.group });
+    arrange(rest, { id: it.id, group: l.group });
+  };
+
+  function tile(l, i, group, g, groups) {
+    const words = h('span', { class: 'lk-t' }, h('b', { text: l.name }), h('small', { text: l.note || new URL(l.url).host.replace(/^www\./, '') }));
+    if (!editing) return h('a', { class: 'lk', href: l.url, target: '_blank', rel: 'noopener noreferrer', title: l.url }, linkLogo(l), words);
+    const move = (to) => arrange(groups.flatMap(([, list], n) => (n === g ? swap(list, i, to) : list)));
+    const el = h('div', { class: 'lk edit', draggable: 'true' },
+      h('button', { class: 'lk-open', type: 'button', 'aria-label': `Edit ${l.name}`, onclick: () => sheet(l) }, linkLogo(l), words),
+      h('span', { class: 'lk-move' },
+        arrow('←', `Move ${l.name} back`, `b${l.id}`, i === 0, () => move(i - 1)),
+        arrow('→', `Move ${l.name} forward`, `f${l.id}`, i === group.length - 1, () => move(i + 1))));
+    el.addEventListener('dragstart', (e) => { dragging = l; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', l.url); el.classList.add('dragging'); });
+    el.addEventListener('dragend', () => { dragging = null; el.classList.remove('dragging'); });
+    const after = (e) => { const r = el.getBoundingClientRect(); return e.clientX > r.left + r.width / 2; };
+    const mark = (e) => { el.classList.toggle('to-l', !!e && !after(e)); el.classList.toggle('to-r', !!e && after(e)); };
+    el.addEventListener('dragover', (e) => { if (!dragging || dragging === l) return; e.preventDefault(); mark(e); });
+    el.addEventListener('dragleave', () => mark(null));
+    el.addEventListener('drop', (e) => { e.preventDefault(); mark(null); drop(l, after(e)); });
+    return el;
+  }
+
+  /** Redraw, with the same arrow still focused (or the other one, at the end of the row). */
+  function paint() {
+    const at = body.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+    draw();
+    if (!at) return;
+    const b = body.querySelector(`[data-f="${at}"]`);
+    if (b) (b.disabled ? b.parentElement.querySelector('[data-f]:not(:disabled)') || b : b).focus();
+  }
+  function draw() {
+    addBtn.disabled = false;
+    if (!data.links.length) editing = false;
+    editBtn.hidden = !data.links.length;
+    editBtn.textContent = editing ? 'Done' : 'Edit';
+    editBtn.setAttribute('aria-pressed', String(editing));
+    if (!data.links.length) {
+      clear(body, h('p', { class: 'muted', text: 'Put the sites you open a lot here. SignalBox gets each one\'s icon for you. Only you see your links.' }));
+      return;
+    }
+    const groups = linkGroups(data.links);
+    const named = groups.filter(([n]) => n);
+    clear(body, editing ? h('p', { class: 'hint links-hint', text: 'Tap a link to change or remove it. Drag links to move them, or use the arrows.' }) : null,
+      groups.map(([name, list], g) => {
+        const n = named.findIndex(([x]) => x === name);
+        const first = groups.length - named.length;
+        const move = (to) => arrange(swap(groups, g, to + first).flatMap(([, x]) => x));
+        return h('div', { class: 'lk-group' },
+          name ? h('div', { class: 'lk-head' }, h('h3', { class: 'lbl', text: name }),
+            editing && named.length > 1 ? [arrow('↑', `Move ${name} up`, `u${list[0].id}`, n === 0, () => move(n - 1)), arrow('↓', `Move ${name} down`, `d${list[0].id}`, n === named.length - 1, () => move(n + 1))] : null) : null,
+          h('div', { class: 'lk-grid' }, list.map((l, i) => tile(l, i, list, g, groups))));
+      }));
+  }
+
+  addBtn.addEventListener('click', () => sheet(null));
+  editBtn.addEventListener('click', () => { editing = !editing; paint(); });
+  sec.load = async () => {
+    try { show(await api('/me/links')); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); }
+  };
+  return sec;
+}
+
+/** Add a link, or change one. `done` gets the new list. */
+function linkSheet(l, data, done) {
+  const input = (id, props) => h('input', { class: 'input', id: `lk-${id}`, type: 'text', autocomplete: 'off', ...props });
+  const url = input('url', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'github.com', value: l ? l.url : '' });
+  const name = input('name', { maxlength: '40', placeholder: 'The site\'s address if you leave it empty', value: l ? l.name : '' });
+  const note = input('note', { maxlength: '80', placeholder: 'Optional', value: l ? l.note : '' });
+  const group = input('group', { maxlength: '30', placeholder: 'Optional, like Homelab or Work', value: l ? l.group : '', list: 'lk-groups' });
+  const icon = input('icon', { inputmode: 'url', autocapitalize: 'off', spellcheck: 'false', placeholder: 'Optional', value: l ? l.icon : '' });
+  const groups = h('datalist', { id: 'lk-groups' });
+  const known = () => clear(groups, linkGroups(data.links).filter(([n]) => n).map(([n]) => h('option', { value: n })));
+  known();
+  const field = (el, label, hint) => h('div', null, h('label', { class: 'lbl', for: el.id, text: label }), el, hint ? h('p', { class: 'hint', text: hint }) : null);
+  const out = h('div');
+  const save = h('button', { class: 'btn primary', type: 'submit', text: l ? 'Save' : 'Add link' });
+  const more = l ? null : h('button', { class: 'btn', type: 'button', text: 'Add and do another' });
+  const again = l && l.picture && !l.svc ? h('button', { class: 'btn', type: 'button', text: 'Get the icon again' }) : null;
+  const del = l ? h('button', { class: 'btn danger', type: 'button', text: 'Remove' }) : null;
+  const close = () => { if (dlg.open) dlg.close(); };
+  /** Send it, with the button that was pressed showing it's busy. True when it worked. */
+  const send = async (btn, path, body) => {
+    msg(out, '');
+    busy(btn, true);
+    try { data = await api(`/me/links${path}`, { method: 'POST', body }); done(data); return true; } catch (err) { msg(out, err.message); return false; } finally { busy(btn, false); }
+  };
+  const values = () => ({ url: url.value, name: name.value, note: note.value, group: group.value, icon: icon.value });
+  const f = h('form', { class: 'stack', novalidate: true },
+    field(url, 'Address'), field(name, 'Name'), field(note, 'Note', 'A few words under the name. Without one, it\'s the site\'s address.'), field(group, 'Group'),
+    data.links.length && !data.links[0].picture ? null : field(icon, 'Picture address', 'Only if you\'d rather have a different icon than the site\'s own.'),
+    groups, out, h('div', { class: 'btns' }, save, more, again, del, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close })));
+  const title = l ? `Edit ${l.name}` : 'Add a link';
+  const dlg = h('dialog', { class: 'sheet link-sheet', 'aria-label': title },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Links' }), h('h2', { class: 'dl-title', text: title })),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })), f);
+  f.addEventListener('submit', async (e) => { e.preventDefault(); if (await send(save, l ? `/${l.id}` : '', values())) close(); });
+  if (more) {
+    more.addEventListener('click', async () => {
+      if (!(await send(more, '', values()))) return;
+      msg(out, `Added ${data.links[data.links.length - 1].name}`, 'ok');
+      for (const x of [url, name, note, icon]) x.value = ''; // the next one is often in the same group
+      known();
+      url.focus();
+    });
+  }
+  if (again) again.addEventListener('click', async () => { if (await send(again, `/${l.id}/refresh`)) { close(); toast('Getting the icon again', 'If the site has none, you\'ll see letters.'); } });
+  if (del) {
+    del.addEventListener('click', async () => {
+      if (!del.classList.contains('sure')) { del.classList.add('sure'); del.textContent = 'Press again to remove'; return; }
+      if (await send(del, `/${l.id}/delete`)) close();
+    });
+  }
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  if (!l) url.focus();
 }
 
 function renderSettings(tab, q = new URLSearchParams()) {
