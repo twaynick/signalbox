@@ -25,6 +25,11 @@ sub show()
   m.sub.text = c.ShortDescriptionLine1
   ' A photo has only a date under it: right under the picture
   if c.title = "" then m.sub.translation = [8, 242] else m.sub.translation = [8, 278]
+  pct = 0
+  if c.pct <> invalid then pct = c.pct
+  m.top.FindNode("track").visible = pct > 0 and pct < 100
+  m.top.FindNode("fill").visible = pct > 0 and pct < 100
+  m.top.FindNode("fill").width = Int(220 * pct / 100)
   badge = m.top.FindNode("badge")
   if c.badge <> invalid and c.badge <> "" then
     badge.visible = true

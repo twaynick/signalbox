@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Settings: this TV's link (left card), the colour theme (right card), and what you can do (buttons along the bottom) -->
+<!-- Settings: this TV's link (left card), the color theme (right card), and what you can do (buttons along the bottom) -->
 <component name="SettingsScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />
@@ -21,7 +21,7 @@
     <Group id="themeCard" translation="[1090,190]">
       <Poster uri="pkg:/images/card.9.png" width="680" height="560" />
       <Label id="themeHead" text="THEME" translation="[44,40]" color="0x00E5FFFF" />
-      <Label id="themeHint" text="Your colour, on the TV and the web." translation="[44,90]" width="600" color="0x8798ADFF" />
+      <Label id="themeHint" text="Your color, on the TV and the web." translation="[44,90]" width="600" color="0x8798ADFF" />
       <Group id="swatches" translation="[44,170]" />
     </Group>
     <Group id="actions" translation="[150,800]" />

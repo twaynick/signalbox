@@ -1,19 +1,20 @@
 // Subtitles for the web player and the TV, always as WebVTT.
 // Two kinds: text tracks inside the video file (SRT, ASS, mov_text, WebVTT), converted by ffmpeg,
 // and subtitle files next to the video (Movie (2024).en.srt, Movie (2024).en.forced.srt, …), the way
-// Bazarr, Radarr and Sonarr save them. Picture subtitles (PGS, VobSub) can't become text without OCR, so they're left out.
+// Bazarr, Radarr and Sonarr save them. Picture subtitles (PGS, VobSub) stay pictures: src/picsubs.js takes them out.
 // Converted tracks are kept in the config folder, so each one is made once.
 
 import { createHash } from 'node:crypto';
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync, existsSync, renameSync, rmSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
+import * as picsubs from './picsubs.js';
 import * as store from './store.js';
 import * as transcode from './transcode.js';
 import { UpstreamError } from './util.js';
 
 const SIDE_EXTS = new Set(['.srt', '.vtt', '.ass', '.ssa']);
 const MAX_SIDE = 10 * 1024 * 1024; // a subtitle file bigger than this isn't one
-export const CACHE_MAX = 300 * 1024 * 1024;
+export const CACHE_MAX = 600 * 1024 * 1024; // picture subtitles take around 5 to 30 MB a film, text ones next to nothing
 const cacheDir = () => join(store.configDir, 'cache', 'subs');
 
 // ISO 639-1 → 639-2 (what Roku wants), for the languages people actually have
@@ -33,9 +34,9 @@ function langName(c3) {
   try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(two ? two[0] : c3) || c3; } catch { return c3; }
 }
 
-const label = (c3, { forced, sdh, title }, n) => {
+const label = (c3, { forced, sdh, title, picture }, n) => {
   const base = langName(c3) || (title && title.length < 40 ? title : '') || `Subtitles ${n}`;
-  return [base, forced ? 'Forced' : '', sdh ? 'SDH' : ''].filter(Boolean).join(' · ');
+  return [base, forced ? 'Forced' : '', sdh ? 'SDH' : '', picture ? 'Picture' : ''].filter(Boolean).join(' · ');
 };
 
 /** Subtitle files next to a video: same name, then optional parts like .en, .forced, .sdh, .cc, .hi */
@@ -57,7 +58,8 @@ function sidecars(file) {
     .filter((s) => { try { const st = statSync(s.path); return st.isFile() && st.size <= MAX_SIDE; } catch { return false; } });
 }
 
-/** Every text subtitle track for a file: [{ id, language (3 letters), label, forced, sdh, source }] */
+/** Every subtitle track for a file: [{ id, language (3 letters), label, forced, sdh, source, picture? }].
+ *  Picture ones come last, so a player looking for a language finds a text track first. */
 export async function tracks(file, probe) {
   const p = probe || await transcode.probe(file);
   const out = [];
@@ -70,7 +72,40 @@ export async function tracks(file, probe) {
   sidecars(file).forEach((s, i) => {
     out.push({ id: `x${i}`, language: s.language, label: label(s.language, s, n++), forced: s.forced, sdh: s.sdh, source: 'sidecar' });
   });
+  for (const s of p.subs || []) {
+    if (!picsubs.CODECS[s.codec]) continue;
+    const c3 = lang3(s.language);
+    const sdh = s.sdh || /sdh|hearing/i.test(s.title);
+    const forced = s.forced || /\bforced\b/i.test(s.title);
+    let name = label(c3, { ...s, sdh, forced, picture: true }, n++);
+    // Discs often have several in one language (the film, a commentary…): say which is which
+    if (out.some((x) => x.label === name)) name += ` · ${s.title && s.title.toLowerCase() !== langName(c3).toLowerCase() ? s.title.slice(0, 30) : out.filter((x) => x.picture && x.language === c3).length + 1}`;
+    out.push({ id: `e${s.n}`, language: c3, label: name, forced, sdh, source: 'file', picture: true });
+  }
   return out;
+}
+
+async function pictureTrack(file, id) {
+  const m = /^e(\d{1,3})$/.exec(String(id || ''));
+  const p = m && await transcode.probe(file);
+  const s = p && (p.subs || []).find((x) => x.n === Number(m[1]));
+  if (!s || !picsubs.CODECS[s.codec]) throw new UpstreamError('Unknown subtitle track', 404);
+  return { p, s };
+}
+
+/** A picture track's subtitles around `at` seconds (see picsubs.around) */
+export async function pictures(file, id, at) {
+  const { p, s } = await pictureTrack(file, id);
+  if (!(await transcode.tools()).ffmpeg) throw new UpstreamError('ffmpeg isn\'t installed in this container', 501);
+  return picsubs.around(cacheDir(), file, s, at, (p.video && p.video.dar) || 16 / 9, () => trimCache(cacheDir()));
+}
+
+/** One of those pictures, as PNG */
+export async function picture(file, id, name) {
+  const { s } = await pictureTrack(file, id);
+  const b = picsubs.image(cacheDir(), file, s, name);
+  if (!b) throw new UpstreamError('No such picture', 404);
+  return b;
 }
 
 /* ---------- Making WebVTT ---------- */

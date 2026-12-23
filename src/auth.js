@@ -1,11 +1,15 @@
 // Sign-in, people and sessions.
 // Passwords: scrypt with a per-person salt. Sessions: a random token in an HttpOnly cookie;
 // only its SHA-256 is stored, so a copy of the config file can't be used to sign in.
-// Repeated wrong passwords lock that name (from that address) out for a while.
+// Repeated wrong passwords (or two-factor codes) lock that name (from that address) out for a while.
 
 import { randomBytes, scrypt as scryptCb, createHash, randomInt } from 'node:crypto';
+import { readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { qrPng } from './qr.js';
 import * as store from './store.js';
+import * as totp from './totp.js';
 import { safeEqual, UpstreamError } from './util.js';
 
 const scrypt = promisify(scryptCb);
@@ -62,7 +66,8 @@ export const needsSetup = () => store.get().users.length === 0;
 const setupFails = new Map(); // ip → { count, until }
 let setupWrong = 0;
 
-export async function createFirstAdmin({ code, username, password, displayName }, ip = '') {
+/** Throws unless this is the code from the log and nobody has set SignalBox up yet. Also guards restoring a backup on a new server. */
+export function checkSetupCode(code, ip = '') {
   const db = store.get();
   if (db.users.length) throw new UpstreamError('SignalBox is already set up', 409);
   const f = setupFails.get(ip);
@@ -78,6 +83,11 @@ export async function createFirstAdmin({ code, username, password, displayName }
     }
     throw new UpstreamError('That setup code doesn\'t match the one in the container log', 403);
   }
+}
+
+export async function createFirstAdmin({ code, username, password, displayName }, ip = '') {
+  const db = store.get();
+  checkSetupCode(code, ip);
   validName(username);
   validPassword(password);
   const user = await newUser({ username, password, displayName, role: 'admin' });
@@ -146,7 +156,7 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), createdAt: u.createdAt,
   links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
-  limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash,
+  limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash, twoFactor: !!u.tfa,
   nameLocked: !!u.nameLocked, canRename: canRename(u),
 });
 
@@ -220,7 +230,11 @@ export async function updateUser(actor, id, body) {
     else if (!LIMIT_NAMES.includes(body.limit)) throw new UpstreamError('That limit isn\'t one of the choices', 400);
     else u.limit = body.limit;
   }
-  if (body.pin !== undefined) await setPin(u, body.pin);
+  if (body.pin !== undefined) {
+    await setPin(u, body.pin);
+    // Someone else knows this PIN now, so their own photos go off Shared TVs until they turn them on again
+    if (actor.id !== u.id) for (const t of store.get().tvs || []) if (t.shared && t.immichFor === u.id) delete t.immichFor;
+  }
   // Which Plex / Jellyfin watchlist shows on their Watchlist (checked by synced.cleanLinks first)
   if (body.links && typeof body.links === 'object') u.links = { ...(u.links || {}), ...body.links };
   if (body.role !== undefined) {
@@ -232,6 +246,12 @@ export async function updateUser(actor, id, body) {
     validPassword(body.password);
     u.pass = await hashPassword(body.password);
     endSessionsFor(u.id, actor.id === u.id ? actor.sessionHash : null);
+  }
+  // For someone who lost their phone. Turning it on takes their phone, so only they can; and for yourself it takes a code, under Account.
+  if (body.twoFactor !== undefined) {
+    if (body.twoFactor !== false) throw new UpstreamError('Only they can turn two-factor sign-in on, under Account', 400);
+    if (actor.id === u.id) throw new UpstreamError('Turn off your own under Account', 400);
+    delete u.tfa;
   }
   store.saveNow();
   return publicUser(u);
@@ -385,7 +405,7 @@ export function setAvatar(actor, avatar, bg) {
   const u = userById(actor.id);
   if (!u) throw new UpstreamError('Sign in again', 401);
   if (avatar !== undefined && avatar !== '' && avatar !== null && !AVATARS.includes(avatar)) throw new UpstreamError('That picture isn\'t one of the choices', 400);
-  if (bg !== undefined && bg !== '' && bg !== null && !AVATAR_BGS.includes(bg)) throw new UpstreamError('That colour isn\'t one of the choices', 400);
+  if (bg !== undefined && bg !== '' && bg !== null && !AVATAR_BGS.includes(bg)) throw new UpstreamError('That color isn\'t one of the choices', 400);
   if (avatar === '' || avatar === null) { delete u.avatar; u.avatarSkipped = Date.now(); } else if (avatar !== undefined) u.avatar = avatar;
   if (bg === '' || bg === null) delete u.avatarBg; else if (bg !== undefined) u.avatarBg = bg;
   store.save();
@@ -422,37 +442,175 @@ export async function changeOwnPassword(actor, { current, password }) {
 const fails = new Map(); // "name|ip" → { count, until }
 const sha = (s) => createHash('sha256').update(s).digest('hex');
 
-/** Checks a username and password (with the same lockout as the sign-in page). Returns the person. */
-export async function verify({ username, password }, ip) {
+function checkLock(key) {
+  const f = fails.get(key);
+  if (!f || f.until <= Date.now()) return;
+  const mins = Math.ceil((f.until - Date.now()) / 60000);
+  throw new UpstreamError(`Too many wrong tries. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`, 429);
+}
+
+function addFail(key) {
+  const f = fails.get(key);
+  const count = (f && !f.until ? f.count : 0) + 1; // a finished lockout starts the count over
+  fails.set(key, { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : 0 });
+  if (fails.size > 5000) pruneFails();
+}
+
+/** Checks a username and password, and the two-factor code for people who turned that on. Every sign-in goes through
+ *  here (the web page and "Sign in on the TV"). Returns the person. */
+export async function verify({ username, password, code }, ip) {
   const name = String(username || '').trim().toLowerCase();
   const key = `${name}|${ip}`;
-  const f = fails.get(key);
-  if (f && f.until > Date.now()) {
-    const mins = Math.ceil((f.until - Date.now()) / 60000);
-    throw new UpstreamError(`Too many wrong tries. Try again in ${mins} minute${mins === 1 ? '' : 's'}.`, 429);
-  }
+  checkLock(key);
   const u = store.get().users.find((x) => x.username.toLowerCase() === name);
   // Check a password even for unknown names, so the answer takes the same time either way
   const ok = await checkPassword(String(password || ''), u ? u.pass : 'scrypt$AAAAAAAAAAAAAAAAAAAAAA==$AAAA');
+  checkLock(key); // again: many tries sent at once all got past the first one. Nothing below waits, so they're counted one by one.
   if (!u || !ok) {
-    const expired = f && f.until && f.until <= Date.now(); // a finished lockout starts the count over
-    const count = (f && !expired ? f.count : 0) + 1;
-    fails.set(key, { count, until: count >= MAX_FAILS ? Date.now() + LOCK_MINUTES * 60000 : 0 });
-    if (fails.size > 5000) pruneFails();
+    addFail(key);
     throw new UpstreamError('That username and password don\'t match', 401);
   }
+  if (u.tfa && !turnedOffFromServer(u)) checkCode(u, code, key);
   fails.delete(key);
   return u;
 }
 
-export async function signIn({ username, password }, ip) {
-  const u = await verify({ username, password }, ip);
+export async function signIn({ username, password, code }, ip) {
+  const before = recoveryLeft(store.get().users.find((x) => x.username.toLowerCase() === String(username || '').trim().toLowerCase()));
+  const u = await verify({ username, password, code }, ip);
   const token = randomBytes(32).toString('base64url');
   const db = store.get();
   db.sessions[sha(token)] = { userId: u.id, created: Date.now(), seen: Date.now() };
   pruneSessions();
   store.saveNow();
-  return { token, user: publicUser(u) };
+  const left = recoveryLeft(u);
+  return { token, user: publicUser(u), ...(left < before ? { recoveryLeft: left } : {}) };
+}
+
+/* ---------- Two-factor sign-in: a code from an authenticator app after the password ---------- */
+
+// u.tfa = { secret, lastStep, recovery: [sha256 of each unused recovery code], at }
+// It's asked for when signing in. Browsers and TVs that are signed in already stay signed in.
+const RECOVERY_CODES = 10;
+const RECOVERY_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
+const SETUP_MINUTES = 15;
+const CODE_FAILS_AN_HOUR = 30;
+const setups = new Map(); // session → { userId, secret, at }: turned on once a code from the app proves it works
+const codeFails = new Map(); // user id → { n, at }
+
+const recoveryLeft = (u) => (u && u.tfa ? u.tfa.recovery.length : 0);
+const wantsCode = (message, status) => Object.assign(new UpstreamError(message, status), { extra: { needTfa: true } });
+
+/** Throws unless this is the code their app shows now, or an unused recovery code. Each works once. */
+function checkCode(u, given, key) {
+  const code = String(given ?? '').toUpperCase().replace(/[\s-]/g, '');
+  if (!code) throw wantsCode('Type the 6-digit code from your authenticator app', 428);
+  if (/^\d{6}$/.test(code)) {
+    // Someone with the password could guess from many addresses at once, so wrong codes also count per person.
+    // Past the cap only a recovery code (far too long to guess) gets in, so nobody can lock them out completely.
+    let c = codeFails.get(u.id);
+    if (!c || Date.now() - c.at > 3600000) c = { n: 0, at: Date.now() };
+    if (c.n >= CODE_FAILS_AN_HOUR) throw wantsCode('Too many wrong codes for this account. Use a recovery code, or try again in an hour.', 429);
+    const step = totp.matchStep(u.tfa.secret, code);
+    if (step !== null && step > u.tfa.lastStep) {
+      u.tfa.lastStep = step;
+      store.saveNow();
+      return;
+    }
+    if (step !== null) throw wantsCode('That code was used already. Wait for your app to show the next one.', 401);
+    codeFails.set(u.id, { n: c.n + 1, at: c.at });
+  } else {
+    const i = u.tfa.recovery.indexOf(sha(code));
+    if (i >= 0) {
+      u.tfa.recovery.splice(i, 1);
+      store.saveNow();
+      return;
+    }
+  }
+  addFail(key);
+  throw wantsCode('That code isn\'t right. Your app shows a new one every 30 seconds, so try the newest.', 401);
+}
+
+/** The way back in from the server itself (see two-factor-off.js): a note with their username, good for an hour. */
+function turnedOffFromServer(u) {
+  const note = join(store.configDir, 'two-factor-off');
+  try {
+    if (Date.now() - statSync(note).mtimeMs > 3600000) { rmSync(note); return false; }
+    if (readFileSync(note, 'utf8').trim().toLowerCase() !== u.username.toLowerCase()) return false;
+    rmSync(note); // first, so a note that can't be deleted never turns it off again and again
+  } catch { return false; }
+  delete u.tfa;
+  store.saveNow();
+  console.log(`[signalbox] two-factor sign-in turned off for ${u.username}, as asked from the server`);
+  return true;
+}
+
+export function twoFactorOf(actor) {
+  const u = userById(actor.id);
+  return { on: !!u.tfa, recoveryLeft: recoveryLeft(u), locked: isLocked(u) };
+}
+
+/** Their password again (and a code when it's on), with the sign-in page's lockout. */
+export async function confirmSelf(actor, body, ip) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  try { return await verify({ username: u.username, password: body.password, code: body.code }, ip); } catch (err) {
+    // The web page takes a 401 for "signed out"
+    if (err.status === 401) throw new UpstreamError(err.extra ? err.message : 'That password isn\'t right', 403);
+    if (err.status === 428) throw new UpstreamError(err.message, 400);
+    throw err;
+  }
+}
+
+function newRecoveryCodes(u) {
+  const codes = Array.from({ length: RECOVERY_CODES }, () => Array.from({ length: 10 }, () => RECOVERY_ALPHABET[randomInt(RECOVERY_ALPHABET.length)]).join(''));
+  u.tfa.recovery = codes.map(sha);
+  return codes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`);
+}
+
+/** Step 1 of turning it on: a secret for their authenticator app. Nothing changes until step 2. */
+export async function startTwoFactor(actor, body, ip) {
+  const u = userById(actor.id);
+  if (isLocked(u)) throw new UpstreamError('This is a shared demo account, so two-factor sign-in can\'t be turned on', 403);
+  if (u && u.tfa) throw new UpstreamError('Two-factor sign-in is on already', 409);
+  await confirmSelf(actor, body, ip);
+  for (const [k, s] of setups) if (Date.now() - s.at > SETUP_MINUTES * 60000) setups.delete(k);
+  const secret = totp.newSecret();
+  setups.set(actor.sessionHash, { userId: u.id, secret, at: Date.now() });
+  const url = totp.otpauth(u.username, secret);
+  return { secret, url, qr: `data:image/png;base64,${Buffer.from(qrPng(url, { scale: 6 })).toString('base64')}`, now: Date.now() };
+}
+
+/** Step 2: a code from the app shows it was added. Gives back the recovery codes, the only time they're shown. */
+export function finishTwoFactor(actor, body) {
+  const u = userById(actor.id);
+  const s = setups.get(actor.sessionHash);
+  if (!u || !s || s.userId !== u.id || Date.now() - s.at > SETUP_MINUTES * 60000) throw new UpstreamError('That took a while, so start again', 410);
+  if (isLocked(u)) throw new UpstreamError('This is a shared demo account, so two-factor sign-in can\'t be turned on', 403);
+  if (u.tfa) throw new UpstreamError('Two-factor sign-in is on already', 409);
+  const step = totp.matchStep(s.secret, String(body.code || '').replace(/\s/g, ''));
+  if (step === null) throw new UpstreamError('That code isn\'t right. Try the newest one. If none of them work, check that the clocks on your phone and your server are right.', 400);
+  setups.delete(actor.sessionHash);
+  u.tfa = { secret: s.secret, lastStep: step, recovery: [], at: Date.now() };
+  const recovery = newRecoveryCodes(u);
+  store.saveNow();
+  return { on: true, recovery };
+}
+
+export async function stopTwoFactor(actor, body, ip) {
+  const u = await confirmSelf(actor, body, ip);
+  delete u.tfa;
+  store.saveNow();
+  return { on: false };
+}
+
+/** Ten new recovery codes; the old ones stop working. */
+export async function freshRecoveryCodes(actor, body, ip) {
+  const u = await confirmSelf(actor, body, ip);
+  if (!u.tfa) throw new UpstreamError('Two-factor sign-in is off', 409);
+  const recovery = newRecoveryCodes(u);
+  store.saveNow();
+  return { on: true, recovery };
 }
 
 /** Is this session still signed in, as an admin? (A terminal stays open only while it is.) */
@@ -464,7 +622,13 @@ export function stillAdmin(hash, userId) {
 
 export function signOut(hash) {
   const db = store.get();
-  if (hash && db.sessions[hash]) { delete db.sessions[hash]; store.saveNow(); }
+  if (hash && db.sessions[hash]) { quiet(db.sessions[hash].userId, (h) => h === hash); delete db.sessions[hash]; store.saveNow(); }
+}
+
+/** Notifications stop on a device once it's signed out (see push.js). */
+function quiet(userId, which) {
+  const u = userById(userId);
+  if (u && u.push && u.push.devices) u.push.devices = u.push.devices.filter((d) => !which(d.session));
 }
 
 /** Someone trying thousands of made-up names mustn't grow this list forever. */
@@ -476,6 +640,7 @@ function pruneFails() {
 
 function endSessionsFor(userId, keep = null) {
   const db = store.get();
+  quiet(userId, (h) => h !== keep);
   for (const [h, s] of Object.entries(db.sessions)) if (s.userId === userId && h !== keep) delete db.sessions[h];
 }
 
@@ -515,4 +680,4 @@ export function cookie(token, secure) {
 }
 
 // For tests
-export const _resetLockouts = () => { fails.clear(); setupFails.clear(); setupWrong = 0; };
+export const _resetLockouts = () => { fails.clear(); codeFails.clear(); setupFails.clear(); setupWrong = 0; };

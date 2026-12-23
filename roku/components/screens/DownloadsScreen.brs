@@ -136,7 +136,11 @@ sub paint(d as object)
   for each c in d.clients
     names.Push(c.name)
   end for
-  if names.Count() > 0 then parts.Push(names.Join(", "))
+  if names.Count() > 3 then
+    parts.Push(names.Count().ToStr() + " clients")
+  else if names.Count() > 0 then
+    parts.Push(names.Join(", "))
+  end if
   m.top.FindNode("sum").text = parts.Join("  ·  ")
 
   rows = []

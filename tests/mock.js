@@ -103,13 +103,22 @@ export function makeState({ hostile = false } = {}) {
       { id: 1, tmdbId: 974576, title: 'Conclave', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 120 },
       { id: 2, tmdbId: 516729, certification: 'PG', title: 'Paddington in Peru', year: 2024, path: '/data/movies/Paddington in Peru (2024)', youTubeTrailerId: 'NTvudSGfHRI', hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
       { id: 3, tmdbId: 426063, title: 'Nosferatu', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 132 },
-      { id: 5, tmdbId: 105, certification: 'PG', title: 'Back to the Future', year: 1985, hasFile: true, isAvailable: true, monitored: true, runtime: 116, overview: 'Marty McFly is accidentally sent thirty years into the past.', genres: ['Adventure', 'Comedy'], movieFile: file(205, MOVIE_FILES[5], { videoCodec: 'XviD', audioCodec: 'MP3', resolution: '720x400' }, 'DVD', 7.0e8) },
+      { id: 5, tmdbId: 105, collection: { title: 'Back to the Future Collection', tmdbId: 264 }, certification: 'PG', title: 'Back to the Future', year: 1985, hasFile: true, isAvailable: true, monitored: true, runtime: 116, overview: 'Marty McFly is accidentally sent thirty years into the past.', genres: ['Adventure', 'Comedy'], movieFile: file(205, MOVIE_FILES[5], { videoCodec: 'XviD', audioCodec: 'MP3', resolution: '720x400' }, 'DVD', 7.0e8) },
       { id: 6, tmdbId: 402431, certification: 'PG', title: 'Wicked', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 160, overview: 'Elphaba and Glinda meet at Shiz University.', genres: ['Fantasy', 'Musical'], movieFile: file(206, MOVIE_FILES[6], { videoCodec: 'h264', audioCodec: 'EAC3', audioLanguages: 'English / Spanish' }) },
       ...(hostile ? [
         { id: 7, tmdbId: 999007, title: 'Outside', year: 2020, hasFile: true, isAvailable: true, monitored: true, runtime: 90, movieFile: file(207, MOVIE_FILES[7], { videoCodec: 'x264', audioCodec: 'AAC' }) },
         { id: 8, tmdbId: 999008, title: 'Linked', year: 2020, hasFile: true, isAvailable: true, monitored: true, runtime: 90, movieFile: file(208, MOVIE_FILES[8], { videoCodec: 'x264', audioCodec: 'AAC' }) },
       ] : []),
       { id: 4, tmdbId: 900001, title: 'Starfall Harbor', year: 2027, hasFile: false, isAvailable: false, monitored: true, runtime: 0, digitalRelease: iso(now + 78 * DAY), inCinemas: iso(now + 20 * DAY) },
+    ],
+    // Radarr's collections: every movie in them, in the library or not
+    collections: [
+      { id: 1, tmdbId: 264, title: 'Back to the Future Collection', overview: 'Marty McFly and Doc Brown travel through time.', images: [], movies: [
+        { tmdbId: 196, title: 'Back to the Future Part III', year: 1990, runtime: 118, images: [], isExisting: false },
+        { tmdbId: 105, title: 'Back to the Future', year: 1985, runtime: 116, images: [], isExisting: true },
+        { tmdbId: 165, title: 'Back to the Future Part II', year: 1989, runtime: 108, images: [], isExisting: false },
+        { tmdbId: 999105, title: 'A short nobody wanted', year: 1991, runtime: 5, images: [], isExcluded: true },
+      ] },
     ],
     // Not in Radarr yet: only found by search
     movieCatalog: [
@@ -247,6 +256,13 @@ function addArt(state) {
     overview: `${title} is a pretend movie so the TV pages have something to show.`, genres: ['Drama', 'Adventure'],
     movieFile: file(500 + i, `/data/movies/${title}.mkv`, { videoCodec: 'x265', audioCodec: 'DTS' }, 'Bluray-1080p'),
   }));
+  // A series with four movies here and one that isn't
+  for (const m of state.movies) if (m.id >= 50 && m.id < 54) m.collection = { title: 'Harbor Lights Collection', tmdbId: 7001 };
+  state.collections.push({ id: 2, tmdbId: 7001, title: 'Harbor Lights Collection', overview: 'A lighthouse keeper, a radio signal and the town that never quite sleeps.', images: pics('collection-7001'), movies: [
+    ...state.movies.filter((m) => m.collection && m.collection.tmdbId === 7001).map((m) => ({ tmdbId: m.tmdbId, title: m.title, year: m.year, runtime: m.runtime, images: [], isExisting: true })),
+    { tmdbId: 800900, title: 'The Last Lighthouse', year: 2027, runtime: 0, images: [], isExisting: false },
+  ] });
+  for (const c of state.collections) for (const m of c.movies) m.images = pics(`movie-${m.tmdbId}`);
   for (const m of state.movies) m.images = pics(`movie-${m.id}`);
   for (const m of state.movieCatalog) m.images = pics(`movie-${m.tmdbId}`);
   for (const s of state.seriesCatalog) s.images = pics(`show-${s.tvdbId}`);
@@ -323,6 +339,7 @@ function arrHandler(state, kind) {
         if (state.lookupForgets) return json(res, 200, hits.map(lookupMovie).map((x) => ({ ...x, hasFile: false, id: state.lookupForgets === 'id' ? 0 : x.id })));
         return json(res, 200, hits.map(lookupMovie));
       }
+      if (p === '/collection' && req.method === 'GET') return state.oldRadarr ? json(res, 404, { message: 'NotFound' }) : json(res, 200, state.collections);
       if (p === '/movie' && req.method === 'GET') return json(res, 200, state.movies.filter((x) => !q.get('tmdbId') || x.tmdbId === Number(q.get('tmdbId'))));
       if (p === '/movie' && req.method === 'POST') {
         const b = JSON.parse(await body(req));
@@ -1444,8 +1461,9 @@ const BOOK = (id) => ({
   media: {
     duration: 60,
     metadata: { title: { li_1: 'Project Hail Mary', li_2: 'Dungeon Crawler Carl', li_3: 'The Hobbit' }[id], authorName: { li_1: 'Andy Weir', li_2: 'Matt Dinniman', li_3: 'J.R.R. Tolkien' }[id], narratorName: 'Ray Porter', description: '<p>A lone astronaut must save the earth &amp; himself.</p>', publishedYear: '2021', genres: ['Science Fiction'] },
-    audioFiles: [{ index: 1, ino: 'ino1', duration: 30, mimeType: 'audio/mpeg' }, { index: 2, ino: 'ino2', duration: 30, mimeType: 'audio/mpeg' }],
-    chapters: [{ id: 0, start: 0, end: 15, title: 'Chapter 1' }, { id: 1, start: 15, end: 30, title: 'Chapter 2' }, { id: 2, start: 30, end: 45, title: 'Chapter 3' }, { id: 3, start: 45, end: 60, title: 'Chapter 4' }],
+    // The Hobbit says it's Opus, which a Roku can't play, and has no chapters
+    audioFiles: ['ino1', 'ino2'].map((ino, i) => ({ index: i + 1, ino, duration: 30, ...(id === 'li_3' ? { codec: 'opus', mimeType: 'audio/ogg' } : { codec: 'mp3', mimeType: 'audio/mpeg' }) })),
+    chapters: id === 'li_3' ? [] : [{ id: 0, start: 0, end: 15, title: 'Chapter 1' }, { id: 1, start: 15, end: 30, title: 'Chapter 2' }, { id: 2, start: 30, end: 45, title: 'Chapter 3' }, { id: 3, start: 45, end: 60, title: 'Chapter 4' }],
   },
 });
 

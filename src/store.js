@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const DIR = process.env.SB_CONFIG_DIR || '/config';
 const FILE = join(DIR, 'signalbox.json');
-const VERSION = 1;
+export const VERSION = 1;
 
 const blank = () => ({
   version: VERSION,
@@ -31,6 +31,7 @@ const blank = () => ({
 
 let data;
 let timer = null;
+let frozen = false; // a backup was restored: the file is newer than what's in memory, so memory must never be written over it
 
 function cantWrite(err) {
   const uid = typeof process.getuid === 'function' ? process.getuid() : '?';
@@ -66,13 +67,24 @@ export function get() {
   return data;
 }
 
-export function saveNow() {
-  if (timer) { clearTimeout(timer); timer = null; }
+function write(d) {
   const tmp = `${FILE}.tmp`;
-  writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  writeFileSync(tmp, JSON.stringify(d, null, 2), { mode: 0o600 });
   renameSync(tmp, FILE);
   try { chmodSync(FILE, 0o600); } catch { /* some volumes don't support it */ }
 }
+
+export function saveNow() {
+  if (timer) { clearTimeout(timer); timer = null; }
+  if (!frozen) write(data);
+}
+
+/** Puts other data in the file (a restored backup) and stops saving, until SignalBox starts again and reads it. */
+export function replaceFile(d) {
+  write(d);
+  frozen = true;
+}
+export const isFrozen = () => frozen;
 
 /** Batches quick successive changes into one write. */
 export function save() {

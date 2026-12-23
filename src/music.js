@@ -7,7 +7,7 @@
 import { Readable } from 'node:stream';
 import { need, svc } from './services/catalog.js';
 import { subsonic, subsonicAuth } from './services/navidrome.js';
-import { cached, num, pump, UpstreamError } from './util.js';
+import { cached, num, openStream, pump, UpstreamError } from './util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
@@ -85,7 +85,7 @@ export async function stream(req, res, id, format) {
   if (typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range)) headers.Range = req.headers.range;
   let up;
   try {
-    up = await fetch(`${s.url}/rest/stream?${q}`, { headers, redirect: 'manual', signal: AbortSignal.timeout(30000) });
+    up = await openStream(`${s.url}/rest/stream?${q}`, { headers });
   } catch {
     throw new UpstreamError('Navidrome is unreachable', 504);
   }

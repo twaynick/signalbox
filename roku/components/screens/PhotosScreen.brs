@@ -9,6 +9,7 @@ sub init()
   m.perRow = 7
   m.tabNodes = []
   m.tabIndex = 0
+  m.gen = 0
   m.zone = "tabs"
   m.loading = false
   m.pics = []
@@ -18,23 +19,32 @@ end sub
 sub onTakeFocus()
   if m.started <> true then
     m.started = true
-    if m.top.args.album <> invalid then
-      ' One album (a folder): its folders, then its photos
+    if m.top.args.album <> invalid or m.top.args.feed <> invalid then
+      ' One album: a folder (its folders, then its photos), or a long list that loads as you go (args.feed)
       m.top.FindNode("title").text = m.top.args.name
       m.grid.translation = [132, 190]
       m.top.FindNode("count").translation = [1000, 86]
       m.zone = "grid"
-      load("album")
+      if m.top.args.feed <> invalid then load("feed") else load("album")
     else
       x = 0
-      for each t in ["Timeline", "Albums"]
+      ' With Immich on this TV, its library comes first and the photo folders get a tab of their own
+      if m.global.immich = "on" then
+        m.tabs = [["imtimeline", "Timeline"], ["imfavorites", "Favorites"], ["imalbums", "Albums"], ["impeople", "People"]]
+        if m.global.canPhotos = true then m.tabs.Push(["folders", "Folders"])
+      else
+        m.tabs = [["timeline", "Timeline"], ["albums", "Albums"]]
+      end if
+      for each t in m.tabs
         n = m.top.FindNode("tabs").CreateChild("SbButton")
-        n.text = t
+        n.text = t[1]
         n.translation = [x, 0]
         x = x + n.width + 16
         m.tabNodes.Push(n)
       end for
-      load("timeline")
+      ' The count stays clear of the last tab
+      if x > 840 then m.top.FindNode("count").translation = [1000, 86]
+      load(m.tabs[0][0])
     end if
   end if
   focusZone(m.zone)
@@ -67,11 +77,21 @@ end sub
 
 sub load(mode as string)
   m.mode = mode
+  m.feed = ""
+  if mode = "timeline" then
+    m.feed = "/api/tv/photos/timeline?"
+  else if mode = "imtimeline" or mode = "imfavorites" then
+    m.feed = "/api/tv/immich/page?view=" + Mid(mode, 3) + "&"
+  else if mode = "feed" then
+    m.feed = m.top.args.feed
+  end if
+  ' Answers for a tab that was left are ignored
+  m.gen = m.gen + 1
   m.offset = 0
   m.total = -1
   m.pics = []
   m.grid.content = CreateObject("roSGNode", "ContentNode")
-  if mode = "timeline" then
+  if m.feed <> "" then
     m.grid.itemSize = [1760, 236]
     m.grid.rowItemSize = [[236, 236]]
     m.top.FindNode("hint").text = "Press Play for a slideshow"
@@ -89,12 +109,17 @@ end sub
 sub more()
   if m.loading then return
   m.loading = true
-  if m.mode = "timeline" then
-    apiCall("timeline", "GET", "/api/tv/photos/timeline?limit=140&offset=" + m.offset.ToStr())
-  else if m.mode = "albums" then
-    apiCall("home", "GET", "/api/tv/photos/home")
+  gen = ":" + m.gen.ToStr()
+  if m.feed <> "" then
+    apiCall("feed" + gen, "GET", m.feed + "limit=140&offset=" + m.offset.ToStr())
+  else if m.mode = "albums" or m.mode = "folders" then
+    apiCall("home" + gen, "GET", "/api/tv/photos/home")
+  else if m.mode = "imalbums" then
+    apiCall("imalbums" + gen, "GET", "/api/tv/immich/albums")
+  else if m.mode = "impeople" then
+    apiCall("impeople" + gen, "GET", "/api/tv/immich/people")
   else
-    apiCall("album", "GET", "/api/tv/photos/album/" + m.top.args.album + "?path=" + m.top.args.path.EncodeUriComponent())
+    apiCall("album" + gen, "GET", "/api/tv/photos/album/" + m.top.args.album + "?path=" + m.top.args.path.EncodeUriComponent())
   end if
 end sub
 
@@ -114,19 +139,34 @@ sub addPhoto(x as object, label as boolean)
     if x.dur <> invalid and x.dur > 0 then badge = clockText(x.dur)
   end if
   sub_ = ""
-  if label then sub_ = dayText(x.t)
+  if label then sub_ = dayText(x)
   add({ title: "", HDPosterUrl: mediaUrl(x.thumb), ShortDescriptionLine1: sub_, badge: badge, pic: m.pics.Count() })
-  m.pics.Push({ full: mediaUrl(x.full), file: mediaUrl(x.file), v: x.v = true, name: x.name, t: x.t })
+  m.pics.Push(photoOf(x))
 end sub
+
+' An album or person that opens as one long list
+sub addFeed(name as string, line as string, cover as dynamic, feed as string)
+  add({ title: name, HDPosterUrl: mediaUrl(cover), ShortDescriptionLine1: line, feed: feed, pic: -1 })
+end sub
+
+' On the Folders tab, all of them together come first
+sub addEverything()
+  if m.mode = "folders" then addFeed("Everything", "All folders", "", "/api/tv/photos/timeline?")
+end sub
+
+function countText(n as integer, one as string, many as string) as string
+  if n = 1 then return "1 " + one
+  return n.ToStr() + " " + many
+end function
 
 sub addAlbum(a as object, id as string, path as string)
-  n = a.count
-  word = " items"
-  if n = 1 then word = " item"
-  add({ title: a.name, HDPosterUrl: mediaUrl(a.coverUrl), ShortDescriptionLine1: n.ToStr() + word, album: id, path: path, pic: -1 })
+  add({ title: a.name, HDPosterUrl: mediaUrl(a.coverUrl), ShortDescriptionLine1: countText(a.count, "item", "items"), album: id, path: path, pic: -1 })
 end sub
 
-sub handleApi(id as string, r as object)
+sub handleApi(tag as string, r as object)
+  parts = tag.Split(":")
+  if parts.Count() < 2 or parts[1] <> m.gen.ToStr() then return
+  id = parts[0]
   m.loading = false
   status = m.top.FindNode("status")
   if not r.ok then
@@ -134,66 +174,68 @@ sub handleApi(id as string, r as object)
     return
   end if
   d = r.data
-  if id = "timeline" and m.mode = "timeline" then
+  if id = "feed" then
     for each x in d.items
       addPhoto(x, false)
     end for
-    m.offset = m.offset + d.items.Count()
+    was = m.offset
+    if d.next <> invalid then m.offset = d.next else m.offset = m.offset + d.items.Count()
     m.total = d.total
-    m.top.FindNode("count").text = m.total.ToStr() + " ITEMS"
+    if m.offset <= was then m.total = m.offset
+    m.top.FindNode("count").text = UCase(countText(d.total, "item", "items"))
     onScroll()
-  else if id = "home" and m.mode = "albums" then
+  else if id = "home" then
     if d.albums.Count() = 1 then
       ' One photo folder: its own folders are the albums
       m.single = d.albums[0]
-      m.mode = "albums"
-      apiCall("single", "GET", "/api/tv/photos/album/" + d.albums[0].id)
+      apiCall("single:" + m.gen.ToStr(), "GET", "/api/tv/photos/album/" + d.albums[0].id)
       return
     end if
+    addEverything()
     for each a in d.albums
       addAlbum(a, a.id, "")
     end for
-    m.top.FindNode("count").text = d.albums.Count().ToStr() + " ALBUMS"
-  else if id = "single" and m.mode = "albums" then
+    m.top.FindNode("count").text = UCase(countText(d.albums.Count(), "album", "albums"))
+  else if id = "single" then
+    addEverything()
     for each a in d.dirs
       addAlbum(a, d.id, a.path)
     end for
     if d.items.Count() > 0 then addAlbum({ name: "Other photos", count: d.items.Count(), coverUrl: d.items[0].thumb }, d.id, "")
-    m.top.FindNode("count").text = d.dirs.Count().ToStr() + " ALBUMS"
-  else if id = "album" and m.mode = "album" then
+    m.top.FindNode("count").text = UCase(countText(d.dirs.Count(), "album", "albums"))
+  else if id = "imalbums" then
+    for each a in d.albums
+      addFeed(a.name, countText(a.count, "item", "items"), a.coverUrl, "/api/tv/immich/page?view=album&id=" + a.id + "&order=" + a.order + "&")
+    end for
+    m.top.FindNode("count").text = UCase(countText(d.albums.Count(), "album", "albums"))
+  else if id = "impeople" then
+    for each p in d.people
+      addFeed(p.name, "", p.coverUrl, "/api/tv/immich/page?view=person&id=" + p.id + "&")
+    end for
+    m.top.FindNode("count").text = UCase(countText(d.people.Count(), "person", "people"))
+  else if id = "album" then
     for each a in d.dirs
       addAlbum(a, d.id, a.path)
     end for
     for each x in d.items
       addPhoto(x, true)
     end for
-    m.top.FindNode("count").text = d.count.ToStr() + " ITEMS"
+    m.top.FindNode("count").text = UCase(countText(d.count, "item", "items"))
     if d.items.Count() > 0 then m.top.FindNode("hint").text = "Press Play for a slideshow"
   else
     return
   end if
-  if hasItems() then status.text = "" else status.text = "Nothing here yet."
+  if hasItems() then
+    status.text = ""
+  else if m.mode = "imfavorites" then
+    status.text = "No favorites yet. The ones you mark in Immich or on the web show up here."
+  else if m.mode = "impeople" then
+    status.text = "Give people a name in Immich or on the web, and they show up here."
+  else
+    status.text = "Nothing here yet."
+  end if
   if m.zone = "grid" then focusZone("grid")
 end sub
-
-' "Jul 4, 2023" (the TV's own time zone)
-function dayText(t as dynamic) as string
-  if t = invalid then return ""
-  dt = CreateObject("roDateTime")
-  dt.FromSeconds(Int(t / 1000))
-  dt.ToLocalTime()
-  names = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-  return names[dt.GetMonth() - 1] + " " + dt.GetDayOfMonth().ToStr() + ", " + dt.GetYear().ToStr()
-end function
-
-function monthText(t as dynamic) as string
-  if t = invalid then return ""
-  dt = CreateObject("roDateTime")
-  dt.FromSeconds(Int(t / 1000))
-  dt.ToLocalTime()
-  names = ["JANUARY", "FEBRUARY", "MARCH", "APRIL", "MAY", "JUNE", "JULY", "AUGUST", "SEPTEMBER", "OCTOBER", "NOVEMBER", "DECEMBER"]
-  return names[dt.GetMonth() - 1] + " " + dt.GetYear().ToStr()
-end function
 
 function focusedNode() as object
   f = m.grid.rowItemFocused
@@ -205,10 +247,10 @@ end function
 
 ' The timeline: show the month of the photo in focus, and load more near the end
 sub onScroll()
-  if m.mode <> "timeline" then return
+  if m.feed = "" then return
   x = focusedNode()
   if x <> invalid and x.pic >= 0 and x.pic < m.pics.Count() then
-    m.top.FindNode("count").text = monthText(m.pics[x.pic].t) + "  ·  " + m.total.ToStr() + " ITEMS"
+    m.top.FindNode("count").text = monthText(m.pics[x.pic]) + "  ·  " + UCase(countText(m.total, "item", "items"))
   end if
   f = m.grid.rowItemFocused
   at = 0
@@ -218,7 +260,18 @@ end sub
 
 sub openPic(x as object, slideshow as boolean)
   ' The viewer gets the photos (not the albums) of this list
-  go("PhotoViewerScreen", { items: m.pics, index: x.pic, slideshow: slideshow })
+  openAt(x.pic, slideshow)
+end sub
+
+' A long list goes along with where it goes on, so the viewer can carry on past what's loaded here
+sub openAt(i as integer, slideshow as boolean)
+  a = { items: m.pics, index: i, slideshow: slideshow }
+  if m.feed <> "" then
+    a.feed = m.feed
+    a.offset = m.offset
+    a.total = m.total
+  end if
+  go("PhotoViewerScreen", a)
 end sub
 
 sub onSelect()
@@ -226,6 +279,8 @@ sub onSelect()
   x = m.grid.content.GetChild(f[0]).GetChild(f[1])
   if x.pic >= 0 then
     openPic(x, false)
+  else if orEmpty(x.feed) <> "" then
+    go("PhotosScreen", { feed: x.feed, name: x.title })
   else
     go("PhotosScreen", { album: x.album, path: x.path, name: x.title })
   end if
@@ -235,13 +290,13 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   if m.zone = "tabs" then
     if key = "left" and m.tabIndex > 0 then
-      m.tabIndex = 0
-      load("timeline")
+      m.tabIndex = m.tabIndex - 1
+      load(m.tabs[m.tabIndex][0])
       focusZone("tabs")
       return true
-    else if key = "right" and m.tabIndex < 1 then
-      m.tabIndex = 1
-      load("albums")
+    else if key = "right" and m.tabIndex < m.tabNodes.Count() - 1 then
+      m.tabIndex = m.tabIndex + 1
+      load(m.tabs[m.tabIndex][0])
       focusZone("tabs")
       return true
     else if key = "down" or key = "OK" then
@@ -257,7 +312,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       return true
     end if
     if m.pics.Count() > 0 then
-      go("PhotoViewerScreen", { items: m.pics, index: 0, slideshow: true })
+      openAt(0, true)
       return true
     end if
   end if

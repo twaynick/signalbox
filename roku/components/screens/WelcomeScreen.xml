@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- First time someone uses the TV app: pick a colour, then how subtitles should work. Asked once per person. -->
+<!-- First time someone uses the TV app: pick a color, then how subtitles should work. Asked once per person. -->
 <component name="WelcomeScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />

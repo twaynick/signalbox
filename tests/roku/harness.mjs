@@ -37,7 +37,13 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/app.zip') { res.writeHead(200, { ...ISO, 'Content-Type': 'application/zip' }); return res.end(await readFile(appZip)); }
     if (url.pathname.startsWith('/assets/common.zip')) { res.writeHead(200, { ...ISO, 'Content-Type': 'application/zip' }); return res.end(await readFile(assetsZip)); }
     const lib = /^\/(brs\.api\.js|brs\.worker\.js|brs-sg\.js)$/.exec(url.pathname);
-    if (lib) { res.writeHead(200, { ...ISO, 'Content-Type': 'text/javascript' }); return res.end(await readFile(libFile(lib[1]))); }
+    if (lib) { res.writeHead(200, { ...ISO, 'Content-Type': 'text/javascript' }); 
+      let js = await readFile(libFile(lib[1]));
+      // The simulator picks a sound's format from its file name; SignalBox's audio addresses have none (the test audio is MP3)
+      if (lib[1] === 'brs.api.js') js = js.toString().replace('format:n,preload:t', 'format:n||"mp3",preload:t')
+        .replace(/(\w+\[n\]\?\.seek\()e\)/, '$1e/1e3)'); // and it hands milliseconds to a player that counts in seconds
+      return res.end(js);
+    }
     // Everything else goes to SignalBox
     const body = req.method === 'POST' ? Buffer.concat(await (async () => { const c = []; for await (const x of req) c.push(x); return c; })()) : undefined;
     const headers = { ...req.headers };

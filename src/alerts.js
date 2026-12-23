@@ -1,4 +1,5 @@
-// SignalBox's own alerts, sent to an ntfy topic when one is set (Settings → Services → ntfy) and to Gotify when it's connected:
+// SignalBox's own alerts, sent to an ntfy topic when one is set (Settings → Services → ntfy), to Gotify when it's connected,
+// and to admins' phones that have notifications on (push.js):
 // a service that stops answering (after two checks in a row, so a blip doesn't wake anyone),
 // the same service coming back, requests waiting for approval, a disk almost full and a new SignalBox version.
 // The same list feeds the bell in the web app's header and the toast on an admin's own TV.
@@ -14,6 +15,7 @@ import { cached, request } from './util.js';
 import * as ntfy from './services/ntfy.js';
 import { gotifySend } from './services/everyday2.js';
 import * as requests from './requests.js';
+import * as push from './push.js';
 
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 const state = { started: false, down: new Map(), alerted: new Set(), pending: null, primed: false, pushed: new Set() };
@@ -144,7 +146,7 @@ export function markSeen(who, keys) {
 }
 
 const ntfyOn = () => { const s = svc('ntfy'); return !!(s && s.alertTopic); };
-const on = () => ntfyOn() || !!svc('gotify');
+const on = () => ntfyOn() || !!svc('gotify') || push.adminsWant('alerts');
 
 /** One round: compare with last time and send what changed. Gives back the alerts it sent. */
 export async function check() {
@@ -154,7 +156,10 @@ export async function check() {
     const ways = [ntfyOn() ? ntfy.publish(a) : null, svc('gotify') ? gotifySend(a) : null].filter(Boolean);
     const done = await Promise.allSettled(ways);
     for (const d of done) if (d.status === 'rejected') console.error(`[signalbox] alert not sent: ${d.reason.message}`);
-    if (done.some((d) => d.status === 'fulfilled')) sent.push(a.title);
+    // (Requests go to phones from requests.js, straight away and by name)
+    const phones = a.page && push.adminsWant('alerts');
+    if (phones) push.notifyAdmins('alerts', { title: a.title, body: a.message, page: a.page, tag: a.tag }).catch(() => {});
+    if (phones || done.some((d) => d.status === 'fulfilled')) sent.push(a.title);
   };
   const h = await services.health();
   for (const x of h.services) {
@@ -164,11 +169,11 @@ export async function check() {
       state.down.set(x.id, n);
       if (n === 2 && state.primed && !state.alerted.has(x.id)) {
         state.alerted.add(x.id);
-        await send({ title: `${x.name} is down`, message: x.error || 'It stopped answering.', priority: 4, tags: ['rotating_light'], click: (links(x.id) || {}).local || '' });
+        await send({ title: `${x.name} is down`, message: x.error || 'It stopped answering.', priority: 4, tags: ['rotating_light'], click: (links(x.id) || {}).local || '', page: '#/settings/services', tag: `svc:${x.id}` });
       }
     } else {
       state.down.delete(x.id);
-      if (state.alerted.delete(x.id)) await send({ title: `${x.name} is back up`, message: `${byId(x.id).name} is answering again.`, priority: 3, tags: ['white_check_mark'] });
+      if (state.alerted.delete(x.id)) await send({ title: `${x.name} is back up`, message: `${byId(x.id).name} is answering again.`, priority: 3, tags: ['white_check_mark'], page: '#/settings/services', tag: `svc:${x.id}` });
     }
   }
   // A disk almost full and a new version: once each (a disk again only after it has had room in between)
@@ -176,7 +181,7 @@ export async function check() {
   for (const a of extra) {
     if (state.pushed.has(a.key)) continue;
     state.pushed.add(a.key);
-    await send({ title: a.title, message: a.detail, priority: a.kind === 'disk' ? 4 : 2, tags: [a.kind === 'disk' ? 'floppy_disk' : 'sparkles'], click: a.href.startsWith('https://') ? a.href : '' });
+    await send({ title: a.title, message: a.detail, priority: a.kind === 'disk' ? 4 : 2, tags: [a.kind === 'disk' ? 'floppy_disk' : 'sparkles'], click: a.href.startsWith('https://') ? a.href : '', page: a.href.startsWith('#') ? a.href : '#/', tag: a.key });
   }
   if (state.primed) for (const k of state.pushed) if (k.startsWith('disk:') && !extra.some((a) => a.key === k)) state.pushed.delete(k);
   const pending = requests.pendingCount();

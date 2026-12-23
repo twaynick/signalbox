@@ -4,6 +4,7 @@ only floating things blur, and nothing makes the page wider than the screen.
 Run:  python3 tests/ui_glass.py [out-dir]
 """
 import json
+import os
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -17,7 +18,8 @@ OUT.mkdir(parents=True, exist_ok=True)
 failures = []
 
 PAGES = ["/", "/library", "/movie/2", "/show/10", "/episode/301", "/list", "/requests", "/downloads", "/books", "/music", "/photos", "/immich",
-         "/offline", "/search", "/account", "/settings/services", "/settings/people", "/settings/requests", "/settings/playback", "/settings/photos", "/settings/tvs", "/settings/cache"]
+         "/offline", "/search", "/account", "/settings/services", "/settings/people", "/settings/requests", "/settings/playback", "/settings/photos", "/settings/tvs", "/settings/cache",
+         "/library?tab=collections", "/collection/7001", "/library?tab=playlists"]
 WIDE = [(1440, 900), (820, 1100)]  # a laptop, and a tablet held upright
 FLOATING = {"tabbar", "more-sheet", "brand", "find", "bell", "menu", "alert-panel", "player", "imbar", "toast"}
 
@@ -184,9 +186,12 @@ def floating(base):
             check(above(box(".imbar"), bar), "Immich's selection bar sits above the bottom bar")
 
 
-proc = subprocess.Popen(["node", "tests/dev.js"], cwd=ROOT, stdout=subprocess.PIPE, text=True)
+proc = subprocess.Popen(["node", "tests/dev.js"], cwd=ROOT, stdout=subprocess.PIPE, text=True, env=dict(os.environ, SB_MOCK_ART="1"))
 try:
     base = json.loads(proc.stdout.readline())["base"]
+    with sync_playwright() as pw:  # something to see on the playlist pages
+        made = phone(pw, base).evaluate("""() => fetch('/api/playlists', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: '{"name":"Rainy day","kind":"collection","id":7001}' }).then((r) => { if (!r.ok) throw new Error('no playlist'); return r.json() })""")
+    PAGES.append(f"/playlist/{made['id']}")
     with ThreadPoolExecutor(6) as pool:
         jobs = [pool.submit(pages, (base, PAGES[i::3], size)) for size in [None, *WIDE] for i in range(3)]
         jobs += [pool.submit(floating, base), pool.submit(wide_floating, base)]

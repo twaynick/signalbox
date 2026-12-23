@@ -40,8 +40,12 @@ end sub
 sub showField()
   t = theme()
   if m.keyboard.text = "" then
-    if m.global.canMusic = true then
+    if m.global.canMusic = true and m.global.canBooks = true then
+      m.fieldText.text = "Movie, show, music, book"
+    else if m.global.canMusic = true then
       m.fieldText.text = "Movie, show or music"
+    else if m.global.canBooks = true then
+      m.fieldText.text = "Movie, show or book"
     else
       m.fieldText.text = "Movie or show"
     end if
@@ -106,6 +110,11 @@ sub handleApi(id as string, r as object)
         item(root, { title: a.title, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: sub_, mkind: "album", ext: "", lib: a.id, have: true, badge: "Album", badgeColor: theme().violet, pct: 0, square: true })
       end for
     end if
+    if r.data.books <> invalid then
+      for each b in r.data.books
+        item(root, { title: b.title, HDPosterUrl: mediaUrl(b.cover), ShortDescriptionLine1: orEmpty(b.author), mkind: "book", ext: "", lib: b.id, have: true, badge: "Audiobook", badgeColor: theme().violet, pct: b.pct, square: true })
+      end for
+    end if
     m.grid.content = root
     if root.GetChildCount() = 0 then
       status.text = "Nothing found for " + Chr(34) + m.term + Chr(34) + "."
@@ -117,6 +126,10 @@ end sub
 
 sub onSelect()
   x = m.grid.content.GetChild(m.grid.itemSelected)
+  if x.mkind = "book" then
+    go("BookScreen", { id: x.lib })
+    return
+  end if
   if x.mkind = "album" then
     go("AlbumScreen", { id: x.lib })
     return

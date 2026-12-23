@@ -13,6 +13,7 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/lists.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/DetailsScreen.brs" />
   <children>
     <Backdrop id="backdrop" />
@@ -39,6 +40,8 @@
     <RowList id="seasons" translation="[132,640]" itemComponentName="PosterItem" numRows="1" itemSize="[1760,436]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
     <RowList id="cast" translation="[132,660]" itemComponentName="PersonItem" numRows="1" itemSize="[1760,240]" rowItemSize="[[168,240]]" rowItemSpacing="[[18,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
     <Label id="castLabel" color="0x00E5FFFF" text="CAST" visible="false" />
+    <Label id="seriesLabel" color="0x00E5FFFF" visible="false" />
+    <RowList id="series" itemComponentName="PosterItem" numRows="1" itemSize="[1760,436]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
     <Label id="extrasLabel" translation="[140,1110]" color="0x00E5FFFF" text="TRAILERS AND EXTRAS" visible="false" />
     <RowList id="extras" translation="[132,1144]" itemComponentName="ExtraItem" numRows="1" itemSize="[1760,320]" rowItemSize="[[400,320]]" rowItemSpacing="[[12,0]]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" visible="false" />
     <Label id="moreLabel" translation="[140,1110]" color="0x00E5FFFF" text="MORE LIKE THIS" visible="false" />

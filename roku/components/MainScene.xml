@@ -7,10 +7,11 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/MainScene.brs" />
+  <script type="text/brightscript" uri="pkg:/components/BookPlayer.brs" />
   <children>
     <Rectangle id="bg" width="1920" height="1080" color="0x0A0C10FF" />
     <Poster id="grid" uri="pkg:/images/bg_fhd.jpg" width="1920" height="1080" />
-    <!-- The corner in the person's own colour, for the glass to pick up -->
+    <!-- The corner in the person's own color, for the glass to pick up -->
     <Poster id="glow" uri="pkg:/images/glow.png" width="1920" height="1080" blendColor="0x00E5FFFF" />
     <Group id="screens" />
     <Group id="toast" visible="false" translation="[1290,930]">
@@ -24,6 +25,8 @@
     <!-- Music: one player for the whole app, so it keeps going while you look around -->
     <Audio id="audio" />
     <Timer id="npHide" duration="8" />
+    <Timer id="bookSave" duration="15" repeat="true" />
+    <Timer id="bookJump" duration="0.6" />
     <Group id="np" visible="false" translation="[1290,950]">
       <Poster uri="pkg:/images/panel.9.png" width="580" height="96" />
       <Poster id="npArt" width="72" height="72" translation="[12,12]" loadWidth="72" loadHeight="72" loadDisplayMode="scaleToZoom" />

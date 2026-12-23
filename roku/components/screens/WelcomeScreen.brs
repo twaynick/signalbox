@@ -1,6 +1,6 @@
 ' Up to three quick questions the first time someone uses the TV app:
 ' 1. their picture (shown on Who's watching; skipped if they already have one)
-' 2. their colour (saved on SignalBox, so the web app and their other TVs follow it)
+' 2. their color (saved on SignalBox, so the web app and their other TVs follow it)
 ' 3. how subtitles should work on this TV (kept on the TV, like the per-movie choice)
 ' Back on the first question skips the rest. Either way they aren't asked again.
 ' args: { welcome, pic, avatar } from /api/tv/me; { pic: true, fromSettings: true } from Settings.
@@ -31,10 +31,10 @@ sub onTakeFocus()
     m.steps = []
     if a.pic = true then m.steps.Push("pic")
     if m.welcome and not m.fromSettings then
-      m.steps.Push("colour")
+      m.steps.Push("color")
       m.steps.Push("subs")
     end if
-    if m.steps.Count() = 0 then m.steps.Push("colour")
+    if m.steps.Count() = 0 then m.steps.Push("color")
     m.at = 0
     showStep()
   end if
@@ -67,7 +67,7 @@ sub showStep()
       m.top.FindNode("hint").text = "OK to choose  ·  Back to skip these questions"
     end if
     m.box.translation = [150, 490]
-    ' First: just the first letter of their name (the same as no picture), then the pictures, then a row of background colours
+    ' First: just the first letter of their name (the same as no picture), then the pictures, then a row of background colors
     m.list = [""]
     m.list.Append(m.avatars)
     if m.fromSettings = true then m.index = 0 else m.index = 1
@@ -103,7 +103,7 @@ sub showStep()
       ring.translation = [-4, -4]
       m.items.Push({ pic: pic, base: base, shade: shade, ring: ring, hex: accent().hex })
     end for
-    ' The background colours: the pictures' own, then SignalBox's list
+    ' The background colors: the pictures' own, then SignalBox's list
     hd = lbl(m.box, "BACKGROUND", "mono", 22, "0x8798ADFF", 0, 372, 200)
     m.bgList = [""]
     for each x in avatarBgs()
@@ -136,9 +136,9 @@ sub showStep()
       m.bgItems.Push({ ring: ring })
     end for
     paintPics()
-  else if m.step = "colour" then
-    if name <> "" and m.at = 0 then m.top.FindNode("title").text = "Hi " + name + ", pick your colour" else m.top.FindNode("title").text = "Pick your colour"
-    m.top.FindNode("text").text = "It's the highlight colour on this TV, your other TVs and the SignalBox web app. You can change it any time in Settings."
+  else if m.step = "color" then
+    if name <> "" and m.at = 0 then m.top.FindNode("title").text = "Hi " + name + ", pick your color" else m.top.FindNode("title").text = "Pick your color"
+    m.top.FindNode("text").text = "It's the highlight color on this TV, your other TVs and the SignalBox web app. You can change it any time in Settings."
     if m.at = 0 then m.top.FindNode("hint").text = "OK to choose  ·  Back to skip these questions" else m.top.FindNode("hint").text = "OK to choose  ·  Back to go back"
     m.list = themes()
     m.index = 0
@@ -147,7 +147,7 @@ sub showStep()
       x = m.list[i]
       g = m.box.CreateChild("Group")
       g.translation = [i * 284, 0]
-      ' The focused one gets a ring in its own colour, right on the edge
+      ' The focused one gets a ring in its own color, right on the edge
       ring = g.CreateChild("Poster")
       ring.uri = "pkg:/images/btn_ring.9.png"
       ring.width = 268
@@ -171,7 +171,7 @@ sub showStep()
   else
     m.top.FindNode("title").text = "Subtitles on this TV"
     m.top.FindNode("text").text = "What should happen when a movie or episode has subtitles? You can still pick other ones from any movie's page."
-    m.top.FindNode("hint").text = "OK to choose  ·  Back to change your colour"
+    m.top.FindNode("hint").text = "OK to choose  ·  Back to change your color"
     m.list = m.subs
     m.index = 0
     for i = 0 to m.list.Count() - 1
@@ -189,7 +189,7 @@ sub showStep()
   paint()
 end sub
 
-' The focused choice is filled; on the colour step the words on top follow the colour you're on, as a preview
+' The focused choice is filled; on the color step the words on top follow the color you're on, as a preview
 sub paint()
   for i = 0 to m.items.Count() - 1
     it = m.items[i]
@@ -223,7 +223,7 @@ sub paint()
   end if
 end sub
 
-' The pictures as they'll look: on the background colour picked (line art over it), or each with its own colour
+' The pictures as they'll look: on the background color picked (line art over it), or each with its own color
 sub paintPics()
   bgc = avatarBgColor(m.bg)
   for i = 0 to m.items.Count() - 1
@@ -260,7 +260,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   last = m.items.Count() - 1
   if m.step = "pic" then
     if m.zone = "bgs" then
-      ' The row of background colours under the pictures: OK saves it and redraws the pictures on it
+      ' The row of background colors under the pictures: OK saves it and redraws the pictures on it
       if key = "left" and m.bgIndex > 0 then
         m.bgIndex = m.bgIndex - 1
       else if key = "right" and m.bgIndex < m.bgList.Count() - 1 then
@@ -278,7 +278,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       paint()
       return true
     end if
-    ' 9 a row: their letter, then the pictures; down from the last row goes to the colours
+    ' 9 a row: their letter, then the pictures; down from the last row goes to the colors
     if key = "left" and (m.index Mod 9) > 0 then
       m.index = m.index - 1
     else if key = "right" and m.index < last and (m.index Mod 9) < 8 then
@@ -297,7 +297,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     paint()
     return true
   end if
-  across = (m.step = "colour")
+  across = (m.step = "color")
   if (across and key = "left") or (not across and key = "up") then
     if m.index > 0 then m.index = m.index - 1
   else if (across and key = "right") or (not across and key = "down") then
@@ -340,7 +340,7 @@ sub choose()
     pick = m.list[m.index]
     m.busy = true
     apiCall("avatar", "POST", "/api/tv/avatar", { avatar: pick })
-  else if m.step = "colour" then
+  else if m.step = "color" then
     pick = m.list[m.index].id
     if pick = accent().id then
       nextStep()
@@ -377,7 +377,7 @@ sub handleApi(id as string, r as object)
       paintPics()
       paint()
     else
-      showToast("Couldn't save the colour", errorText(r))
+      showToast("Couldn't save the color", errorText(r))
     end if
   else if id = "avatar" then
     if r.ok then
@@ -390,21 +390,21 @@ sub handleApi(id as string, r as object)
     end if
   else if id = "theme" then
     if r.ok then
-      ' Repaints the app in the new colour; this screen draws the next question in it
+      ' Repaints the app in the new color; this screen draws the next question in it
       m.picked = r.data.theme
       go("useTheme", { theme: r.data.theme })
       nextStep()
     else
-      showToast("Couldn't save your colour", errorText(r))
+      showToast("Couldn't save your color", errorText(r))
     end if
   else if id = "welcome" then
     ' Even if saving that failed, carry on to Home: at worst they're asked once more next time
-    if m.answered = true then showToast("You're all set", "Change your colour or picture any time in Settings")
+    if m.answered = true then showToast("You're all set", "Change your color or picture any time in Settings")
     go("home")
   end if
 end sub
 
-' The colour just picked (the app's own may not have caught up yet)
+' The color just picked (the app's own may not have caught up yet)
 function pickedHex() as string
   for each x in themes()
     if m.picked <> invalid and x.id = m.picked then return x.hex

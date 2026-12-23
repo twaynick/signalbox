@@ -3,6 +3,7 @@ sub init()
   if m.global.nowPlaying <> invalid and m.global.nowPlaying.id <> invalid then m.global.musicCmd = { stop: true }
   m.video = m.top.FindNode("video")
   m.video.notificationInterval = 1
+  m.lastTick = -1
   m.video.ObserveField("state", "onState")
   m.video.ObserveField("position", "onPosition")
   m.top.FindNode("msgTitle").font = fnt("bold", 44)
@@ -19,6 +20,9 @@ sub init()
   m.upTimer.ObserveField("fire", "onUpTick")
   m.lastSent = 0
   m.forced = false
+  m.pics = invalid
+  m.picTimer = m.top.FindNode("picTimer")
+  m.picTimer.ObserveField("fire", "onPicTick")
 end sub
 
 sub onTakeFocus()
@@ -31,16 +35,26 @@ end sub
 sub onLeaving()
   sendProgress(true)
   m.upTimer.control = "stop"
+  m.picTimer.control = "stop"
   m.video.control = "stop"
 end sub
 
 sub requestPlan()
   q = m.global.caps
   if m.forced then q = q + "&force=1"
+  ' Playing from a playlist or a collection: what's next comes from there
+  if orEmpty(m.top.args.list) <> "" then
+    q = q + "&list=" + m.top.args.list
+    if orEmpty(m.top.args.seed) <> "" then q = q + "&seed=" + m.top.args.seed
+  end if
   apiCall("plan", "GET", "/api/tv/play/" + m.top.args.kind + "/" + m.top.args.id + "?" + q)
 end sub
 
 sub handleApi(id as string, r as object)
+  if id = "pics" then
+    gotPics(r)
+    return
+  end if
   if id = "plan" then
     if not r.ok then
       showMessage("This can't play right now", errorText(r))
@@ -60,8 +74,11 @@ sub handleApi(id as string, r as object)
     c.streamFormat = m.plan.streamFormat
     c.PlayStart = start
     if m.plan.title <> invalid then c.title = m.plan.title
+    if m.plan.from <> invalid then c.title = c.title + "  ·  " + m.plan.from.title + ", " + m.plan.from.n.ToStr() + " of " + m.plan.from.total.ToStr()
     ' Captions: Roku shows them by the TV's own caption setting (On, Off, On replay, On mute)
-    if m.plan.subtitles <> invalid and m.plan.subtitles.Count() > 0 then
+    ' Picture subtitles are drawn here instead, so then Roku gets no text ones to draw over them
+    pickPictures()
+    if m.pics = invalid and m.plan.subtitles <> invalid and m.plan.subtitles.Count() > 0 then
       tracks = []
       for each t in m.plan.subtitles
         tracks.Push({ Language: t.language, TrackName: mediaUrl(t.url), Description: t.label })
@@ -82,6 +99,7 @@ sub handleApi(id as string, r as object)
       c.FHDBifUrl = bifUrl
       c.SDBifUrl = bifUrl
     end if
+    if m.pics <> invalid then m.video.notificationInterval = 0.2 else m.video.notificationInterval = 1
     m.video.content = c
     ' The choice from the movie or show page; with none, the TV's own caption setting decides
     if m.subPick <> "" then
@@ -94,6 +112,140 @@ sub handleApi(id as string, r as object)
     m.video.SetFocus(true)
   end if
 end sub
+
+' ---------- Picture subtitles (PGS from Blu-rays, VobSub from DVDs) ----------
+' The server takes the pictures out of the file, and this lays them over the video at the right moments.
+
+' Picks a picture track when the chosen language has no text one. With no choice made on this TV, the TV's own
+' caption setting and language decide, like for text ones.
+sub pickPictures()
+  m.pics = invalid
+  m.picTimer.control = "stop"
+  clearPics()
+  if m.plan.pictures = invalid or m.plan.pictures.Count() = 0 then return
+  pref = subsPref()
+  if pref = "off" then return
+  want = pref
+  if pref = "" then
+    di = CreateObject("roDeviceInfo")
+    if di.GetCaptionsMode() <> "On" then return
+    if m.plan.subtitles <> invalid and m.plan.subtitles.Count() > 0 then return
+    want = LCase(orEmpty(di.GetPreferredCaptionLanguage()))
+  else if m.plan.subtitles <> invalid then
+    for each t in m.plan.subtitles
+      if t.language = want and t.forced <> true then return
+    end for
+  end if
+  found = invalid
+  for each t in m.plan.pictures
+    if found = invalid and t.language = want and t.forced <> true then found = t
+  end for
+  if found = invalid and pref = "" then found = m.plan.pictures[0]
+  if found = invalid then return
+  m.pics = { track: found, cues: [], since: 0, until: -1, size: invalid, box: invalid, dar: 1.7778, askedAt: -100, asked: 0 }
+  m.picClock = CreateObject("roTimespan")
+  m.picTimer.control = "start"
+end sub
+
+sub clearPics()
+  g = m.top.FindNode("pics")
+  g.RemoveChildrenIndex(g.GetChildCount(), 0)
+  m.picNow = invalid
+  m.picNext = invalid
+end sub
+
+sub gotPics(r as object)
+  if m.pics = invalid then return
+  if not r.ok or r.data = invalid then
+    m.pics.askedAt = m.picClock.TotalSeconds() + 10 ' not working right now: try again in a while
+    return
+  end if
+  d = r.data
+  if d.size = invalid or d.box = invalid then return
+  m.pics.size = d.size
+  m.pics.box = d.box
+  m.pics.dar = d.dar
+  m.pics.since = d.since
+  m.pics.until = d.until
+  m.pics.cues = d.cues
+end sub
+
+sub onPicTick()
+  p = m.pics
+  if p = invalid then return
+  if m.video.state = "stopped" or m.video.state = "finished" or m.video.state = "error" then
+    clearPics()
+    return
+  end if
+  t = m.video.position
+  ' Ask for the next stretch before this one runs out; every few seconds while the server is still reading the file
+  edge = p.until
+  if p.until < 1000000 then edge = p.until - 60
+  every = 3
+  if p.asked < 6 then every = 1
+  if (t < p.since or t > edge) and m.picClock.TotalSeconds() - p.askedAt >= every then
+    p.asked = p.asked + 1
+    p.askedAt = m.picClock.TotalSeconds()
+    apiCall("pics", "GET", p.track.url + "?at=" + Int(t).ToStr())
+  end if
+  cur = invalid
+  coming = invalid
+  for each c in p.cues
+    if c.s > t then
+      coming = c
+      exit for
+    end if
+    if t < c.e then cur = c
+  end for
+  if cur = invalid then
+    if m.picNow <> invalid then
+      m.top.FindNode("pics").RemoveChild(m.picNow.node)
+      m.picNow = invalid
+    end if
+  else if m.picNow = invalid or m.picNow.at <> cur.s then
+    if m.picNow <> invalid then m.top.FindNode("pics").RemoveChild(m.picNow.node)
+    if m.picNext <> invalid and m.picNext.at = cur.s then
+      m.picNow = m.picNext
+      m.picNext = invalid
+    else
+      m.picNow = drawPics(cur)
+    end if
+    m.picNow.node.opacity = 1
+  end if
+  ' The next one loads out of sight, so it's there on time
+  if coming <> invalid and coming.s - t < 20 and (m.picNext = invalid or m.picNext.at <> coming.s) then
+    if m.picNext <> invalid then m.top.FindNode("pics").RemoveChild(m.picNext.node)
+    m.picNext = drawPics(coming)
+  end if
+end sub
+
+' The pictures of one subtitle, placed where the disc had them: over the video itself, not the black bars
+function drawPics(c as object) as object
+  p = m.pics
+  vw = 1920.0
+  vh = vw / p.dar
+  if vh > 1080 then
+    vh = 1080.0
+    vw = vh * p.dar
+  end if
+  x0 = (1920 - vw) / 2 + p.box[0] * vw
+  y0 = (1080 - vh) / 2 + p.box[1] * vh
+  sx = vw * p.box[2] / p.size.w
+  sy = vh * p.box[3] / p.size.h
+  g = m.top.FindNode("pics").CreateChild("Group")
+  g.opacity = 0
+  for each i in c.pics
+    one = g.CreateChild("Poster")
+    one.width = i[2] * sx
+    one.height = i[3] * sy
+    top = y0 + i[1] * sy
+    if top + one.height > 1060 then top = 1060 - one.height
+    if top < 0 then top = 0
+    one.translation = [x0 + i[0] * sx, top]
+    one.uri = mediaUrl(p.track.base + i[4])
+  end for
+  return { at: c.s, node: g }
+end function
 
 function duration() as float
   if m.plan <> invalid and m.plan.duration <> invalid and m.plan.duration > 0 then return m.plan.duration
@@ -114,6 +266,9 @@ sub sendProgress(force = false as boolean)
 end sub
 
 sub onPosition()
+  ' With picture subtitles on, the position comes several times a second; once a second is enough for the rest
+  if m.pics <> invalid and Int(m.video.position) = m.lastTick then return
+  m.lastTick = Int(m.video.position)
   sendProgress(false)
   checkMarkers()
 end sub
@@ -250,7 +405,11 @@ sub startUpNext(atEnd as boolean)
   ' Several in a row with no button pressed: ask first, and only once this one has ended
   m.asking = pf.askAfter > 0 and m.global.autoChain >= pf.askAfter
   if m.asking and not atEnd then return
-  title = "S" + n.season.ToStr() + " · E" + n.number.ToStr() + " · " + n.title
+  if orEmpty(n.label) <> "" then
+    title = n.label
+  else
+    title = "S" + n.season.ToStr() + " · E" + n.number.ToStr() + " · " + n.title
+  end if
   still = m.top.FindNode("upStill")
   if n.still <> invalid and n.still <> "" then still.uri = mediaUrl(n.still) else still.uri = "pkg:/images/poster_blank.png"
   m.top.FindNode("upBar").width = 0
@@ -298,7 +457,14 @@ end sub
 sub playNext(auto = false as boolean)
   m.upTimer.control = "stop"
   if auto then m.global.autoChain = m.global.autoChain + 1 else m.global.autoChain = 0
-  go("PlayerScreen", { kind: "episode", id: m.plan.next.id.ToStr(), from: -1 }, true)
+  n = m.plan.next
+  args = { kind: "episode", id: n.id.ToStr(), from: -1 }
+  if n.kind <> invalid then args.kind = n.kind
+  if m.plan.from <> invalid then
+    args.list = m.top.args.list
+    args.seed = m.top.args.seed
+  end if
+  go("PlayerScreen", args, true)
 end sub
 
 sub closeUpNext()

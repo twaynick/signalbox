@@ -1,6 +1,6 @@
 # Roku app
 
-SignalBox has its own Roku app. You get a Home screen with Continue watching, your Watchlist and what was just added, plus pages for your Watchlist, Search, the Library, Music, Photos and a player. Search looks through your movies and shows and, when Navidrome is connected, your music too: type an artist and you get their albums. If the TV can play a file as it is, it gets the file as it is. If it can't, your SignalBox server converts it on the fly.
+SignalBox has its own Roku app. You get a Home screen with Continue watching, your Watchlist and what was just added, plus pages for your Watchlist, Search, the Library, Music, Books, Photos and a player. Search looks through your movies and shows and, when Navidrome is connected, your music too: type an artist and you get their albums. With Audiobookshelf connected, it finds your audiobooks as well. If the TV can play a file as it is, it gets the file as it is. If it can't, your SignalBox server converts it on the fly.
 
 ## Get the app
 
@@ -16,17 +16,19 @@ It only looks on port 1111, and only on the same network as the TV (the usual `1
 
 The TV then shows a short code and a QR code. Scan the QR code with your phone and confirm, or type the code into **Settings → TVs** in SignalBox. You can also go to `http://<your-server>:1111/link` and enter it there.
 
-No phone nearby? Pick **Sign in on the TV** and type your SignalBox username and password with the remote (or say them, if your remote has a mic). The password is hidden as you type. A TV linked this way is always your own, not a Shared TV, and five wrong passwords lock that name out for 15 minutes, same as the sign-in page. This needs SignalBox 0.31 or newer on your server; if the TV says your server is older than the app, update the server and try again.
+No phone nearby? Pick **Sign in on the TV** and type your SignalBox username and password with the remote (or say them, if your remote has a mic). The password is hidden as you type. A TV linked this way is always your own, not a Shared TV, and five wrong passwords lock that name out for 15 minutes, same as the sign-in page. If you use [two-factor sign-in](/docs/two-factor/), it asks for your 6-digit code next. This needs SignalBox 0.31 or newer on your server; if the TV says your server is older than the app, update the server and try again.
 
 Whoever links the TV decides whose TV it is. If a member links it, it opens straight into their profile. An admin can turn any TV into a **Shared TV**, which shows "Who's watching?" when it starts, and everyone keeps their own place and their own list. To switch later, open the side menu, go down past Settings to the name in the bottom corner and press OK.
 
-The first time someone uses a TV, it asks them to pick a profile picture, then their colour and how they like subtitles. The picture shows on "Who's watching?" and next to their requests. The first choice is just the first letter of their name, and the row of colours under the pictures changes the colour behind them. Press Back to skip. To change it later, open **Settings → Picture** on the TV, or **Account** on the web. **Settings → Name** changes your name, on a TV that's your own.
+The first time someone uses a TV, it asks them to pick a profile picture, then their color and how they like subtitles. The picture shows on "Who's watching?" and next to their requests. The first choice is just the first letter of their name, and the row of colors under the pictures changes the color behind them. Press Back to skip. To change it later, open **Settings → Picture** on the TV, or **Account** on the web. **Settings → Name** changes your name, on a TV that's your own.
 
 > If the QR code opens an address your phone can't get to (for example the TV uses a LAN IP and you'd rather use your HTTPS name), set `SB_PUBLIC_URL`. It's in the [settings reference](/docs/settings-reference/).
 
 ## Captions and previews
 
-Every movie and show page has a **Subtitles** button. It tells you straight away whether there are any (for a show it looks at the first episode you have), and pressing it lets you pick a language, turn them off, or leave it to your TV's own caption setting. Whatever you pick sticks on that TV until you change it. You can still press `*` while something plays to switch on the fly. The [video playback guide](/docs/video-playback/) explains where subtitles come from.
+Every movie and show page has a **Subtitles** button. It tells you straight away whether there are any (for a show it looks at the first episode you have), and pressing it lets you pick a language, turn them off, or leave it to your TV's own caption setting. Whatever you pick sticks on that TV until you change it. You can still press `*` while something plays to switch between text subtitles on the fly.
+
+Some Blu-ray and DVD rips only have picture subtitles. The Roku app shows those too, but only the choice on the movie or show page turns them on or off, not the `*` menu. The [video playback guide](/docs/video-playback/) explains where subtitles come from.
 
 Fast-forward and rewind show little pictures of where you are. Your server makes them for the whole library in the background, newest first, so most things have them before you ever press play.
 
@@ -36,15 +38,23 @@ When there's a trailer, the movie or show page has a **Trailer** button, and it 
 
 After a few seconds on a movie or show page, its trailer plays behind it with sound, once through. The same happens on Home when a poster stays highlighted, for titles whose trailer is already on your server. Turn that off under **Settings → Playback → Trailer previews**.
 
-## Your colour
+## Your color
 
-In **Settings** on the TV you can pick a colour theme: cyan, amber, green, violet or pink. It's yours, not the TV's, so the web app switches to it too (and picking one on the web changes your TVs). You'll find the same choice on the web under **Account → Theme**.
+In **Settings** on the TV you can pick a color theme: cyan, amber, green, violet or pink. It's yours, not the TV's, so the web app switches to it too (and picking one on the web changes your TVs). You'll find the same choice on the web under **Account → Theme**.
 
-## Music and photos
+## Music, books and photos
 
 When you've connected [Navidrome](/docs/services/navidrome/), the menu on the left has **Music**: rows of albums (recently added, played lately, played most and all of them). Open an album and press **Play** or **Shuffle**, or pick a song. The music keeps playing while you look around the rest of the app, and a small card in the corner shows what's on. Press **Play/Pause** to pause it from anywhere, and **>>** or **<<** to skip. Starting a movie or a show stops the music.
 
+When you've connected [Audiobookshelf](/docs/services/audiobookshelf/), **Books** has your audiobooks: the ones you're in the middle of, the newest, and all of them from A to Z. Open one and press **Resume** to carry on where you stopped, on the TV or on the web.
+
 When you've added [photo folders](/docs/photos/), there's **Photos** too: a timeline of everything, newest first, and your albums. Open a photo to see it on the whole screen, use left and right to move, **OK** for when it was taken, and **Play/Pause** for a slideshow. Press **Play/Pause** on a photo in the grid to start the slideshow right there. Put on an album first and you get a slideshow with music.
+
+If you use [Immich](/docs/services/immich/), you can turn your own library on for the TVs you choose, under **Settings → TVs** on the web. Photos then has tabs for your timeline, favorites, albums and people, and the photo folders get a **Folders** tab.
+
+## Collections and playlists
+
+The **Library** has tabs for **Collections** (movies from the same series, together) and **Playlists** (the ones you make yourself). Open a playlist and press **OK** on a title to play from there, or the star button to move it or take it out. There's more on [the collections and playlists page](/docs/collections-and-playlists/).
 
 ## Downloads on the TV
 

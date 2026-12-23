@@ -39,16 +39,35 @@ iPhones and iPads get MKVs and converted video as an HLS stream, which they're h
 
 ## Subtitles
 
-SignalBox finds two kinds of subtitles and offers both in the player's Subtitles menu:
+SignalBox finds three kinds of subtitles and offers them all in the player's Subtitles menu:
 
 - Text subtitles inside the file (SRT, ASS/SSA, MP4 text, WebVTT).
+- Picture subtitles inside the file: PGS from Blu-ray rips and VobSub from DVDs. They say "Picture" in the menu.
 - Subtitle files sitting next to the video with the same name, like `Movie (2024).en.srt` or `Movie (2024).en.forced.srt`. That's how Bazarr saves them, so anything Bazarr fetches just shows up.
 
 The language comes from the file's tags or the `.en` part of the name. `.forced`, `.sdh`, `.cc` and `.hi` show up in the label too. The web player remembers the last language you picked on that device.
 
-Picture-based subtitles (PGS from Blu-ray rips, VobSub from DVDs) can't be turned into text without OCR, so they're skipped. If a movie only has those, have Bazarr grab a text version.
+### Picture subtitles
 
-Subtitles inside a file get converted once and kept in the config folder (`cache/subs`, 300 MB at most). Files next to the video are read fresh each time, so a fix in Bazarr shows straight away.
+Blu-rays and DVDs store subtitles as little pictures instead of text. SignalBox takes the pictures out of the file and lays them over the video, so nothing extra gets converted and the CPU has almost nothing to do. They look the way they did on the disc.
+
+The first time, SignalBox has to read through the file to find them. It starts at the spot you're watching, so they usually show up within seconds, but on a big Blu-ray rip or a slow disk it can take longer, and longer again if you skip far ahead. After that they're kept, and come up straight away.
+
+Where they show:
+
+- **The web player, the Roku app and the other TV apps** all show them. If a language has a text track too, the TV apps use the text one.
+- **A Chromecast and downloads on your phone** only show text subtitles. For those, have Bazarr grab a text version. (AirPlay doesn't show any subtitles from SignalBox.)
+- Subtitles in recordings of European TV (DVB) aren't supported yet.
+
+### Timing and size
+
+If the subtitles are early or late, press **Aa** next to the Subtitles menu in the web player. You can move them by a tenth or half a second at a time, and the player remembers it for that title on that device. On a keyboard, **G** makes them earlier and **H** later.
+
+Size is in the same place, from 60% to 200%, and stays the same for everything you watch on that device. Both work for text and picture subtitles.
+
+### Where they're kept
+
+Subtitles inside a file get converted once and kept in the config folder (`cache/subs`, 600 MB at most; picture ones take around 5 to 30 MB a movie). Files next to the video are read fresh each time, so a fix in Bazarr shows straight away.
 
 ## Fast-forward previews on the TV
 
@@ -169,4 +188,4 @@ Run `docker compose up -d`, go to **Settings → Video playback → Converting**
 
 ## Audiobooks
 
-Audiobooks come from [Audiobookshelf](/docs/services/audiobookshelf/) and play in SignalBox with chapters, playback speed, and a mini player that keeps going while you look around. Everyone's progress is saved separately.
+Audiobooks come from [Audiobookshelf](/docs/services/audiobookshelf/) and play in SignalBox with chapters, playback speed, and a mini player that keeps going while you look around. Everyone's progress is saved separately. They play on TVs too, and pick up where you left off on either.

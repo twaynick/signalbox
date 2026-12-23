@@ -98,6 +98,12 @@ export class Terminal {
     const r = probe.getBoundingClientRect();
     probe.remove();
     const cw = r.width / 20 || 8;
+    if (cw !== this.cellW) { // another font size: glyphs that needed fitting are measured again
+      this.cellW = cw;
+      this.glyphs = new Map();
+      this.lines.forEach((_, i) => this.dirty.add(i));
+      this.#schedule();
+    }
     const ch = r.height || 17;
     const cs = getComputedStyle(this.view);
     const w = this.view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
@@ -509,29 +515,69 @@ export class Terminal {
     if (stick) this.view.scrollTop = this.view.scrollHeight;
   }
 
+  /** How wide a character really draws, or 0 if it fills its cells exactly. Characters the terminal font
+   *  doesn't have (braille progress bars, some symbols) come from another font with its own width. */
+  #misfit(ch, cells) {
+    if (!this.cellW || (ch.length === 1 && ch >= ' ' && ch <= '~')) return 0;
+    let w = this.glyphs.get(ch);
+    if (w == null) {
+      const probe = document.createElement('span');
+      probe.className = 'term-probe';
+      probe.textContent = ch.repeat(10);
+      this.screenEl.append(probe);
+      w = probe.getBoundingClientRect().width / 10;
+      probe.remove();
+      if (!w) return 0; // not on screen, or draws nothing
+      if (Math.abs(w - cells * this.cellW) < 0.05) w = 0;
+      if (this.glyphs.size > 5000) this.glyphs.clear();
+      this.glyphs.set(ch, w);
+    }
+    return w;
+  }
+
+  /** Squeezes (or stretches) text into exactly the cells it has, so the rest of the line stays in its columns. */
+  #fitted(s, cells, w) {
+    const inner = document.createElement('span');
+    inner.textContent = s.textContent;
+    inner.style.transform = `scaleX(${this.cellW / w})`;
+    s.textContent = '';
+    s.append(inner);
+    s.classList.add('fit');
+    s.style.width = `${cells * this.cellW}px`;
+    return s;
+  }
+
   #paint(el, line, cursorX) {
     const frag = document.createDocumentFragment();
     let run = '';
     let runAttr = null;
+    let runW = 0; // how wide each cell's worth of the run draws, or 0 when it needs no fitting
+    let runCells = 0;
     const flush = () => {
       if (!run) return;
-      frag.append(runAttr === DEF ? document.createTextNode(run) : this.#span(run, runAttr));
+      if (runW) frag.append(this.#fitted(this.#span(run, runAttr), runCells, runW));
+      else frag.append(runAttr === DEF ? document.createTextNode(run) : this.#span(run, runAttr));
       run = '';
+      runCells = 0;
     };
     for (let x = 0; x < line.c.length; x++) {
       const ch = line.c[x];
       if (ch === '') continue;
       const a = line.a[x];
+      const cells = line.c[x + 1] === '' ? 2 : 1;
+      const w = this.#misfit(ch, cells) / cells;
       if (x === cursorX) {
         flush();
         const s = this.#span(ch, a);
+        if (w) this.#fitted(s, cells, w);
         s.classList.add('cur');
         frag.append(s);
         runAttr = null;
         continue;
       }
-      if (a !== runAttr) { flush(); runAttr = a; }
+      if (a !== runAttr || w !== runW) { flush(); runAttr = a; runW = w; }
       run += ch;
+      runCells += cells;
     }
     flush();
     el.textContent = '';

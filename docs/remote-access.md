@@ -4,6 +4,8 @@ At home you can just open `http://<server-ip>:1111`. For when you're out, you've
 
 > Please don't forward port 1111 straight to the internet. Without HTTPS, passwords and cookies travel unencrypted.
 
+If people can reach SignalBox from the internet, turn on [two-factor sign-in](/docs/two-factor/) for your account too, so a leaked password isn't enough.
+
 ## Behind a reverse proxy
 
 There are three things to get right:

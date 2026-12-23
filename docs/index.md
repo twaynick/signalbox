@@ -24,7 +24,7 @@ A few things worth knowing up front:
 
 - SignalBox tests every service before saving it, so a wrong key gets caught right away instead of failing later.
 - Keys and passwords stay on your server in one config file. They're never sent to a browser or a TV.
-- Members of the household only see their own list and the library. Downloads, settings and service addresses are admin-only.
+- Members of the household only see their own Watchlist and the library. Downloads, settings and service addresses are admin-only.
 - There are no accounts, no ads and no tracking, and SignalBox doesn't phone home. The one outside request it makes is to download service logos, and you can [turn that off](/docs/settings-reference/).
 
 > Stuck? Have a look at [Troubleshooting](/docs/troubleshooting/). If that doesn't sort it out, [open an issue on GitHub](https://github.com/twaynick/signalbox/issues) and I'll take a look.

@@ -20,6 +20,8 @@
     <MaskGroup id="clip" maskUri="pkg:/images/poster_mask.png" maskSize="[220,330]" translation="[8,8]">
       <Poster id="plate" uri="pkg:/images/poster_blank.png" width="220" height="330" visible="false" />
       <Poster id="art" width="220" height="330" loadWidth="220" loadHeight="330" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+      <!-- A playlist: four posters from it -->
+      <Group id="four" visible="false" />
       <Label id="initials" width="220" height="330" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
       <Rectangle id="track" width="220" height="8" translation="[0,322]" color="0x000000AA" visible="false" />
       <Rectangle id="fill" width="0" height="8" translation="[0,322]" color="0x00E5FFFF" visible="false" />

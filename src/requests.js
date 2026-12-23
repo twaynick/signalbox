@@ -9,6 +9,7 @@ import { svc } from './services/catalog.js';
 import { liveItems, postStages } from './services/downloads.js';
 import { userById, avatarOf, avatarBgOf } from './auth.js';
 import { clearCaches as libraryClear, limitAge, ratingOk, allMovies, allShows } from './library.js';
+import * as push from './push.js';
 import { isInt, UpstreamError } from './util.js';
 
 const TZ = process.env.TZ || 'America/Chicago';
@@ -79,6 +80,8 @@ export async function create(user, body) {
     // Admins can add without searching, to pick a season pack by hand. Members' requests always search.
     const search = !(user.role === 'admin' && body.search === false);
     await sendToLibrary(req, user, search ? 'Approved automatically' : 'Added without searching', { search });
+  } else {
+    push.notifyAdmins('requests', { title: `${user.displayName} asked for ${req.title}`, body: 'Approve or decline it on the Requests page.', page: '#/requests', tag: `request:${req.id}` }, user.id).catch(() => {});
   }
   store.saveNow();
   return { request: req };
@@ -101,8 +104,20 @@ async function sendToLibrary(req, by, note, opts = {}) {
   for (const r of store.get().requests) {
     if (r !== req && r.status === 'pending' && r.type === req.type && r.extId === req.extId) {
       Object.assign(r, { status: 'approved', libraryId: req.libraryId, decidedAt: Date.now(), decidedBy: by.id, note: 'Approved with another request for the same title', error: '' });
+      answer(r, by);
     }
   }
+}
+
+/** Tell whoever asked what the admin decided. */
+function answer(r, by) {
+  if (r.userId === by.id) return;
+  const yes = r.status === 'approved';
+  push.notify(r.userId, 'answers', {
+    title: yes ? `${r.title} was approved` : `${r.title} wasn't approved`,
+    body: yes ? 'It downloads as soon as there\'s a copy.' : r.note ? `The admin said: ${r.note}` : 'The admin passed on this one.',
+    page: yes && r.libraryId ? `#/${r.type}/${r.libraryId}` : '#/list', tag: `answer:${r.id}`,
+  }).catch(() => {});
 }
 
 function find(id) {
@@ -115,6 +130,7 @@ export async function approve(admin, id) {
   const r = find(id);
   if (r.status === 'approved') return { request: r };
   await sendToLibrary(r, admin, 'Approved');
+  answer(r, admin);
   return { request: r };
 }
 
@@ -123,6 +139,7 @@ export function deny(admin, id, note) {
   if (r.status === 'approved') throw new UpstreamError('That one is already approved. Remove it from Radarr/Sonarr instead.', 400);
   Object.assign(r, { status: 'denied', decidedAt: Date.now(), decidedBy: admin.id, note: String(note || '').trim().slice(0, 200), error: '' });
   store.saveNow();
+  answer(r, admin);
   return { request: r };
 }
 

@@ -3,7 +3,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -322,6 +322,86 @@ test('subtitles: tracks inside the file and files next to it, all as clean WebVT
   assert.equal((await client().call('/api/play/movie/2/subs/x0.vtt')).status, 401);
 });
 
+test('picture subtitles (Blu-ray and DVD): taken out of the file as pictures with times, then kept', { skip }, async () => {
+  const plan = await kid.call('/api/play/episode/302');
+  assert.deepEqual(plan.data.subtitles.map((t) => [t.id, t.language, t.label, t.forced, t.picture]), [
+    ['e0', 'eng', 'English · Picture', false, true], ['e1', 'spa', 'Spanish · Forced · Picture', true, true],
+  ]);
+  const get = async (id, at = 0) => {
+    for (let i = 0; i < 100; i++) {
+      const r = await kid.call(`/api/play/episode/302/subs/${id}.json?at=${at}`);
+      assert.equal(r.status, 200, JSON.stringify(r.data));
+      if (r.data.until >= 1e6) return r.data;
+      await new Promise((x) => setTimeout(x, 50));
+    }
+    throw new Error('never finished');
+  };
+  const near = (a, b, by = 0.06) => assert.ok(Math.abs(a - b) <= by, `${a} is about ${b}`);
+  for (const id of ['e0', 'e1']) {
+    const d = await get(id);
+    assert.deepEqual(d.size, { w: 1920, h: 1080 });
+    assert.deepEqual(d.box, [0, 0, 1, 1]);
+    if (id === 'e0') assert.equal(d.cues.length, 3, 'the one a disc sends twice is still one');
+    else d.cues.splice(1, 1); // (ffmpeg makes two of it for the DVD kind)
+    // The see-through border (4 pixels) is cut off
+    [[2, 5, 664, 944, 592, 82], [7, 9, 864, 64, 192, 72], [12, 15, 564, 944, 792, 82]].forEach(([s, e, x, y, w, h], i) => {
+      const c = d.cues[i];
+      near(c.s, s);
+      if (id === 'e0') near(c.e, e); // ffmpeg doesn't write an end for the DVD ones it makes
+      assert.equal(c.pics.length, 1);
+      c.pics[0].slice(0, 4).forEach((v, k) => near(v, [x, y, w, h][k], 1));
+    });
+    const img = await kid.call(`/api/play/episode/302/subs/${id}/${d.cues[0].pics[0][4]}`, { raw: true });
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/png');
+    const rgba = execFileSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'], { input: Buffer.from(await img.arrayBuffer()), maxBuffer: 1e8 });
+    const w = d.cues[0].pics[0][2];
+    const px = (x, y) => [...rgba.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)];
+    assert.ok(px(300, 40)[0] > 230 && px(300, 40)[3] === 255, `white in the middle: ${px(300, 40)}`);
+    assert.ok(px(300, 2)[0] < 25 && px(300, 2)[3] === 255, `black at the edge: ${px(300, 2)}`);
+  }
+  assert.equal((await kid.call('/api/play/episode/302/subs/e0/9999-0.png')).status, 404);
+  assert.equal((await kid.call('/api/play/episode/302/subs/e0.vtt')).status, 404, 'there\'s no text in them');
+  assert.equal((await kid.call('/api/play/episode/302/subs/e9.json')).status, 404);
+  assert.equal((await kid.call('/api/play/movie/6/subs/e0.json')).status, 404, 'a text track has no pictures');
+  assert.equal((await client().call('/api/play/episode/302/subs/e0.json')).status, 401);
+  assert.equal((await client().call('/api/play/episode/302/subs/e0/2000-0.png')).status, 401);
+});
+
+test('picture subtitles start where someone is watching, and fill in the rest after', { skip }, async () => {
+  const pic = await import('../src/picsubs.js');
+  const { sup, box } = await import('./pgs.js');
+  const dir = mkdtempSync(join(tmpdir(), 'sb-pics-'));
+  const cues = Array.from({ length: 200 }, (_, i) => ({ s: i * 30, e: i * 30 + 3, x: 800, y: 900, w: 60 + (i % 50), h: 40, px: box(60 + (i % 50), 40) }));
+  writeFileSync(join(dir, 'long.sup'), sup(cues));
+  execFileSync('ffmpeg', ['-v', 'error', '-i', join(dir, 'long.sup'), '-map', '0', '-copyts', '-c', 'copy', join(dir, 'long.mkv')]);
+  const file = { path: join(dir, 'long.mkv'), mtime: 1 };
+  const track = { n: 0, codec: 'hdmv_pgs_subtitle' };
+  let d;
+  const wait = async (at, ok) => { for (let i = 0; i < 200; i++) { d = pic.around(join(dir, 'c'), file, track, at, 16 / 9); if (ok(d)) return d; await new Promise((r) => setTimeout(r, 25)); } throw new Error('timed out'); };
+  await wait(3002, (x) => x.until > 3002);
+  assert.ok(d.cues.some((c) => c.s === 3000), 'the one on screen right there');
+  await wait(0, (x) => x.until === 600);
+  assert.deepEqual(d.cues.map((c) => c.s), Array.from({ length: 21 }, (_, i) => i * 30), 'the start is filled in too, nothing twice');
+  await wait(5990, (x) => x.until === 1e6);
+  assert.equal(readdirSync(join(dir, 'c')).filter((n) => n.endsWith('.pics')).length, 1);
+  assert.equal(readdirSync(join(dir, 'c')).length, 1, 'no leftovers');
+  const all = [];
+  for (let at = 0; at < 6000; at += 600) for (const c of pic.around(join(dir, 'c'), file, track, at, 16 / 9).cues) if (!all.includes(c.s)) all.push(c.s);
+  assert.deepEqual(all, cues.map((c) => c.s), 'every one, in order');
+  // Black bars cut off a film: the disc's canvas reaches past the picture, top and bottom
+  assert.deepEqual(pic.canvasBox({ w: 1920, h: 1080 }, 2.4), [0, -0.175, 1, 1.35]);
+  assert.deepEqual(pic.canvasBox({ w: 720, h: 480 }, 4 / 3), [0, 0, 1, 1]);
+  assert.deepEqual(pic.canvasBox({ w: 1920, h: 1080 }, 4 / 3), [-0.16667, 0, 1.33333, 1]);
+  // A damaged file is an error, not a crash
+  writeFileSync(join(dir, 'bad.mkv'), 'nope');
+  const bad = { path: join(dir, 'bad.mkv'), mtime: 1 };
+  pic.around(join(dir, 'c'), bad, track, 0, 16 / 9);
+  await new Promise((r) => setTimeout(r, 600));
+  assert.throws(() => pic.around(join(dir, 'c'), bad, track, 0, 16 / 9), /couldn't be read/);
+  rmSync(dir, { recursive: true, force: true });
+});
+
 test('fast-forward previews for the TV: a BIF file with a picture every 10 seconds, made once', { skip }, async () => {
   const bif = await import('../src/bif.js');
   const first = await kid.call('/api/play/movie/2/bif');
@@ -522,6 +602,9 @@ test('trailers and extras next to the files: listed, played like any video, and 
   assert.equal(file.status, 206);
   assert.equal((await kid.call(`/api/play/extra/${t.id}/thumb?t=0`, { raw: true })).status, 200);
   assert.equal((await kid.call('/api/stream/extra/m2-000000000000', { raw: true })).status, 404, 'made-up ids find nothing');
+  // A whole row of them is asked for at once: every one gets its picture, two at a time (more than two used to be turned away)
+  const row = await Promise.all([10, 20, 30, 40, 50, 60].map((at) => kid.call(`/api/play/extra/${t.id}/thumb?t=${at}`, { raw: true })));
+  assert.deepEqual(row.map((r) => r.status), [200, 200, 200, 200, 200, 200]);
 
   const sx = await kid.call('/api/library/show/10/extras');
   assert.deepEqual(sx.data.items.map((x) => [x.type, x.title, x.season]), [['behindthescenes', 'In the Kitchen', 4]]);

@@ -26,7 +26,8 @@ sub init()
   ' On a shared TV the name in the bottom corner comes last: it's the switch-profile button.
   m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "Watchlist" }, { id: "library", icon: "nav_library", name: "Library" }]
   if m.global.canMusic = true then m.railDefs.Push({ id: "music", icon: "nav_music", name: "Music" })
-  if m.global.canPhotos = true then m.railDefs.Push({ id: "photos", icon: "nav_photo", name: "Photos" })
+  if m.global.canBooks = true then m.railDefs.Push({ id: "books", icon: "nav_book", name: "Books" })
+  if m.global.canPhotos = true or m.global.immich = "on" then m.railDefs.Push({ id: "photos", icon: "nav_photo", name: "Photos" })
   ' Downloads: only for an admin on their own TV (SignalBox says so in /api/tv/me)
   if m.global.canDownloads = true then m.railDefs.Push({ id: "downloads", icon: "nav_download", name: "Downloads" })
   m.railDefs.Push({ id: "settings", icon: "nav_gear", name: "Settings" })
@@ -36,6 +37,7 @@ sub init()
   ' With Music and Photos the menu is longer: closer together, so Settings stays clear of the name below
   railStep = 100
   if m.railDefs.Count() > 7 then railStep = 88
+  if m.railDefs.Count() > 8 then railStep = 82
   for i = 0 to m.railDefs.Count() - 1
     g = items.CreateChild("Group")
     g.translation = [0, i * railStep]
@@ -189,6 +191,16 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: orEmpty(x.why), kicker: kick })
     end for
   end if
+  ' Audiobooks they've started, here or on the web (servers before 0.85 don't send them)
+  if d.listening <> invalid and d.listening.Count() > 0 then
+    row = root.CreateChild("ContentNode")
+    row.title = "CONTINUE LISTENING"
+    for each x in d.listening
+      left_ = ""
+      if x.left <> invalid then left_ = minutesText(x.left) + " left"
+      bookTile(row, x, { kind: "book", fanart: "", text: left_, kicker: "CONTINUE LISTENING", square: true })
+    end for
+  end if
   ' Popular right now, in the library or not (servers before 0.64 don't send it)
   if d.trending <> invalid and d.trending.Count() > 0 then
     row = root.CreateChild("ContentNode")
@@ -337,7 +349,7 @@ sub queuePreview(key as string)
 end sub
 
 sub askHomePreview()
-  if m.wantKey = "" or not m.top.visible then return
+  if m.wantKey = "" or not m.top.visible or soundOn() then return
   m.askKey = m.wantKey
   q = ""
   if m.global.caps <> invalid then q = "?" + m.global.caps
@@ -346,7 +358,7 @@ end sub
 
 sub onHomePreview(r as object)
   if not r.ok or r.data = invalid or r.data.url = invalid then return
-  if m.askKey <> m.wantKey or not m.top.visible then return ' moved on meanwhile
+  if m.askKey <> m.wantKey or not m.top.visible or soundOn() then return ' moved on meanwhile
   c = CreateObject("roSGNode", "ContentNode")
   c.url = mediaUrl(r.data.url)
   if r.data.streamFormat <> invalid then c.streamFormat = r.data.streamFormat
@@ -397,6 +409,8 @@ sub onItemSelected()
     go("DetailsScreen", { kind: x.playKind, id: x.sid })
   else if x.kind = "list" then
     go("MyListScreen", {})
+  else if x.kind = "book" then
+    go("BookScreen", { id: x.sid })
   else if x.kind = "album" then
     go("AlbumScreen", { id: x.sid })
   else if x.kind = "trend" then
@@ -512,6 +526,8 @@ sub openRail(id as string)
     go("DownloadsScreen", {})
   else if id = "music" then
     go("MusicScreen", {})
+  else if id = "books" then
+    go("BooksScreen", {})
   else if id = "photos" then
     go("PhotosScreen", {})
   else if id = "settings" then

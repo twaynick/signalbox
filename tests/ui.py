@@ -422,6 +422,37 @@ try:
         check(res["region"].split("\n") == ["1", "3", "4", "", "5"], f"scroll region: {res['region']!r}")
         check(res["wrap"].split("\n")[:2] == ["abcdefghijklmnopqrst", "uvwxyz"], "long lines wrap")
         check(res["edit"].split("\n")[0] == "a bef", f"insert and delete characters: {res['edit']!r}")
+        # Characters the terminal font lacks (docker's braille progress bar) still fill exactly their columns, so what's
+        # at the right edge stays on screen
+        fit = page.evaluate("""async () => {
+          const { Terminal } = await import('/term.js');
+          const box = document.createElement('div'); box.style.cssText = 'position:fixed;left:0;top:0;width:700px;height:200px;z-index:99';
+          const out = {};
+          document.body.append(box);
+          const t = new Terminal(box);
+          t.view.style.fontFamily = '"Liberation Mono", monospace';
+          t.fit();
+          const bar = ' \\u2827 Image [\\x1b[32m' + '\\u28ff'.repeat(12) + '\\x1b[0m] 154.2MB \\u4f60\\u597d Pulling';
+          const end = ' 1.3s';
+          t.write(bar + `\\x1b[${t.cols - end.length + 1}G` + end + '\\r\\n' + 'x'.repeat(t.cols));
+          for (let i = 0; i < 40; i++) t.write('\\r\\nline ' + i); // enough to need a scroll bar
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          const row = [...t.view.querySelectorAll('.term-row')].find((r) => r.textContent.includes('Image'));
+          const range = document.createRange();
+          const last = row.lastChild; range.selectNodeContents(last.nodeType === 3 ? last : last.firstChild || last);
+          const cs = getComputedStyle(t.view);
+          out.end = range.getBoundingClientRect().right - row.getBoundingClientRect().left;
+          out.want = t.cols * t.cellW;
+          out.room = t.view.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+          out.fitted = row.querySelectorAll('.fit').length;
+          getSelection().selectAllChildren(row);
+          out.copy = t.selectedText();
+          getSelection().removeAllRanges();
+          box.remove();
+          return out;
+        }""")
+        check(abs(fit["end"] - fit["want"]) < 1 and fit["want"] <= fit["room"], f"a line with a braille bar ends in the last column: {fit}")
+        check("\u28ff" * 12 + "] 154.2MB 你好 Pulling" in fit["copy"] and "\n" not in fit["copy"], f"fitted characters copy as one line: {fit['copy']!r}")
         # New container / New VM from the Servers card
         sv.get_by_role("button", name="+ New").click()
         nd = page.locator("dialog.pve-new")
@@ -582,6 +613,11 @@ try:
         expect(cm.locator(".cam-ev").first).to_contain_text("Person: Tanner")
         expect(cm).to_contain_text("coral 8.7 ms")
         expect(cm).to_contain_text("0.16.3 available")
+        # The pictures load as they come into view, and the card scrolls inside: bring each one up once
+        page.wait_for_function("() => document.querySelectorAll('#cameras img').length >= 4")
+        for i in range(page.locator('#cameras img').count()):
+            page.evaluate("(i) => { const x = document.querySelectorAll('#cameras img')[i]; if (x) x.scrollIntoView({ block: 'center' }); }", i)
+            page.wait_for_timeout(120)
         page.wait_for_function("() => [...document.querySelectorAll('#cameras img')].length >= 4 && [...document.querySelectorAll('#cameras img')].every((i) => i.complete && i.naturalWidth > 0)")
         ns = page.locator("#nas")
         expect(page.locator("#nas-sum")).to_have_text("3 need attention")
@@ -657,15 +693,15 @@ try:
         page.wait_for_function("() => [...document.querySelectorAll('.rd-text img')].every((i) => i.complete && i.naturalWidth > 0)")
         page.get_by_role("button", name="Bigger text").click()
         check(page.evaluate("getComputedStyle(document.querySelector('.rd-text')).fontSize") == "22px", "A+ makes the text bigger")
-        page.get_by_role("button", name="Change the page colour").click()
+        page.get_by_role("button", name="Change the page color").click()
         expect(page.locator(".reader.theme-sepia")).to_have_count(1)
         page.screenshot(path=str(OUT / "41-reader-book.png"))
         page.locator(".rd-text a[data-ch]").click()
         expect(page.locator(".rd-text h2")).to_have_text("Chapter Two")
         expect(page.locator(".rd-toc")).to_have_value("1")
         expect(page.get_by_role("button", name="The end")).to_be_disabled()
-        page.get_by_role("button", name="Change the page colour").click()
-        page.get_by_role("button", name="Change the page colour").click()
+        page.get_by_role("button", name="Change the page color").click()
+        page.get_by_role("button", name="Change the page color").click()
         page.set_viewport_size({"width": 390, "height": 844})
         page.screenshot(path=str(OUT / "42-reader-phone.png"))
         page.set_viewport_size({"width": 1280, "height": 900})
@@ -811,7 +847,7 @@ try:
         page.locator("details.svc[open]").get_by_role("button", name="Test").click()
         expect(page.locator("details.svc[open]")).to_contain_text("Console sign-in works for root@pam")
         page.goto(base + "/#/movie/6")
-        expect(page.locator(".subs-chips")).to_contain_text("Missing: ES")
+        expect(page.locator(".subs-chips")).to_contain_text("Subtitles missing: Spanish")
         page.get_by_role("button", name="More actions").click()
         page.get_by_role("menuitem", name="Find subtitles").click()
         expect(page.locator(".toast").filter(has_text="Bazarr looked for missing subtitles")).to_be_visible()
@@ -944,6 +980,10 @@ try:
         page.screenshot(path=str(OUT / "07-settings-services.png"), full_page=True)
         page.goto(base + "/#/settings/people")
         expect(page.get_by_text("@mom")).to_be_visible()
+        # Their Plex and Jellyfin accounts are folded away until you want them
+        expect(page.get_by_label("Mom's Plex watchlist")).to_be_hidden()
+        for who in ["@tanner", "@mom"]:
+            page.locator(".li").filter(has_text=who).locator(".fold > summary").click()
         expect(page.get_by_label("Mom's Plex watchlist")).to_contain_text("Match by name (Mom)")
         expect(page.get_by_label("Mom's Jellyfin watchlist")).to_be_visible()
         # Watch progress: who's who, and a check on demand
@@ -954,6 +994,13 @@ try:
         expect(page.get_by_label("Plex sign-in link for Mom")).to_have_value(re.compile(r"^https://app\.plex\.tv/auth#\?clientID="))
         page.get_by_role("button", name="Cancel").first.click()
         expect(page.get_by_role("button", name="Connect Mom's Plex account")).to_be_visible()
+        # Once she has signed in, the page shows it (it used to get stuck on "Waiting for the sign-in")
+        page.route("**/api/people/*/plex/check", lambda r: r.fulfill(json={"linked": True, "name": "MomPlex"}))
+        page.get_by_role("button", name="Connect Mom's Plex account").click()
+        expect(page.locator(".toast").filter(has_text="Mom is connected to Plex as MomPlex")).to_be_visible()
+        expect(page.get_by_label("Plex sign-in link for Mom")).to_have_count(0)
+        expect(page.get_by_label("Mom's Plex watchlist")).to_be_visible()  # and stays open
+        page.unroute("**/api/people/*/plex/check")
         page.get_by_role("button", name="Sync Tanner's watch progress now").click()
         expect(page.locator(".watch-sync").first).to_contain_text("matched, checked")
         # The admin's own Plex watchlist on your Watchlist: a title not in Sonarr yet can be fetched from there
@@ -1059,7 +1106,7 @@ try:
         expect(page.locator("header .me span.avatar.pic img")).to_have_attribute("src", "/avatars/line/fox.svg")
         check(page.get_by_role("button", name="Teal background").get_attribute("aria-pressed") == "true", "the picked background colour is marked")
         page.screenshot(path=str(OUT / "11c-phone-picture-colour.png"))
-        page.get_by_role("button", name="Each picture's own colour").click()
+        page.get_by_role("button", name="Each picture's own color").click()
         expect(page.locator("header .me img.avatar")).to_have_attribute("src", "/avatars/fox.svg")
         page.get_by_role("button", name="Just my first letter").click()
         expect(page.locator("header .me span.avatar")).to_have_count(1)

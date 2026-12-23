@@ -91,7 +91,14 @@ sub handleApi(id as string, r as object)
   else if id = "password" then
     if r.ok and r.data <> invalid and r.data.status = "linked" then
       finishLink(r.data)
+    else if r.status <> 429 and r.data <> invalid and r.data.needTfa = true then
+      ' Two-factor sign-in: ask for the code, and again if it was wrong
+      m.top.FindNode("status").text = ""
+      problem = ""
+      if r.status = 401 then problem = errorText(r)
+      askCode(problem)
     else
+      m.password = invalid
       st = m.top.FindNode("status")
       st.text = errorText(r)
       ' A server from before 0.31 doesn't know this sign-in and answers as if you weren't signed in
@@ -102,6 +109,7 @@ sub handleApi(id as string, r as object)
 end sub
 
 sub finishLink(data as object)
+  m.password = invalid
   m.poll.control = "stop"
   m.tick.control = "stop"
   m.global.token = data.token
@@ -149,9 +157,40 @@ sub onPassword()
   d.close = true
   m.buttons.SetFocus(true)
   if choice <> 0 or pw = "" or m.pairId = invalid then return
-  st = m.top.FindNode("status")
-  st.text = "Signing in…"
-  apiCall("password", "POST", "/api/tv/pair/password", keepCase(["pairId", m.pairId, "poll", m.pollSecret, "username", m.username, "password", pw]))
+  m.password = pw
+  signIn("")
+end sub
+
+sub signIn(code as string)
+  m.top.FindNode("status").text = "Signing in…"
+  apiCall("password", "POST", "/api/tv/pair/password", keepCase(["pairId", m.pairId, "poll", m.pollSecret, "username", m.username, "password", m.password, "code", code]))
+end sub
+
+' For people with two-factor sign-in on: the 6 digits from the authenticator app on their phone
+sub askCode(problem as string)
+  d = CreateObject("roSGNode", "StandardKeyboardDialog")
+  d.title = "Two-factor code"
+  msg = "Type the 6-digit code from your authenticator app."
+  if problem <> "" then msg = problem
+  d.message = [msg]
+  d.keyboardDomain = "numeric"
+  d.buttons = ["Sign in", "Cancel"]
+  d.ObserveField("buttonSelected", "onCode")
+  m.dialog = d
+  m.top.GetScene().dialog = d
+end sub
+
+sub onCode()
+  d = m.dialog
+  choice = d.buttonSelected
+  code = d.text.Trim()
+  d.close = true
+  m.buttons.SetFocus(true)
+  if choice <> 0 or code = "" or m.pairId = invalid or m.password = invalid then
+    m.password = invalid
+    return
+  end if
+  signIn(code)
 end sub
 
 sub onButton()

@@ -23,6 +23,15 @@ sub onTakeFocus()
     m.i = m.top.args.index
     if m.i = invalid or m.i < 0 then m.i = 0
     m.playing = m.top.args.slideshow = true
+    ' A long list: where the rest of it is
+    m.feed = orEmpty(m.top.args.feed)
+    m.offset = 0
+    m.total = m.items.Count()
+    if m.feed <> "" then
+      m.offset = m.top.args.offset
+      if m.top.args.total > m.total then m.total = m.top.args.total
+    end if
+    m.asking = false
     show()
     if not m.playing then showChrome()
   end if
@@ -41,8 +50,16 @@ sub show()
   x = m.items[m.i]
   m.slide.control = "stop"
   m.video.control = "stop"
-  m.top.FindNode("name").text = x.name
-  m.top.FindNode("when").text = whenText(x.t) + "  ·  " + (m.i + 1).ToStr() + " of " + m.items.Count().ToStr()
+  words()
+  ' Immich photos: what it shows or where it was, asked for once the photo is on screen
+  if x.info <> "" and x.told <> true and not m.playing then
+    x.told = true
+    apiCall("info:" + m.i.ToStr(), "GET", x.info)
+  end if
+  if m.feed <> "" and not m.asking and m.offset < m.total and m.i >= m.items.Count() - 6 then
+    m.asking = true
+    apiCall("more", "GET", m.feed + "limit=140&offset=" + m.offset.ToStr())
+  end if
   if m.playing then
     m.top.FindNode("hint").text = "Slideshow  ·  Play/Pause to stop  ·  Back to leave"
   else
@@ -67,6 +84,16 @@ sub show()
     if m.i + 1 < m.items.Count() and m.items[m.i + 1].v <> true then m.top.FindNode("next").uri = m.items[m.i + 1].full
     if m.playing then m.slide.control = "start"
   end if
+end sub
+
+sub words()
+  x = m.items[m.i]
+  m.top.FindNode("name").text = x.name
+  line = whenText(x)
+  if orEmpty(x.sub_) <> "" then line = line + "  ·  " + x.sub_
+  n = m.items.Count()
+  if m.total > n then n = m.total
+  m.top.FindNode("when").text = line + "  ·  " + (m.i + 1).ToStr() + " of " + n.ToStr()
 end sub
 
 sub onLoaded()
@@ -113,20 +140,6 @@ sub onHide()
   if not m.info then m.chrome.visible = false
 end sub
 
-function whenText(t as dynamic) as string
-  if t = invalid then return ""
-  dt = CreateObject("roDateTime")
-  dt.FromSeconds(Int(t / 1000))
-  dt.ToLocalTime()
-  names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
-  h = dt.GetHours()
-  ampm = "AM"
-  if h >= 12 then ampm = "PM"
-  h12 = h Mod 12
-  if h12 = 0 then h12 = 12
-  return names[dt.GetMonth() - 1] + " " + dt.GetDayOfMonth().ToStr() + ", " + dt.GetYear().ToStr() + " at " + h12.ToStr() + ":" + pad2(dt.GetMinutes()) + " " + ampm
-end function
-
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   if key = "right" then
@@ -165,4 +178,29 @@ function onKeyEvent(key as string, press as boolean) as boolean
 end function
 
 sub handleApi(id as string, r as object)
+  if id = "more" then
+    m.asking = false
+    if not r.ok then
+      m.total = m.items.Count()
+      m.offset = m.total
+      return
+    end if
+    was = m.offset
+    if r.data.next <> invalid then m.offset = r.data.next else m.offset = m.offset + r.data.items.Count()
+    for each x in r.data.items
+      m.items.Push(photoOf(x))
+    end for
+    if m.offset <= was then m.total = m.items.Count()
+  else if Left(id, 5) = "info:" then
+    i = Mid(id, 6).ToInt()
+    if i >= m.items.Count() then return
+    x = m.items[i]
+    if r.ok then
+      x.name = orEmpty(r.data.title)
+      x.sub_ = orEmpty(r.data["sub"])
+      if i = m.i then words()
+    else
+      x.told = false
+    end if
+  end if
 end sub

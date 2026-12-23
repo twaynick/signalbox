@@ -8,8 +8,9 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { box, sup } from './pgs.js';
 
-const CACHE = join(tmpdir(), 'signalbox-fixtures-v3');
+const CACHE = join(tmpdir(), 'signalbox-fixtures-v7');
 
 // The test files run side by side (node --test), so each one makes its own copy under a private
 // name and then moves it into place in one step: nobody ever reads a half-written clip.
@@ -51,14 +52,30 @@ function sources() {
     rmSync(srtIn, { force: true });
     rmSync(assIn, { force: true });
   }
+  // Picture subtitles: English from a "Blu-ray" (PGS) and Spanish from a "DVD" (VobSub)
+  const supIn = join(CACHE, `inside-${process.pid}.sup`);
+  writeFileSync(supIn, sup(PICTURE_CUES));
+  let pics;
+  try {
+    pics = ff(['-copyts', '-i', mp4, '-i', supIn, '-map', '0:v', '-map', '0:a', '-map', '1:s', '-map', '1:s', '-c:v', 'copy', '-c:a', 'copy', '-c:s:0', 'copy', '-c:s:1', 'dvdsub', '-bsf:s:1', 'setts=duration=2/TB', // (or it says the last one lasts 49 days)
+      '-metadata:s:s:0', 'language=eng', '-metadata:s:s:1', 'language=spa', '-metadata:s:s:1', 'title=Forced'], join(CACHE, 'pics.mkv'));
+  } finally {
+    rmSync(supIn, { force: true });
+  }
   // An old XviD rip: nothing in it plays in a browser, so SignalBox converts everything
   const avi = ff(['-f', 'lavfi', '-i', 'testsrc=size=480x270:rate=24', '-f', 'lavfi', '-i', 'sine=frequency=500:sample_rate=44100', '-t', '20',
     '-c:v', 'mpeg4', '-q:v', '8', '-c:a', 'libmp3lame', '-b:a', '64k', '-shortest'], join(CACHE, 'old.avi'));
   const part1 = ff(['-f', 'lavfi', '-i', 'sine=frequency=330:sample_rate=22050', '-t', '30', '-c:a', 'libmp3lame', '-b:a', '32k'], join(CACHE, 'part1.mp3'));
   const part2 = ff(['-f', 'lavfi', '-i', 'sine=frequency=520:sample_rate=22050', '-t', '30', '-c:a', 'libmp3lame', '-b:a', '32k'], join(CACHE, 'part2.mp3'));
-  return { mp4, mkv, eac3, avi, part1, part2 };
+  return { mp4, mkv, eac3, pics, avi, part1, part2 };
 }
 
+// The first one is at the bottom of the picture and sent twice, the second near the top
+export const PICTURE_CUES = [
+  { s: 2, e: 5, x: 660, y: 940, w: 600, h: 90, px: box(600, 90), again: true },
+  { s: 7, e: 9, x: 860, y: 60, w: 200, h: 80, px: box(200, 80) },
+  { s: 12, e: 15, x: 560, y: 940, w: 800, h: 90, px: box(800, 90) },
+];
 export const SRT_EN = '1\n00:00:01,000 --> 00:00:04,000\nHello from <i>inside</i> the file\n\n2\n00:00:05,000 --> 00:00:08,500\n<font color="#ffff00">Second line</font>\n';
 const ASS_DE = `[Script Info]
 ScriptType: v4.00+
@@ -110,7 +127,7 @@ export function makeMediaRoot() {
   copyFileSync(src.mp4, join(root, 'outside.mp4'));
   mkdirSync(join(root, 'movies/Linked (2020)'), { recursive: true });
   symlinkSync(join(root, 'outside.mp4'), join(root, 'movies/Linked (2020)/Linked.mp4'));
-  for (const n of [1, 2, 3]) place(EPISODE_FILES(n), src.mkv);
+  for (const n of [1, 2, 3]) place(EPISODE_FILES(n), n === 2 ? src.pics : src.mkv); // the second one has picture subtitles
   mkdirSync(join(root, 'tv/The Bear/Season 04/Behind The Scenes'), { recursive: true });
   copyFileSync(src.mp4, join(root, 'tv/The Bear/Season 04/Behind The Scenes/In the Kitchen.mp4'));
   for (const n of [1, 2, 3, 4]) place(SEV_FILES(n), src.mp4);

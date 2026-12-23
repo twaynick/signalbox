@@ -34,6 +34,25 @@ sub show()
   else
     art.uri = c.HDPosterUrl
   end if
+  four = m.top.FindNode("four")
+  four.visible = false
+  if c.four <> invalid and c.four.Count() = 4 then
+    if four.GetChildCount() = 0 then
+      for i = 0 to 3
+        p = four.CreateChild("Poster")
+        p.width = 110
+        p.height = 165
+        p.loadWidth = 110
+        p.loadHeight = 165
+        p.loadDisplayMode = "scaleToZoom"
+        p.translation = [(i mod 2) * 110, Int(i / 2) * 165]
+      end for
+    end if
+    for i = 0 to 3
+      four.GetChild(i).uri = c.four[i]
+    end for
+    four.visible = true
+  end if
   m.title.text = c.title
   m.sub.text = c.ShortDescriptionLine1
   pct = 0

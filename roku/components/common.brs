@@ -293,3 +293,89 @@ sub watchLoading(label as object)
   logo = label.GetParent().CreateChild("LoadingLogo")
   logo.label = label
 end sub
+
+' ---------- Audiobooks ----------
+
+function bookSpeeds() as object
+  return [0.8, 1, 1.25, 1.5, 1.75, 2]
+end function
+
+' How fast books read on this TV
+function bookSpeed() as dynamic
+  for each s in bookSpeeds()
+    if speedText(s) = regGet("bookSpeed") then return s
+  end for
+  return 1
+end function
+
+' 1.25 as "1.25" (a float can turn into "1.2500000001")
+function speedText(s as dynamic) as string
+  n = Int(s * 100 + 0.5)
+  t = Int(n / 100).ToStr()
+  r = n Mod 100
+  if r = 0 then return t
+  if r Mod 10 = 0 then return t + "." + Int(r / 10).ToStr()
+  return t + "." + pad2(r)
+end function
+
+' Something with sound is on (paused counts): a trailer behind the page would cut it off, a Roku plays one thing at a time
+function soundOn() as boolean
+  return m.global.nowPlaying <> invalid and m.global.nowPlaying.id <> invalid
+end function
+
+' A book's tile
+sub bookTile(parent as object, x as object, extra = {} as object)
+  badge = ""
+  if x.done = true then badge = "Finished"
+  f = { title: x.title, HDPosterUrl: mediaUrl(x.cover), ShortDescriptionLine1: orEmpty(x.author), sid: x.id, pct: x.pct, badge: badge }
+  f.Append(extra)
+  item(parent, f)
+end sub
+
+' ---------- Photos ----------
+
+' What the photo viewer needs to know about one photo from the server
+function photoOf(x as object) as object
+  return { full: mediaUrl(x.full), file: mediaUrl(x.file), v: x.v = true, name: orEmpty(x.name), t: x.t, wall: x.wall = true, info: orEmpty(x.info) }
+end function
+
+' When it was taken. Folder photos have a real time, shown in the TV's time zone; Immich's (wall) is the
+' clock where the photo was taken, shown as it is
+function takenAt(x as object) as dynamic
+  if x.t = invalid then return invalid
+  dt = CreateObject("roDateTime")
+  dt.FromSeconds(Int(x.t / 1000))
+  if x.wall <> true then dt.ToLocalTime()
+  return dt
+end function
+
+function monthName(dt as object) as string
+  names = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
+  return names[dt.GetMonth() - 1]
+end function
+
+' "Jul 4, 2023"
+function dayText(x as object) as string
+  dt = takenAt(x)
+  if dt = invalid then return ""
+  return Left(monthName(dt), 3) + " " + dt.GetDayOfMonth().ToStr() + ", " + dt.GetYear().ToStr()
+end function
+
+' "JULY 2023"
+function monthText(x as object) as string
+  dt = takenAt(x)
+  if dt = invalid then return ""
+  return UCase(monthName(dt)) + " " + dt.GetYear().ToStr()
+end function
+
+' "July 4, 2023 at 6:05 PM"
+function whenText(x as object) as string
+  dt = takenAt(x)
+  if dt = invalid then return ""
+  h = dt.GetHours()
+  ampm = "AM"
+  if h >= 12 then ampm = "PM"
+  h12 = h Mod 12
+  if h12 = 0 then h12 = 12
+  return monthName(dt) + " " + dt.GetDayOfMonth().ToStr() + ", " + dt.GetYear().ToStr() + " at " + h12.ToStr() + ":" + pad2(dt.GetMinutes()) + " " + ampm
+end function

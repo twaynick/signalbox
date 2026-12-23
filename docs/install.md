@@ -72,7 +72,7 @@ Now open `http://<server-ip>:1111` and carry on with the [first setup](/docs/fir
 
 ## Where your settings live
 
-Everything SignalBox remembers (people, settings, requests and service keys) is in a single file, `/config/signalbox.json`, inside the `signalbox-config` volume. Updating or rebuilding the container doesn't touch it. [Updates and backups](/docs/updates-and-backups/) covers how to copy it somewhere safe.
+Everything SignalBox remembers (people, settings, requests and service keys) is in a single file, `/config/signalbox.json`, inside the `signalbox-config` volume. Updating or rebuilding the container doesn't touch it. [Updates and backups](/docs/updates-and-backups/) covers how to back it up.
 
 Inside the container SignalBox runs as user `10001`, not root. If you use the named volume above you don't need to think about this. If you'd rather use a folder (`./config:/config`), hand it to that user first or SignalBox won't be able to write to it:
 

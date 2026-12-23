@@ -8,6 +8,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { Readable } from 'node:stream';
 import * as store from './store.js';
+import * as backup from './backup.js';
 import * as auth from './auth.js';
 import * as services from './services/index.js';
 import * as catalog from './services/catalog.js';
@@ -41,6 +42,8 @@ import * as mealie from './services/mealie.js';
 import * as freshrss from './services/freshrss.js';
 import * as authentik from './services/authentik.js';
 import * as alerts from './alerts.js';
+import * as push from './push.js';
+import * as notify from './notify.js';
 import * as media2 from './services/media2.js';
 import * as arr2 from './services/arr2.js';
 import * as files from './services/files.js';
@@ -60,6 +63,8 @@ import * as tdarr from './services/tdarr.js';
 import * as nextcloud from './services/nextcloud.js';
 import * as library from './library.js';
 import * as books from './books.js';
+import * as collections from './collections.js';
+import * as playlists from './playlists.js';
 import * as progress from './progress.js';
 import { createReadStream, statSync } from 'node:fs';
 import * as transcode from './transcode.js';
@@ -85,6 +90,7 @@ import * as ws from './ws.js';
 import { qrPng } from './qr.js';
 import * as reader from './reader.js';
 import * as subs from './subs.js';
+import * as picsubs from './picsubs.js';
 import * as bif from './bif.js';
 import * as cleanup from './cleanup.js';
 import { isInt, pump, redact, UpstreamError } from './util.js';
@@ -132,12 +138,13 @@ function send(res, status, data, extra = {}) {
   res.end(body);
 }
 
-async function readJson(req) {
+async function readJson(req, max = MAX_BODY) {
+  if (Number(req.headers['content-length']) > max) throw new UpstreamError('Request too large', 413);
   let size = 0;
   const chunks = [];
   for await (const c of req) {
     size += c.length;
-    if (size > MAX_BODY) throw new UpstreamError('Request too large', 413);
+    if (size > max) throw new UpstreamError('Request too large', 413);
     chunks.push(c);
   }
   if (!size) return {};
@@ -161,6 +168,8 @@ function publicBase(req) {
   const ok = /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[[0-9a-f:.]+\](:\d{1,5})?$/i.test(host);
   return `${isHttps(req) ? 'https' : 'http'}://${ok ? host : 'localhost'}`;
 }
+/** The address this browser has SignalBox open at. (A POST's Origin was already checked against the Host.) */
+const originOf = (req) => { const o = String(req.headers.origin || ''); return /^https?:\/\/[^/?#\s]+$/i.test(o) ? o : publicBase(req); };
 const isHttps = (req) => !!req.socket.encrypted || (TRUST_PROXY && String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() === 'https');
 
 /** Runs one card's loader; a broken service shows as an error on its card only. */
@@ -176,6 +185,27 @@ async function section(fn) {
 const ANY = 'any';
 const ADMIN = 'admin';
 const id = (m) => Number(m[1]);
+
+/** The same for the web app (/api/playlists) and TVs (/api/tv/playlists) */
+function playlistRoutes(base) {
+  const at = (path) => new RegExp(`^${base}/playlists${path}$`);
+  return [
+    ['GET', at(''), (_m, _b, q, u) => playlists.list(u, q)],
+    ['POST', at(''), (_m, b, _q, u) => playlists.create(u, b)],
+    ['GET', at('/(\\d{1,10})'), (m, _b, _q, u) => playlists.one(u, m[1])],
+    ['POST', at('/(\\d{1,10})/(add|remove|order|rename|delete)'), (m, b, _q, u) => ({ add: playlists.add, remove: playlists.take, order: playlists.arrange, rename: playlists.rename, delete: playlists.remove })[m[2]](u, m[1], b)],
+  ];
+}
+/** A collection's page, with where Play and Shuffle start */
+async function collectionPage(u, cid) {
+  const c = await collections.one(u, cid);
+  return { ...c, play: playlists.startOf(c.items), shuffle: playlists.shuffleOf(c.items) };
+}
+/** A movie or episode opened from a playlist or collection (?list=p12&seed=34): what comes next is the next one in there */
+async function fromList(u, q, kind, info) {
+  const f = q.get('list') ? await playlists.following(u, q.get('list'), q.get('seed'), kind, info.id) : null;
+  return f ? { ...info, ...f } : info;
+}
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
@@ -197,6 +227,12 @@ const routes = [
   ['POST', /^\/api\/me\/plex\/disconnect$/, ANY, async (_m, _b, _q, u) => { const r = plexlink.disconnect(u); await watchsync.relinked(u); return r; }],
   ['POST', /^\/api\/me\/bar$/, ANY, (_m, b, _q, u) => auth.setBar(u, b.bar)],
   ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
+  // Notifications on their phone or computer, each device turned on from that device
+  ['GET', /^\/api\/me\/push$/, ANY, (_m, _b, _q, u) => push.status(u)],
+  ['POST', /^\/api\/me\/push\/on$/, ANY, (_m, b, _q, u, req) => push.turnOn(u, b, originOf(req))],
+  ['POST', /^\/api\/me\/push\/off$/, ANY, (_m, b, _q, u) => push.turnOff(u, b.id)],
+  ['POST', /^\/api\/me\/push\/prefs$/, ANY, (_m, b, _q, u) => push.setPrefs(u, b)],
+  ['POST', /^\/api\/me\/push\/test$/, ANY, (_m, b, _q, u) => push.test(u, b.id)],
   // The Links card: their own links to anything
   ['GET', /^\/api\/me\/links$/, ANY, (_m, _b, _q, u) => links.list(u)],
   ['POST', /^\/api\/me\/links$/, ANY, (_m, b, _q, u) => links.add(u, b)],
@@ -207,6 +243,12 @@ const routes = [
   // What the getting-started guide can tick off by itself
   ['GET', /^\/api\/guide$/, ANY, (_m, _b, _q, u) => guide(u)],
   ['POST', /^\/api\/me\/password$/, ANY, async (_m, b, _q, u) => { await auth.changeOwnPassword(u, b); return { ok: true }; }],
+  // Two-factor sign-in: start gives the QR code, finish (with a code from the app) turns it on
+  ['GET', /^\/api\/me\/two-factor$/, ANY, (_m, _b, _q, u) => auth.twoFactorOf(u)],
+  ['POST', /^\/api\/me\/two-factor\/start$/, ANY, (_m, b, _q, u, req) => auth.startTwoFactor(u, b, clientIp(req))],
+  ['POST', /^\/api\/me\/two-factor\/finish$/, ANY, (_m, b, _q, u) => auth.finishTwoFactor(u, b)],
+  ['POST', /^\/api\/me\/two-factor\/off$/, ANY, (_m, b, _q, u, req) => auth.stopTwoFactor(u, b, clientIp(req))],
+  ['POST', /^\/api\/me\/two-factor\/recovery$/, ANY, (_m, b, _q, u, req) => auth.freshRecoveryCodes(u, b, clientIp(req))],
 
   // Dashboard
   ['GET', /^\/api\/live$/, ANY, async (_m, _b, _q, u) => {
@@ -411,8 +453,13 @@ const routes = [
   ['GET', /^\/api\/library\/all$/, ANY, (_m, _b, q, u) => library.everything(u, q)],
   ['GET', /^\/api\/library\/movies$/, ANY, (_m, _b, q, u) => library.movies(u, q)],
   ['GET', /^\/api\/library\/shows$/, ANY, (_m, _b, q, u) => library.shows(u, q)],
-  ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
+  ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, async (m, _b, q, u) => fromList(u, q, 'movie', await withWatchlist(u, 'movie', await library.movie(u, m[1])))],
   ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
+  // Movies that belong together, and each person's own playlists
+  ['GET', /^\/api\/collections$/, ANY, (_m, _b, _q, u) => collections.list(u)],
+  ['GET', /^\/api\/collection\/(\d{1,10})$/, ANY, (m, _b, _q, u) => collectionPage(u, m[1])],
+  ['GET', /^\/api\/library\/movie\/(\d{1,10})\/collection$/, ANY, async (m, _b, _q, u) => ({ collection: await collections.ofMovie(u, m[1]) })],
+  ...playlistRoutes('/api').map(([method, path, fn]) => [method, path, ANY, fn]),
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/delete$/, ADMIN, (m, b) => library.removeFiles(m[1], m[2], b)],
   ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
@@ -423,7 +470,7 @@ const routes = [
   ['GET', /^\/api\/library\/(movie|show)\/(\d+)\/similar$/, ANY, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
   // Who's in it. Apart from the page itself, which doesn't wait for it
   ['GET', /^\/api\/library\/(show|episode)\/(\d{1,10})\/cast$/, ANY, (m, _b, _q, u) => (m[1] === 'show' ? credits.forShow(u, m[2]) : credits.forEpisode(u, m[2]))],
-  ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, (m, _b, _q, u) => library.episodePage(u, m[1])],
+  ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, async (m, _b, q, u) => fromList(u, q, 'episode', await library.episodePage(u, m[1]))],
   // Trailers and extras next to the files (and Radarr's YouTube trailer, for the web)
   ['GET', /^\/api\/library\/(movie|show)\/(\d{1,10})\/extras$/, ANY, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
   // A trailer for anything, owned or not (search results, requests): m[2] is the TMDB id (movies) or TVDB id (shows)
@@ -503,6 +550,8 @@ const routes = [
   ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: bif.aheadStatus(), markers: markers.status() })],
   ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const st = transcode.saveSettings(b); previewsAhead(); markersAhead(); return { settings: st }; }],
   ['GET', /^\/api\/library\/(movie|show|episode)\/(\d+)\/subtitles$/, ANY, (m) => subtitlesOf(m[1], m[2])],
+  ['GET', /^\/api\/settings\/backup$/, ADMIN, (_m, _b, _q, u) => backup.status(u)],
+  ['POST', /^\/api\/settings\/backup$/, ADMIN, (_m, b, _q, u, req) => backup.make(u, b, clientIp(req), VERSION)],
   ['GET', /^\/api\/settings\/cache$/, ADMIN, () => cleanup.status()],
   ['POST', /^\/api\/settings\/cache$/, ADMIN, (_m, b) => cleanup.save(b)],
   ['POST', /^\/api\/settings\/cache\/clear$/, ADMIN, (_m, b) => cleanup.clear(String((b && b.id) || ''))],
@@ -543,7 +592,7 @@ const routes = [
   }],
 
   // TVs linked to SignalBox
-  ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => ({ ...tv.devices(u), ...(u.role === 'admin' ? { releasesNoPin: releasesNoPin() } : {}) })],
+  ['GET', /^\/api\/tvs$/, ANY, (_m, _b, _q, u) => ({ ...tv.devices(u), immich: immichlib.tvChoices(u), ...(u.role === 'admin' ? { releasesNoPin: releasesNoPin() } : {}) })],
   // Find releases on Shared TVs: only for admin profiles with a PIN (default), or for every admin profile
   ['POST', /^\/api\/tvs\/releases-pin$/, ADMIN, (_m, b) => {
     store.get().requestSettings.tvReleasesNoPin = b.noPin === true;
@@ -553,6 +602,8 @@ const routes = [
   ['GET', /^\/api\/tvs\/pending$/, ANY, (_m, _b, q) => tv.waiting(q.get('code'))],
   ['POST', /^\/api\/tvs\/link$/, ANY, (_m, b, _q, u) => tv.link(u, b)],
   ['POST', /^\/api\/tvs\/(\d+)\/remove$/, ANY, (m, _b, _q, u) => tv.remove(u, id(m))],
+  // Which TVs show the Immich library: only its owner can see or change this
+  ['POST', /^\/api\/tvs\/(\d+)\/immich$/, ADMIN, (m, b, _q, u) => immichlib.setTv(u, id(m), b)],
   ['POST', /^\/api\/tvs\/(\d+)\/rename$/, ANY, (m, b, _q, u) => tv.rename(u, id(m), b)],
 ];
 
@@ -587,7 +638,7 @@ function guide(u) {
     people: db.users.length > 1,
     tv: tvs.length > 0,
     away: !!process.env.SB_PUBLIC_URL || catalog.CATALOG.some((x) => { const s = catalog.svc(x.id); return !!(s && s.publicUrl); }),
-    alerts: !!(ntfyConn && ntfyConn.alertTopic) || !!catalog.svc('gotify'),
+    alerts: !!(ntfyConn && ntfyConn.alertTopic) || !!catalog.svc('gotify') || push.adminsWant('alerts'),
     layout: (() => { const d = auth.dashboardOf(u.id); return d.order.length > 0 || d.hidden.length > 0 || Object.keys(d.cards).length > 0; })(),
   };
 }
@@ -677,7 +728,9 @@ const tvRoutes = [
         : t.shared && !sharedOk(u) ? 'On a Shared TV it needs a PIN on your profile. Set one under Account > Profile PIN on the web, or allow it without a PIN under Settings > TVs.' : null)
       : null,
     // Music (Navidrome) and Photos (folders) sections on the TV
-    music: !!services.connected().navidrome, photos: u ? photos.enabled(u) : false,
+    music: !!services.connected().navidrome, books: books.connected(), photos: u ? photos.enabled(u) : false,
+    // The person's own Immich library: 'on', or for its owner why not ('off', 'pin'). Null for everyone else
+    immich: u ? immichlib.onTv(u) : null,
     theme: u ? auth.themeOf(u.id) : null,
     play: u ? auth.playPrefsOf(u.id) : null,
     // First time this person uses a TV app: it asks their colour and how they like subtitles
@@ -701,7 +754,7 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
-    const [cont, list, movies, shows, songs, trending] = await Promise.all([
+    const [cont, list, movies, shows, songs, trending, listening] = await Promise.all([
       section(() => watchsync.fresh(u).then(() => progress.continueWatching(u))),
       section(() => synced.myList(u)),
       c.radarr ? library.allMovies().catch(() => []) : [],
@@ -709,8 +762,11 @@ const tvRoutes = [
       c.navidrome ? music.albums(0, 20, 'newest').then((d) => d.items).catch(() => []) : [],
       // Not ready yet (just after a restart)? Home doesn't wait for it: the TV asks again soon
       discover.forUser(u, { wait: 1500, limit: 30 }).then((d) => d.items).catch(() => []),
+      c.audiobookshelf ? progress.continueListening(u).then((d) => d.items).catch(() => []) : [],
     ]);
     return {
+      // Audiobooks they started, on the web or on a TV
+      listening: listening.map((x) => tvBook(x)),
       continue: (cont.items || []).map((x) => ({ ...x, poster: x.poster || null })),
       myList: (list.items || []).slice(0, 20).map((r) => ({ id: String(r.id), type: r.type, title: r.title, year: r.year, poster: r.poster, state: r.progress.state, label: r.progress.label, pct: r.progress.pct, why: r.progress.why, from: tvFrom(r) })),
       movies: movies.filter((x) => x.hasFile && library.ratingOk(u, x.rating)).sort((a, b) => b.added - a.added).slice(0, 30).map((x) => tvShape(x, 'movie')),
@@ -735,16 +791,43 @@ const tvRoutes = [
   }],
   ['GET', /^\/api\/tv\/music\/artist\/([a-zA-Z0-9_-]{1,80})$/, true, (m) => music.artist(m[1])],
   ['POST', /^\/api\/tv\/music\/played\/([a-zA-Z0-9_-]{1,80})$/, true, (m, b) => music.scrobble(m[1], b.done !== false)],
+  // Audiobooks from Audiobookshelf. Their place in each book is the same one the web app uses
+  ['GET', /^\/api\/tv\/books\/home$/, true, async (_m, _b, _q, u) => {
+    const [d, reading] = await Promise.all([books.tvHome(), progress.continueListening(u)]);
+    const map = library.progressMap(u);
+    return { ...d, reading: reading.items.map((x) => tvBook(x)), recent: d.recent.map((x) => tvBook(x, map)) };
+  }],
+  ['GET', /^\/api\/tv\/books\/list$/, true, async (_m, _b, q, u) => {
+    const d = await books.list(q);
+    const map = library.progressMap(u);
+    return { library: d.library, total: d.total, offset: d.offset, items: d.items.map((x) => tvBook(x, map)) };
+  }],
+  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, true, async (m, _b, _q, u) => ({ ...(await books.tvItem(m[1])), progress: library.progressOf(library.progressMap(u), `book:${m[1]}`) })],
   // Photos: the same timeline and albums as the web, with the picture addresses filled in
   ['GET', /^\/api\/tv\/photos\/home$/, true, async (_m, _b, _q, u) => tvPhotos(await photos.home(u))],
   ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
   ['GET', /^\/api\/tv\/photos\/album\/([0-9a-f]{8})$/, true, async (m, _b, q, u) => tvPhotos(await photos.album(u, m[1], q.get('path') || ''))],
+  // The Immich library, on TVs where its owner turned it on (immichlib.guard, checked for every /api/tv/immich/ address)
+  ['GET', /^\/api\/tv\/immich\/page$/, true, async (_m, _b, q) => immichTv(await immichlib.page(q))],
+  ['GET', /^\/api\/tv\/immich\/albums$/, true, async () => ({ albums: (await immichlib.albums()).albums.filter((a) => a.count > 0).map((a) => ({ id: a.id, name: a.name, count: a.count, order: a.order, coverUrl: a.cover ? `/api/immich/thumb/${a.cover}` : null })) })],
+  // People without a name are left out: there are often hundreds, and nothing to tell them apart by from the sofa
+  ['GET', /^\/api\/tv\/immich\/people$/, true, async () => ({ people: (await immichlib.people()).people.filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, coverUrl: `/api/immich/face/${p.id}` })) })],
+  ['GET', /^\/api\/tv\/immich\/info\/([0-9a-f-]{36})$/, true, (m) => immichlib.caption(m[1])],
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
+  ['GET', /^\/api\/tv\/collections$/, true, (_m, _b, _q, u) => collections.list(u)],
+  ['GET', /^\/api\/tv\/collection\/(\d{1,10})$/, true, (m, _b, _q, u) => collectionPage(u, m[1])],
+  ['GET', /^\/api\/tv\/movie\/(\d{1,10})\/collection$/, true, async (m, _b, _q, u) => ({ collection: await collections.ofMovie(u, m[1]) })],
+  ...playlistRoutes('/api/tv').map(([method, path, fn]) => [method, path, true, fn]),
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
   ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/person\/(\d{1,10}|tvmaze-\d{1,10})$/, true, (m, _b, _q, u) => people.person(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
+  // Picture subtitles around `at` seconds (the TV gets the pictures with its media key)
+  ['GET', /^\/api\/tv\/subs\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/(e\d{1,3})$/, true, async (m, _b, q, u) => {
+    await library.guard(u, m[1], m[2]);
+    return subs.pictures(await library.fileFor(m[1], m[2]), m[3], q.get('at'));
+  }],
   ['GET', /^\/api\/tv\/(movie|show|episode)\/(\d+)\/subtitles$/, true, (m) => subtitlesOf(m[1], m[2])],
   // Who's in it. Apart from the page itself, which doesn't wait for it
   ['GET', /^\/api\/tv\/(show|episode)\/(\d{1,10})\/cast$/, true, (m, _b, _q, u) => (m[1] === 'show' ? credits.forShow(u, m[2]) : credits.forEpisode(u, m[2]))],
@@ -783,12 +866,15 @@ const tvRoutes = [
     return { ...r, kind: r.request.type, id: lib };
   }],
   ['GET', /^\/api\/tv\/search$/, true, async (_m, _b, q, u) => {
-    // One search for everything, like the web: titles to watch or add, and music when Navidrome is connected
-    const [r, mu] = await Promise.all([
+    // One search for everything, like the web: titles to watch or add, music (Navidrome) and audiobooks (Audiobookshelf)
+    const wanted = String(q.get('term') || '').trim();
+    const [r, mu, bk] = await Promise.all([
       searchFor(u, q),
-      services.connected().navidrome && String(q.get('term') || '').trim().length >= 2 ? tvMusicSearch(q.get('term')).catch(() => null) : null,
+      services.connected().navidrome && wanted.length >= 2 ? tvMusicSearch(wanted).catch(() => null) : null,
+      books.connected() && wanted.length >= 2 ? books.tvSearch(wanted).catch(() => null) : null,
     ]);
-    return mu ? { ...r, music: mu } : r;
+    const map = bk ? library.progressMap(u) : null;
+    return { ...r, ...(mu ? { music: mu } : {}), ...(bk ? { books: bk.map((x) => tvBook(x, map)) } : {}) };
   }],
   ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u) => progress.save(u, b)],
   ['POST', /^\/api\/tv\/progress\/mark$/, true, (_m, b, _q, u) => progress.mark(u, b)],
@@ -816,7 +902,8 @@ async function tvPlay(m, q, u) {
   const file = await library.fileFor(m[1], m[2]);
   const tl = await transcode.tools();
   const caps = tvCaps(q);
-  const info = m[1] === 'movie' ? await library.movie(u, m[2]) : m[1] === 'extra' ? await extraInfo(u, m[2]) : await library.episode(u, m[2]);
+  let info = m[1] === 'movie' ? await library.movie(u, m[2]) : m[1] === 'extra' ? await extraInfo(u, m[2]) : await library.episode(u, m[2]);
+  if (m[1] !== 'extra') info = await fromList(u, q, m[1], info);
   const resume = info.progress && !info.progress.done && info.progress.pos > 30 ? Math.floor(info.progress.pos) : 0;
   const title = m[1] === 'movie' ? info.title : m[1] === 'extra' ? `${info.parent.title} · ${info.label} · ${info.title}` : `${info.show} · S${info.season} · E${info.number} · ${info.title}`;
   const ext = file.ext.replace('.', '');
@@ -828,9 +915,12 @@ async function tvPlay(m, q, u) {
   if (q.get('force') === '1' && d.mode === 'direct') d = { ...d, mode: 'full', why: ['This TV couldn\'t play the file as it is'], height: Math.min(caps.maxHeight, transcode.settings().maxHeight, (p.video && p.video.height) || 1080) };
   if (d.mode === 'none') throw new UpstreamError(d.why.join('. '), 422);
   // Captions follow the TV's own caption setting; previews show while fast-forwarding (made in the background the first time)
-  const subtitles = (await subs.tracks(file, p)).map((t) => ({ url: `/api/play/${m[1]}/${m[2]}/subs/${t.id}.vtt`, language: t.language, label: t.label, forced: t.forced }));
+  const all = await subs.tracks(file, p);
+  const subtitles = all.filter((t) => !t.picture).map((t) => ({ url: `/api/play/${m[1]}/${m[2]}/subs/${t.id}.vtt`, language: t.language, label: t.label, forced: t.forced }));
+  // Picture ones are drawn by the app, and listed apart because older TV apps would take them for text
+  const pictures = all.filter((t) => t.picture).map((t) => ({ url: `/api/tv/subs/${m[1]}/${m[2]}/${t.id}`, base: `/api/play/${m[1]}/${m[2]}/subs/${t.id}/`, language: t.language, label: t.label, forced: t.forced }));
   const previews = bif.ready(file) ? `/api/play/${m[1]}/${m[2]}/bif` : null;
-  const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, subtitles, previews };
+  const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, from: info.from || null, subtitles, pictures, previews };
   if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
   if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
   const qs = new URLSearchParams({ audio: String(d.audio), height: String(d.height || 1080) });
@@ -868,7 +958,7 @@ async function subtitlesOf(kind, id) {
   try {
     const file = await library.fileFor(fileKind, fileId);
     if (!(await transcode.tools()).ffmpeg) return { tracks: [], from, note: 'Subtitles need ffmpeg, which this install doesn\'t have' };
-    const tracks = (await subs.tracks(file)).map((t) => ({ language: t.language, label: t.label, forced: !!t.forced, sdh: !!t.sdh }));
+    const tracks = (await subs.tracks(file)).map((t) => ({ language: t.language, label: t.label, forced: !!t.forced, sdh: !!t.sdh, picture: !!t.picture }));
     return { tracks, from, note: tracks.length ? null : 'None in the file or next to it' };
   } catch (err) {
     return { tracks: [], from, note: err.message };
@@ -1028,6 +1118,12 @@ export function startPreviewsAhead(delay = 180000) {
 // What a TV's own player plays as it is (and the Roku's name for it); anything else Navidrome converts to MP3 on the way
 const TV_AUDIO = { mp3: 'mp3', m4a: 'mp4', flac: 'flac' };
 
+/** A book's tile on a TV. `map` is the person's progress; without it the book brings its own percentage. */
+function tvBook(x, map) {
+  const p = map ? library.progressOf(map, `book:${x.id}`) : null;
+  return { id: x.id, title: x.title, author: x.author, cover: x.cover, durationSec: x.durationSec || 0, pct: p ? (p.done ? 0 : p.pct) : x.pct || 0, done: !!(p && p.done), left: x.left || null };
+}
+
 /** Photo lists for TVs: each picture with its grid and full-screen addresses */
 function tvPhotos(d) {
   const pic = (x) => ({ ...x, thumb: `/api/photos/thumb/${x.id}`, full: `/api/photos/thumb/${x.id}?size=l`, file: x.v ? `/api/photos/file/${x.id}` : null });
@@ -1039,6 +1135,9 @@ function tvPhotos(d) {
     ...(d.dirs ? { dirs: d.dirs.map((a) => ({ ...a, coverUrl: cover(a.cover) })) } : {}),
   };
 }
+
+/** Immich photos for TVs. `wall`: t is the clock where the photo was taken, so it's shown as it is, not in the TV's time zone */
+const immichTv = (d) => ({ ...d, items: d.items.map((x) => ({ id: x.id, v: x.v, t: x.t, dur: x.dur, name: '', wall: true, thumb: `/api/immich/thumb/${x.id}`, full: `/api/immich/thumb/${x.id}?size=l`, file: x.v ? `/api/immich/video/${x.id}` : null, info: `/api/tv/immich/info/${x.id}` })) });
 
 export function forTv(v) {
   if (typeof v === 'string') return v.replace(/^(https:\/\/image\.tmdb\.org\/t\/p\/)w500\//, '$1w342/').replace(/→/g, '>').replace(/✓/g, '');
@@ -1098,7 +1197,18 @@ async function pipeImage(res, upstream) {
   pump(Readable.fromWeb(upstream.body), res);
 }
 
+/** A backup is in place: say so, then start over with it */
+function restored(res, answer) {
+  res.once('close', () => {
+    transcode.killAll();
+    picsubs.stopAll();
+    setTimeout(backup.startOver, 400);
+  });
+  send(res, 200, answer, { 'Set-Cookie': auth.cookie('', isHttps(res.req)), Connection: 'close' });
+}
+
 async function api(req, res, url) {
+  if (backup.restarting()) return send(res, 503, { error: 'SignalBox is starting again with the restored backup' });
   const p = url.pathname;
 
   // Signed out
@@ -1149,6 +1259,7 @@ async function api(req, res, url) {
       const m = p.match(re);
       if (!m || req.method !== method) continue;
       if (needsUser && !t.user) return send(res, 409, { error: 'Pick a profile first' });
+      if (p.startsWith('/api/tv/immich/')) immichlib.guard(t.user);
       const body = method === 'POST' ? tv.tvBody(await readJson(req)) : {};
       return send(res, 200, forTv(await fn(m, body, url.searchParams, t.user, t.tv)));
     }
@@ -1161,10 +1272,13 @@ async function api(req, res, url) {
     const { token, user } = await auth.signIn({ username: b.username, password: b.password }, clientIp(req));
     return send(res, 200, { user }, { 'Set-Cookie': auth.cookie(token, isHttps(req)) });
   }
+  // A new server can start from a backup of the old one, with the same setup code
+  if (p === '/api/setup/restore/check' && req.method === 'POST') return send(res, 200, await backup.lookFirst(await readJson(req, backup.MAX_REQUEST), clientIp(req), VERSION));
+  if (p === '/api/setup/restore' && req.method === 'POST') return restored(res, await backup.restoreFirst(await readJson(req, backup.MAX_REQUEST), clientIp(req), VERSION));
   if (p === '/api/login' && req.method === 'POST') {
     const b = await readJson(req);
-    const { token, user } = await auth.signIn(b, clientIp(req));
-    return send(res, 200, { user }, { 'Set-Cookie': auth.cookie(token, isHttps(req)) });
+    const { token, ...r } = await auth.signIn(b, clientIp(req));
+    return send(res, 200, r, { 'Set-Cookie': auth.cookie(token, isHttps(req)) });
   }
   if (p === '/api/logout' && req.method === 'POST') {
     const u = auth.who(req);
@@ -1174,7 +1288,7 @@ async function api(req, res, url) {
 
   // Signed in from here on (a TV's media key also works, for pictures and video only)
   let user = auth.who(req);
-  if (!user && req.method === 'GET' && /^\/api\/(stream\/|img\/|tv\/glass\.png$|music\/(stream|cover)\/|photos\/(thumb|file)\/|play\/(movie|episode|extra)\/[\w-]+\/(hls\/|subs\/|bif$|thumb$))/.test(p)) {
+  if (!user && req.method === 'GET' && /^\/api\/(stream\/|img\/|tv\/glass\.png$|music\/(stream|cover)\/|photos\/(thumb|file)\/|immich\/(thumb|face|video)\/|play\/(movie|episode|extra)\/[\w-]+\/(hls\/|subs\/|bif$|thumb$))/.test(p)) {
     const t = tv.fromMediaKey(url);
     if (t) user = t.user;
     // A Chromecast or Apple TV playing something cast from a phone: only that item's media, from any page
@@ -1275,9 +1389,20 @@ async function api(req, res, url) {
     const t = Math.max(0, Math.min(172800, Math.round((Number(url.searchParams.get('t')) || 0) / 10) * 10));
     const file = await library.fileFor(th[1], th[2]);
     // A trailer's picture is asked for a little way in; a clip shorter than that uses its first frame
-    const img = await transcode.thumbnail(file, t).catch((err) => { if (th[1] === 'extra' && t > 0) return transcode.thumbnail(file, 0); throw err; });
+    const wait = th[1] === 'extra'; // a movie can have a whole row of extras, all asked for at once
+    const img = await transcode.thumbnail(file, t, { wait }).catch((err) => { if (wait && t > 0) return transcode.thumbnail(file, 0, { wait }); throw err; });
     res.writeHead(200, headers({ 'Content-Type': 'image/jpeg', 'Content-Length': String(img.length), 'Cache-Control': 'private, max-age=86400' }));
     return res.end(img);
+  }
+  // Picture subtitles: which pictures to show when (around `at` seconds), and the pictures themselves
+  const pic = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/subs\/(e\d{1,3})(?:\.json|\/([\d-]{1,14})\.png)$/.exec(p);
+  if (pic && req.method === 'GET') {
+    await library.guard(user, pic[1], pic[2]);
+    const file = await library.fileFor(pic[1], pic[2]);
+    if (!pic[4]) return send(res, 200, await subs.pictures(file, pic[3], url.searchParams.get('at')));
+    const body = await subs.picture(file, pic[3], pic[4]);
+    res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': String(body.length), 'Cache-Control': 'private, max-age=604800' }));
+    return res.end(body);
   }
   // Subtitles as WebVTT. `shift` moves every cue (the web player's converted streams start partway into the file).
   const sub = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/subs\/([ex]\d{1,3})\.vtt$/.exec(p);
@@ -1315,7 +1440,10 @@ async function api(req, res, url) {
     return transcode.stream(req, res, user, file, probe, { mode, start: Math.max(0, Math.min(Number(q.get('start')) || 0, probe.duration || 0)), audio: d.audio, height, title });
   }
   const aud = /^\/api\/stream\/book\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9_-]{1,64})$/.exec(p);
-  if (aud && (req.method === 'GET' || req.method === 'HEAD')) return books.stream(req, res, aud[1], aud[2]);
+  if (aud && (req.method === 'GET' || req.method === 'HEAD')) {
+    const q = url.searchParams;
+    return q.get('convert') === '1' ? books.convert(req, res, aud[1], aud[2], { start: q.get('start'), speed: q.get('speed') }) : books.stream(req, res, aud[1], aud[2]);
+  }
 
   const lg = /^\/api\/logo\/([a-z0-9]+)\.png$/.exec(p);
   if (lg && req.method === 'GET') {
@@ -1357,6 +1485,20 @@ async function api(req, res, url) {
     if (got.res) return pipeImage(res, got.res);
     res.writeHead(200, headers({ 'Content-Type': got.type, 'Content-Length': got.bytes.length, 'Cache-Control': 'private, max-age=86400' }));
     return res.end(got.bytes);
+  }
+
+  // Backups: the file itself, and uploads far bigger than any other request
+  const bak = /^\/api\/settings\/(backup\/file\/([0-9a-f]{32})|restore|restore\/check)$/.exec(p);
+  if (bak && req.method === (bak[2] ? 'GET' : 'POST')) {
+    if (user.role !== 'admin') return send(res, 403, { error: 'Only an admin can do that' });
+    if (bak[2]) {
+      const f = backup.download(user, bak[2]);
+      res.writeHead(200, headers({ 'Content-Type': 'application/octet-stream', 'Content-Length': String(f.body.length), 'Content-Disposition': `attachment; filename="${f.name}"`, 'Cache-Control': 'private, no-store' }));
+      return res.end(f.body);
+    }
+    const body = await readJson(req, backup.MAX_REQUEST);
+    if (bak[1] === 'restore') return restored(res, await backup.restore(user, body, clientIp(req), VERSION));
+    return send(res, 200, await backup.look(body, VERSION));
   }
 
   for (const [method, re, who, fn] of routes) {
@@ -1493,17 +1635,20 @@ export function createServer() {
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  backup.settle();
   store.load();
   const server = createServer();
   server.requestTimeout = 120000;
   server.listen(PORT, () => {
     console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
     alerts.start();
+    notify.start();
     watchsync.start();
     startPreviewsAhead();
     startMarkersAhead();
     photos.start();
     cleanup.start();
+    backup.started();
     const code = auth.setupCode();
     if (code) {
       console.log('');
@@ -1518,7 +1663,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
       console.log(`[signalbox] connected: ${on.join(', ') || 'nothing yet'}`);
     }
   });
-  const stop = () => { transcode.killAll(); try { store.saveNow(); } catch { /* ignore */ } process.exit(0); };
+  const stop = () => { transcode.killAll(); picsubs.stopAll(); try { store.saveNow(); } catch { /* ignore */ } process.exit(0); };
   process.on('SIGTERM', stop);
   process.on('SIGINT', stop);
   process.on('unhandledRejection', (err) => console.error('[signalbox] unhandled', redact(err && err.message)));

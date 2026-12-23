@@ -48,6 +48,8 @@ The [Proxmox page](/docs/services/proxmox/#terminals) goes through this properly
 
 Five wrong passwords locks that username out from that address for 15 minutes, so waiting it out usually works. If another admin can sign in, they can set you a new password under **Settings → People**. If you've forgotten the only admin password, [open an issue](https://github.com/twaynick/signalbox/issues) and I'll help you get back in.
 
+Lost the phone with your two-factor codes? Use one of your recovery codes. If you don't have those either, [there's a way back in](/docs/two-factor/#lost-your-phone-and-your-recovery-codes).
+
 ## Still stuck?
 
 [Open an issue on GitHub](https://github.com/twaynick/signalbox/issues). Let me know which version you're on (it's shown in **Settings**) and paste the relevant lines from `docker logs signalbox`. Keys are hidden in the log, but give it a quick look before you post it anyway.

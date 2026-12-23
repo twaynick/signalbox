@@ -17,6 +17,8 @@
     <MaskGroup id="clip" maskUri="pkg:/images/square_mask.png" maskSize="[220,220]" translation="[8,8]">
       <Poster id="art" width="220" height="220" loadWidth="220" loadHeight="220" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
       <Label id="initials" width="220" height="220" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+      <Rectangle id="track" width="220" height="8" translation="[0,212]" color="0x000000AA" visible="false" />
+      <Rectangle id="fill" width="0" height="8" translation="[0,212]" color="0x00E5FFFF" visible="false" />
     </MaskGroup>
     <Group id="badge" translation="[18,186]" visible="false">
       <Poster id="badgeBg" uri="pkg:/images/pill_30.9.png" width="100" height="30" blendColor="0x000000B3" />

@@ -6,7 +6,7 @@ Go to **Settings → People → Add person**. You set a starting password for th
 
 There are two kinds of people:
 
-- **Members** can search, add things to their own list and watch what's in the library. They never see downloads, settings, anyone else's list, or any service address or key.
+- **Members** can search, add things to their own Watchlist and watch what's in the library. They never see downloads, settings, anyone else's Watchlist, or any service address or key.
 - **Admins** can do all of that plus approve requests, see downloads and change settings.
 
 ## Names
@@ -20,6 +20,8 @@ A name someone picks for themselves doesn't affect which Plex or Jellyfin accoun
 ## Passwords
 
 If you change someone's password, they're signed out on every other device. And if someone gets a password wrong 5 times, that username is locked out from that address for 15 minutes.
+
+If you want more than a password, everyone can turn on [two-factor sign-in](/docs/two-factor/) for their own account. People who have it on show a **Two-factor** tag under **Settings → People**, and you can turn it off there for someone who lost their phone.
 
 ## Kids' limits
 
@@ -58,7 +60,7 @@ If the same title was asked for more than once, by different people or in Seerr 
 
 ## Watchlist
 
-Everyone has their own list. Each item shows where it's up to, in plain words, so nobody has to ask "is it on yet?". Depending on the item you'll see things like:
+Everyone has their own Watchlist. Each item shows where it's up to, in plain words, so nobody has to ask "is it on yet?". Depending on the item you'll see things like:
 
 - Waiting for OK
 - Searching, and when it'll check again
@@ -69,6 +71,8 @@ Everyone has their own list. Each item shows where it's up to, in plain words, s
 - Needs the admin, when an import got stuck
 - Not approved, with the reason you gave
 - Ready, with a pop-up when it finishes
+
+To hear about it with SignalBox closed, turn on [notifications](/docs/notifications/) on your Account page.
 
 It's also the place to remember things for later. Movies and shows that are already in your library have an **Add to Watchlist** button next to **Play** (the bookmark), on the web and on the TV apps. Press it again to take the title off. That only changes your list and never deletes anything.
 
@@ -107,11 +111,11 @@ It starts by itself once Plex or Jellyfin is connected. SignalBox checks every c
 **Jellyfin** works for everyone, matched by name. **Plex** keeps each person's progress behind their own sign-in. The account whose token you saved is covered already, and SignalBox takes that to be the first admin. Everyone else needs their Plex account connected once, which can happen in two ways:
 
 - They do it themselves with **Connect Plex** on their Account page.
-- You do it for them under **Settings → People → Connect Plex**. That gives you a link. Open it in a private window and sign in to Plex as that person, because in your normal window Plex may just use your own account.
+- You do it for them under **Settings → People**: open **Plex and Jellyfin** under their name and press **Connect Plex**. That gives you a link. Open it in a private window and sign in to Plex as that person, because in your normal window Plex may just use your own account.
 
 Either way the sign-in happens on Plex's own page, so SignalBox never sees the password. It keeps a key to your Plex server for that person, not one for their whole Plex account. Your server has to be shared with them in Plex first. Managed users in a Plex Home have no sign-in of their own, so they can't be connected.
 
-You can change who's who under **Settings → People**, or turn it off for someone. There's also a switch to stop sending their SignalBox progress back, and a **Sync now** button if you don't want to wait. Turning a server off removes the progress that came from it.
+You can change who's who under **Settings → People** (open **Plex and Jellyfin** under someone's name), or turn it off for someone. There's also a switch to stop sending their SignalBox progress back, and a **Sync now** button if you don't want to wait. Turning a server off removes the progress that came from it.
 
 A few things to know:
 

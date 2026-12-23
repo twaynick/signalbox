@@ -25,6 +25,8 @@ With an alert topic set, SignalBox checks your services every minute and tells y
 - a library disk is almost full (once, and again only if it had room in between)
 - a new version of SignalBox is out
 
+Just want them on your own phone? You don't need ntfy for that: turn on [notifications](/docs/notifications/) on your Account page.
+
 The same things show under the bell in SignalBox's top bar, whether or not ntfy is set up.
 
 ## Good to know

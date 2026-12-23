@@ -57,3 +57,11 @@ test('the Markdown renderer escapes HTML and handles the parts the docs use', ()
   assert.match(html, /&lt;raw&gt;/);
   assert.doesNotMatch(html, /<raw>/);
 });
+
+test('the README names this version and every service', () => {
+  const root = join(SITE, '..');
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+  assert.ok(readme.includes(`**v${version}.**`), `the top of README.md should say v${version}`);
+  for (const c of CATALOG) assert.ok(readme.includes(c.name), `README.md doesn't mention ${c.name}`);
+});

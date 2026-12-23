@@ -57,6 +57,7 @@ import * as uponly from './uponly.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
 import * as discover from '../discover.js';
+import * as collections from '../collections.js';
 import * as books from '../books.js';
 
 const TESTS = {
@@ -160,6 +161,7 @@ export function clearAllCaches() {
   downloads.clearCaches();
   media.clearCaches();
   library.clearCaches();
+  collections.clearCaches();
   books.clearCaches();
   synced.clearCaches();
   watch.clearCaches();

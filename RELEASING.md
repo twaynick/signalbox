@@ -10,7 +10,7 @@ The workflow is `.github/workflows/release.yml`. The image starts out **private*
 
 ## Every release
 
-1. **Bump the version** in `package.json` (for example `0.4.0` → `0.4.1`), and the same numbers in `roku/manifest` (major/minor/build_version). Add a section to `CHANGELOG.md`.
+1. **Bump the version** in `package.json` (for example `0.4.0` → `0.4.1`), and the same numbers in `roku/manifest` (major/minor/build_version) and at the top of `README.md` (`npm test` fails if it's behind). Add a section to `CHANGELOG.md`.
 2. **Commit and push** to `main` with GitHub Desktop as usual.
 3. **Tag it.**
    - In GitHub Desktop: open the History tab, right-click your latest commit, choose **Create Tag…**, type `v0.3.1` (with the **v**), then press **Push origin**. GitHub Desktop pushes the tag along with it.

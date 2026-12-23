@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A collection (posters, in the order they came out) or one of this person's playlists (one under the other, in its own order) -->
+<component name="ListScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/lists.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/ListScreen.brs" />
+  <children>
+    <Backdrop id="backdrop" opacity="0.6" />
+    <Poster uri="pkg:/images/shade.png" width="1920" height="1080" />
+    <Label id="kicker" translation="[140,60]" color="0x00E5FFFF" />
+    <Label id="title" translation="[140,96]" width="1600" color="0xFFFFFFFF" />
+    <Label id="meta" translation="[140,190]" width="1600" color="0xC8D6E5FF" />
+    <Label id="overview" translation="[140,240]" width="1300" wrap="true" maxLines="2" lineSpacing="6" color="0xC8D6E5FF" />
+    <Group id="buttons" translation="[140,340]" />
+    <!-- RowLists, so Up from the top row reaches the buttons (a MarkupList keeps it) -->
+    <RowList id="posters" translation="[132,470]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="fixedFocus" rowFocusAnimationStyle="floatingFocus" visible="false" />
+    <RowList id="lines" translation="[140,450]" itemComponentName="EpisodeItem" numRows="3" itemSize="[1240,176]" itemSpacing="[0,14]" rowItemSize="[[1240,176]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" visible="false" />
+    <Label id="hint" translation="[140,1030]" width="1600" color="0x5B6B7FFF" />
+    <Label id="status" translation="[140,470]" width="1500" wrap="true" color="0x8798ADFF" />
+  </children>
+</component>

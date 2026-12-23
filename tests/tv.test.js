@@ -5,6 +5,7 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -221,6 +222,17 @@ test('the TV API: home rails, details and how to play each file', { skip }, asyn
   assert.equal(vtt.status, 200);
   assert.match(await vtt.text(), /^WEBVTT/);
   assert.equal((await call('/api/play/movie/2/subs/x0.vtt?k=nope')).status, 401);
+  // Picture subtitles come in a list of their own, so an older Roku app doesn't take them for text
+  assert.deepEqual(pad.data.pictures, []);
+  const bear = (await tvGet(`/api/tv/play/episode/302?${ROKU}`, personal.token)).data;
+  assert.deepEqual(bear.subtitles, []);
+  assert.deepEqual(bear.pictures.map((t) => [t.url, t.language, t.forced]), [['/api/tv/subs/episode/302/e0', 'eng', false], ['/api/tv/subs/episode/302/e1', 'spa', true]]);
+  let pics;
+  for (let i = 0; i < 100; i++) { pics = (await tvGet(`${bear.pictures[0].url}?at=3`, personal.token)).data; if (pics.cues.length) break; await new Promise((r) => setTimeout(r, 50)); }
+  const png = await call(`${bear.pictures[0].base}${pics.cues[0].pics[0][4]}&k=${personal.mediaKey}`, { raw: true });
+  assert.equal(png.status, 200);
+  assert.equal(png.headers.get('content-type'), 'image/png');
+  assert.equal((await call(bear.pictures[0].url)).status, 401);
   // Fast-forward previews: offered once they're made (the first play starts them)
   let previews = pad.data.previews;
   for (let i = 0; i < 100 && !previews; i++) {
@@ -725,6 +737,58 @@ test('Play on TV: a Roku says where it is, and a phone can open a movie on it', 
     delete process.env.SB_ROKU_ECP;
     ecp.close();
   }
+});
+
+test('audiobooks on the TV: lists, one book to play, and the same place in it as on the web', { skip }, async () => {
+  assert.equal((await tvGet('/api/tv/me', personal.token)).data.books, false);
+  assert.equal((await call('/api/settings/services/audiobookshelf/save', { method: 'POST', body: { url: mocks.urls.audiobookshelf, key: KEYS.audiobookshelf }, cookie: adminCookie })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', personal.token)).data.books, true);
+
+  // Started on the TV: on the TV's Home and Books, and in the web app
+  const auth = { Authorization: `Bearer ${personal.token}` };
+  assert.equal((await call('/api/tv/progress', { method: 'POST', body: { KEY: 'book:li_1', Pos: 21, dur: 60, done: false }, headers: auth })).status, 200);
+  const home = (await tvGet('/api/tv/books/home', personal.token)).data;
+  assert.deepEqual(home.reading.map((b) => [b.title, b.pct, b.left]), [['Project Hail Mary', 35, 39]]);
+  assert.equal(home.recent[0].title, 'The Hobbit', 'newest first');
+  assert.deepEqual(home.libraries, [{ id: 'lib_books', name: 'Audiobooks', total: 3 }]);
+  assert.deepEqual((await tvGet('/api/tv/home', personal.token)).data.listening.map((b) => b.id), ['li_1']);
+  const list = (await tvGet('/api/tv/books/list?sort=title&limit=70&offset=0&library=lib_books', personal.token)).data;
+  assert.equal(list.items.find((b) => b.id === 'li_1').pct, 35);
+  assert.deepEqual((await tvGet('/api/tv/search?term=hobbit', personal.token)).data.books.map((b) => b.title), ['The Hobbit']);
+
+  const b = (await tvGet('/api/tv/books/item/li_1', personal.token)).data;
+  assert.equal(b.progress.pos, 21);
+  assert.deepEqual(b.tracks[1], { start: 30, duration: 30, stream: '/api/stream/book/li_1/ino2', format: 'mp3', direct: true, convert: '/api/stream/book/li_1/ino2?convert=1' });
+  assert.ok(!JSON.stringify(b).includes(KEYS.audiobookshelf));
+  const opus = (await tvGet('/api/tv/books/item/li_3', personal.token)).data;
+  assert.equal(opus.tracks[0].direct, false, 'a Roku can\'t play Opus');
+  assert.deepEqual(opus.chapters.map((c) => [c.title, c.start]), [['Part 1', 0], ['Part 2', 30]], 'no chapters: the files');
+
+  // The TV's media key plays it: as it is, and sped up from partway in (20 s at 2x = 10 s of sound)
+  const k = `k=${personal.mediaKey}`;
+  const raw = await fetch(`${base}${b.tracks[0].stream}?${k}`, { headers: { Range: 'bytes=0-99' } });
+  assert.equal(raw.status, 206);
+  await raw.arrayBuffer();
+  const fast = await fetch(`${base}${b.tracks[0].convert}&start=10&speed=2&${k}`);
+  assert.equal(fast.status, 200);
+  assert.equal(fast.headers.get('content-type'), 'audio/mpeg');
+  const f = join(mkdtempSync(join(tmpdir(), 'sb-book-')), 'x.mp3');
+  writeFileSync(f, Buffer.from(await fast.arrayBuffer()));
+  const secs = Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).toString());
+  assert.ok(Math.abs(secs - 10) < 1, `${secs} s`);
+  assert.equal((await fetch(`${base}/api/stream/book/li_1/ino9?convert=1&${k}`)).status, 404);
+  assert.equal((await fetch(`${base}${b.tracks[0].convert}`)).status, 401);
+});
+
+test('a book or song that takes longer than the time limit to listen to isn\'t cut off', async () => {
+  const { openStream } = await import('../src/util.js');
+  const slow = http.createServer((req, res) => { if (req.url === '/never') return; res.write('a'); setTimeout(() => res.end('b'), 400); });
+  await new Promise((r) => slow.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${slow.address().port}`;
+  assert.equal(await (await openStream(at, { timeout: 150 })).text(), 'ab');
+  await assert.rejects(openStream(`${at}/never`, { timeout: 150 }), 'no answer at all still gives up');
+  slow.closeAllConnections();
+  slow.close();
 });
 
 test('music and photos on the TV: albums with play addresses, and photo lists with picture addresses', { skip }, async () => {

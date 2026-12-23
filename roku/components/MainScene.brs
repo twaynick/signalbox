@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canPhotos: false, theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, splash: true, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, splash: true, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -29,6 +29,7 @@ sub init()
   m.audio.ObserveField("state", "onAudioState")
   m.queue = []
   m.qi = 0
+  initBook()
   ' The now-playing card tucks itself away after a few seconds, and comes back when anything changes
   m.npHide = m.top.FindNode("npHide")
   m.npHide.ObserveField("fire", "onNpHide")
@@ -130,11 +131,15 @@ sub handleApi(id as string, r as object)
     ' The profile just picked on a shared TV: their colour, and their first-run questions if they haven't had them
     if r.ok then
       m.global.canMusic = r.data.music = true
+      m.global.canBooks = r.data.books = true
       m.global.canPhotos = r.data.photos = true
+      m.global.immich = orEmpty(r.data.immich)
       m.global.canReleases = r.data.releases = true
       m.global.releasesWhy = releasesWhy(r.data)
       useTheme(r.data.theme)
       if welcomeOrHome(r.data) then return
+    else
+      m.global.immich = ""
     end if
     showHome()
     return
@@ -158,7 +163,9 @@ sub handleApi(id as string, r as object)
     m.global.serverVersion = orEmpty(r.data.version)
     m.global.releasesWhy = releasesWhy(r.data)
     m.global.canMusic = r.data.music = true
+    m.global.canBooks = r.data.books = true
     m.global.canPhotos = r.data.photos = true
+    m.global.immich = orEmpty(r.data.immich)
     sayHello()
     useTheme(r.data.theme)
     writeReg("shared", flag(m.global.shared))
@@ -191,6 +198,7 @@ sub push(name as string, args as object)
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
   m.screens.AppendChild(node)
   m.stack.Push(node)
+  if m.book <> invalid then tellBook(true)
   fadeIn(node)
   node.takeFocus = true
   if m.splash <> invalid then
@@ -258,6 +266,7 @@ sub pop()
   fadeIn(top)
   top.resumed = true
   top.takeFocus = true
+  if m.book <> invalid then tellBook(true) ' the card shows what's on, away from the book's own page
 end sub
 
 sub clearStack()
@@ -286,18 +295,22 @@ sub onNav(event as object)
     writeReg("shared", flag(m.global.shared))
     start()
   else if n.dest = "unlink" then
+    stopMusic()
     m.global.token = ""
     m.global.mediaKey = ""
     writeReg("token", "")
     writeReg("mediaKey", "")
     start()
   else if n.dest = "changeServer" then
+    stopMusic()
     m.global.server = ""
     m.global.token = ""
     writeReg("server", "")
     writeReg("token", "")
     start()
   else if n.dest = "profiles" then
+    ' The next person mustn't carry on in this one's book
+    if m.book <> invalid then stopBook(true)
     m.global.profileId = ""
     start()
   else if n.dest = "home" then
@@ -327,7 +340,11 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
-  ' Play/Pause, >> and << run the music when nothing on screen wanted them
+  ' Play/Pause, >> and << run the music or the book when nothing on screen wanted them
+  if m.book <> invalid and (key = "play" or key = "fastforward" or key = "rewind") then
+    bookKey(key)
+    return true
+  end if
   if m.queue.Count() > 0 and (key = "play" or key = "fastforward" or key = "rewind") then
     musicKey(key)
     return true
@@ -487,7 +504,12 @@ sub onMusicCmd()
   if c = invalid then return
   if c.stop = true then
     stopMusic()
+  else if c.book <> invalid then
+    playBook(c.book, c.at)
+  else if c.bookKey <> invalid then
+    if m.book <> invalid then bookKey(c.bookKey)
   else if c.queue <> invalid and c.queue.Count() > 0 then
+    if m.book <> invalid then stopBook(true)
     m.queue = c.queue
     i = 0
     if c.index <> invalid then i = c.index
@@ -511,6 +533,7 @@ sub playSong(i as integer)
 end sub
 
 sub stopMusic()
+  if m.book <> invalid then stopBook(true)
   m.audio.control = "stop"
   m.queue = []
   m.global.nowPlaying = {}
@@ -535,6 +558,10 @@ end sub
 
 sub onAudioState()
   st = m.audio.state
+  if m.book <> invalid then
+    onBookState(st)
+    return
+  end if
   if m.queue.Count() = 0 then return
   if st = "finished" or st = "error" then
     if m.qi < m.queue.Count() - 1 then

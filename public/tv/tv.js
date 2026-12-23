@@ -32,6 +32,7 @@ const ICON = {
   movie: {s: "M4 10.5h16v8a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM4 10.5l-.5-2.4a1.5 1.5 0 0 1 1.1-1.8l12.4-2.9a1.5 1.5 0 0 1 1.8 1.1l.5 2.1zM8.6 5.4l2 3.2M13.7 4.2l2 3.2"},
   show: {s: "M5 7.5h14a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9.5a2 2 0 0 1 2-2zM8.5 3.5 12 7l3.5-3.5M6.5 14c1.2-1.8 2.3-1.8 3.5 0s2.3 1.8 3.5 0 2.3-1.8 3.5 0"},
   music: {s: "M9 17.5V6l11-2v11.5M9 17.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM20 15.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM9 9.5l11-2"},
+  book: {s: "M4 15.5V12a8 8 0 0 1 16 0v3.5M4 14h2.5A1.5 1.5 0 0 1 8 15.5v3A1.5 1.5 0 0 1 6.5 20H6a2 2 0 0 1-2-2zM20 14h-2.5a1.5 1.5 0 0 0-1.5 1.5v3a1.5 1.5 0 0 0 1.5 1.5h.5a2 2 0 0 0 2-2z"},
   photo: {s: "M5 4.5h14A1.5 1.5 0 0 1 20.5 6v12a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18V6A1.5 1.5 0 0 1 5 4.5zM3.5 16l5-5 4.5 4.5 2.5-2.5 5 5M15.5 7.5a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z"},
   download: {s: "M12 3.5v11M7.5 10.5 12 15l4.5-4.5M4.5 15.5v3A1.5 1.5 0 0 0 6 20h12a1.5 1.5 0 0 0 1.5-1.5v-3"},
   gear: {s: "M4 7h9M17 7h3M15 4.5v5M4 17h3M11 17h9M9 14.5v5"},
@@ -46,6 +47,11 @@ const ICON = {
   marked: { f: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21l-6.5-4.2L5.5 21V4.5A1.5 1.5 0 0 1 7 3z' },
   checked: { s: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM8 12.3l2.8 2.7L16.2 9.6' },
   episodes: { s: 'M4.5 6.5h15M4.5 12h15M4.5 17.5h9' },
+  playlist: { s: 'M4 6h12M4 11h12M4 16h6M17.5 13.5v7M14 17h7' },
+  shuffle: { s: 'M3.5 7h3.2c1.2 0 2.3.6 3 1.6l4.6 6.8c.7 1 1.8 1.6 3 1.6h2.7M3.5 17h3.2c1.2 0 2.3-.6 3-1.6l4.6-6.8c.7-1 1.8-1.6 3-1.6h2.7M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5' },
+  pencil: { s: 'M4.5 19.5l1-4L16 5a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8.5 18.5zM14 7l3 3' },
+  trash: { s: 'M4.5 7h15M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5' },
+  stack: { s: 'M6 9.5h12a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 18 20H6a1.5 1.5 0 0 1-1.5-1.5V11A1.5 1.5 0 0 1 6 9.5zM6.5 6.7h11M8.5 4h7' },
   cc: { f: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z' },
 };
 const VERSION_KEY = 'sbtv';
@@ -115,6 +121,7 @@ function forget() {
   localStorage.removeItem(VERSION_KEY);
   sessionStorage.removeItem('sbtv.profile');
   Object.assign(S, { token: '', mediaKey: '', shared: false, name: '', me: null, profile: '' });
+  soundOff();
 }
 
 /**
@@ -152,16 +159,16 @@ function modelName() {
   return m ? m[1].trim() : deviceName();
 }
 
-class ApiError extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+class ApiError extends Error { constructor(msg, status, data = {}) { super(msg); this.status = status; this.data = data; } }
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, keepalive = false } = {}) {
   const headers = {};
   if (S.token) headers.Authorization = `Bearer ${S.token}`;
   if (S.profile) headers['X-SignalBox-Profile'] = S.profile;
   if (method !== 'GET') { headers['Content-Type'] = 'application/json'; headers['X-SignalBox'] = '1'; }
   let res;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store' });
+    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', keepalive });
   } catch {
     throw new ApiError('Can\'t reach SignalBox. Check that the server is on and this TV is on the same network.', 0);
   }
@@ -173,7 +180,7 @@ async function api(path, { method = 'GET', body } = {}) {
     boot();
     throw new ApiError(data.error || 'This TV isn\'t linked anymore', 401);
   }
-  if (!res.ok) throw new ApiError(data.error || `Something went wrong (${res.status})`, res.status);
+  if (!res.ok) throw new ApiError(data.error || `Something went wrong (${res.status})`, res.status, data);
   return data;
 }
 
@@ -250,9 +257,10 @@ const scale = () => stage.getBoundingClientRect().width / 1920;
 function move(dir) {
   let list = focusables();
   if (!current || !list.includes(current)) { focus(list[0]); return true; }
-  // Up and down in the menu stay in the menu (down past Settings is the name: switch profile)
+  // Up and down in the menu stay in the menu (down past Settings is the name: switch profile), and outside it
+  // they stay outside: only left goes there
   const inRail = current.closest('.rail');
-  if (inRail && (dir === 'up' || dir === 'down')) list = list.filter((el) => inRail.contains(el));
+  if (dir === 'up' || dir === 'down') list = list.filter((el) => (inRail ? inRail.contains(el) : !el.closest('.rail')));
   const a = current.getBoundingClientRect();
   const ax = a.left + a.width / 2, ay = a.top + a.height / 2;
   let best = null, bestScore = Infinity;
@@ -323,7 +331,7 @@ function clearScreens() {
 }
 
 /** A pop-up with a title, a message and buttons; resolves with the index picked, or -1 for Back */
-function ask({ kicker = '', title, text = '', buttons, danger = -1 }) {
+function ask({ kicker = '', title, text = '', buttons, danger = -1, at = 0 }) {
   return new Promise((resolve) => {
     const was = current;
     const done = (i) => { closeLayer(); resolve(i); };
@@ -337,26 +345,27 @@ function ask({ kicker = '', title, text = '', buttons, danger = -1 }) {
     stage.append(el);
     layers.push(el);
     current = null;
-    focus(focusables(el)[0]);
+    focus(focusables(el)[at] || focusables(el)[0]);
   });
 }
 /** Four numbers for a profile's PIN, from the on-screen pad or the remote's number keys. Resolves with them, or null for Back. */
-function pinPad(name, problem = '') {
+function pinPad(name, problem = '', o = {}) {
+  const size = o.size || 4;
   return new Promise((resolve) => {
     const was = current;
     let pin = '';
-    const dots = [0, 1, 2, 3].map(() => h('span', { class: 'pdot' }));
-    const paint = () => dots.forEach((d, i) => d.classList.toggle('on', i < pin.length));
+    const dots = Array.from({ length: size }, (_, i) => i).map(() => h('span', { class: 'pdot' }));
+    const paint = () => dots.forEach((d, i) => { d.classList.toggle('on', i < pin.length); if (o.show) d.textContent = pin[i] || ''; });
     const finish = (v) => { document.removeEventListener('keydown', digits, true); el._resolve = null; closeLayer(); resolve(v); };
     const press = (d) => {
-      if (d === 'del') pin = pin.slice(0, -1); else if (pin.length < 4) pin += d;
+      if (d === 'del') pin = pin.slice(0, -1); else if (pin.length < size) pin += d;
       paint();
-      if (pin.length === 4) setTimeout(() => finish(pin), 150);
+      if (pin.length === size) setTimeout(() => finish(pin), 150);
     };
     const digits = (e) => { if (/^[0-9]$/.test(e.key)) { e.preventDefault(); e.stopPropagation(); press(e.key); } };
     const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0'].map((d) => h('button', { class: `btn f${d === 'del' ? ' del' : ''}`, type: 'button', text: d === 'del' ? 'Delete' : d, onclick: () => press(d) }));
-    const box = h('div', { class: 'box pinbox' }, h('div', { class: 'kicker', text: 'PIN' }), h('h2', { text: `${name}'s profile` }),
-      h('p', { class: problem ? 'bad' : '', text: problem || 'Enter the 4-number PIN.' }), h('div', { class: 'pdots' }, dots), h('div', { class: 'pad' }, keys));
+    const box = h('div', { class: 'box pinbox' }, h('div', { class: 'kicker', text: o.kicker || 'PIN' }), h('h2', { text: o.title || `${name}'s profile` }),
+      h('p', { class: problem ? 'bad' : '', text: problem || o.note || 'Enter the 4-number PIN.' }), h('div', { class: `pdots${o.show ? ' show' : ''}` }, dots), h('div', { class: 'pad' }, keys));
     const el = h('div', { class: 'dialog', role: 'dialog' }, box);
     el._resolve = () => { document.removeEventListener('keydown', digits, true); resolve(null); };
     el._was = was;
@@ -461,12 +470,12 @@ async function boot() {
   show(mainScreen, 'home');
 }
 
-/* ---------- First time: two quick questions (colour, subtitles), asked once per person ---------- */
+/* ---------- First time: two quick questions (color, subtitles), asked once per person ---------- */
 
 const THEMES = [['cyan', 'Cyan', '#00e5ff'], ['amber', 'Amber', '#ffb020'], ['green', 'Green', '#00ff9d'], ['violet', 'Violet', '#a78bfa'], ['pink', 'Pink', '#ff4fd8']];
 
 const AVATARS = ['robot', 'ghost', 'cat', 'bear', 'fox', 'owl', 'alien', 'rocket', 'planet', 'star', 'bolt', 'headphones', 'popcorn', 'gamepad', 'crown', 'leaf'];
-/** A profile's face: their picture when they picked one, else their initial on their colour */
+/** A profile's face: their picture when they picked one, else their initial on their color */
 // Colours people can put behind their picture or letter (same list as the server and the web)
 const AVATAR_BGS = [['cyan', '#2ee6ff', '#0062e6'], ['blue', '#4f8cff', '#1e3a8a'], ['violet', '#b9a3ff', '#6a2fd6'], ['pink', '#ff6be0', '#a21caf'],
   ['red', '#ff6b84', '#b4183a'], ['orange', '#ff9a3d', '#d9480f'], ['amber', '#ffd04d', '#c2570c'], ['lime', '#a8ea6a', '#0f9b62'],
@@ -475,7 +484,7 @@ function bgCss(bg) {
   for (let i = 0; i < AVATAR_BGS.length; i++) if (AVATAR_BGS[i][0] === bg) return `radial-gradient(circle at 30% 18%, rgba(255,255,255,.28), rgba(255,255,255,0) 41%), linear-gradient(135deg, ${AVATAR_BGS[i][1]}, ${AVATAR_BGS[i][2]})`;
   return null;
 }
-/** A profile's face: their picture when they picked one (on their background colour, if they picked one), else their initial */
+/** A profile's face: their picture when they picked one (on their background color, if they picked one), else their initial */
 function face(p, cls = 'av') {
   const back = p && bgCss(p.avatarBg);
   if (p && AVATARS.indexOf(p.avatar) >= 0) {
@@ -493,7 +502,7 @@ function welcomeScreen(sc, mode) {
   const fromSettings = mode === 'pic';
   const steps = [];
   if (fromSettings || me.pickAvatar) steps.push('pic');
-  if (!fromSettings && me.welcome) steps.push('colour', 'subs');
+  if (!fromSettings && me.welcome) steps.push('color', 'subs');
   let at = 0;
   const kicker = () => (fromSettings ? 'Settings' : steps.length > 1 ? `Welcome · ${at + 1} of ${steps.length}` : 'Welcome');
   const setLook = (t) => { document.documentElement.dataset.theme = t; };
@@ -502,7 +511,7 @@ function welcomeScreen(sc, mode) {
     if (me.welcome) { try { await api('/api/tv/welcome', { method: 'POST', body: {} }); } catch { /* asked once more next time, at worst */ } }
     me.welcome = false;
     replace(mainScreen, 'home');
-    if (answered && steps.indexOf('colour') >= 0) toast('You\'re all set', 'Change your colour or picture any time in Settings');
+    if (answered && steps.indexOf('color') >= 0) toast('You\'re all set', 'Change your color or picture any time in Settings');
   };
   const next = () => { at++; if (at >= steps.length) finish(true); else paint(); };
   const picture = () => {
@@ -516,19 +525,19 @@ function welcomeScreen(sc, mode) {
         next();
       } catch (err) { toast('Couldn\'t save your picture', err.message, 'bad'); }
     };
-    // A colour from the bottom row is saved straight away and the pictures above are drawn on it
+    // A color from the bottom row is saved straight away and the pictures above are drawn on it
     const sendBg = async (bg) => {
       try {
         const r = await api('/api/tv/avatar', { method: 'POST', body: { bg } });
         u.avatarBg = r.avatarBg || null;
         paintPicks();
-      } catch (err) { toast('Couldn\'t save the colour', err.message, 'bad'); }
+      } catch (err) { toast('Couldn\'t save the color', err.message, 'bad'); }
     };
     const cur = u.avatar || '';
     // First: just the first letter of their name (the same as having no picture)
     const letter = h('button', { class: `pic-pick letter f${fromSettings && !cur ? ' sel' : ''}`, type: 'button', 'data-pic': '', 'aria-label': 'Just my first letter', onclick: () => send('') });
     const picks = [letter, ...AVATARS.map((id) => h('button', { class: `pic-pick f${cur === id ? ' sel' : ''}`, type: 'button', 'data-pic': id, 'aria-label': id, onclick: () => send(id) }))];
-    const bgBtns = [['', null], ...AVATAR_BGS].map(([id]) => h('button', { class: `bg-pick f${id ? '' : ' own'}`, type: 'button', 'data-bg': id, 'aria-label': id ? `${id} background` : 'Each picture\'s own colour', onclick: () => sendBg(id) },
+    const bgBtns = [['', null], ...AVATAR_BGS].map(([id]) => h('button', { class: `bg-pick f${id ? '' : ' own'}`, type: 'button', 'data-bg': id, 'aria-label': id ? `${id} background` : 'Each picture\'s own color', onclick: () => sendBg(id) },
       h('span', { style: id ? `background:${bgCss(id)}` : '' })));
     const paintPicks = () => {
       letter.replaceChildren(face({ name: u.name, color: u.color, avatarBg: u.avatarBg }));
@@ -545,12 +554,12 @@ function welcomeScreen(sc, mode) {
       h('p', { class: 'wl-hint', text: fromSettings ? 'OK to choose · Back to keep the one you have' : 'OK to choose · Back to skip these questions' }));
     focus(picks[cur ? AVATARS.indexOf(cur) + 1 : fromSettings ? 0 : 1]);
   };
-  const colour = () => {
+  const color = () => {
     const name = me.user && me.user.name;
     const picks = THEMES.map(([id, label, hex]) => {
       const b = h('button', { class: 'swatch f', type: 'button', onclick: () => choose(id) },
         h('span', { class: 'chip', style: `background:${hex}` }), h('span', { text: label }));
-      // A preview: the page takes the colour you're on
+      // A preview: the page takes the color you're on
       b.addEventListener('focused', () => setLook(id));
       return b;
     });
@@ -560,12 +569,12 @@ function welcomeScreen(sc, mode) {
         me.theme = id;
         setLook(id);
         next();
-      } catch (err) { toast('Couldn\'t save your colour', err.message, 'bad'); }
+      } catch (err) { toast('Couldn\'t save your color', err.message, 'bad'); }
     };
     wrap.replaceChildren(
       h('div', { class: 'kicker', text: kicker() }),
-      h('h1', { text: name && at === 0 ? `Hi ${name}, pick your colour` : 'Pick your colour' }),
-      h('p', { class: 'lead', text: 'It\'s the highlight colour on this TV, your other TVs and the SignalBox web app. You can change it any time in Settings.' }),
+      h('h1', { text: name && at === 0 ? `Hi ${name}, pick your color` : 'Pick your color' }),
+      h('p', { class: 'lead', text: 'It\'s the highlight color on this TV, your other TVs and the SignalBox web app. You can change it any time in Settings.' }),
       h('div', { class: 'swatches', 'data-group': 'swatches' }, picks),
       h('p', { class: 'wl-hint', text: at === 0 ? 'OK to choose · Back to skip these questions' : 'OK to choose · Back to go back' }));
     focus(picks[Math.max(0, THEMES.findIndex((t) => t[0] === (me.theme || 'cyan')))]);
@@ -584,11 +593,11 @@ function welcomeScreen(sc, mode) {
       h('h1', { text: 'Subtitles on this TV' }),
       h('p', { class: 'lead', text: 'What should happen when a movie or episode has subtitles? You can still pick other ones from any movie\'s page.' }),
       h('div', { class: 'choices', 'data-group': 'choices' }, btns),
-      h('p', { class: 'wl-hint', text: 'OK to choose · Back to change your colour' }));
+      h('p', { class: 'wl-hint', text: 'OK to choose · Back to change your color' }));
     focus(btns[Math.max(0, opts.findIndex((o) => o[0] === now))]);
   };
-  const paint = () => ({ pic: picture, colour, subs: subtitles })[steps[at]]();
-  // Back: one step back; on the first, skip the rest (keeping the colour they had, and not asking for a picture again)
+  const paint = () => ({ pic: picture, color, subs: subtitles })[steps[at]]();
+  // Back: one step back; on the first, skip the rest (keeping the color they had, and not asking for a picture again)
   sc.back = () => {
     if (at > 0) { at--; paint(); return true; }
     setLook(me.theme || 'cyan');
@@ -676,9 +685,20 @@ function signInScreen(sc, pair, pausePairing) {
     try {
       // A fresh code each time, so this works even after the link screen's code ran out
       const p = await api('/api/tv/pair/start', { method: 'POST', body: { deviceName: deviceName(), model: modelName() } });
-      const r = await api('/api/tv/pair/password', { method: 'POST', body: { pairId: p.pairId, poll: p.poll, username: user.value.trim(), password: pw.value } });
-      if (r.status === 'linked') { linked(r); return; }
-      err.textContent = 'That didn\'t work. Try again.';
+      const body = { pairId: p.pairId, poll: p.poll, username: user.value.trim(), password: pw.value };
+      let r = null;
+      for (let problem = ''; ;) {
+        try { r = await api('/api/tv/pair/password', { method: 'POST', body }); break; } catch (e) {
+          // Two-factor sign-in: ask for the code, and again if it was wrong
+          if (!e.data || !e.data.needTfa || e.status === 429) throw e;
+          if (body.code) problem = e.message;
+          const code = await pinPad('', problem, { size: 6, show: true, kicker: 'Two-factor sign-in', title: 'One more step', note: 'Type the code from your authenticator app.' });
+          if (code == null) break;
+          body.code = code;
+        }
+      }
+      if (r && r.status === 'linked') { linked(r); return; }
+      err.textContent = r ? 'That didn\'t work. Try again.' : '';
     } catch (e) {
       err.textContent = e.status === 404 ? 'This SignalBox is too old for signing in on the TV. Update it, or link with the code.' : e.message;
     }
@@ -728,7 +748,8 @@ function mainScreen(sc, section) {
   const rail = h('nav', { class: 'rail', 'data-group': 'rail', 'aria-label': 'Menu' });
   const main = h('div', { class: 'main' });
   sc.el.append(main, rail);
-  const items = [...SECTIONS, ...(S.me.music ? [['music', 'music', 'Music']] : []), ...(S.me.photos ? [['photos', 'photo', 'Photos']] : []), ...(S.me.downloads ? [['downloads', 'download', 'Downloads']] : []), ['settings', 'gear', 'Settings']];
+  const items = [...SECTIONS, ...(S.me.music ? [['music', 'music', 'Music']] : []), ...(S.me.books ? [['books', 'book', 'Books']] : []), ...(S.me.photos || immichOn() ? [['photos', 'photo', 'Photos']] : []), ...(S.me.downloads ? [['downloads', 'download', 'Downloads']] : []), ['settings', 'gear', 'Settings']];
+  if (items.length > 8) rail.classList.add('many'); // closer together, so Settings stays clear of the name
   rail.append(h('img', { class: 'mark', src: '../logo.svg', alt: '' }));
   const btns = items.map(([id, ic, label]) => {
     const b = h('button', { class: 'ri f', type: 'button', 'data-id': id }, icon(ic), h('span', { text: label }));
@@ -738,7 +759,7 @@ function mainScreen(sc, section) {
   // The name in the bottom corner. On a shared TV it's the button that switches profiles (down past Settings)
   const name = (S.me.user && S.me.user.name) || '';
   const who = S.me.tv.shared
-    ? h('button', { class: 'who f', type: 'button', 'data-id': 'profiles', 'aria-label': `${name}: switch profile`, onclick: () => { S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); } },
+    ? h('button', { class: 'who f', type: 'button', 'data-id': 'profiles', 'aria-label': `${name}: switch profile`, onclick: () => { bkStop(); S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); } },
       S.me.user && S.me.user.avatar ? face(S.me.user, 'wav') : null, h('b', { text: name }), h('small', { text: 'Switch profile' }))
     : h('div', { class: 'who', text: name });
   rail.append(...btns, who);
@@ -749,7 +770,7 @@ function mainScreen(sc, section) {
     main.replaceChildren();
     section$ = { id };
     sc.section = section$;
-    ({ home: homeSection, search: searchSection, list: listSection, library: librarySection, settings: settingsSection, downloads: downloadsSection, music: musicSection, photos: photosSection })[id](main, section$);
+    ({ home: homeSection, search: searchSection, list: listSection, library: librarySection, settings: settingsSection, downloads: downloadsSection, music: musicSection, books: booksSection, photos: photosSection })[id](main, section$);
     // From the menu: the highlight moves into the section as soon as it has something to land on
     section$.wantFocus = true;
     if (fromRail) { const first = section$.first ? section$.first() : focusables(main)[0]; if (first) { section$.wantFocus = false; focus(first); } }
@@ -846,6 +867,8 @@ function homeSection(main, sec) {
       onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
       onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your Watchlist'),
     }))));
+    // Audiobooks you've started, here or on the web: OK opens the book on Resume
+    list.push(row('Continue listening', (d.listening || []).map((b) => bookCard(b, () => hero({ title: b.title, facts: [b.author, b.left ? `${mins(Math.max(1, Math.round(b.left / 60)))} left` : ''].filter(Boolean).join(' · ') }, 'Continue listening'))), 'sq'));
     // Popular right now, in the library or not: what you have opens its page, the rest can go on your Watchlist
     list.push(row('Trending', (d.trending || []).map((x) => {
       const what = [x.year, x.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ');
@@ -916,7 +939,7 @@ const YT_ID = /^[\w-]{6,20}$/;
 /** A YouTube trailer, full screen. Play/Pause and OK pause it; Back leaves. */
 function youtubeScreen(sc, yt) {
   if (!YT_ID.test(yt || '')) { setTimeout(back, 0); return; }
-  muStop(); // the trailer has sound; music would play over it
+  soundOff(); // the trailer has sound; music or a book would play over it
   const f = h('iframe', { class: 'yt', tabindex: '-1', title: 'Trailer', allow: 'autoplay; encrypted-media; fullscreen', referrerpolicy: 'strict-origin-when-cross-origin',
     src: `https://www.youtube-nocookie.com/embed/${yt}?autoplay=1&rel=0&playsinline=1&enablejsapi=1&iv_load_policy=3&origin=${encodeURIComponent(location.origin)}` });
   let paused = false;
@@ -939,6 +962,7 @@ function startPreview(sc, bd, local, yt) {
   clearTimeout(sc.pvTimer);
   sc.pvTimer = setTimeout(() => {
     if (!bd.isConnected || sc.el.hidden || bd.querySelector('.pvw')) return;
+    if (BK.book && !BK.el.paused) return; // some TVs can only play one thing: the book goes on
     const tube = () => {
       if (!YT_ID.test(yt || '')) return;
       const f = h('iframe', { class: 'pvw yt', tabindex: '-1', title: '', allow: 'autoplay; encrypted-media', referrerpolicy: 'strict-origin-when-cross-origin',
@@ -968,7 +992,7 @@ function stopPreview(sc, bd) {
 /* ---------- Search ---------- */
 
 function searchSection(main, sec) {
-  const input = h('input', { class: 'f', type: 'search', placeholder: S.me.music ? 'A movie, show, artist or album' : 'A movie or show', id: 'tv-search', autocomplete: 'off', spellcheck: 'false', 'data-top': '' });
+  const input = h('input', { class: 'f', type: 'search', placeholder: S.me.music && S.me.books ? 'A movie, show, album or audiobook' : S.me.music ? 'A movie, show, artist or album' : S.me.books ? 'A movie, show or audiobook' : 'A movie or show', id: 'tv-search', autocomplete: 'off', spellcheck: 'false', 'data-top': '' });
   const out = h('div', { class: 'rows' });
   const note = h('p', { class: 'empty', text: 'Type a title. Things you don\'t have yet can go on your Watchlist.' });
   main.append(h('div', { class: 'vs' },
@@ -993,8 +1017,9 @@ function searchSection(main, sec) {
         (x.libraryId ? have : add).push(c);
       }
       const albums = ((d.music && d.music.albums) || []).map(albumCard);
-      out.replaceChildren(...[row('In your library', have), row('Music', albums, 'sq'), row('Add to your Watchlist', add)].filter(Boolean));
-      if (!have.length && !add.length && !albums.length) out.append(h('p', { class: 'empty', text: `Nothing called “${term}”.` }));
+      const found = (d.books || []).map((b) => bookCard(b));
+      out.replaceChildren(...[row('In your library', have), row('Music', albums, 'sq'), row('Audiobooks', found, 'sq'), row('Add to your Watchlist', add)].filter(Boolean));
+      if (!have.length && !add.length && !albums.length && !found.length) out.append(h('p', { class: 'empty', text: `Nothing called “${term}”.` }));
     } catch (err) { out.replaceChildren(h('p', { class: 'empty', text: err.message })); }
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 600); });
@@ -1237,7 +1262,7 @@ function downloadsSection(main, sec) {
     if (d.secondsLeft != null && !paused) parts.push(`${dlTime(d.secondsLeft)} left`);
     if (d.leftBytes > 0) parts.push(`${dlSize(d.leftBytes)} to go`);
     if (d.freeBytes != null) parts.push(`${dlSize(d.freeBytes)} free`);
-    if (d.clients.length) parts.push(d.clients.map((c) => c.name).join(', '));
+    if (d.clients.length) parts.push(d.clients.length > 3 ? `${d.clients.length} clients` : d.clients.map((c) => c.name).join(', '));
     sum.textContent = parts.join('  ·  ');
     // Keep the highlight on the same download when the list is redrawn
     const was = current && list.contains(current) ? current.dataset.rid : null;
@@ -1301,17 +1326,31 @@ function downloadsSection(main, sec) {
 /* ---------- Library ---------- */
 
 function librarySection(main, sec) {
-  const tabs = [['all', 'All', 'grid'], ['movies', 'Movies', 'movie'], ['shows', 'Shows', 'show']].map(([id, label, ic]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', onclick: () => load(id) }, icon(ic), label));
+  const tabs = [['all', 'All', 'grid'], ['movies', 'Movies', 'movie'], ['shows', 'Shows', 'show'], ['collections', 'Collections', 'stack'], ['playlists', 'Playlists', 'playlist']].map(([id, label, ic]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', onclick: () => load(id) }, icon(ic), label));
   const grid = h('div', { class: 'grid', 'data-group': 'library' });
   const count = h('span', { class: 'count' });
   const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Library' }), h('div', { class: 'tabs', 'data-group': 'tabs' }, tabs), count), grid);
   main.append(vs);
-  let tab = 'all', offset = 0, total = 0, loading = false;
+  let tab = 'all', offset = 0, total = 0, loading = false, seq = 0;
+  // Collections and playlists come all at once
+  const lists = async (id, my) => {
+    let d;
+    try { d = await api(`/api/tv/${id}`); } catch (err) { if (my === seq) grid.append(h('p', { class: 'empty', text: err.message })); return; }
+    if (my !== seq) return;
+    const items = d.items || [];
+    const own = id === 'playlists';
+    count.textContent = `${items.length} ${items.length === 1 ? id.slice(0, -1) : id}`;
+    if (own) grid.append(h('button', { class: 'card f newlist', type: 'button', onclick: () => newPlaylist() }, h('div', { class: 'pic' }, icon('plus')), h('div', { class: 't', text: 'New playlist' }), h('div', { class: 'd', text: '\u00a0' })));
+    grid.append(...items.map(own ? playlistCard : collectionCard));
+    if (!items.length) grid.append(h('p', { class: 'empty', text: own ? 'Make one here, or pick Add to playlist on any movie, show or episode.' : 'When you have two or more movies from the same series, they show up here together.' }));
+  };
   const more = async () => {
     if (loading || offset >= total) return;
     loading = true;
+    const my = seq;
     try {
       const d = await api(`/api/tv/library/${tab}?sort=added&limit=60&offset=${offset}`);
+      if (my !== seq) return; // they've picked another tab
       total = d.total || 0;
       offset += (d.items || []).length;
       count.textContent = `${total} ${total === 1 ? 'title' : 'titles'}`;
@@ -1320,19 +1359,184 @@ function librarySection(main, sec) {
         onclick: () => openItem(x),
         onfocus: (e) => { const cards = grid.children; const i = [...cards].indexOf(e.target); if (i > cards.length - 13) more(); },
       })));
-    } catch (err) { grid.append(h('p', { class: 'empty', text: err.message })); }
+    } catch (err) { if (my !== seq) return; grid.append(h('p', { class: 'empty', text: err.message })); }
     loading = false;
   };
   const load = async (id) => {
-    tab = id; offset = 0; total = 1;
+    const my = ++seq;
+    tab = id; offset = 0; total = 1; loading = false;
     tabs.forEach((b) => b.classList.toggle('sel', b.dataset.tab === id));
     grid.replaceChildren();
     vs.scrollTop = 0;
-    await more();
+    if (id === 'collections' || id === 'playlists') { offset = total; await lists(id, my); } else await more();
+    if (my !== seq) return;
     if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
+  };
+  // Back from a playlist that was changed or deleted
+  sec.resume = async () => {
+    if (tab !== 'playlists') return;
+    const i = current && grid.contains(current) ? [...grid.children].indexOf(current) : -1;
+    await load('playlists');
+    if (i >= 0 && !vs.closest('[hidden]')) focus(grid.children[Math.min(i, grid.children.length - 1)]);
   };
   sec.first = () => focusables(grid)[0] || (offset >= total && total === 0 ? tabs[0] : null);
   load('all');
+}
+
+/* ---------- Collections and playlists ---------- */
+
+const titles = (n) => `${n} ${n === 1 ? 'title' : 'titles'}`;
+/** A playlist's picture: four posters from it, or one while it has fewer */
+function fourUp(el, posters) {
+  if ((posters || []).length < 4) return el;
+  el.replaceChildren(h('div', { class: 'four' }, posters.map((p) => h('img', { src: media(p), alt: '', loading: 'lazy' }))));
+  return el;
+}
+function collectionCard(c) {
+  return card(c, { sub: [`${c.count} movies`, c.years].filter(Boolean).join(' · '), pct: c.watched < c.count ? (c.watched / c.count) * 100 : 0,
+    badge: c.watched === c.count ? { text: 'Watched', color: 'green' } : null, onclick: () => show(listScreen, 'collection', c.id) });
+}
+function playlistCard(p) {
+  const el = card(p, { sub: titles(p.count), onclick: () => show(listScreen, 'playlist', p.id) });
+  fourUp(el.querySelector('.pic'), p.posters);
+  return el;
+}
+/** A movie of a collection. The ones that aren't here yet open a page where they can be added. */
+function seriesCard(x, { onclick, onplay } = {}) {
+  const p = x.progress;
+  return card(x, {
+    sub: x.year ? String(x.year) : '', pct: p && !p.done ? p.pct : 0, onplay: x.hasFile ? onplay : null,
+    badge: p && p.done ? { text: 'Watched', color: 'green' } : x.hasFile ? null : { text: x.libraryId ? 'Not on disk' : x.listed ? 'On Watchlist' : 'Not in library', color: 'amber' },
+    onclick: onclick || (() => (x.libraryId ? show(detailsScreen, 'movie', x.libraryId) : show(titleScreen, 'movie', x.extId))),
+  });
+}
+
+/** Type a playlist's name. `save` gets it, and its error is shown here so the name isn't lost. */
+function listNameScreen(sc, { title, value = '', go = 'Save', save }) {
+  const name = h('input', { class: 'f', id: 'pl-name', type: 'text', maxlength: '60', autocomplete: 'off', spellcheck: 'false' });
+  name.value = value;
+  const err = h('div', { class: 'err' });
+  let busy = false;
+  const done = async () => {
+    if (busy) return;
+    if (!name.value.trim()) { err.textContent = 'Give the playlist a name'; return; }
+    busy = true;
+    try { await save(name.value.trim()); if (screens[screens.length - 1] === sc) back(); } catch (e) { err.textContent = e.message; busy = false; }
+  };
+  name.addEventListener('done', done);
+  sc.el.append(h('div', { class: 'signin' }, h('h1', { text: title }),
+    h('div', { class: 'field' }, h('label', { for: 'pl-name', text: 'Name' }), name), err,
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: go, onclick: done }), h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() }))));
+  focus(name);
+}
+/** Make a playlist, with something in it if `what` is given */
+function newPlaylist(what = null) {
+  show(listNameScreen, { title: 'New playlist', go: 'Make it', save: async (name) => {
+    const r = await api('/api/tv/playlists', { method: 'POST', body: { name, ...(what || {}) } });
+    toast(what ? `Added to ${r.title}` : `Made ${r.title}`, what && r.added > 1 ? titles(r.added) : '');
+  } });
+}
+/** Add to playlist: pick one (the ones it's in already have a tick, and picking those takes it out), or make a new one */
+async function playlistMenu(what, title) {
+  let items;
+  try { items = (await api(`/api/tv/playlists?${new URLSearchParams(what)}`)).items || []; } catch (err) { toast('Couldn\'t get your playlists', err.message, 'bad'); return; }
+  const i = await pick({ kicker: title, title: 'Add to playlist', items: [...items.map((p) => ({ text: p.title, on: p.has })), 'New playlist'] });
+  if (i < 0) return;
+  if (i === items.length) { newPlaylist(what); return; }
+  const p = items[i];
+  try {
+    const r = await api(`/api/tv/playlists/${p.id}/${p.has ? 'remove' : 'add'}`, { method: 'POST', body: what });
+    const n = p.has ? r.removed : r.added;
+    toast(p.has ? `Removed from ${p.title}` : `Added to ${p.title}`, n > 1 ? titles(n) : title);
+  } catch (err) { toast('Couldn\'t change that playlist', err.message, 'bad'); }
+}
+
+/** A collection (posters, in the order they came out) or a playlist (one below the other, in its own order) */
+function listScreen(sc, kind, id) {
+  const bd = h('div', { class: 'backdrop' });
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, rolling()));
+  sc.el.append(h('div', { class: 'screen details lists' }, bd, h('div', { class: 'shade' }), vs));
+  const own = kind === 'playlist';
+  const url = own ? `/api/tv/playlists/${id}` : `/api/tv/collection/${id}`;
+  const list = `${own ? 'p' : 'c'}${id}`;
+  let d = null;
+  let editing = false;
+  const start = (x, seed) => play(x.kind, x.id, { list, seed, start: seed || x.again || (x.progress && x.progress.done) ? 0 : null });
+  const load = async () => {
+    try { d = await api(url); } catch (err) {
+      if (!sc.el.isConnected) return;
+      vs.replaceChildren(h('div', { class: 'hero' }, h('h1', { text: 'Couldn\'t open this' }), h('p', { class: 'facts', text: err.message }),
+        h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: 'Try again', onclick: load }))));
+      if (!sc.el.hidden) focus(focusables()[0]);
+      return;
+    }
+    if (!sc.el.isConnected) return;
+    if (d.fanart) { const u = media(d.fanart); const im = new Image(); im.onload = () => { bd.style.backgroundImage = `url("${u}")`; bd.classList.add('show'); }; im.src = u; }
+    paint();
+  };
+  const change = async (path, body, keyAfter) => {
+    try { await api(`${url}/${path}`, { method: 'POST', body }); } catch (err) { toast('Couldn\'t change the playlist', err.message, 'bad'); }
+    await load();
+    const el = keyAfter && vs.querySelector(`[data-key="${keyAfter}"]`);
+    if (el && !sc.el.hidden) focus(el);
+  };
+  const editItem = async (x) => {
+    const i = d.items.indexOf(x);
+    const opts = [];
+    const shift = (by) => { const keys = d.items.map((y) => y.key); keys.splice(i, 1); keys.splice(by, 0, x.key); return () => change('order', { keys }, `i${x.key}`); };
+    if (i > 0) opts.push(['Move up', shift(i - 1)]);
+    if (i < d.items.length - 1) opts.push(['Move down', shift(i + 1)]);
+    if (i > 1) opts.push(['Move to the top', shift(0)]);
+    opts.push(['Remove from playlist', () => { const n = d.items[i + 1] || d.items[i - 1]; return change('remove', { key: x.key }, n ? `i${n.key}` : null); }]);
+    if (!x.gone) opts.push(['Open its page', () => show(detailsScreen, x.kind, x.id)]);
+    const n = await pick({ kicker: x.title, title: 'Change', items: opts.map((o) => o[0]) });
+    if (n >= 0) opts[n][1]();
+  };
+  const line = (x) => {
+    const p = x.progress;
+    const pct = p && !p.done && p.dur ? (p.pos / p.dur) * 100 : 0;
+    const el = h('button', { class: `ep f${x.gone ? ' gone' : ''}`, type: 'button', 'data-key': `i${x.key}`, onclick: () => (editing || x.gone ? editItem(x) : start(x)) },
+      h('div', { class: 'still' }, x.still ? h('img', { src: media(x.still), alt: '', loading: 'lazy' }) : null, pct ? h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null),
+      h('div', {}, h('h3', { text: x.title }), h('div', { class: 'meta', text: [x.sub, x.runtime ? mins(x.runtime) : ''].filter(Boolean).join(' · ') }), p && p.done ? h('div', { class: 'done', text: 'WATCHED' }) : null));
+    el._item = x;
+    return el;
+  };
+  const paint = () => {
+    const key = current && vs.contains(current) ? current.dataset.key : null;
+    if (!d.items.length) editing = false;
+    const actions = h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' });
+    const act = (ic, label, k, fn, cls = '') => actions.append(ibtn(ic, label, { class: cls, 'data-key': k, onclick: fn }));
+    if (d.play) act('play', d.play.resume ? `Resume ${d.play.label}` : d.play.again ? 'Watch again' : own ? 'Play' : `Play ${d.play.label}`, 'play', () => start(d.play), 'primary');
+    if (d.shuffle) act('shuffle', 'Shuffle', 'shuffle', () => start(d.shuffle, d.shuffle.seed));
+    if (!own) act('playlist', 'Add to playlist', 'playlist', () => playlistMenu({ kind: 'collection', id: d.id }, d.title));
+    if (own) {
+      if (d.items.length) act('episodes', editing ? 'Done changing' : 'Change order or remove', 'edit', () => { editing = !editing; paint(); }, editing ? 'seen' : '');
+      act('pencil', 'Rename', 'rename', () => show(listNameScreen, { title: 'Rename playlist', value: d.title, save: (name) => api(`${url}/rename`, { method: 'POST', body: { name } }) }));
+      act('trash', 'Delete playlist', 'delete', async () => {
+        if (await ask({ title: `Delete ${d.title}?`, text: 'Only the playlist goes away. The movies and episodes in it stay in the library.', buttons: ['Keep it', 'Delete playlist'], danger: 1 }) !== 1) return;
+        try { await api(`${url}/delete`, { method: 'POST', body: {} }); toast(`Deleted ${d.title}`); back(); } catch (err) { toast('Couldn\'t delete it', err.message, 'bad'); }
+      });
+    }
+    const missing = own ? 0 : d.items.length - d.count;
+    const facts = [own ? titles(d.items.length) : `${d.count} movies`, d.minutes ? mins(d.minutes) : '', missing ? `${missing} you don't have` : ''].filter(Boolean).join(' · ');
+    const text = own ? (editing ? 'Press OK on a title to move it or take it out.' : '') : d.overview;
+    vs.replaceChildren(h('div', { class: 'hero' }, h('div', { class: 'kicker', text: own ? 'Playlist' : 'Collection' }), h('h1', { text: d.title }), h('div', { class: 'facts', text: facts }), text ? h('div', { class: 'text', text }) : null, actions),
+      !d.items.length ? h('p', { class: 'empty', text: 'Nothing in here yet. Open a movie, show or episode and pick Add to playlist.' })
+        : own ? h('div', { class: 'eps', 'data-group': 'eps' }, d.items.map(line))
+          : h('div', { class: 'grid', 'data-group': 'movies' }, d.items.map((x) => { const el = seriesCard(x, { onplay: () => start({ ...x, kind: 'movie' }) }); el.dataset.key = `m${x.extId}`; return el; })));
+    if (!sc.el.hidden) focus((key && vs.querySelector(`[data-key="${key}"]`)) || focusables(vs)[0]);
+  };
+  // The remote's Play plays from the highlighted one on; menu (*) moves it or takes it out
+  sc.key = (k) => {
+    if (!current || !vs.contains(current)) return false;
+    const x = current._item;
+    if (k === 'play' && current._play) { current._play(); return true; }
+    if (k === 'play' && x && !x.gone) { start(x); return true; }
+    if (k === 'menu' && x) { editItem(x); return true; }
+    return false;
+  };
+  sc.resume = () => load();
+  load();
 }
 
 /* ---------- Music (Navidrome) ---------- */
@@ -1342,6 +1546,7 @@ const MU = { el: null, queue: [], i: 0, album: null, np: null, onchange: null };
 const muCur = () => MU.queue[MU.i] || null;
 function muBar() {
   if (!MU.np) { MU.np = h('div', { class: 'np', hidden: true }); stage.append(MU.np); }
+  if (BK.book) { bkBar(); return; }
   const s = muCur();
   MU.np.hidden = !s || !MU.el;
   if (!s) return;
@@ -1356,6 +1561,7 @@ function muLoad(i) {
     MU.el.addEventListener('play', muBar);
     MU.el.addEventListener('pause', muBar);
   }
+  bkStop(); // one thing plays at a time
   MU.i = i;
   const s = muCur();
   MU.el.src = media(s.stream);
@@ -1366,8 +1572,9 @@ function muLoad(i) {
 function muPlay(songs, i = 0, album = null) { MU.queue = songs.slice(); MU.album = album; muLoad(i); }
 function muToggle() { if (!MU.el || !muCur()) return false; if (MU.el.paused) MU.el.play().catch(() => {}); else MU.el.pause(); return true; }
 function muStop() { if (MU.el) { MU.el.pause(); MU.el.removeAttribute('src'); MU.el.load(); } MU.queue = []; muBar(); }
-/** Play/Pause, ▶▶ and ◀◀ on the remote run the music while nothing else wants them */
+/** Play/Pause, ▶▶ and ◀◀ on the remote run the music (or the book) while nothing else wants them */
 function muKey(k) {
+  if (BK.book) return bkKey(k);
   if (!MU.el || !muCur()) return false;
   if (k === 'play') return muToggle();
   if (k === 'ff') { if (MU.i < MU.queue.length - 1) muLoad(MU.i + 1); return true; }
@@ -1435,9 +1642,270 @@ function albumScreen(sc, id) {
   load();
 }
 
-/* ---------- Photos (folders on the server) ---------- */
+/* ---------- Audiobooks (Audiobookshelf) ---------- */
 
-const phMonthName = (t) => new Date(t).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+// The book that's on. Like the music it keeps going while you look around. `want` is where it's on its way to
+// (a resume or a skip that hasn't landed yet): until then the player's own clock says 0, which must not be saved.
+const BK = { el: null, book: null, track: 0, base: 0, want: null, converted: false, seekTimer: 0, saveTimer: 0, onchange: null, page: null };
+const SPEEDS = [0.8, 1, 1.25, 1.5, 1.75, 2];
+const bkSpeed = () => { const v = Number(localStorage.getItem('sbtv.bookSpeed')); return SPEEDS.includes(v) ? v : 1; };
+const bkPos = () => (!BK.book ? 0 : BK.want != null ? BK.want : BK.book.tracks[BK.track].start + BK.base + (BK.el.currentTime || 0));
+const bkChapter = (b, at) => b.chapters.find((c) => at >= c.start && at < c.end) || null;
+const soundOff = () => { muStop(); bkStop(); };
+
+/** Where this person is in the book, for every device they use */
+function bkSave({ done = false, keepalive = false } = {}) {
+  const b = BK.book;
+  if (!b || !S.token) return Promise.resolve();
+  const dur = Math.floor(b.durationSec);
+  return api('/api/tv/progress', { method: 'POST', keepalive, body: { key: `book:${b.id}`, pos: done ? dur : Math.floor(bkPos()), dur, done } }).catch(() => {});
+}
+function bkBar() {
+  const b = BK.book;
+  if (!b) return;
+  const at = bkPos(), c = bkChapter(b, at);
+  MU.np.hidden = BK.page === b.id; // its own page has all of this
+  const sig = `${b.id}|${BK.el.paused}|${c ? c.start : ''}`;
+  if (sig !== BK.sig || !MU.np.firstChild) {
+    BK.sig = sig;
+    MU.np.replaceChildren(...(b.cover ? [h('img', { src: media(b.cover), alt: '' })] : []),
+      h('div', {}, h('b', { text: b.title }), h('span', { text: `${BK.el.paused ? 'Paused' : 'Playing'} · ${c ? c.title : b.author}` })));
+  }
+  if (BK.onchange) BK.onchange();
+}
+function bkEl() {
+  if (BK.el) return;
+  const el = (BK.el = new Audio());
+  el.preload = 'auto';
+  el.addEventListener('ended', () => {
+    if (!BK.book) return;
+    if (BK.track < BK.book.tracks.length - 1) { bkGo(BK.book.tracks[BK.track + 1].start); return; }
+    bkSave({ done: true });
+    const title = BK.book.title;
+    bkStop(false);
+    toast('That\'s the end', title);
+  });
+  el.addEventListener('timeupdate', () => { if (BK.book) bkBar(); });
+  el.addEventListener('play', () => { if (BK.book) bkBar(); });
+  el.addEventListener('pause', () => { if (BK.book && !el.ended) { bkBar(); bkSave(); } });
+  el.addEventListener('error', () => {
+    if (!BK.book || !el.getAttribute('src')) return;
+    // The TV can't play this file after all: ask SignalBox to convert it, once
+    if (!BK.converted) { const at = bkPos(); BK.convert = true; bkGo(at); return; }
+    const at = bkPos();
+    BK.want = at;
+    bkSave();
+    bkStop(false);
+    toast('That book didn\'t play', 'Check that Audiobookshelf is running, then try again.', 'bad');
+  });
+  // Turning the TV off or leaving the app
+  const leave = () => { if (BK.book && !el.paused) bkSave({ keepalive: true }); };
+  window.addEventListener('pagehide', leave);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leave(); });
+}
+/** Goes to a place in the book, in whichever of its files that is, and plays from there (or waits there) */
+function bkGo(at, play = true) {
+  const b = BK.book, el = BK.el;
+  at = Math.max(0, Math.min(Math.max(0, b.durationSec - 1), at));
+  let i = 0;
+  b.tracks.forEach((t, n) => { if (at >= t.start) i = n; });
+  const t = b.tracks[i], into = Math.max(0, at - t.start);
+  const convert = !!BK.convert || !t.direct;
+  BK.want = at;
+  const land = () => { if (BK.want !== at) return; BK.want = null; bkBar(); bkSave(); };
+  // Converted audio can't be skipped through, so it starts where it's needed
+  if (!convert && !BK.converted && i === BK.track && el.readyState >= 1 && el.getAttribute('src')) {
+    el.currentTime = into;
+    el.addEventListener('seeked', land, { once: true });
+  } else {
+    BK.track = i; BK.converted = convert; BK.base = convert ? into : 0;
+    el.src = media(convert ? `${t.convert}&start=${Math.floor(into)}` : t.stream);
+    el.addEventListener('loadedmetadata', () => {
+      if (BK.want !== at) return;
+      if (convert || into < 1) { land(); return; }
+      el.addEventListener('seeked', land, { once: true });
+      el.currentTime = into;
+    }, { once: true });
+  }
+  el.defaultPlaybackRate = bkSpeed();
+  el.playbackRate = bkSpeed();
+  if (play) el.play().catch(() => {});
+  bkBar();
+}
+function bkPlay(book, at = 0) {
+  if (!book.tracks.length) return;
+  muStop();
+  bkEl();
+  if (BK.book && BK.book.id !== book.id) { bkSave(); BK.el.pause(); BK.el.removeAttribute('src'); }
+  if (!BK.book || BK.book.id !== book.id) { BK.book = book; BK.track = 0; BK.converted = false; BK.convert = false; BK.el.removeAttribute('src'); }
+  clearInterval(BK.saveTimer);
+  BK.saveTimer = setInterval(() => { if (BK.book && !BK.el.paused) bkSave(); }, 15000);
+  bkGo(at);
+}
+function bkToggle() { if (BK.el.paused) BK.el.play().catch(() => {}); else BK.el.pause(); }
+/** Skips add up while the button is held or pressed again, and then it jumps once */
+function bkSkip(by) {
+  const to = Math.max(0, Math.min(BK.book.durationSec - 1, bkPos() + by));
+  BK.want = to;
+  bkBar();
+  clearTimeout(BK.seekTimer);
+  BK.seekTimer = setTimeout(() => { if (BK.book) bkGo(to, !BK.el.paused); }, 500);
+}
+function bkStop(save = true) {
+  if (!BK.book) return;
+  if (save) bkSave();
+  const el = BK.el;
+  BK.book = null;
+  BK.want = null;
+  clearInterval(BK.saveTimer);
+  clearTimeout(BK.seekTimer);
+  el.pause(); el.removeAttribute('src'); el.load();
+  if (MU.np) { MU.np.hidden = true; MU.np.replaceChildren(); }
+  if (BK.onchange) BK.onchange();
+}
+function bkKey(k) {
+  if (k === 'play') bkToggle(); else bkSkip(k === 'ff' ? 30 : -30);
+  return true;
+}
+
+function bookCard(b, onfocus) {
+  return card({ title: b.title, poster: b.cover }, { sub: b.author || '', pct: b.pct, badge: b.done ? { text: 'Finished', color: 'green' } : null, onclick: () => show(bookScreen, b.id), onfocus });
+}
+
+/** Books: what you're listening to, what's new, then every book A to Z (a heading per library when there are several) */
+function booksSection(main, sec) {
+  const rows = h('div', { class: 'rows music' }, h('div', { class: 'boot' }, rolling()));
+  const all = h('div', { class: 'allbooks' });
+  main.append(h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Books' })), rows, all));
+  let libs = [], n = 0, offset = 0, grid = null, loading = false, sig = '';
+  const more = async () => {
+    if (loading || n >= libs.length) return;
+    loading = true;
+    const lib = libs[n];
+    if (!grid) {
+      grid = h('div', { class: 'grid', 'data-group': `books-${lib.id}` });
+      all.append(h('h2', { text: libs.length > 1 ? lib.name : 'All books' }), grid);
+    }
+    try {
+      const d = await api(`/api/tv/books/list?sort=title&limit=60&offset=${offset}&library=${encodeURIComponent(lib.id)}`);
+      const got = d.items || [];
+      const cards = got.map((b) => bookCard(b, (e) => { const list = [...all.querySelectorAll('.card')]; if (list.indexOf(e.target) > list.length - 13) more(); }));
+      grid.append(...cards);
+      offset += got.length;
+      if (!got.length || offset >= d.total) { n++; offset = 0; grid = null; }
+    } catch (err) { grid.append(h('p', { class: 'empty', text: err.message })); n = libs.length; }
+    loading = false;
+    if (n < libs.length && all.querySelectorAll('.card').length < 13 && all.isConnected) more();
+  };
+  const load = async (first) => {
+    let d;
+    try { d = await api('/api/tv/books/home'); } catch (err) { if (first) rows.replaceChildren(h('p', { class: 'empty', text: err.message })); return; }
+    const s = JSON.stringify([d.reading, d.recent]);
+    if (s !== sig) {
+      sig = s;
+      const at = current && rows.contains(current) ? { row: current.closest('.row').querySelector('h2').textContent, i: [...current.parentNode.children].indexOf(current) } : null;
+      const list = [row('Continue listening', d.reading.map((b) => bookCard(b))), row('Recently added', d.recent.map((b) => bookCard(b)))].filter(Boolean);
+      rows.replaceChildren(...(list.length ? list : [h('p', { class: 'empty', text: 'No books yet. They show up here once Audiobookshelf has scanned them.' })]));
+      if (at) {
+        const r = [...rows.querySelectorAll('.row')].find((x) => x.querySelector('h2').textContent === at.row);
+        const cards = r ? r.querySelectorAll('.card') : [];
+        focus(cards[Math.min(at.i, cards.length - 1)] || focusables(rows)[0]);
+      }
+    }
+    if (first) {
+      libs = d.libraries.filter((l) => l.total > 0);
+      more();
+      if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
+    }
+  };
+  sec.first = () => focusables(rows)[0];
+  sec.resume = () => load(false); // back from a book: it's in Continue listening now, or further along
+  load(true);
+}
+
+/** One book: what it is, the player, and its chapters */
+function bookScreen(sc, id) {
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, rolling()));
+  sc.el.append(h('div', { class: 'screen album book' }, vs));
+  let b = null, rows = [], place = 0, list = null;
+  const mine = () => !!BK.book && !!b && BK.book.id === b.id;
+  const playBtn = h('button', { class: 'btn primary f', type: 'button', onclick: () => { if (mine()) bkToggle(); else bkPlay(b, place); } });
+  const skipBtn = (by, label) => h('button', { class: 'btn f', type: 'button', text: label, 'aria-label': `${by < 0 ? 'Back' : 'Forward'} 30 seconds`, onclick: () => { if (mine()) bkSkip(by); else { place = Math.max(0, Math.min(b.durationSec - 1, place + by)); paint(); } } });
+  const speedBtn = h('button', { class: 'btn f', type: 'button', onclick: () => pickSpeed() });
+  const overBtn = h('button', { class: 'btn f', type: 'button', text: 'Start over', onclick: () => { focus(playBtn); bkPlay(b, 0); } });
+  const fill = h('div', { class: 'pos' }), tNow = h('span'), tMid = h('span', { class: 'chname' }), tEnd = h('span');
+  let shown = '';
+  const paint = () => {
+    if (!b) return;
+    const on = mine();
+    if (on) place = bkPos(); else if (place > b.durationSec - 2) place = 0; // finished: from the top again
+    const at = place;
+    const going = on && !BK.el.paused;
+    const label = going ? 'Pause' : at > 10 ? (on ? 'Play' : `Resume at ${clock(at)}`) : 'Play';
+    if (label !== shown) { shown = label; playBtn.replaceChildren(icon(going ? 'pause' : 'play'), h('span', { text: label })); }
+    speedBtn.textContent = `Speed ${bkSpeed()}×`;
+    overBtn.hidden = !(at > 10);
+    fill.style.width = `${b.durationSec ? Math.min(100, (at / b.durationSec) * 100) : 0}%`;
+    const c = bkChapter(b, at);
+    tNow.textContent = clock(at);
+    tMid.textContent = c ? c.title : '';
+    tEnd.textContent = `-${clock(b.durationSec - at)}`;
+    rows.forEach((r, i) => r.classList.toggle('now', b.chapters[i] === c && (on || at > 10)));
+    // Down from the buttons lands on the chapter you're in
+    if (list && !list.contains(current)) list._last = rows[b.chapters.indexOf(c)] || null;
+  };
+  const pickSpeed = async () => {
+    const i = await ask({ kicker: 'Speed', title: 'How fast should it read?', buttons: SPEEDS.map((v) => (v === 1 ? 'Normal' : `${v}×`)), at: SPEEDS.indexOf(bkSpeed()) });
+    if (i < 0) return;
+    localStorage.setItem('sbtv.bookSpeed', String(SPEEDS[i]));
+    if (BK.el) { BK.el.defaultPlaybackRate = SPEEDS[i]; BK.el.playbackRate = SPEEDS[i]; }
+    paint();
+  };
+  const load = async () => {
+    try { b = await api(`/api/tv/books/item/${encodeURIComponent(id)}`); } catch (err) {
+      vs.replaceChildren(h('div', { class: 'hero' }, h('h1', { text: 'Couldn\'t open this' }), h('p', { class: 'facts', text: err.message })));
+      return;
+    }
+    if (sc.closed) return;
+    BK.page = b.id;
+    place = b.progress && !b.progress.done ? b.progress.pos : 0;
+    const facts = [b.author, b.narrator ? `Read by ${b.narrator}` : '', b.durationSec ? mins(Math.round(b.durationSec / 60)) : '', b.publishedYear].filter(Boolean).join(' · ');
+    const playable = b.tracks.length > 0;
+    const actions = h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' }, playBtn, skipBtn(-30, '−30 s'), skipBtn(30, '+30 s'), speedBtn, overBtn);
+    rows = b.chapters.map((c, i) => h('button', { class: 'song f', type: 'button', onclick: () => bkPlay(b, c.start) },
+      h('span', { class: 'n', text: String(i + 1) }), h('span', { class: 't', text: c.title }), h('span', { class: 'len', text: clock(c.start) })));
+    list = rows.length && playable ? h('div', { class: 'songs', 'data-group': 'chapters' }, rows) : null;
+    vs.replaceChildren(...[h('div', { class: 'ahead' },
+      h('div', { class: 'cover' }, b.cover ? h('img', { src: media(b.cover), alt: '' }) : null),
+      h('div', { class: 'info' }, h('div', { class: 'kicker', text: b.series || 'Audiobook' }), h('h1', { text: b.title }), h('div', { class: 'facts', text: facts }),
+        b.description ? h('p', { class: 'about', text: b.description }) : null,
+        playable ? actions : h('p', { class: 'facts', text: 'This one is an ebook, so there\'s nothing to listen to.' }))),
+    playable ? h('div', { class: 'bkbar' }, h('div', { class: 'track' }, fill), h('div', { class: 'times' }, tNow, tMid, tEnd)) : null, list].filter(Boolean));
+    paint();
+    if (MU.np) muBar();
+    if (playable) focus(playBtn);
+  };
+  const here = () => { BK.onchange = paint; if (b) BK.page = b.id; };
+  const away = () => { if (BK.onchange === paint) BK.onchange = null; if (b && BK.page === b.id) BK.page = null; if (MU.np) muBar(); };
+  here();
+  // A long book has a lot of chapters above the one you're in, so Left goes straight back to the buttons
+  sc.edge = (dir) => { if (dir === 'left' && list && list.contains(current)) focus(playBtn); };
+  // Play/Pause on the remote starts this book when nothing else is on
+  sc.key = (k) => { if (k === 'play' && b && b.tracks.length && !mine() && !layers.length) { bkPlay(b, place); return true; } return false; };
+  sc.pause = away;
+  sc.close = () => { sc.closed = true; away(); };
+  sc.resume = () => { here(); paint(); if (MU.np) muBar(); };
+  load();
+}
+
+/* ---------- Photos (folders on the server, and the person's own Immich library where it's turned on) ---------- */
+
+// Immich's times are the clock where the photo was taken (x.wall), so they're shown as they are; folders' are real times
+const phOpts = (x, o) => (x.wall ? { ...o, timeZone: 'UTC' } : o);
+const phMonthName = (x) => new Date(x.t).toLocaleDateString(undefined, phOpts(x, { month: 'long', year: 'numeric' }));
+const phMonthKey = (x) => { const d = new Date(x.t); return x.wall ? `${d.getUTCFullYear()}-${d.getUTCMonth()}` : `${d.getFullYear()}-${d.getMonth()}`; };
+const phCount = (n) => `${n.toLocaleString()} ${n === 1 ? 'item' : 'items'}`;
+const immichOn = () => S.me.immich === 'on';
 
 function phCard(x, onclick) {
   const img = h('img', { src: media(x.thumb), alt: '', loading: 'lazy', decoding: 'async' });
@@ -1446,59 +1914,104 @@ function phCard(x, onclick) {
   return el;
 }
 function phAlbumCard(a, onclick) {
-  return card({ title: a.name, poster: a.coverUrl }, { sub: `${a.count} ${a.count === 1 ? 'item' : 'items'}`, onclick });
+  return card({ title: a.name, poster: a.coverUrl }, { sub: a.count == null ? '' : phCount(a.count), onclick });
 }
 
+/** A long list of photos under month headings, fetched a page at a time as the highlight nears its end. `url` ends in ? or &. */
+function phFeed(url, body, { count = null, empty = 'Nothing here yet.' } = {}) {
+  const items = [];
+  let offset = 0, total = 1, loading = null, lastKey = '', grid = null, gone = false;
+  const page = async () => {
+    try {
+      const d = await api(`${url}offset=${offset}&limit=120`);
+      if (gone) return;
+      total = d.total;
+      for (const x of d.items) {
+        const k = phMonthKey(x);
+        if (k !== lastKey) { lastKey = k; grid = h('div', { class: 'phgrid', 'data-group': `m${k}` }); body.append(h('h2', { class: 'phm', text: phMonthName(x) }), grid); }
+        const i = items.length;
+        items.push(x);
+        const c = phCard(x, () => show(photoViewer, items, i, { more, total: () => total }));
+        c.addEventListener('focused', () => { if (i > items.length - 18) more(); });
+        grid.append(c);
+      }
+      const next = d.next == null ? offset + d.items.length : d.next;
+      if (next <= offset) total = offset; else offset = next;
+      if (count) count.textContent = phCount(d.total);
+      if (!items.length && offset >= total) body.append(h('p', { class: 'empty', text: empty }));
+    } catch (err) { if (!gone) { total = offset; body.append(h('p', { class: 'empty', text: err.message })); } }
+  };
+  const more = () => {
+    if (loading || gone || offset >= total) return loading || Promise.resolve();
+    loading = page().then(() => { loading = null; });
+    return loading;
+  };
+  return { items, more, total: () => total, done: () => offset >= total, stop: () => { gone = true; } };
+}
+
+const imPage = (view, id, order) => `/api/tv/immich/page?view=${view}${id ? `&id=${id}` : ''}${order ? `&order=${order}` : ''}&`;
+
 function photosSection(main, sec) {
-  const tabs = [['timeline', 'Timeline'], ['albums', 'Albums']].map(([id, label]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', text: label, onclick: () => load(id) }));
+  const defs = immichOn()
+    ? [['timeline', 'Timeline'], ['favorites', 'Favorites'], ['imalbums', 'Albums'], ['people', 'People'], ...(S.me.photos ? [['folders', 'Folders']] : [])]
+    : [['timeline', 'Timeline'], ['albums', 'Albums']];
+  const tabs = defs.map(([id, label]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', text: label, onclick: () => load(id) }));
   const body = h('div', { class: 'phbody' });
   const count = h('span', { class: 'count' });
   const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Photos' }), h('div', { class: 'tabs', 'data-group': 'tabs' }, tabs), count), body);
   main.append(vs);
-  let items = [], offset = 0, total = 1, loading = false, lastKey = '', grid = null, tab = 'timeline';
-  const more = async () => {
-    if (loading || offset >= total || tab !== 'timeline') return;
-    loading = true;
-    try {
-      const d = await api(`/api/tv/photos/timeline?offset=${offset}&limit=120`);
-      total = d.total;
-      for (const x of d.items) {
-        const dt = new Date(x.t);
-        const k = `${dt.getFullYear()}-${dt.getMonth()}`;
-        if (k !== lastKey) { lastKey = k; grid = h('div', { class: 'phgrid', 'data-group': `m${k}` }); body.append(h('h2', { class: 'phm', text: phMonthName(x.t) }), grid); }
-        const i = items.length;
-        items.push(x);
-        const c = phCard(x, () => show(photoViewer, items, i, { more }));
-        c.addEventListener('focused', () => { if (i > items.length - 18) more(); });
-        grid.append(c);
-      }
-      offset += d.items.length;
-      if (!d.items.length) total = offset;
-      count.textContent = `${total} ${total === 1 ? 'item' : 'items'}`;
-    } catch (err) { body.append(h('p', { class: 'empty', text: err.message })); }
-    loading = false;
+  let feed = null, tab = '';
+  const feeds = {
+    timeline: () => phFeed(immichOn() ? imPage('timeline') : '/api/tv/photos/timeline?', body, { count }),
+    favorites: () => phFeed(imPage('favorites'), body, { count, empty: 'No favorites yet. The ones you mark in Immich or on the web show up here.' }),
+  };
+  const grid = (cards, empty) => (cards.length ? h('div', { class: 'grid', 'data-group': 'albums' }, cards) : h('p', { class: 'empty', text: empty }));
+  const lists = {
+    imalbums: async () => grid((await api('/api/tv/immich/albums')).albums.map((a) => phAlbumCard(a, () => show(immichScreen, a.name, imPage('album', a.id, a.order)))), 'No albums yet.'),
+    people: async () => { const g = grid((await api('/api/tv/immich/people')).people.map((p) => phAlbumCard(p, () => show(immichScreen, p.name, imPage('person', p.id)))), 'Give people a name in Immich or on the web, and they show up here.'); g.classList.add('phpeople'); return g; },
+    albums: async () => grid(await folderCards(), 'No albums yet.'),
+    folders: async () => grid([phAlbumCard({ name: 'Everything', count: null, coverUrl: null }, () => show(immichScreen, 'Everything', '/api/tv/photos/timeline?')), ...(await folderCards())], ''),
   };
   const load = async (id) => {
     tab = id;
     tabs.forEach((b) => b.classList.toggle('sel', b.dataset.tab === id));
+    if (feed) feed.stop();
+    feed = null;
     body.replaceChildren();
+    count.textContent = '';
     vs.scrollTop = 0;
-    items = []; offset = 0; total = 1; lastKey = '';
-    if (id === 'timeline') await more();
-    else {
-      try {
-        const d = await api('/api/tv/photos/home');
-        // One folder: its own folders are the albums
-        if (d.albums.length === 1) {
-          const a = await api(`/api/tv/photos/album/${d.albums[0].id}`);
-          body.append(h('div', { class: 'grid', 'data-group': 'albums' }, [...a.dirs.map((x) => phAlbumCard(x, () => show(photoAlbumScreen, a.id, x.path))), ...(a.items.length ? [phAlbumCard({ name: 'Everything else', count: a.items.length, coverUrl: a.items[0].thumb }, () => show(photoAlbumScreen, a.id, ''))] : [])]));
-        } else body.append(h('div', { class: 'grid', 'data-group': 'albums' }, d.albums.map((x) => phAlbumCard(x, () => show(photoAlbumScreen, x.id, '')))));
-      } catch (err) { body.append(h('p', { class: 'empty', text: err.message })); }
+    if (feeds[id]) { const f = feed = feeds[id](); await f.more(); if (feed !== f) return; } else {
+      let el;
+      try { el = await lists[id](); } catch (err) { el = h('p', { class: 'empty', text: err.message }); }
+      if (tab !== id || feed) return;
+      body.replaceChildren(el);
     }
     if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
   };
-  sec.first = () => focusables(body)[0] || (offset >= total ? tabs[0] : null);
+  sec.first = () => focusables(body)[0] || (!feed || feed.done() ? tabs[0] : null);
+  sec.close = () => { tab = ''; if (feed) feed.stop(); };
   load('timeline');
+}
+
+/** The photo folders as album cards. With one folder, its own folders are the albums. */
+async function folderCards() {
+  const d = await api('/api/tv/photos/home');
+  if (d.albums.length !== 1) return d.albums.map((x) => phAlbumCard(x, () => show(photoAlbumScreen, x.id, '')));
+  const a = await api(`/api/tv/photos/album/${d.albums[0].id}`);
+  return [...a.dirs.map((x) => phAlbumCard(x, () => show(photoAlbumScreen, a.id, x.path))), ...(a.items.length ? [phAlbumCard({ name: 'Everything else', count: a.items.length, coverUrl: a.items[0].thumb }, () => show(photoAlbumScreen, a.id, ''))] : [])];
+}
+
+/** One album or person from Immich (or all the photo folders together), as long as it is */
+function immichScreen(sc, name, url) {
+  const count = h('span', { class: 'count' });
+  const slides = h('button', { class: 'btn primary f', type: 'button', disabled: true }, icon('play'), 'Slideshow');
+  const body = h('div', { class: 'phbody' });
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: name }), h('div', { class: 'actions', 'data-group': 'actions', 'data-top': '' }, slides), count), body);
+  sc.el.append(h('div', { class: 'screen phalbum' }, vs));
+  const feed = phFeed(url, body, { count });
+  slides.addEventListener('click', () => show(photoViewer, feed.items, 0, { slideshow: true, more: feed.more, total: feed.total }));
+  sc.close = () => feed.stop();
+  feed.more().then(() => { slides.disabled = !feed.items.length; const f = focusables(vs)[0]; if (f) focus(f); });
 }
 
 function photoAlbumScreen(sc, id, path) {
@@ -1518,7 +2031,7 @@ function photoAlbumScreen(sc, id, path) {
 }
 
 /** Full screen: ◀ ▶ move, OK shows the details, Play/Pause runs the slideshow, Back leaves. */
-function photoViewer(sc, items, start, { slideshow = false, more = null } = {}) {
+function photoViewer(sc, items, start, { slideshow = false, more = null, total = null } = {}) {
   let i = start, playing = false, timer = 0, infoOn = false, hideTimer = 0;
   const pic = h('div', { class: 'pv-pic' });
   const title = h('b'), when = h('span');
@@ -1526,11 +2039,22 @@ function photoViewer(sc, items, start, { slideshow = false, more = null } = {}) 
   const hint = h('div', { class: 'pv-hint' });
   sc.el.append(h('div', { class: 'pv' }, pic, info, hint));
   const showChrome = () => { sc.el.classList.add('chrome'); clearTimeout(hideTimer); hideTimer = setTimeout(() => { if (!infoOn) sc.el.classList.remove('chrome'); }, 3500); };
+  const words = () => {
+    const x = items[i];
+    title.textContent = x.name;
+    when.textContent = [new Date(x.t).toLocaleString(undefined, phOpts(x, { dateStyle: 'long', timeStyle: 'short' })), x.sub, `${i + 1} of ${total ? Math.max(total(), items.length) : items.length}`].filter(Boolean).join(' · ');
+  };
+  // Immich photos: what it shows or where it was, asked for once the photo is on screen
+  const about = async (x) => {
+    if (x.told) return;
+    x.told = true;
+    try { const d = await api(x.info); x.name = d.title; x.sub = d.sub; if (items[i] === x) words(); } catch { x.told = false; }
+  };
   const paint = () => {
     const x = items[i];
     clearTimeout(timer);
-    title.textContent = x.name;
-    when.textContent = `${new Date(x.t).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })} · ${i + 1} of ${more ? `${items.length}+` : items.length}`;
+    words();
+    if (x.info && !playing) about(x);
     hint.textContent = playing ? 'Slideshow · Play/Pause to stop · Back to leave' : '◀ ▶ move · Play/Pause slideshow · OK details · Back to leave';
     let el;
     if (x.v) {
@@ -1574,9 +2098,9 @@ function photoViewer(sc, items, start, { slideshow = false, more = null } = {}) 
 function settingsSection(main) {
   const me = S.me;
   const themes = ['cyan', 'amber', 'green', 'violet', 'pink'];
-  const colours = { cyan: '#00e5ff', amber: '#ffb020', green: '#00ff9d', violet: '#a78bfa', pink: '#ff4fd8' };
+  const colors = { cyan: '#00e5ff', amber: '#ffb020', green: '#00ff9d', violet: '#a78bfa', pink: '#ff4fd8' };
   const themeBtns = themes.map((t) => h('button', { class: `btn f${(me.theme || 'cyan') === t ? ' sel' : ''}`, type: 'button', 'data-top': '', onclick: () => setTheme(t) },
-    h('span', { class: 'dot', style: `color:${colours[t]}` }), t));
+    h('span', { class: 'dot', style: `color:${colors[t]}` }), t));
   const setTheme = async (t) => {
     try {
       await api('/api/tv/theme', { method: 'POST', body: { theme: t } });
@@ -1613,7 +2137,7 @@ function settingsSection(main) {
   });
   main.append(h('div', { class: 'vs' },
     h('div', { class: 'head' }, h('h1', { text: 'Settings' })),
-    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Colour' }), h('div', { class: 'themes', 'data-group': 'themes' }, themeBtns)) : null,
+    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Color' }), h('div', { class: 'themes', 'data-group': 'themes' }, themeBtns)) : null,
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: me.user.rename ? 'Name and picture' : 'Picture' }), h('div', { class: 'themes', 'data-group': 'pic' },
       me.user.rename ? h('button', { class: 'btn f namebtn', type: 'button', onclick: () => show(nameScreen) }, 'Name: ', h('b', { text: me.user.name })) : null,
       h('button', { class: 'btn f picbtn', type: 'button', onclick: () => replace(welcomeScreen, 'pic') }, face(me.user, 'wav'), me.user.avatar ? 'Change picture' : 'Pick a picture'))) : null,
@@ -1622,6 +2146,7 @@ function settingsSection(main) {
       h('dl', { class: 'kv' },
         h('dt', { text: 'Name' }), h('dd', { text: me.tv.name }),
         h('dt', { text: 'Linked to' }), h('dd', { text: me.tv.shared ? 'Everyone (shared TV)' : (me.user && me.user.name) || '' }),
+        me.immich ? h('dt', { text: 'Immich photos' }) : null, me.immich ? h('dd', { class: 'im-state', text: { on: 'On', off: 'Off. Turn it on under Settings > TVs on the web', pin: 'Needs a PIN on your profile (Account on the web)' }[me.immich] }) : null,
         h('dt', { text: 'Server' }), h('dd', { text: `${location.host} · SignalBox ${me.version}` }))),
     h('div', { class: 'actions', style: 'margin:0 64px' },
       shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null,
@@ -1737,6 +2262,7 @@ function detailsScreen(sc, kind, id) {
     } else if (kind === 'show' && (info.episodes || []).length) {
       actions.append(ibtn('checked', 'Watched…', { 'data-key': 'watched', onclick: watchedMenu }));
     }
+    if (info.file || (info.episodes || []).length) actions.append(ibtn('playlist', 'Add to playlist', { 'data-key': 'playlist', onclick: addToPlaylist }));
     // Admins on their own TV: search the indexers and grab a release, like Find releases on the web
     if (isEp) actions.append(ibtn('episodes', 'All episodes', { 'data-key': 'show', onclick: () => show(detailsScreen, 'show', info.seriesId) }));
     if (S.me.releases) actions.append(ibtn('search', 'Find releases', { 'data-key': 'releases', onclick: () => (isEp ? show(releasesScreen, 'show', info.seriesId, info.season, info.id) : show(releasesScreen, kind, info.id)) }));
@@ -1774,6 +2300,8 @@ function detailsScreen(sc, kind, id) {
     if (people) putCast(castSlot);
     const extrasSlot = h('div');
     const similar = h('div');
+    const series = h('div');
+    if (kind === 'movie') parts.push(series);
     parts.push(extrasSlot, similar);
     vs.replaceChildren(...parts);
     const again = keepFocus && vs.querySelector(`[data-key="${keepFocus}"]`);
@@ -1782,6 +2310,19 @@ function detailsScreen(sc, kind, id) {
       api(`/api/tv/${kind}/${id}/cast`).then((d) => { people = d; if (castSlot.isConnected) putCast(castSlot); }).catch(() => {});
     }
     if (isEp) return;
+    if (kind === 'movie') {
+      api(`/api/tv/movie/${id}/collection`).then(({ collection: c }) => {
+        if (!c || !series.isConnected) return;
+        const r = row(c.title, [...c.items.map((x) => {
+          const here = x.id === info.id;
+          const el = seriesCard(x, { onclick: here ? () => show(listScreen, 'collection', c.id) : x.libraryId ? () => replace(detailsScreen, 'movie', x.libraryId) : null });
+          if (here) el.classList.add('here');
+          return el;
+        }), h('button', { class: 'card f newlist', type: 'button', onclick: () => show(listScreen, 'collection', c.id) }, h('div', { class: 'pic' }, icon('stack')), h('div', { class: 't', text: 'See them all' }), h('div', { class: 'd', text: '\u00a0' }))]);
+        r.classList.add('section');
+        series.replaceWith(r);
+      }).catch(() => {});
+    }
     // Trailers and extras from the movie's folder: a Trailer button up top, and a row of the rest
     api(`/api/tv/${kind}/${id}/extras`).then((d) => {
       const items = d.items || [];
@@ -1849,6 +2390,17 @@ function detailsScreen(sc, kind, id) {
       await load();
     } catch (err) { toast('Couldn\'t save that', err.message, 'bad'); }
   };
+  // From a show's page: the season on screen, or all of it
+  const addToPlaylist = async () => {
+    if (kind === 'show') {
+      const n = season != null ? season : info.episodes[0].season;
+      const i = await pick({ kicker: info.title, title: 'Add to playlist', items: [`Season ${n}`, 'The whole show'] });
+      if (i < 0) return;
+      playlistMenu(i ? { kind: 'show', id: info.id } : { kind: 'season', id: info.id, season: n }, i ? info.title : `${info.title}, Season ${n}`);
+      return;
+    }
+    playlistMenu({ kind, id: info.id }, kind === 'episode' ? `${info.show} · S${info.season} · E${info.number}` : info.title);
+  };
   const watchedMenu = async () => {
     const eps = info.episodes || [];
     const n = season != null ? season : eps[0].season;
@@ -1886,7 +2438,7 @@ function pick({ kicker = '', title, items, start = 0 }) {
   return new Promise((resolve) => {
     const was = current;
     const done = (i) => { closeLayer(); resolve(i); };
-    const btns = items.map((t, i) => h('button', { class: `btn f${i === start ? ' sel' : ''}`, type: 'button', text: t, onclick: () => done(i) }));
+    const btns = items.map((t, i) => h('button', { class: `btn f${i === start ? ' sel' : ''}`, type: 'button', onclick: () => done(i) }, t.text || t, t.on ? icon('check') : null));
     btns.forEach((b) => b.addEventListener('focused', () => { if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); }));
     const el = h('div', { class: 'dialog', role: 'dialog' }, h('div', { class: 'box' },
       kicker ? h('div', { class: 'kicker', text: kicker }) : null, h('h2', { text: title }), h('div', { class: 'list picklist' }, btns)));
@@ -2109,7 +2661,7 @@ function parseVtt(text) {
 let autoChain = 0;
 
 function playerScreen(sc, kind, id, opts = {}) {
-  muStop(); // a video stops the music
+  soundOff(); // a video stops the music, and a book keeps its place
   const video = h('video', { playsinline: true, preload: 'auto' });
   const title = h('h1'), sub = h('div', { class: 'mono' });
   const buf = h('div', { class: 'buf' }), pos = h('div', { class: 'pos' }), knob = h('div', { class: 'knob' });
@@ -2119,9 +2671,10 @@ function playerScreen(sc, kind, id, opts = {}) {
   const osd = h('div', { class: 'osd' }, h('div', { class: 'top' }, title, sub), state,
     h('div', { class: 'bottom' }, h('div', { class: 'track' }, buf, pos, knob), h('div', { class: 'times' }, tNow, tEnd), hint));
   const capLine = h('span'), cap = h('div', { class: 'cap', hidden: true }, capLine);
+  const picBox = h('div', { class: 'capics' }); // picture subtitles, laid over the video
   const waitEl = h('div', { class: 'wait' }, rolling());
-  sc.el.append(h('div', { class: 'player' }, video, osd, cap, waitEl));
-  let hls = null, plan = null, duration = 0, osdTimer = 0, saveTimer = 0, tried = false, seekTo = null, seekTimer = 0, cues = [], upNext = null, ended = false;
+  sc.el.append(h('div', { class: 'player' }, video, picBox, osd, cap, waitEl));
+  let hls = null, plan = null, duration = 0, osdTimer = 0, saveTimer = 0, tried = false, seekTo = null, seekTimer = 0, cues = [], pics = null, picTick = 0, upNext = null, ended = false;
   const key = `${kind}:${id}`;
   const dur = () => duration || (Number.isFinite(video.duration) ? video.duration : 0);
 
@@ -2153,17 +2706,56 @@ function playerScreen(sc, kind, id, opts = {}) {
     waitEl.hidden = true;
     ask({ title: 'This won\'t play', text: msg, buttons: ['Back'] }).then(() => back());
   };
+  // Text subtitles first, then the picture ones from Blu-ray and DVD rips
+  const subTracks = () => (plan ? [...(plan.subtitles || []), ...(plan.pictures || [])] : []);
+  /** Which pictures come up around here. The server reads them out of the file as it goes, so ask again until it's caught up. */
+  const askPics = async (t) => {
+    const me = pics;
+    if (me.asking || Date.now() - me.askedAt < (me.asked < 6 ? 700 : 2500)) return;
+    me.asking = true;
+    me.asked += 1;
+    me.askedAt = Date.now();
+    try {
+      const d = await api(`${me.track.url}?at=${t.toFixed(1)}`);
+      Object.assign(me, { box: d.box, size: d.size, dar: d.dar, since: d.since, until: d.until, cues: d.cues });
+    } catch { me.askedAt = Date.now() + 10000; } finally { me.asking = false; }
+  };
+  function paintPics() {
+    if (!pics) return;
+    const t = video.currentTime;
+    if (t < pics.since || t > pics.until - (pics.until < 1e6 ? 60 : 0)) askPics(t);
+    let c = null, next = null;
+    for (const x of pics.cues) { if (x.s > t) { next = x; break; } if (t < x.e) c = x; }
+    if (next && next.s - t < 20) next.pics.forEach((x) => { if (!pics.seen.has(x[4])) { const im = new Image(); im.src = media(pics.track.base + x[4]); pics.seen.set(x[4], im); if (pics.seen.size > 8) pics.seen.delete(pics.seen.keys().next().value); } });
+    const id = c ? String(c.s) : '';
+    if (picBox.dataset.at === id) return;
+    picBox.dataset.at = id;
+    if (!c) { picBox.replaceChildren(); return; }
+    // Where the disc had them: over the video's own rectangle, not the black bars
+    const W = picBox.clientWidth, H = picBox.clientHeight;
+    const dar = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : pics.dar;
+    const vw = Math.min(W, H * dar), vh = vw / dar;
+    const [bx, by, bw, bh] = pics.box;
+    const sx = (vw * bw) / pics.size.w, sy = (vh * bh) / pics.size.h, left = (W - vw) / 2 + bx * vw, top = (H - vh) / 2 + by * vh;
+    picBox.replaceChildren(...c.pics.map(([x, y, w, hh, name]) => h('img', { src: media(pics.track.base + name), alt: '',
+      style: `left:${left + x * sx}px;top:${Math.max(0, Math.min(top + y * sy, H - hh * sy - 20))}px;width:${w * sx}px;height:${hh * sy}px` })));
+  }
   const loadSubs = async () => {
     const want = localStorage.getItem('sbtv.subs') || '';
-    const tracks = plan.subtitles || [];
-    const t = want === 'off' ? null : tracks.find((x) => x.language === want) || (want === '' ? tracks.find((x) => x.forced) : null);
+    const tracks = subTracks();
+    const t = want === 'off' ? null : tracks.find((x) => x.language === want && !x.forced) || tracks.find((x) => x.language === want) || (want === '' ? tracks.find((x) => x.forced) : null);
     cues = [];
     cap.hidden = true;
+    pics = null;
+    picBox.replaceChildren();
+    picBox.dataset.at = '';
+    clearInterval(picTick);
     if (!t) return;
+    if (t.base) { pics = { track: t, cues: [], since: 0, until: -1, asked: 0, askedAt: 0, seen: new Map() }; picTick = setInterval(paintPics, 150); paintPics(); return; }
     try { cues = parseVtt(await (await fetch(media(t.url))).text()); } catch { cues = []; }
   };
   const pickSubs = async () => {
-    const tracks = plan ? plan.subtitles || [] : [];
+    const tracks = subTracks();
     const names = ['Off', ...tracks.map((t) => t.label)];
     const was = !video.paused;
     const i = await ask({ kicker: 'Subtitles', title: tracks.length ? 'Pick subtitles' : 'No subtitles for this one', buttons: tracks.length ? names : ['OK'] });
@@ -2179,12 +2771,14 @@ function playerScreen(sc, kind, id, opts = {}) {
     try {
       const q = caps();
       if (force) q.set('force', '1');
+      if (opts.list) { q.set('list', opts.list); if (opts.seed) q.set('seed', opts.seed); } // so what's next comes from the playlist or collection
       p = await api(`/api/tv/play/${kind}/${id}?${q}`);
     } catch (err) { fail(err.message); return; }
     plan = p;
     duration = p.duration || 0;
     title.textContent = kind === 'movie' ? p.title : String(p.title).split(' · ')[0];
     sub.textContent = kind === 'movie' ? (p.mode === 'hls' ? 'CONVERTING' : '') : String(p.title).split(' · ').slice(1).join(' · ') + (p.mode === 'hls' ? ' · CONVERTING' : '');
+    if (p.from) sub.textContent = [sub.textContent, `${p.from.title}, ${p.from.n} of ${p.from.total}`].filter(Boolean).join(' · ');
     const at = opts.start != null ? opts.start : p.resume || 0;
     const url = media(p.url);
     if (hls) { hls.destroy(); hls = null; }
@@ -2232,10 +2826,12 @@ function playerScreen(sc, kind, id, opts = {}) {
     if (skipTo != null) { skipBtn.textContent = intro ? 'Skip intro' : 'Skip credits'; skipBtn.hidden = false; } else skipBtn.hidden = true;
     if (plan.next && !upShown && d && (mk.credits || d > 120) && t >= (mk.credits ? mk.credits.start : d - 20) && t < d - 1) { upShown = true; showUpNext(false); }
   });
+  const nextName = (n) => n.label || `S${n.season} · E${n.number} · ${n.title || ''}`;
   const goNext = (auto) => {
     clearInterval(upTick);
     autoChain = auto ? autoChain + 1 : 0;
-    replace(playerScreen, 'episode', plan.next.id);
+    const { list, seed } = plan.from ? opts : {};
+    replace(playerScreen, plan.next.kind || 'episode', plan.next.id, { list, seed });
   };
   function showUpNext(atEnd) {
     const next = plan && plan.next;
@@ -2245,7 +2841,7 @@ function playerScreen(sc, kind, id, opts = {}) {
     const pf = prefs();
     if (pf.askAfter > 0 && autoChain >= pf.askAfter) {
       if (!atEnd) { upNext = null; return; }
-      upNext = h('div', { class: 'upnext' }, h('div', { class: 'kicker', text: 'Are you still watching?' }), h('h3', { text: `Up next: S${next.season} · E${next.number} · ${next.title || ''}` }),
+      upNext = h('div', { class: 'upnext' }, h('div', { class: 'kicker', text: 'Are you still watching?' }), h('h3', { text: `Up next: ${nextName(next)}` }),
         h('div', { class: 'actions', style: 'margin:0' }, h('button', { class: 'btn primary f', type: 'button', text: 'Keep watching', onclick: () => goNext(false) }),
           h('button', { class: 'btn f', type: 'button', text: 'I\'m done', onclick: () => back() })));
       sc.el.querySelector('.player').append(upNext);
@@ -2257,7 +2853,7 @@ function playerScreen(sc, kind, id, opts = {}) {
     const bar = h('div', { class: 'upbar' }, h('i', { style: n != null ? `animation-duration:${n}s` : 'display:none' }));
     upNext = h('div', { class: 'upnext' },
       h('div', { class: 'upimg' }, next.still ? h('img', { src: next.still, alt: '' }) : null, bar),
-      h('div', { class: 'uptext' }, h('div', { class: 'kicker' }, 'Up next', count), h('h3', { text: `S${next.season} · E${next.number} · ${next.title || ''}` }),
+      h('div', { class: 'uptext' }, h('div', { class: 'kicker' }, 'Up next', count), h('h3', { text: nextName(next) }),
         h('div', { class: 'actions', style: 'margin:0' }, h('button', { class: 'btn primary f', type: 'button', text: 'Play now', onclick: () => goNext(false) }),
           h('button', { class: 'btn f', type: 'button', text: atEnd ? 'Back' : 'Watch credits', onclick: () => { clearInterval(upTick); if (atEnd) back(); else { upNext.remove(); upNext = null; } } }))));
     sc.el.querySelector('.player').append(upNext);
@@ -2304,7 +2900,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   };
   sc.back = () => { save(); return false; };
   sc.close = () => {
-    clearInterval(saveTimer); clearTimeout(osdTimer); clearTimeout(seekTimer); clearInterval(upTick);
+    clearInterval(saveTimer); clearInterval(picTick); clearTimeout(osdTimer); clearTimeout(seekTimer); clearInterval(upTick);
     if (!ended) save();
     if (hls) hls.destroy();
     video.removeAttribute('src');

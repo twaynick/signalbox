@@ -44,10 +44,47 @@ export function ownerId(s = svc('immich')) {
   const admins = store.get().users.filter((u) => u.role === 'admin').map((u) => u.id);
   return admins.length ? Math.min(...admins) : null;
 }
-export const enabled = (user) => !!svc('immich') && !!user && user.role === 'admin' && user.id === ownerId();
+const owns = (user) => !!svc('immich') && !!user && user.role === 'admin' && user.id === ownerId();
+export const enabled = (user) => owns(user) && (user.via !== 'tv' || onTv(user) === 'on');
 export function guard(user) {
   need('immich');
+  if (owns(user) && !enabled(user)) throw bad(NOT_ON_TV[onTv(user)], 403);
   if (!enabled(user)) throw bad('This Immich library belongs to the person who connected it, so only they can open it', 403);
+}
+
+/* ---------- On a TV ---------- */
+// A TV stands where other people can use it, so being linked to the right account isn't enough: the
+// library's owner turns it on for each TV (tv.immichFor). On a Shared TV anyone in the room can pick a
+// profile that has no PIN, so there the owner's profile needs one, now and not just when it was turned on.
+
+const NOT_ON_TV = {
+  off: 'Immich is off on this TV. Turn it on under Settings > TVs on the web.',
+  pin: 'On a Shared TV, Immich needs a PIN on your profile. Set one under Account > Profile PIN on the web.',
+};
+const tvById = (id) => (store.get().tvs || []).find((t) => t.id === Number(id));
+
+/** For the person a TV acts as: 'on', 'off' or 'pin' (why not), or null when the library isn't theirs. */
+export function onTv(user) {
+  if (!owns(user)) return null;
+  const t = tvById(user.tvId);
+  if (!t || t.immichFor !== user.id) return 'off';
+  return t.shared && !user.hasPin ? 'pin' : 'on';
+}
+/** The owner's TVs that could show it, for Settings → TVs. Null for everyone else. */
+export function tvChoices(user) {
+  if (!owns(user)) return null;
+  return { hasPin: !!user.hasPin, tvs: (store.get().tvs || []).filter((t) => t.shared || t.userId === user.id).map((t) => ({ id: t.id, name: t.name, shared: !!t.shared, on: t.immichFor === user.id })) };
+}
+export function setTv(user, id, b) {
+  guard(user);
+  const t = tvById(id);
+  if (!t || (!t.shared && t.userId !== user.id)) throw bad('No TV of yours with that id', 404);
+  if (b.on === true) {
+    if (t.shared && !user.hasPin) throw bad('Set a PIN on your profile first, under Account. Without one, anyone could pick your profile on this TV and see your photos.', 409);
+    t.immichFor = user.id;
+  } else delete t.immichFor;
+  store.saveNow();
+  return tvChoices(user);
 }
 
 /* ---------- Talking to Immich ---------- */
@@ -113,7 +150,8 @@ function viewQuery(q) {
   const view = q.get('view') || 'timeline';
   if (!Object.hasOwn(VIEWS, view)) throw bad('Unknown view', 404);
   const f = typeof VIEWS[view] === 'string' ? { [VIEWS[view]]: check(q.get('id')) } : VIEWS[view];
-  return new URLSearchParams({ ...f, order: q.get('order') === 'asc' ? 'asc' : 'desc' });
+  // `shown`: without what was archived (albums keep it, like in Immich)
+  return new URLSearchParams({ ...f, ...(q.get('shown') === '1' && view !== 'album' ? { visibility: 'timeline' } : {}), order: q.get('order') === 'asc' ? 'asc' : 'desc' });
 }
 const BUCKET = /^\d{4}-\d\d-\d\d(T[\d:.]+Z?)?$/;
 
@@ -138,6 +176,62 @@ export async function bucket(q) {
       fav: !!at('isFavorite', i), arch: at('visibility', i) === 'archive', mine: at('ownerId', i) === me.id,
     })).filter((x) => ASSET_ID.test(x.id)),
   };
+}
+
+// A TV scrolls through one long list, so months are put end to end and cut into pages. Months already
+// fetched are kept a moment, since a big one is several pages.
+const monthsOf = new Map(); // address → { at, got }
+caches.push(monthsOf);
+function keptBucket(q) {
+  const key = String(q);
+  const now = Date.now();
+  for (const [k, x] of monthsOf) if (now - x.at > 60000) monthsOf.delete(k);
+  let hit = monthsOf.get(key);
+  if (!hit) {
+    hit = { at: now, got: bucket(q) };
+    monthsOf.set(key, hit);
+    hit.got.catch(() => { if (monthsOf.get(key) === hit) monthsOf.delete(key); });
+    if (monthsOf.size > 60) monthsOf.delete(monthsOf.keys().next().value);
+  }
+  return hit.got;
+}
+const AT_ONCE = 6;
+const MAX_MONTHS = 24; // in one page, for libraries with a photo here and there
+
+/** One page of a view. `next` is where the following page starts: offsets count what Immich says each
+ *  month holds, which can differ from what it then sends. */
+const TV_VIEWS = ['timeline', 'favorites', 'album', 'person'];
+export async function page(q) {
+  if (!TV_VIEWS.includes(q.get('view') || 'timeline')) throw bad('Unknown view', 404);
+  const base = new URLSearchParams({ view: q.get('view') || 'timeline', id: q.get('id') || '', order: q.get('order') || 'desc', shown: '1' });
+  const from = Math.max(0, Math.floor(num(q.get('offset'))));
+  const limit = Math.min(300, Math.max(1, Math.floor(num(q.get('limit'), 120))));
+  const { months } = await buckets(base);
+  const total = months.reduce((a, m) => a + m.n, 0);
+  const want = [];
+  let at = 0;
+  for (const m of months) {
+    if (at >= from + limit || want.length >= MAX_MONTHS) break;
+    if (at + m.n > from) want.push({ b: m.b, skip: Math.max(0, from - at), take: Math.min(m.n, from + limit - at), end: Math.min(at + m.n, from + limit) });
+    at += m.n;
+  }
+  const items = [];
+  for (let i = 0; i < want.length; i += AT_ONCE) {
+    const part = want.slice(i, i + AT_ONCE);
+    const got = await Promise.all(part.map((w) => { const p = new URLSearchParams(base); p.set('b', w.b); return keptBucket(p); }));
+    got.forEach((d, j) => items.push(...d.items.slice(part[j].skip, part[j].take)));
+  }
+  return { offset: from, next: want.length ? want[want.length - 1].end : total, total, items };
+}
+
+/** Two lines about a photo for the TV: what it shows or where it was, then the rest */
+export async function caption(id) {
+  const a = await call(`/assets/${check(id)}`);
+  const e = a.exifInfo || {};
+  const text1 = String(e.description || '').replace(/\s+/g, ' ').trim();
+  const place = [e.city, e.state].filter(Boolean).join(', ') || e.country || '';
+  const title = text1.length > 110 ? `${text1.slice(0, 109)}…` : text1 || place || a.originalFileName || '';
+  return { title, sub: [text1 ? place : '', [e.make, e.model].filter(Boolean).join(' ')].filter(Boolean).join(' · ') };
 }
 
 /** Search by what's in the picture (Immich's smart search), or by file name or description */

@@ -7,7 +7,7 @@ sub init()
   m.grid.ObserveField("rowItemFocused", "onScroll")
   m.perRow = 7
   ' All (when both are connected), Movies, Shows
-  m.tabDefs = [{ id: "all", name: "All", icon: "library" }, { id: "movies", name: "Movies", icon: "movies" }, { id: "shows", name: "Shows", icon: "shows" }]
+  m.tabDefs = [{ id: "all", name: "All", icon: "library" }, { id: "movies", name: "Movies", icon: "movies" }, { id: "shows", name: "Shows", icon: "shows" }, { id: "collections", name: "Collections", icon: "stack" }, { id: "playlists", name: "Playlists", icon: "playlist" }]
   m.tabNodes = []
   box_ = m.top.FindNode("tabs")
   x = 0
@@ -31,6 +31,11 @@ sub onTakeFocus()
   focusZone(m.zone)
 end sub
 sub onResumed()
+  ' Back from a playlist that was changed or deleted (the old tiles stay until the new ones are here)
+  if m.tab = "playlists" then apiCall("page-playlists", "GET", "/api/tv/playlists")
+end sub
+sub listMade(_r as object)
+  onResumed()
 end sub
 sub onLeaving()
 end sub
@@ -76,16 +81,25 @@ sub load(reset as boolean)
     m.top.FindNode("count").text = ""
   end if
   if m.loading = m.tab then return
+  if m.tab = "collections" or m.tab = "playlists" then
+    apiCall("page-" + m.tab, "GET", "/api/tv/" + m.tab)
+    return
+  end if
   m.loading = m.tab
   apiCall("page-" + m.tab, "GET", "/api/tv/library/" + m.tab + "?sort=added&limit=70&offset=" + m.offset.ToStr())
 end sub
 
 sub handleApi(id as string, r as object)
+  if listsApi(id, r) then return
   if id = "page-" + m.loading then m.loading = ""
   if id <> "page-" + m.tab then return
   status = m.top.FindNode("status")
   if not r.ok then
     status.text = errorText(r)
+    return
+  end if
+  if m.tab = "collections" or m.tab = "playlists" then
+    showLists(r.data.items)
     return
   end if
   root = m.grid.content
@@ -120,6 +134,47 @@ sub handleApi(id as string, r as object)
   end if
 end sub
 
+' Collections and playlists come all at once
+sub showLists(items as object)
+  own = m.tab = "playlists"
+  at = m.grid.rowItemFocused
+  root = CreateObject("roSGNode", "ContentNode")
+  line = root.CreateChild("ContentNode")
+  if own then item(line, { title: "New playlist", HDPosterUrl: "pkg:/images/poster_new.png", ShortDescriptionLine1: "", sid: "", pct: 0, mkind: "newlist" })
+  for each x in items
+    if line.GetChildCount() >= m.perRow then line = root.CreateChild("ContentNode")
+    if own then
+      four = []
+      if x.posters <> invalid and x.posters.Count() = 4 then
+        for each p in x.posters
+          four.Push(mediaUrl(p))
+        end for
+      end if
+      item(line, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: titlesText(x.count), sid: x.id.ToStr(), pct: 0, mkind: "playlist", four: four })
+    else
+      badge = ""
+      if x.watched = x.count then badge = "Watched"
+      item(line, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.count.ToStr() + " movies", sid: x.id.ToStr(), pct: Int(x.watched * 100 / x.count), mkind: "collection", badge: badge, badgeColor: theme().green })
+    end if
+  end for
+  n = items.Count()
+  m.total = n
+  m.offset = n
+  m.grid.content = root
+  if at <> invalid and at.Count() = 2 and at[0] >= 0 and at[0] < root.GetChildCount() then
+    if at[1] >= root.GetChild(at[0]).GetChildCount() then at = [at[0], root.GetChild(at[0]).GetChildCount() - 1]
+    if at[1] >= 0 then m.grid.jumpToRowItem = at
+  end if
+  word = "COLLECTION"
+  if own then word = "PLAYLIST"
+  if n <> 1 then word = word + "S"
+  m.top.FindNode("count").text = n.ToStr() + " " + word
+  status = m.top.FindNode("status")
+  status.text = ""
+  if n = 0 and not own then status.text = "When you have two or more movies from the same series, they show up here together."
+  if m.zone = "grid" and m.top.visible and m.plDialog = invalid then focusZone("grid")
+end sub
+
 ' Load the next page when they get near the end
 sub onScroll()
   f = m.grid.rowItemFocused
@@ -131,7 +186,13 @@ end sub
 sub onSelect()
   f = m.grid.rowItemSelected
   x = m.grid.content.GetChild(f[0]).GetChild(f[1])
-  go("DetailsScreen", { kind: x.mkind, id: x.sid })
+  if x.mkind = "newlist" then
+    newPlaylist()
+  else if x.mkind = "collection" or x.mkind = "playlist" then
+    go("ListScreen", { kind: x.mkind, id: x.sid })
+  else
+    go("DetailsScreen", { kind: x.mkind, id: x.sid })
+  end if
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean

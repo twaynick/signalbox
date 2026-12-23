@@ -133,6 +133,24 @@ img { display: block; }
 .grid { display: grid; grid-template-columns: repeat(6, 236px); gap: 40px 38px; padding: 14px 64px 60px; }
 .count { font-family: var(--mono); font-size: 24px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; margin-left: auto; }
 
+/* Collections and playlists */
+.head .tabs .btn { min-width: 0; padding: 0 23px; letter-spacing: .08em; }
+.head .count { white-space: nowrap; }
+.pic .four { display: grid; grid-template-columns: 118px 118px; grid-template-rows: 177px 177px; }
+.card.newlist .pic { display: grid; place-items: center; color: var(--muted); }
+.card.newlist .pic svg { width: 72px; height: 72px; }
+.card.newlist.on .pic { color: var(--cyan); }
+.card.here .pic { box-shadow: inset 0 0 0 4px var(--cyan); }
+.card.here .pic img { opacity: .55; }
+.card.here .t { color: var(--cyan); }
+.card.here.on .pic { box-shadow: 0 0 0 5px var(--cyan), 0 0 30px rgba(var(--acc), .55); }
+.lists .hero + .grid { padding-top: 54px; }
+.lists .hero + .eps { padding-top: 46px; }
+.ep.gone { opacity: .55; }
+.lists .ep { align-items: center; }
+.lists .ep .still { width: 288px; height: 162px; }
+.picklist .btn svg { flex: none; }
+
 /* ---------- Details ---------- */
 .details .hero { height: auto; padding-top: 110px; max-width: 1260px; }
 .details .hero h1 { font-size: 92px; }
@@ -261,6 +279,8 @@ img { display: block; }
 .pdots { display: flex; justify-content: center; margin: 26px 0 30px; }
 .pdots .pdot { width: 34px; height: 34px; border-radius: 50%; border: 3px solid var(--muted); margin: 0 14px; }
 .pdots .pdot.on { background: var(--cyan); border-color: var(--cyan); }
+.pdots.show .pdot { width: 58px; height: 72px; line-height: 66px; border-radius: 12px; margin: 0 7px; font-size: 40px; font-weight: 700; }
+.pdots.show .pdot.on { background: none; color: var(--white); }
 .pad { display: flex; flex-wrap: wrap; justify-content: center; margin: 0 auto; width: 520px; }
 .pad .btn { width: 150px; min-width: 0; margin: 0 9px 18px; padding: 0; font-size: 34px; }
 .pad .btn.del { font-size: 22px; }
@@ -305,6 +325,8 @@ img { display: block; }
 .skipbtn { position: absolute; right: 80px; bottom: 200px; padding: 20px 40px; border-radius: 14px; font-size: 30px; font-weight: 600; color: #000; background: #fff; box-shadow: 0 0 0 4px var(--cyan); }
 .cap { position: absolute; left: 10%; right: 10%; bottom: 90px; text-align: center; pointer-events: none; }
 .cap span { display: inline; font-size: 44px; line-height: 1.4; color: #fff; background: rgba(0,0,0,.72); padding: 4px 14px; box-decoration-break: clone; -webkit-box-decoration-break: clone; white-space: pre-line; }
+.capics { position: absolute; inset: 0; pointer-events: none; }
+.capics img { position: absolute; max-width: none; }
 .osd:not(.off) ~ .cap { bottom: 250px; }
 
 /* Older TVs without gap in flex rows (see the top of tv.js): the same spacing with margins */
@@ -368,6 +390,21 @@ img { display: block; }
 .np b { display: block; font-size: 24px; color: var(--bright); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 440px; }
 .np span { font-size: 20px; color: var(--muted); }
 .np[hidden] { display: none; }
+/* Audiobooks */
+.rail.many { gap: 4px; }
+.rail.many .mark, .nofgap .rail.many > .mark { margin-bottom: 30px; }
+.nofgap .rail.many > :not(:last-child):not(.mark) { margin-bottom: 4px; }
+.allbooks h2 { font-family: var(--mono); font-weight: 400; font-size: 26px; letter-spacing: .14em; text-transform: uppercase; color: var(--cyan); margin: 20px 64px 6px; }
+.allbooks .grid .card .pic { height: 236px; }
+.book .info { flex: 1; min-width: 0; }
+.book .ahead h1 { font-size: 60px; line-height: 1.1; max-height: 132px; overflow: hidden; }
+.book .about { margin: 16px 0 0; max-width: 1240px; font-size: 24px; line-height: 1.4; color: var(--text); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.book .ahead .actions { margin-top: 26px; flex-wrap: nowrap; }
+.book .actions .btn { white-space: nowrap; }
+.book .actions .btn[hidden] { display: none; }
+.bkbar { padding: 4px 64px 22px; }
+.bkbar .times { display: flex; justify-content: space-between; margin-top: 12px; font-family: var(--mono); font-size: 24px; color: var(--muted); }
+.bkbar .chname { flex: 1; text-align: center; padding: 0 30px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--bright); }
 
 /* ---------- Photos ---------- */
 .phm { font-size: 34px; font-weight: 700; margin: 30px 64px 6px; color: var(--bright); }
@@ -377,6 +414,7 @@ img { display: block; }
 .phc .dur { position: absolute; right: 10px; bottom: 10px; padding: 3px 10px; border-radius: 6px; background: rgba(0,0,0,.65); color: #fff; font-family: var(--mono); font-size: 20px; }
 .phc.on { transform: scale(1.06); box-shadow: 0 0 0 5px var(--cyan), 0 0 30px rgba(var(--acc), .55); z-index: 2; }
 .phbody .grid .card .pic, .phalbum .grid .card .pic { height: 236px; }
+.phbody .phpeople .card .pic { border-radius: 50%; }
 .phalbum .head .actions { margin: 0; }
 .pv { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
 .pv-pic { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; }

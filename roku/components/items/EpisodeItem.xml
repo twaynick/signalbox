@@ -5,6 +5,7 @@
     <field id="itemContent" type="node" onChange="show" />
     <field id="focusPercent" type="float" onChange="onFocus" />
     <field id="listHasFocus" type="boolean" onChange="onFocus" />
+    <field id="rowListHasFocus" type="boolean" onChange="onFocus" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/items/EpisodeItem.brs" />

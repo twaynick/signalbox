@@ -4,6 +4,7 @@
 //   and the last good copy is kept for when the network is gone.
 // - Downloads live in the "sb-offline" cache under /offline/… and are answered from there,
 //   including the byte ranges a video player asks for.
+// - Notifications: shows what the server sent (src/push.js) and opens its page when it's tapped.
 // - Everything else (the API, video streams) goes straight to the server, untouched.
 
 const SHELL = 'sb-shell';
@@ -23,6 +24,30 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.startsWith('/offline/')) { e.respondWith(fromOffline(req)); return; }
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/tv') || url.pathname === '/sw.js' || url.pathname === '/healthz') return;
   e.respondWith(freshOrKept(req, url));
+});
+
+// Safari 18.4 and later shows these without asking us; this is for every other browser. Whatever arrives, something
+// has to be shown, or browsers take the permission away.
+self.addEventListener('push', (e) => {
+  let n = {};
+  try { n = e.data.json().notification || {}; } catch { /* show the plain one */ }
+  e.waitUntil(self.registration.showNotification(n.title || 'SignalBox', {
+    body: n.body || '', icon: '/icon-192.png', badge: '/badge-96.png', data: { url: n.navigate || '/' }, ...(n.tag ? { tag: n.tag, renotify: true } : {}),
+  }));
+});
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  let url = new URL('/', self.location.origin);
+  try { const u = new URL(e.notification.data.url); if (u.origin === url.origin) url = u; } catch { /* just open SignalBox */ }
+  e.waitUntil((async () => {
+    const open = (await self.clients.matchAll({ type: 'window' })).filter((c) => !new URL(c.url).pathname.startsWith('/tv'));
+    const c = open.find((x) => x.focused) || open[0];
+    if (c) {
+      try { await c.navigate(url.href); } catch { return self.clients.openWindow(url.href); } // that window can't be moved
+      return c.focus().catch(() => {});
+    }
+    return self.clients.openWindow(url.href);
+  })());
 });
 
 /** The network first; the kept copy when there's no network. Pages all share index.html. */

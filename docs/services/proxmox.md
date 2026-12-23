@@ -34,7 +34,7 @@ Older Proxmox versions only let `root@pam` turn on container nesting. If yours d
 
 ## Terminals
 
-Press **Shell** on a node, or **Terminal** on a running container, and you get a proper terminal right inside SignalBox. Colours, arrow keys, tab completion, htop, nano and vim all work. On a phone there's an extra row of keys for Esc, Tab, Ctrl and the arrows. VMs get a **Console** button instead, which opens Proxmox's own console in a new tab.
+Press **Shell** on a node, or **Terminal** on a running container, and you get a proper terminal right inside SignalBox. Colors, arrow keys, tab completion, htop, nano and vim all work. On a phone there's an extra row of keys for Esc, Tab, Ctrl and the arrows. VMs get a **Console** button instead, which opens Proxmox's own console in a new tab.
 
 Copy and paste work both ways. Select text with the mouse (or long-press on a phone) and press **Copy**, or use Ctrl+C or Cmd+C. While text is selected, Ctrl+C copies it instead of stopping whatever's running, just like in Windows Terminal. If nothing is selected, **Copy** takes the whole screen. To paste, press **Paste**, or use Ctrl+V or Cmd+V (Ctrl+Shift+V works too). Browsers only let a page read the clipboard on an https address. If you open SignalBox at a plain http address, or on a phone, **Paste** gives you a small box to paste into first, and then sends what's in it to the terminal.
 

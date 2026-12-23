@@ -82,6 +82,8 @@ const allMovies = remember(60000, async () => {
     hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
     size: num(m.sizeOnDisk) || num(m.movieFile && m.movieFile.size), monitored: m.monitored !== false,
     allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null, studio: m.studio || '',
+    collectionName: (m.collection && (m.collection.title || m.collection.name)) || '',
+    released: Math.min(...[m.inCinemas, m.digitalRelease, m.physicalRelease].map((d) => Date.parse(d) || Infinity)),
     slug: String(m.titleSlug || m.tmdbId || ''),
     tmdbId: num(m.tmdbId) || null, imdbId: m.imdbId || null,
     folder: m.path || '', trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,

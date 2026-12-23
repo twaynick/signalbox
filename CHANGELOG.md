@@ -1,5 +1,95 @@
 # Changelog
 
+## 0.90.0 · 2026-12-23
+A walk through the whole app, fixing what got crowded or didn't fit together.
+- **Back takes you to where you were.** Open a movie from far down the Library, press Back, and you're at the same poster with the same filter. It used to jump to the top every time. Every page does this now, forward too.
+- **Find a service in Settings.** There are about 90, so there's a box to type a name or what it's for, and a button for just the ones you've connected.
+- **Fixed: connecting Plex for someone else.** Under Settings → People it stayed on "Waiting for the sign-in" even after they had signed in, and Disconnect Plex didn't show that it had worked.
+- **Fixed: blank pictures under Trailers and extras.** When a movie had several, only the first ones got a picture. Now they all do, on TVs too.
+- **Fixed: searching Music right after opening it** did nothing if you typed before the albums had loaded.
+- **Account is in order.** You, how it looks, watching, and signing in. The long bottom bar list is folded until you open it, and the getting-started guide takes you straight to the picture or the notifications.
+- **Settings → People is shorter.** Each person's Plex and Jellyfin choices are folded away, and open by themselves if something needs a look.
+- **Library:** the buttons fit on two tidy lines, and Continue watching stays out of the way on Collections and Playlists.
+- A movie's page says which subtitles it has once instead of twice, with the languages written out.
+- Small things: "months ago" instead of "751 days ago", one spelling of color, "Watchlist" everywhere it used to say list, and no buttons that do nothing before a service is connected.
+- The README is up to date again.
+- Update the server and the Roku app in any order. The TV changes are only wording.
+
+## 0.89.0 · 2026-12-23
+Back up SignalBox and restore it from the web page.
+- **Download a backup under Settings → Backup.** It's one file with your people, services and their keys, settings, requests, playlists, linked TVs and watch progress. Before this you had to copy a file out of the container by hand.
+- **The file is locked with your password,** since it has all your service keys in it. You need the password you had on the day you made it to restore it.
+- **See what's in a backup before you restore it,** next to what you have now. SignalBox then starts again by itself, and everyone signs in again.
+- **Moving to a new server?** Its first page can restore a backup, so you don't have to set everything up again.
+- **A bad file can't break your server.** Damaged files and ones from a newer SignalBox are refused. The settings from before a restore are kept, and SignalBox goes back to them if it can't start with the restored ones. There's a command to undo a restore yourself, too.
+- A `signalbox.json` you copied by hand before can be restored the same way.
+- Roku app version 0.89.0 (no changes on the TV).
+
+## 0.88.0 · 2026-12-23
+Two-factor sign-in, for when you open SignalBox away from home.
+- **A code from your phone after your password.** Turn it on under Account → Two-factor sign-in and scan the QR code with any authenticator app. It's off until you turn it on, and everyone decides for their own account.
+- **You're only asked when you sign in somewhere new.** Browsers and TVs that are signed in already stay signed in.
+- **10 recovery codes** get you in if you lose your phone. An admin can also turn it off for someone under Settings → People, and there's a command to run on the server if the only admin gets stuck.
+- **"Sign in on the TV" asks for the code too,** on the Roku app and the other TV apps. Linking a TV with the QR code or the code it shows works as before.
+- Many wrong passwords sent at the same moment all count toward the lockout now. Before, a burst of them could get past it.
+- Update the server and the Roku app both to 0.88.0 if you want to type a code on a Roku.
+
+## 0.87.0 · 2026-12-23
+Picture subtitles, and subtitles you can move and resize.
+- **Subtitles from Blu-ray and DVD rips show now.** Those are stored as pictures (PGS and VobSub), and SignalBox used to skip them. They're in the Subtitles menu marked "Picture", in the web player, the Roku app and the other TV apps.
+- **Nothing extra gets converted.** The pictures are laid over the video, so a file that played as it is still does. The first time, SignalBox reads through the file to find them, starting from where you're watching. That usually takes seconds, and longer on a very big file or a slow disk. After that they're kept.
+- **Subtitles early or late?** Press the new **Aa** button in the web player and move them by a tenth or half a second at a time. It's remembered for that title on that device. **G** and **H** on a keyboard do the same.
+- **Bigger or smaller subtitles,** from 60% to 200%, behind the same button. It stays that way for everything you watch on that device.
+- Subtitles on the web come on closer to the right moment. They could be up to a quarter of a second late.
+- A Chromecast and downloads on your phone still only show text subtitles.
+- Update the server and the Roku app both to 0.87.0 for this one.
+
+## 0.86.0 · 2026-12-23
+Notifications on your phone, even with SignalBox closed.
+- **Turn them on under Account → Notifications,** on each phone or computer you want them on. Nobody gets any until they do. There's no extra app or account.
+- **Everyone picks what they get:** something on their Watchlist is ready, new episodes, and answers to their requests. Admins can also get requests waiting for them and server problems.
+- **Only your own things.** You hear about your Watchlist, including the Plex and Jellyfin ones shown there, and nobody else's.
+- A whole season coming in is one notification. Tapping one opens the page it's about.
+- **On an iPhone it works from the Home Screen icon.** If you added SignalBox before this version, remove the icon and add it again from Safari, then sign in. Your phone needs iOS 16.4 or newer.
+- You need to have SignalBox open at an https:// address. The Account page says so if that's what's missing.
+- SignalBox can now be installed as an app from Chrome and Edge too.
+- Roku app version 0.86.0 (no changes on the TV).
+
+## 0.85.0 · 2026-12-22
+Audiobooks on the TV.
+- **Books on the Roku app and the other TV apps.** Your Audiobookshelf library, with the books you're in the middle of first. They're in the TV's search too, and Home has a Continue listening row.
+- **The same place everywhere.** Start a book on your phone and carry on from the same spot on the TV, or the other way around. Everyone has their own place in each book.
+- **Chapters, speed and 30-second skips,** from the book's page or with the remote's rewind and fast forward buttons. The TV remembers the speed you pick.
+- A book keeps playing while you look around. Starting music or a video stops it, and it keeps your place.
+- **Fixed: songs and audiobooks could stop partway through,** on the web and on TVs. SignalBox cut off a file that took longer than 30 seconds to send.
+- On Roku, trailers no longer start by themselves over music that's playing.
+- Update the server and the Roku app both to 0.85.0 for this one.
+
+## 0.84.0 · 2026-12-22
+Collections and playlists, on the web and on every TV app.
+- **Collections.** Movies from the same series are together on one page, in the order they came out. You'll find them under **Library → Collections**, and there's nothing to set up: Radarr already knows which movies belong together. Ones you don't have yet show up too, so you can add them from there.
+- **The rest of the series on a movie's page.** Open a movie that's part of a series and there's a row with the others.
+- **Playlists.** Make your own from movies, episodes, a season or a whole show with the new **Add to playlist** button. Change the order, rename them, or take things out. Nobody else sees your playlists.
+- **They play one after another.** Start a collection or a playlist and the next one comes up by itself at the end, whether that's a movie or an episode. **Shuffle** plays them in a random order.
+- **Kids' limits count here too.** Someone with a limit only sees what they're allowed to watch, in collections and in playlists.
+- Search finds collections and your playlists.
+- Update the server and the Roku app both to 0.84.0 for this one.
+
+## 0.83.0 · 2026-12-22
+Your Immich library on the TV.
+- **Photos on the Roku app and the other TV apps can show Immich now:** the timeline, favorites, albums and people, with photos and videos full screen and a slideshow. It says when and where each one was taken. Photo folders move to their own Folders tab.
+- **It's off until you turn it on.** Other people use your TVs too, so you pick which ones show your photos, under **Settings → TVs** on the web. Only the person who connected Immich sees that choice.
+- **Shared TVs need a PIN on your profile.** Without one anyone could pick your profile, so SignalBox won't show your photos there. If another admin changes your PIN, Immich goes off on Shared TVs until you turn it on again.
+- TVs can only look. Deleting, uploading and editing stay on the web.
+- The photo viewer on Roku carries on through the whole timeline. It used to stop at the photos the grid had loaded.
+- Fixed on the TV apps other than Roku: pressing Up from the first photo went to the side menu when it should go to the tabs.
+- Update the server and the Roku app both to 0.83.0 for this one.
+
+## 0.82.1 · 2026-12-22
+- **Fixed: long lines cut off in the Proxmox terminal.** Docker's progress bar uses dot characters that drew wider than the rest of the text, which pushed the timer off the right side of the screen. Every character now stays in its own column.
+- The terminal keeps room for its scroll bar from the start, so the end of a line isn't covered once there's enough text to scroll.
+- Roku app version 0.82.1 (no changes on the TV).
+
 ## 0.82.0 · 2026-12-22
 Your own links on the dashboard.
 - **A Links card.** Press Add link, type an address, and it's on your dashboard. Give it a name, a short note, and a group like Homelab or Work if you want. Everyone has their own links, and nobody else sees them.

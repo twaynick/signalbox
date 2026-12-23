@@ -14,6 +14,8 @@
   <children>
     <Rectangle width="1920" height="1080" color="0x000000FF" />
     <Video id="video" width="1920" height="1080" enableUI="true" />
+    <!-- Picture subtitles (Blu-ray and DVD rips): the one on screen, and the next one loading ahead -->
+    <Group id="pics" />
     <Group id="message" visible="false" translation="[460,360]">
       <Poster uri="pkg:/images/panel.9.png" width="1000" height="360" />
       <Label id="msgTitle" translation="[50,40]" width="900" color="0xFFFFFFFF" />
@@ -35,5 +37,6 @@
       <Label id="upCount" translation="[360,178]" width="450" color="0x8798ADFF" />
     </Group>
     <Timer id="upTimer" duration="1" repeat="true" />
+    <Timer id="picTimer" duration="0.15" repeat="true" />
   </children>
 </component>

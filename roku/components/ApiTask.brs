@@ -17,7 +17,8 @@ sub doRequest()
   xfer.AddHeader("Accept", "application/json")
   xfer.AddHeader("X-SignalBox", "1")
   if m.global.token <> invalid and m.global.token <> "" then xfer.AddHeader("Authorization", "Bearer " + m.global.token)
-  if m.global.profileId <> invalid and m.global.profileId <> "" then xfer.AddHeader("X-SignalBox-Profile", m.global.profileId)
+  ' The profile when the request was made: by now a shared TV may be back at Who's watching
+  if req.profile <> invalid and req.profile <> "" then xfer.AddHeader("X-SignalBox-Profile", req.profile)
   port = CreateObject("roMessagePort")
   xfer.SetMessagePort(port)
   if req.method = "POST" then

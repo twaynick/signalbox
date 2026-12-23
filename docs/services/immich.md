@@ -17,6 +17,19 @@ If you connected Immich before SignalBox 0.76, the library belongs to the first 
 
 Want everyone at home to see some photos? Use [photo folders](/docs/photos/) for that.
 
+## On your TVs
+
+The [Roku app](/docs/roku/) and the [other TV apps](/docs/other-tvs/) can show your library too, but not until you say so, because other people use your TVs.
+
+1. On the web, open **Settings → TVs** and find **Your Immich photos on TVs**.
+2. Turn on the TVs you want. The next time SignalBox opens there, **Photos** in the menu has your timeline, favorites, albums and people.
+
+On a TV that's just yours, anyone holding the remote can open Photos, so think about which room it's in. On a Shared TV you need a [profile PIN](/docs/people-and-requests/) first, and your photos only show on your own profile after the PIN is typed. Nobody else's profile gets them, and that includes other admins.
+
+If another admin changes your PIN, Immich goes off on Shared TVs until you turn it on again. Turning a TV off stops it right away.
+
+TVs can only look. To delete, upload or change anything, use the web. People you haven't named and archived photos are left out, though an album still shows everything that's in it.
+
 ## The library
 
 Press **Open library** on the dashboard's Photos card, or **Photos** in the menu.

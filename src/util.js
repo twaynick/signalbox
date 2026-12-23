@@ -92,3 +92,11 @@ export const isInt = (v) => /^\d{1,10}$/.test(String(v));
 export function pump(src, res) {
   pipeline(src, res, () => { /* the viewer left or the source broke: nothing more to send */ });
 }
+
+/** A fetch whose time limit is only for the answer to start. AbortSignal.timeout would also cut off
+ *  the body, which for a book or a song can take as long as listening to it. */
+export async function openStream(url, { headers = {}, timeout = 30000 } = {}) {
+  const ac = new AbortController();
+  const t = setTimeout(() => ac.abort(), timeout);
+  try { return await fetch(url, { headers, redirect: 'manual', signal: ac.signal }); } finally { clearTimeout(t); }
+}

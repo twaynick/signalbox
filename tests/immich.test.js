@@ -251,3 +251,127 @@ test('uploads: in parts, sent again after a dropped connection, duplicates, and 
   lib.sweep(Date.now() + 2 * 3600e3);
   assert.deepEqual(readdirSync(dir), []);
 });
+
+/* ---------- On TVs ---------- */
+
+async function linkTv(who, shared) {
+  const post = (path, body) => fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(body) }).then((r) => r.json());
+  const s = await post('/api/tv/pair/start', { deviceName: shared ? 'Den' : 'Bedroom' });
+  const { tv } = (await who('/api/tvs/link', { code: s.code, shared })).data;
+  const got = await post('/api/tv/pair/poll', { pairId: s.pairId, poll: s.poll });
+  const t = {
+    id: tv.id, profile: '',
+    get: async (path) => { const r = await fetch(base + path, { headers: { Authorization: `Bearer ${got.token}`, ...(t.profile ? { 'X-SignalBox-Profile': t.profile } : {}) } }); return { status: r.status, data: await r.json() }; },
+    pick: async (id, pin) => fetch(`${base}/api/tv/profile`, { method: 'POST', headers: { Authorization: `Bearer ${got.token}`, 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ id, pin }) }).then(async (r) => { const d = await r.json(); if (r.ok) t.profile = d.profile; return r.status; }),
+    media: (path) => fetch(`${base}${path}${path.includes('?') ? '&' : '?'}k=${got.mediaKey}${t.profile ? `&p=${t.profile}` : ''}`),
+  };
+  return t;
+}
+const LISTS = ['/api/tv/immich/page?view=timeline', '/api/tv/immich/albums', '/api/tv/immich/people'];
+const mediaOf = (id) => [`/api/immich/thumb/${id}`, `/api/immich/thumb/${id}?size=l`, `/api/immich/video/${id}`, `/api/img/immich?id=${id}`];
+async function shows(t, yes) {
+  const id = im.assets[0].id;
+  for (const p of [...LISTS, `/api/tv/immich/info/${id}`]) assert.equal((await t.get(p)).status, yes ? 200 : 403, p);
+  for (const p of mediaOf(id)) { const r = await t.media(p); await r.arrayBuffer(); assert.equal(r.status, yes ? 200 : 403, p); }
+}
+
+test('a TV shows nothing until the owner turns it on for that TV', async () => {
+  as([4, 0, 1]);
+  const mine = await linkTv(tanner, false);
+  const alexs = await linkTv(alex, false);
+  assert.equal((await mine.get('/api/tv/me')).data.immich, 'off');
+  await shows(mine, false);
+  assert.equal((await alexs.get('/api/tv/me')).data.immich, null, 'other admins never hear about it');
+  await shows(alexs, false);
+
+  const list = (await tanner('/api/tvs')).data.immich;
+  assert.deepEqual(list.tvs.map((t) => [t.id, t.on]), [[mine.id, false]], 'only their own TVs and shared ones');
+  assert.equal((await alex('/api/tvs')).data.immich, null);
+  assert.equal((await alex(`/api/tvs/${alexs.id}/immich`, { on: true })).status, 403);
+  assert.equal((await mom(`/api/tvs/${mine.id}/immich`, { on: true })).status, 403);
+  assert.equal((await tanner(`/api/tvs/${alexs.id}/immich`, { on: true })).status, 404, 'not on someone else\'s TV');
+
+  assert.equal((await tanner(`/api/tvs/${mine.id}/immich`, { on: true })).status, 200);
+  assert.equal((await mine.get('/api/tv/me')).data.immich, 'on');
+  await shows(mine, true);
+  await shows(alexs, false);
+  // Looking only: the TV's key opens pictures and videos, not files, zips or changes
+  const id = im.assets[0].id;
+  for (const p of [`/api/immich/file/${id}`, '/api/immich/buckets', '/api/immich/home', `/api/immich/asset/${id}`]) assert.equal((await mine.media(p)).status, 401, p);
+
+  await tanner(`/api/tvs/${mine.id}/immich`, { on: false });
+  await shows(mine, false);
+});
+
+test('on a Shared TV it needs the owner\'s PIN, and only their profile gets it', async () => {
+  const den = await linkTv(tanner, true);
+  const ids = Object.fromEntries((await tanner('/api/people')).data.people.map((p) => [p.username, p.id]));
+  await den.pick(ids.tanner);
+  assert.equal((await tanner(`/api/tvs/${den.id}/immich`, { on: true })).status, 409, 'no PIN, no photos');
+  await shows(den, false);
+
+  assert.equal((await tanner('/api/me/pin', { pin: '2468' })).status, 200);
+  assert.equal((await tanner(`/api/tvs/${den.id}/immich`, { on: true })).status, 200);
+  assert.equal(await den.pick(ids.tanner, '1111'), 403);
+  assert.equal(await den.pick(ids.tanner, '2468'), 200);
+  assert.equal((await den.get('/api/tv/me')).data.immich, 'on');
+  await shows(den, true);
+  for (const who of ['mom', 'alex']) {
+    await den.pick(ids[who]);
+    assert.equal((await den.get('/api/tv/me')).data.immich, null);
+    await shows(den, false);
+  }
+  // Taking the PIN off stops it, even though it was turned on
+  assert.equal((await tanner('/api/me/pin', { pin: '', password: 'correct-horse-battery' })).status, 200);
+  await den.pick(ids.tanner);
+  assert.equal((await den.get('/api/tv/me')).data.immich, 'pin');
+  await shows(den, false);
+  // Another admin giving the owner a PIN they know doesn't open it either
+  assert.equal((await alex(`/api/people/${ids.tanner}`, { pin: '9999' })).status, 200);
+  assert.equal(await den.pick(ids.tanner, '9999'), 200);
+  assert.equal((await den.get('/api/tv/me')).data.immich, 'off');
+  await shows(den, false);
+});
+
+test('a TV gets the library in pages, across months, with nothing twice', async () => {
+  const t = await linkTv(tanner, false);
+  await tanner(`/api/tvs/${t.id}/immich`, { on: true });
+  for (const v of [[2, 5, 0], [3, 1, 0], [4, 0, 1]]) {
+    as(v);
+    const want = (await month()).map((x) => x.id);
+    const got = [];
+    let at = 0, total = 1, pages = 0;
+    while (at < total) {
+      const { status, data: d } = await t.get(`/api/tv/immich/page?view=timeline&offset=${at}&limit=7`);
+      assert.equal(status, 200);
+      assert.ok(d.next > at && d.items.length <= 7);
+      got.push(...d.items); at = d.next; total = d.total; pages++;
+    }
+    assert.ok(pages > 5);
+    assert.deepEqual(got.map((x) => x.id), want, `version ${v[0]}`);
+    const vid = got.find((x) => x.v);
+    assert.equal(vid.file, `/api/immich/video/${vid.id}`);
+    assert.equal(vid.dur, 12);
+    assert.equal(got.find((x) => !x.v).file, null);
+  }
+  const fav = (await t.get('/api/tv/immich/page?view=favorites')).data;
+  assert.ok(fav.items.length > 0 && fav.items.every((x) => im.assets.find((a) => a.id === x.id).isFavorite));
+  const al = (await t.get('/api/tv/immich/albums')).data.albums.find((a) => a.name.includes('garden'));
+  assert.equal((await t.get(`/api/tv/immich/page?view=album&id=${al.id}`)).data.total, al.count);
+  const { people } = (await t.get('/api/tv/immich/people')).data;
+  assert.ok(people.length && people.every((p) => p.name), 'only people with a name');
+  const face = await t.media(people[0].coverUrl);
+  assert.equal(face.status, 200);
+  // Archived photos stay out of a person's page
+  const hers = im.assets.find((a) => a.people.length && a.visibility === 'timeline' && !a.trashed);
+  hers.visibility = 'archive';
+  lib.clearCaches();
+  assert.ok(!(await t.get(`/api/tv/immich/page?view=person&id=${hers.people[0]}`)).data.items.some((x) => x.id === hers.id));
+  hers.visibility = 'timeline';
+  assert.equal((await t.get('/api/tv/immich/page?view=trash&offset=-5')).status, 404, 'the trash isn\'t for TVs');
+  const cap = (await t.get(`/api/tv/immich/info/${im.assets[0].id}`)).data;
+  assert.deepEqual(cap, { title: 'Tyler, Texas', sub: 'Apple iPhone 17 Pro' });
+  // Part of a video, which is how TVs ask for it
+  const r = await fetch(`${(await t.media(`/api/immich/video/${im.assets[2].id}`)).url}`, { headers: { Range: 'bytes=0-3' } });
+  assert.equal(r.status, 206);
+});

@@ -95,7 +95,7 @@ function toast(text, sub, kind = 'ok') {
 const fmtBytes = (b) => { if (!b) return '0 B'; const u = ['B', 'KB', 'MB', 'GB', 'TB']; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024))); return `${(b / 1024 ** i).toFixed(i >= 3 ? 1 : 0)} ${u[i]}`; };
 const fmtSpeed = (bps) => { const mb = (bps || 0) / 1048576; return mb >= 1 ? [mb.toFixed(1), 'MB/s'] : [Math.round((bps || 0) / 1024), 'KB/s']; };
 const fmtLeft = (s) => { if (s == null) return ''; if (s < 60) return '<1 min'; const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
-const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const hr = Math.round(m / 60); if (hr < 24) return `${hr} h ago`; const d = Math.round(hr / 24); return d === 1 ? 'yesterday' : `${d} days ago`; };
+const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); if (m < 1) return 'just now'; if (m < 60) return `${m} min ago`; const hr = Math.round(m / 60); if (hr < 24) return `${hr} h ago`; const d = Math.round(hr / 24); if (d < 60) return d === 1 ? 'yesterday' : `${d} days ago`; return d < 700 ? `${Math.round(d / 30.4)} months ago` : `${Math.round(d / 365)} years ago`; };
 const whenDay = (iso) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 const whenTime = (iso) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 const initials = (t) => String(t || '?').replace(/^(the|a|an)\s+/i, '').split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase();
@@ -182,6 +182,7 @@ async function boot() {
   await window.sbDrawn;
   route();
   offlineSync();
+  pushSync();
 }
 
 async function loadMe() {
@@ -209,9 +210,52 @@ function setTheme(t) {
 }
 try { setTheme(localStorage.getItem('sb.theme')); } catch { /* private mode */ }
 
-window.addEventListener('hashchange', () => { if (S.me) route(); });
+window.addEventListener('hashchange', () => { if (S.me) route(true); });
 
-function route() {
+/* Back and forward put a page where you left it, like Plex does. Each history entry gets a number (kept in history.state,
+   which is why every replaceState passes it on), and how far down it was is remembered under that number. */
+const PLACES = new Map(); // entry number -> { y, and whatever the page itself wants back (the Library: filter, how many) }
+const placeNow = () => { if (!PLACES.has(S.nav)) PLACES.set(S.nav, { y: 0 }); return PLACES.get(S.nav); };
+const setHash = (url) => history.replaceState(history.state, '', url);
+try { history.scrollRestoration = 'manual'; } catch { /* an older browser: it does its own thing */ }
+window.addEventListener('scroll', () => { if (S.nav && !S.returning && !S.moving) placeNow().y = window.scrollY; }, { passive: true });
+/** Called for every page that opens. True when it's one you came back to. */
+function arrive() {
+  const at = history.state && history.state.sb;
+  const back = Number.isInteger(at) && PLACES.has(at) && at !== S.nav;
+  S.nav = Number.isInteger(at) && (back || at === S.nav) ? at : (S.navTop = (S.navTop || Date.now()) + 1);
+  if (at !== S.nav) history.replaceState({ ...history.state, sb: S.nav }, '');
+  if (PLACES.size > 60) PLACES.delete(PLACES.keys().next().value);
+  return back;
+}
+/** Pages fill in as their answers arrive, so keep trying until there's enough page to scroll to, or you scroll yourself. */
+function returnTo(y) {
+  if (S.returning) S.returning();
+  if (!y) return;
+  const EV = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const until = Date.now() + 5000;
+  const stop = () => { clearInterval(t); EV.forEach((e) => window.removeEventListener(e, stop)); S.returning = null; placeNow().y = window.scrollY; };
+  const go = () => {
+    const room = document.scrollingElement.scrollHeight - window.innerHeight;
+    if (room >= y - 1 || Date.now() > until) { window.scrollTo(0, Math.min(y, room)); stop(); }
+  };
+  EV.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+  const t = setInterval(go, 60);
+  S.returning = stop;
+}
+
+function route(moved = false) {
+  if (S.returning) S.returning();
+  const back = arrive();
+  const y = back ? placeNow().y : 0;
+  S.back = back; // a page can put its own things back too, while it's being drawn
+  if (moved) { S.moving = true; requestAnimationFrame(() => requestAnimationFrame(() => { S.moving = false; })); }
+  openPage();
+  S.back = false;
+  if (back) returnTo(y);
+}
+
+function openPage() {
   stopTimers();
   S.cleanup.splice(0).forEach((fn) => { try { fn(); } catch { /* keep going */ } });
   // A phone that scanned the TV's QR code lands on /link?code=ABC-123
@@ -225,6 +269,8 @@ function route() {
   if (path === '/library') return renderLibrary(new URLSearchParams(query || ''));
   let mm;
   if ((mm = /^\/movie\/(\d+)$/.exec(path))) return renderMovie(mm[1]);
+  if ((mm = /^\/collection\/(\d{1,10})$/.exec(path))) return renderCollection(mm[1]);
+  if ((mm = /^\/playlist\/(\d{1,10})$/.exec(path))) return renderPlaylist(mm[1]);
   if ((mm = /^\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/.exec(path))) return renderTitle(mm[1], mm[2]);
   if ((mm = /^\/person\/(\d{1,10}|tvmaze-\d{1,10})$/.exec(path))) return renderPerson(mm[1]);
   if ((mm = /^\/episode\/(\d+)$/.exec(path))) return renderEpisode(mm[1]);
@@ -285,7 +331,8 @@ function renderSetup() {
     h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user),
     h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), pw, h('p', { class: 'hint', text: 'At least 10 characters.' })),
     h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password again' }), pw2),
-    out, go);
+    out, go,
+    h('button', { class: 'btn ghost', type: 'button', style: 'width:100%', text: 'Restore from a backup instead', onclick: renderSetupRestore }));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (pw.value !== pw2.value) return msg(out, 'The two passwords don\'t match');
@@ -323,6 +370,7 @@ function renderLogin(note) {
       await api('/login', { method: 'POST', body: { username: user.value.trim(), password: pw.value } });
       await loadMe();
     } catch (err) {
+      if (err.data && err.data.needTfa) return renderLoginCode(user.value.trim(), pw.value);
       msg(out, err.message);
       busy(go, false);
       pw.select();
@@ -332,6 +380,53 @@ function renderLogin(note) {
   });
   gate('Sign in', 'Your homelab, all in one place.', form);
   user.focus();
+}
+
+/** The second step for people with two-factor sign-in on: the code from their app, or a recovery code. */
+function renderLoginCode(username, password) {
+  const out = h('div');
+  const lbl = h('span', { class: 'lbl' });
+  const code = h('input', { class: 'input code-input', id: 'tfa', required: true, autocapitalize: 'characters', spellcheck: false });
+  const go = h('button', { class: 'btn primary', type: 'submit', style: 'width:100%', text: 'Sign in' });
+  const swap = h('button', { class: 'btn ghost small', type: 'button' });
+  let recovery = false;
+  const paint = () => {
+    lbl.textContent = recovery ? 'Recovery code' : 'Code from your authenticator app';
+    swap.textContent = recovery ? 'Use my authenticator app' : 'Use a recovery code';
+    code.value = '';
+    code.placeholder = recovery ? 'XXXXX-XXXXX' : '000000';
+    code.maxLength = recovery ? 16 : 7; // some apps copy it as "123 456"
+    code.inputMode = recovery ? 'text' : 'numeric';
+    code.autocomplete = recovery ? 'off' : 'one-time-code';
+    code.classList.toggle('long', recovery);
+    code.focus();
+  };
+  swap.addEventListener('click', () => { recovery = !recovery; clear(out); paint(); });
+  const form = h('form', { class: 'stack' }, h('label', { class: 'f' }, lbl, code), out, go,
+    h('div', { class: 'btns', style: 'justify-content:space-between' }, swap, h('button', { class: 'btn ghost small', type: 'button', text: 'Back', onclick: () => renderLogin() })));
+  code.addEventListener('input', () => { if (!recovery && !go.disabled && /^\d{6}$/.test(code.value.replace(/\s/g, ''))) form.requestSubmit(); });
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (go.disabled) return;
+    busy(go, true, 'Signing in…');
+    let r;
+    try {
+      r = await api('/login', { method: 'POST', body: { username, password, code: code.value } });
+      await loadMe();
+    } catch (err) {
+      msg(out, err.message);
+      busy(go, false);
+      code.select();
+      return;
+    }
+    route();
+    if (r.recoveryLeft !== undefined) {
+      const n = r.recoveryLeft;
+      toast('Signed in with a recovery code', n ? `You have ${n} left. You can make new ones under Account.` : 'That was the last one. Make new ones under Account.', n > 2 ? 'ok' : 'err');
+    }
+  });
+  gate('One more step', 'Two-factor sign-in is on for this account.', form);
+  paint();
 }
 
 /* ================= Shell ================= */
@@ -492,7 +587,7 @@ function tabBar(links, active, count) {
   });
   sheet.addEventListener('click', (e) => { if (e.target.closest('a')) close(); });
   // Already on that page: the address doesn't change, so go to the card from here
-  choose.addEventListener('click', () => { const c = document.getElementById('bar-card'); if (c) c.scrollIntoView(); });
+  choose.addEventListener('click', () => { const c = document.getElementById('bar-card'); if (c) { c.open = true; c.scrollIntoView(); } });
   S.more = { sheet, close };
   bar.append(btn);
   return h('div', null, sheet, bar);
@@ -596,6 +691,7 @@ function slideBar(bar) {
 }
 
 async function signOut() {
+  await pushForget();
   try { await api('/logout', { method: 'POST' }); } catch { /* ignore */ }
   S.me = null;
   stopTimers();
@@ -891,18 +987,18 @@ function guideCard(force) {
   }
   const docs = (page) => `https://signalbox.site/docs/${page}/`;
   const steps = admin ? [
-    ['arr', 'Connect Radarr and Sonarr', 'This is what lets people add movies and shows to their list, and fills your Library.', '#/settings/services?open=radarr', 'Connect', docs('first-setup')],
-    ['downloads', 'Add your download client', 'SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, rTorrent or JDownloader. You\'ll see progress on everyone\'s list and can pause from here.', '#/settings/services?open=sabnzbd', 'Add one', docs('first-setup')],
+    ['arr', 'Connect Radarr and Sonarr', 'This is what lets people add movies and shows to their Watchlist, and it fills your Library.', '#/settings/services?open=radarr', 'Connect', docs('first-setup')],
+    ['downloads', 'Add your download client', 'SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, rTorrent or JDownloader. You\'ll see progress on everyone\'s Watchlist and can pause from here.', '#/settings/services?open=sabnzbd', 'Add one', docs('first-setup')],
     ['player', 'Connect Plex, Jellyfin or Emby', 'Optional. SignalBox plays your files on its own, but this adds Now playing, Recently added and watchlists.', '#/settings/services?open=plex', 'Connect', docs('services/plex'), true],
-    ['avatar', 'Pick a profile picture', 'Optional. It shows on the TV when someone picks who\'s watching.', '#/account', 'Pick one', null, true],
-    ['people', 'Invite the people you share with', 'Everyone gets their own sign-in, their own list and their own spot in each show.', '#/settings/people', 'Add people', docs('people-and-requests')],
+    ['avatar', 'Pick a profile picture', 'Optional. It shows on the TV when someone picks who\'s watching.', '#/account?go=picture', 'Pick one', null, true],
+    ['people', 'Invite the people you share with', 'Everyone gets their own sign-in, their own Watchlist and their own spot in each show.', '#/settings/people', 'Add people', docs('people-and-requests')],
     ['tv', 'Link a TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows or type its code in Settings → TVs.', '#/tvs', 'Link a TV', docs('roku')],
     ['away', 'Reach it from away', 'Optional. Put SignalBox behind your reverse proxy or Tailscale, and give services a remote address so Open links work away from home.', '#/settings/services', 'Settings', docs('remote-access'), true],
-    ['alerts', 'Get alerts on your phone', 'Optional. Connect ntfy (and pick an alert topic) or Gotify, and SignalBox tells you when a service goes down or a request needs approving.', '#/settings/services?open=ntfy', 'Set up', docs('services/ntfy'), true],
+    ['alerts', 'Get alerts on your phone', 'Optional. Turn on notifications on your Account page, and SignalBox tells you when a service goes down or a request needs approving.', '#/account?go=notifications', 'Set up', docs('notifications'), true],
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need. Each person\'s layout is their own.', null, 'Edit layout', null, true],
   ] : [
     ['list', 'Add something to your Watchlist', 'Search for a movie or show and add it. You\'ll see it come in, and it shows up in the Library when it\'s ready.', '#/list', 'Find something', docs('people-and-requests')],
-    ['avatar', 'Pick a profile picture', 'It shows on the TV when someone picks who\'s watching.', '#/account', 'Pick one', null, true],
+    ['avatar', 'Pick a profile picture', 'It shows on the TV when someone picks who\'s watching.', '#/account?go=picture', 'Pick one', null, true],
     ['tv', 'Link your TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows with your phone.', '#/tvs', 'Link a TV', docs('roku')],
     ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need.', null, 'Edit layout', null, true],
   ];
@@ -2841,6 +2937,11 @@ async function paintCloud(body) {
 }
 
 /* Bazarr: what's missing subtitles */
+let langNames = null;
+try { langNames = new Intl.DisplayNames(['en'], { type: 'language' }); } catch { /* an older browser: the codes will do */ }
+const langName = (code) => { try { return (langNames && langNames.of(String(code).toLowerCase())) || code; } catch { return code; } };
+/** The same with the language written out, for where there's room: "English, English (forced)" */
+const subNames = (list) => list.map((l) => `${langName(l.code)}${l.forced ? ' (forced)' : ''}${l.hi ? ' (SDH)' : ''}`).join(', ');
 const subCodes = (list) => list.map((l) => `${l.code}${l.forced ? ' forced' : ''}${l.hi ? ' HI' : ''}`).join(', ');
 async function paintSubtitles(body) {
   const allBtn = h('button', { class: 'btn small', type: 'button', text: 'Search for all missing' });
@@ -2882,12 +2983,14 @@ function subtitleChips(kind, id) {
   api(`/subtitles/${kind}/${id}`).then((d) => {
     if (!d || !d.connected || d.error || d.unknown) return;
     if (kind === 'movie') {
-      add(box, d.have.length ? h('span', { class: 'chip ok', title: 'Subtitles (Bazarr)', text: `Subtitles: ${subCodes(d.have)}` }) : null,
-        d.missing.length ? h('span', { class: 'chip maybe', title: 'Bazarr is still looking for these', text: `Missing: ${subCodes(d.missing)}` }) : null);
+      add(box, d.have.length ? h('span', { class: 'chip ok', title: 'Subtitles (Bazarr)', text: `Subtitles: ${subNames(d.have)}` }) : null,
+        d.missing.length ? h('span', { class: 'chip maybe', title: 'Bazarr is still looking for these', text: `Subtitles missing: ${subNames(d.missing)}` }) : null);
     } else if (d.missingEpisodes) {
       add(box, h('span', { class: 'chip maybe', text: `Subtitles missing on ${plural(d.missingEpisodes, 'episode')}` }));
     }
     box.hidden = !box.childElementCount;
+    // Bazarr's list covers what's inside the file too, so that chip would say the same thing twice
+    if (kind === 'movie' && d.have.length && box.parentElement) box.parentElement.querySelectorAll('.file-subs').forEach((x) => x.remove());
   }).catch(() => {});
   return box;
 }
@@ -2993,7 +3096,7 @@ function paintDownloadsMini(body, d, t, pauseBtn) {
   if (t) {
     t.big.replaceChildren(paused ? 'Paused' : n, paused ? '' : h('small', { text: ` ${u}` }));
     const busyN = (d.postProcessing || []).length + (d.imports || []).length;
-    t.sub.textContent = `${d.items.length} in queue${busyN ? ` · ${busyN} unpacking` : ''} · ${d.clients.map((c) => c.name).join(' + ')}`;
+    t.sub.textContent = `${d.items.length} in queue${busyN ? ` · ${busyN} unpacking` : ''} · ${d.clients.length > 3 ? `${d.clients.length} clients` : d.clients.map((c) => c.name).join(' + ')}`;
   }
   const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }));
   const stat = (label, value) => (value == null ? null : h('div', { class: 'dl-stat' }, h('div', { class: 'lbl', text: label }), h('b', { text: value })));
@@ -3462,7 +3565,7 @@ function renderSearch(q) {
   const what = [video ? 'movies, shows' : '', c.navidrome ? 'music' : '', c.audiobookshelf ? 'books' : ''].filter(Boolean);
   const input = h('input', { class: 'input big-search', type: 'search', id: 'search-all', placeholder: `Search ${what.length ? what.join(', ').replace(/, ([^,]*)$/, ' and $1') : 'everything'}`, 'aria-label': 'Search everything', autocomplete: 'off', value: q.get('q') || '' });
   const out = h('div', { class: 'search-out', 'aria-live': 'polite' });
-  const main = shell('/search', h('form', { class: 'search-top', role: 'search', onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input), out);
+  const main = shell('/search', h('h1', { class: 'sr', text: 'Search' }), h('form', { class: 'search-top', role: 'search', onsubmit: (e) => { e.preventDefault(); run(); } }, icon('search'), input), out);
   if (!video && !c.navidrome && !c.audiobookshelf) {
     add(main, h('section', { class: 'card empty' }, h('b', { text: 'Nothing to search yet' }), S.me.role === 'admin' ? h('span', null, 'Connect Radarr, Sonarr, Navidrome or Audiobookshelf in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.') : 'Ask your admin to connect a library.'));
     return;
@@ -3477,14 +3580,14 @@ function renderSearch(q) {
 
   function run() {
     const term = input.value.trim();
-    history.replaceState(null, '', term ? `#/search?${new URLSearchParams({ q: term })}` : '#/search');
+    setHash(term ? `#/search?${new URLSearchParams({ q: term })}` : '#/search');
     if (term.length < 2) { seq++; hint(); return; }
     const my = ++seq;
     // Fixed slots keep the order steady while the answers arrive at different times
-    const slots = { lib: h('div'), music: h('div'), books: h('div'), add: h('div') };
+    const slots = { lib: h('div'), lists: h('div'), music: h('div'), books: h('div'), add: h('div') };
     const waiting = h('p', { class: 'muted' }, rolling(), ' Searching…');
     const none = h('p', { class: 'muted', hidden: true, text: `Nothing matches “${term}”.` });
-    clear(out, waiting, slots.lib, slots.music, slots.books, slots.add, none);
+    clear(out, waiting, slots.lib, slots.lists, slots.music, slots.books, slots.add, none);
     let left = 0;
     let found = 0;
     const part = (slot, p, paint) => {
@@ -3500,6 +3603,11 @@ function renderSearch(q) {
       part(slots.lib, libP, (d) => (d.items.length ? section(`Movies and shows${d.total > d.items.length ? ` · ${d.total}` : ''}`,
         h('div', { class: 'row-scroll' }, d.items.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title,
           it.kind === 'show' ? plural(it.episodes || 0, 'episode') : (it.year ? String(it.year) : 'Movie'), { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })))) : null));
+    }
+    if (video) {
+      const hit = (d) => d.items.filter((x) => x.title.toLowerCase().includes(term.toLowerCase()));
+      part(slots.lists, Promise.all([c.radarr ? api('/collections') : { items: [] }, api('/playlists')]).then(([a, b]) => [...hit(a).map(collectionTile), ...hit(b).map(playlistCard)]),
+        (cards) => (cards.length ? section('Collections and playlists', h('div', { class: 'row-scroll' }, cards)) : null));
     }
     if (c.navidrome) {
       part(slots.music, api(`/music/find?${new URLSearchParams({ q: term })}`), (r) => {
@@ -3696,7 +3804,7 @@ function renderRequests() {
   const main = shell('/requests',
     h('div', { class: 'title-row' }, h('h1', { text: 'Requests' }), h('a', { class: 'btn', href: '#/settings/requests', text: 'Approval rules' })),
     h('section', { class: 'card', style: 'margin-bottom:24px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Waiting for your OK' })), pendingBox),
-    h('h2', { style: 'margin:0 0 14px', text: 'Everyone\'s lists' }), errBox, allBox);
+    h('h2', { style: 'margin:0 0 14px', text: 'Everyone\'s Watchlists' }), errBox, allBox);
   void main;
   async function load() {
     let d;
@@ -3705,7 +3813,7 @@ function renderRequests() {
     const pending = d.items.filter((x) => x.status === 'pending');
     clear(pendingBox, pending.length ? pending.map((it) => pendingRow(it, load)) : h('div', { class: 'empty' }, h('b', { text: 'All caught up' }), 'When someone adds something that needs your OK, it shows up here.'));
     const rest = d.items.filter((x) => x.status !== 'pending');
-    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), (S.connected.seerr || S.connected.pulsarr || S.connected.ombi) ? 'Lists from everyone, and requests from Seerr, Pulsarr and Ombi, show up here with live progress.' : 'Lists from everyone show up here with live progress.'));
+    clear(allBox, rest.length ? rest.map((it) => listItem(it, { showWho: true, onRemove: load })) : h('div', { class: 'card empty' }, h('b', { text: 'No requests yet' }), (S.connected.seerr || S.connected.pulsarr || S.connected.ombi) ? 'Everyone\'s Watchlist, and requests from Seerr, Pulsarr and Ombi, show up here with live progress.' : 'What everyone adds shows up here with live progress.'));
   }
   every(5000, load);
 }
@@ -3752,9 +3860,10 @@ function renderDownloads() {
   async function load() {
     let d;
     try { d = await api('/downloads'); } catch (err) { clear(list, h('p', { class: 'err-line', text: err.message })); return; }
+    pause.hidden = resume.hidden = !d.configured;
     if (!d.configured) {
       clear(clients);
-      clear(list, h('div', { class: 'empty' }, h('b', { text: 'No download clients connected' }), h('a', { href: '#/settings/services', text: 'Connect SABnzbd or qBittorrent' })));
+      clear(list, h('div', { class: 'empty' }, h('b', { text: 'No download client connected' }), h('span', null, 'Connect SABnzbd, qBittorrent or another one in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.')));
       return;
     }
     clear(clients, d.clients.map((cl) => {
@@ -4117,7 +4226,7 @@ function linkSheet(l, data, done) {
 
 function renderSettings(tab, q = new URLSearchParams()) {
   const admin = S.me.role === 'admin';
-  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['photos', 'Photos'], ['tvs', 'TVs'], ['cache', 'Cached files'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
+  const tabs = admin ? [['services', 'Services'], ['people', 'People'], ['requests', 'Requests'], ['playback', 'Video playback'], ['photos', 'Photos'], ['tvs', 'TVs'], ['cache', 'Cached files'], ['backup', 'Backup'], ['account', 'Account']] : [['tvs', 'TVs'], ['account', 'Account']];
   if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
   document.title = `${tabs.find(([k]) => k === tab)[1]} · Settings · SignalBox`;
   const body = h('div');
@@ -4135,6 +4244,7 @@ function renderSettings(tab, q = new URLSearchParams()) {
   if (tab === 'photos') return settingsPhotos(body);
   if (tab === 'tvs') return settingsTvs(body, q);
   if (tab === 'cache') return settingsCache(body);
+  if (tab === 'backup') return settingsBackup(body);
   return settingsAccount(body);
 }
 
@@ -4148,10 +4258,37 @@ async function settingsServices(body, q) {
         h('a', { href: 'https://signalbox.site/docs/services/', target: '_blank', rel: 'noopener', text: 'setup guides ↗' }), '.'))
     : null;
   const cats = [...new Set(d.services.map((s) => s.category))];
-  clear(body, intro, cats.map((cat) => [
-    h('h2', { class: 'lbl cat', text: cat }),
-    h('div', { class: 'stack' }, d.services.filter((s) => s.category === cat).map((s) => serviceCard(s, q.get('open') === s.id || (welcome && !s.connected && s.id === 'radarr')))),
-  ]));
+  const groups = cats.map((cat) => {
+    const cards = d.services.filter((s) => s.category === cat).map((s) => ({ s, el: serviceCard(s, q.get('open') === s.id || (welcome && !s.connected && s.id === 'radarr')) }));
+    return { cat, cards, el: h('section', { class: 'svc-group', 'aria-label': cat }, h('h2', { class: 'lbl cat', text: cat }), h('div', { class: 'stack' }, cards.map((x) => x.el))) };
+  });
+  // There are about 90 of them: type a name (or what it's for), or see just the ones you use
+  let show = 'all';
+  const find = h('input', { class: 'input', type: 'search', placeholder: 'Find a service', 'aria-label': 'Find a service', autocomplete: 'off', spellcheck: false, oninput: () => paint() });
+  const segs = [['all', 'All'], ['on', 'Connected'], ['off', 'Not connected']].map(([k, label]) => h('button', { type: 'button', 'data-show': k, 'aria-pressed': String(k === show), onclick: () => { show = k; paint(); } }, h('span', { text: label }), k === 'on' ? h('span', { class: 'n' }) : null));
+  const none = h('p', { class: 'muted', role: 'status', hidden: true });
+  const paint = () => {
+    const words = find.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    let left = 0;
+    for (const g of groups) {
+      let n = 0;
+      for (const { s, el } of g.cards) {
+        const text = `${s.name} ${s.id} ${s.does} ${g.cat}`.toLowerCase();
+        el.hidden = !(show === 'all' || (show === 'on') === !!s.connected) || !words.every((w) => text.includes(w));
+        if (!el.hidden) n++;
+      }
+      g.el.hidden = !n;
+      left += n;
+    }
+    segs.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.show === show)));
+    segs[1].querySelector('.n').textContent = d.services.filter((s) => s.connected).length;
+    none.hidden = left > 0;
+    none.textContent = words.length ? `No service matches “${find.value.trim()}”.` : show === 'on' ? 'Nothing is connected yet.' : 'Everything is connected.';
+  };
+  paint();
+  clear(body, intro, h('div', { class: 'toolbar svc-find' }, find, h('div', { class: 'seg counts', role: 'group', 'aria-label': 'Which services' }, segs)), none, groups.map((g) => g.el));
+  const open = q.get('open') && groups.flatMap((g) => g.cards).find((x) => x.s.id === q.get('open'));
+  if (open) requestAnimationFrame(() => open.el.scrollIntoView({ block: 'center' }));
 }
 
 function serviceCard(s, open) {
@@ -4286,7 +4423,7 @@ async function settingsPeople(body) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Name' }), name),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), h('div', { class: 'row' }, pw, gen), h('p', { class: 'hint', text: 'At least 10 characters. Give it to them; they can change it under Account.' })),
-      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Role' }), role, h('p', { class: 'hint', text: 'Members request and track their own list. Only admins approve, see downloads and change settings.' }))),
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Role' }), role, h('p', { class: 'hint', text: 'Members request things and follow them on their own Watchlist. Only admins approve, see downloads and change settings.' }))),
     h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve their requests automatically' }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Skip your OK for this person.' })), auto),
     out, h('div', { class: 'btns' }, addBtn));
   form.addEventListener('submit', async (e) => {
@@ -4300,7 +4437,7 @@ async function settingsPeople(body) {
     busy(addBtn, false, 'Add person');
   });
   clear(body,
-    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'People' }), h('span', { class: 'lbl', text: 'Everyone has their own list' })), listBox),
+    h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'People' }), h('span', { class: 'lbl', text: 'Everyone has their own Watchlist' })), listBox),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Add someone' })), form));
 
   async function load() {
@@ -4342,7 +4479,7 @@ function watchlistPickers(p, links, out) {
 }
 
 /** Which Plex and Jellyfin account this person's watch progress is kept in sync with, and how that's going. */
-function watchPickers(p, links, out) {
+function watchPickers(p, links, out, reload) {
   const w = links && links.watch;
   if (!w || (!w.plex && !w.jellyfin)) return null;
   const mine = w.people.find((x) => x.id === p.id);
@@ -4479,21 +4616,41 @@ function personRow(p, reload, links) {
       if (!p.hasPin) { pinRow.hidden = !pinRow.hidden; if (!pinRow.hidden) pinIn.focus(); return; }
       try { await api(`/people/${p.id}`, { method: 'POST', body: { pin: '' } }); toast(`${p.displayName}'s PIN is off`); reload(); } catch (err) { msg(out, err.message); }
     } });
+  // For someone who lost their phone and their recovery codes. Your own takes a code, under Account.
+  const tfaBtn = p.twoFactor && !self ? h('button', { class: 'btn small ghost', type: 'button', text: 'Turn off two-factor', 'aria-label': `Turn off two-factor sign-in for ${p.displayName}` }) : null;
+  if (tfaBtn) tfaBtn.addEventListener('click', async () => {
+    if (tfaBtn.dataset.sure !== '1') { tfaBtn.dataset.sure = '1'; tfaBtn.textContent = 'Click again to turn it off'; return; }
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { twoFactor: false } }); toast(`${p.displayName} signs in with just a password now`); reload(); } catch (err) { msg(out, err.message); }
+  });
   const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove', hidden: self });
   rm.addEventListener('click', async () => {
     if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
     try { await api(`/people/${p.id}/remove`, { method: 'POST' }); reload(); } catch (err) { msg(out, err.message); }
   });
+  // Which Plex and Jellyfin accounts are theirs: set once and rarely looked at, so it's folded away unless something's wrong
+  function accounts() {
+    const lists = watchlistPickers(p, links, out);
+    const watch = watchPickers(p, links, out, reload);
+    if (!lists && !watch) return null;
+    const now = ((links.watch && links.watch.people.find((x) => x.id === p.id)) || { now: [] }).now;
+    const wrong = now.some((s) => s.error || s.sendError);
+    const say = wrong ? 'Needs a look' : now.length ? 'Synced' : 'Not synced';
+    S.openPeople = S.openPeople || new Set();
+    const det = h('details', { class: 'fold', open: wrong || S.openPeople.has(p.id) },
+      h('summary', null, logoRow(['plex', 'jellyfin'].filter((x) => S.connected[x])), h('span', { class: 'grow', text: 'Plex and Jellyfin' }), h('span', { class: `lbl${wrong ? ' bad' : ''}`, text: say })), lists, watch);
+    det.addEventListener('toggle', () => { if (det.open) S.openPeople.add(p.id); else S.openPeople.delete(p.id); });
+    return det;
+  }
   return h('div', { class: 'li', style: 'align-items:flex-start;padding:16px 0' }, avatar(p.displayName, p.color, 38, p.avatar, p.avatarBg),
     h('div', { class: 'grow' },
       h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null,
         p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null,
+        p.twoFactor ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Two-factor' }) : null,
         p.nameLocked && p.role !== 'admin' ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'Name locked' }) : null),
       h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
-      watchlistPickers(p, links, out),
-      watchPickers(p, links, out),
-      limit ? h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:10px' }, h('span', { class: 'muted', text: 'Can watch' }), limit) : null,
-      h('div', { class: 'btns', style: 'margin-top:10px' }, role, nameBtn, pwBtn, pinBtn, rm), nameRow, pwRow, pinRow, out));
+      accounts(),
+      limit ? h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:10px' }, h('span', { class: 'muted', style: 'white-space:nowrap', text: 'Can watch' }), limit) : null,
+      h('div', { class: 'btns', style: 'margin-top:10px' }, role, nameBtn, pwBtn, pinBtn, tfaBtn, rm), nameRow, pwRow, pinRow, out));
 }
 
 async function settingsRequests(body) {
@@ -4528,8 +4685,8 @@ async function settingsRequests(body) {
       h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve everyone\'s requests automatically' }),
         h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When off, members\' requests wait for an admin\'s OK (unless you turned on auto-approve for that person in People). Admins never need approval.' })), auto)),
     h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Trending' })),
-      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Show a Trending row on Home' }),
-        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Popular movies and shows, on the dashboard and the TV apps, even if they aren\'t in your library. Movies come from Radarr. Shows come from Seerr if it\'s connected, or TMDB if you saved a key under Video playback, and otherwise from TVmaze.' })), trend)),
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Show a Trending row on the dashboard' }),
+        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Popular movies and shows, here and on the TV apps, even if they aren\'t in your library. Movies come from Radarr. Shows come from Seerr if it\'s connected, or TMDB if you saved a key under Video playback, and otherwise from TVmaze.' })), trend)),
     blocks, h('div', { style: 'margin-top:20px' }, out, h('div', { class: 'btns', style: 'margin-top:10px' }, save)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -4563,18 +4720,114 @@ function settingsAccount(body) {
     try { await api('/me/password', { method: 'POST', body: { current: cur.value, password: pw.value } }); form.reset(); msg(out, 'Password changed. Other devices were signed out.', 'ok'); } catch (err) { msg(out, err.message); }
     busy(save, false, 'Change password');
   });
+  const spots = {};
+  const at = (k, el) => { spots[k] = el; return el; };
+  const part = (text) => h('h2', { class: 'lbl cat', text });
   clear(body,
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'li acct-top' }, avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg),
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
-    nameCard(),
-    avatarCard(),
-    themeCard(),
-    barCard(),
-    playCard(),
-    plexCard(),
-    pinCard(),
-    h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form));
+    part('You'), nameCard(), at('picture', avatarCard()),
+    part('How it looks'), themeCard(), barCard(),
+    part('Watching'), playCard(), at('notifications', pushCard()), plexCard(),
+    part('Signing in'), h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form),
+    twoFactorCard(), pinCard());
+  // Links from the getting-started guide land on the card they're about
+  const go = (/[?&]go=([a-z]+)/.exec(location.hash) || [])[1];
+  if (go && spots[go]) requestAnimationFrame(() => spots[go].scrollIntoView({ block: 'start' }));
+}
+
+/** Two-factor sign-in: a code from an authenticator app, asked for after the password. */
+function twoFactorCard() {
+  const state = h('span', { class: 'lbl' });
+  const body = h('div');
+  const box = h('section', { class: 'card', id: 'my-tfa' }, h('div', { class: 'card-head' }, h('h2', { text: 'Two-factor sign-in' }), state), body);
+  const pwField = () => h('input', { class: 'input', type: 'password', autocomplete: 'current-password', required: true });
+  const label = (text, input, hint) => h('label', { class: 'f' }, h('span', { class: 'lbl', text }), input, hint ? h('p', { class: 'hint', text: hint }) : null);
+  /** A small form that sends something and shows what went wrong */
+  const ask = (fields, action, run, ...more) => {
+    const out = h('div');
+    const go = h('button', { class: 'btn primary', type: 'submit', text: action });
+    const form = h('form', { class: 'stack', style: 'max-width:420px' }, fields, out, h('div', { class: 'btns' }, go, more));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      busy(go, true);
+      try { await run(); } catch (err) { msg(out, err.message); busy(go, false, action); }
+    });
+    return form;
+  };
+  const cancel = () => h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: load });
+
+  async function load() {
+    let d;
+    try { d = await api('/me/two-factor'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+    S.me.twoFactor = d.on;
+    state.textContent = d.on ? 'On' : 'Off';
+    if (d.on) return paintOn(d);
+    if (d.locked) return clear(body, h('p', { class: 'muted', text: 'This is a shared demo account, so two-factor sign-in can\'t be turned on.' }));
+    clear(body, h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Ask for a code from an app on your phone after your password, so your password alone isn\'t enough to get in. Worth having if you open SignalBox away from home.' }),
+      h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Turn on', onclick: paintPassword })));
+  }
+
+  function paintPassword() {
+    const pw = pwField();
+    clear(body, ask(label('Your password', pw), 'Next', async () => paintScan(await api('/me/two-factor/start', { method: 'POST', body: { password: pw.value } })), cancel()));
+    pw.focus();
+  }
+
+  function paintScan(r) {
+    const code = h('input', { class: 'input code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 7, required: true, placeholder: '000000' });
+    const key = r.secret.match(/.{1,4}/g).join(' ');
+    // Codes go by the time, so a server whose clock is off would refuse every one of them
+    const off = Math.round(Math.abs(Date.now() - r.now) / 1000);
+    clear(body,
+      off > 45 ? h('div', { class: 'msg err', role: 'alert', style: 'margin-bottom:14px', text: `Your server's clock and this device's are ${off < 120 ? `${off} seconds` : `${Math.round(off / 60)} minutes`} apart. Codes go by the time, so fix that first or they won't work.` }) : null,
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Scan this with an authenticator app, like Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden or the iPhone\'s own Passwords app.' }),
+      h('div', { class: 'tfa-scan' },
+        h('img', { class: 'tfa-qr', src: r.qr, alt: 'QR code for your authenticator app' }),
+        h('div', null,
+          h('p', { class: 'hint', style: 'margin-top:0', text: 'On the phone that has the app? Open it from here, or copy the key and add it by hand.' }),
+          h('p', { class: 'mono tfa-key', text: key }),
+          h('div', { class: 'btns' },
+            h('a', { class: 'btn small', href: r.url, text: 'Open in my app' }),
+            h('button', { class: 'btn small ghost', type: 'button', text: 'Copy key', onclick: async () => { if (await copyText(r.secret)) toast('Key copied'); } })))),
+      ask(label('Then type the code it shows', code), 'Turn on', async () => {
+        const d = await api('/me/two-factor/finish', { method: 'POST', body: { code: code.value } });
+        S.me.twoFactor = true;
+        state.textContent = 'On';
+        paintCodes(d.recovery, 'Two-factor sign-in is on.');
+      }, cancel()));
+  }
+
+  function paintCodes(codes, title) {
+    const text = `SignalBox recovery codes for ${S.me.username} (${location.host})\nEach one works once.\n\n${codes.join('\n')}\n`;
+    const file = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
+    clear(body, h('div', { class: 'msg ok', role: 'status', style: 'margin-bottom:14px', text: title }),
+      h('p', { style: 'margin-bottom:6px' }, h('b', { style: 'color:var(--white)', text: 'Save these recovery codes now.' })),
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'If you lose your phone, one of these gets you in instead of a code. Each works once, and they won\'t be shown again. Keep them somewhere that isn\'t your phone.' }),
+      h('ul', { class: 'tfa-codes mono' }, codes.map((c) => h('li', { text: c }))),
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn primary', type: 'button', text: 'I saved them', onclick: () => { URL.revokeObjectURL(file); load(); } }),
+        h('button', { class: 'btn', type: 'button', text: 'Copy', onclick: async () => { if (await copyText(text)) toast('Recovery codes copied'); } }),
+        h('a', { class: 'btn', href: file, download: 'signalbox-recovery-codes.txt', text: 'Download' })));
+  }
+
+  function paintOn(d) {
+    const n = d.recoveryLeft;
+    const sure = (what, action, run) => {
+      const pw = pwField();
+      const code = h('input', { class: 'input', autocomplete: 'one-time-code', autocapitalize: 'characters', spellcheck: false, maxlength: 16, required: true });
+      clear(body, h('p', { class: 'muted', style: 'margin-bottom:14px', text: what }), ask([label('Your password', pw), label('Code from your app', code, 'Or one of your recovery codes.')], action, () => run({ password: pw.value, code: code.value }), cancel()));
+      pw.focus();
+    };
+    clear(body, h('p', { class: 'muted', text: 'Signing in on a new device asks for a code from your authenticator app. Devices and TVs that are already signed in stay signed in.' }),
+      h('p', { class: n > 2 ? 'muted' : 'err-line', style: 'margin:10px 0 14px', text: n ? `${n} recovery ${n === 1 ? 'code' : 'codes'} left.` : 'You have no recovery codes left. Make new ones, or losing your phone could lock you out.' }),
+      h('div', { class: 'btns' },
+        h('button', { class: 'btn', type: 'button', text: 'New recovery codes', onclick: () => sure('You get 10 new codes, and the old ones stop working.', 'Make new codes', async (b) => paintCodes((await api('/me/two-factor/recovery', { method: 'POST', body: b })).recovery, 'Your old recovery codes don\'t work anymore.')) }),
+        h('button', { class: 'btn ghost', type: 'button', text: 'Turn off', onclick: () => sure('After this, your password is all it takes to sign in. New phone? Turn it off here, then on again with the new one.', 'Turn off', async (b) => { await api('/me/two-factor/off', { method: 'POST', body: b }); toast('Two-factor sign-in is off'); await load(); }) })));
+  }
+  load();
+  return box;
 }
 
 /** Which buttons sit in the bar along the bottom on a phone, and in what order. Saved as they go. */
@@ -4615,9 +4868,12 @@ function barCard() {
       S.bar.length ? h('div', { class: 'btns', style: 'margin-top:14px' }, h('button', { class: 'btn', type: 'button', text: 'Back to automatic', onclick: () => save([]) })) : null);
   };
   paint();
-  const sec = h('section', { class: 'card', id: 'bar-card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Bottom bar' }), label),
+  // Ten rows long and only about phones, so it stays folded until you want it
+  const asked = /[?&]bar=1/.test(location.hash);
+  const sec = h('details', { class: 'card fold-card', id: 'bar-card', style: 'margin-bottom:20px', open: asked },
+    h('summary', { class: 'card-head' }, h('h2', { text: 'Bottom bar on your phone' }), label),
     h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'The buttons along the bottom of the screen on your phone. The top one here is the one on the left.' }), body);
-  if (/[?&]bar=1/.test(location.hash)) requestAnimationFrame(() => sec.scrollIntoView());
+  if (asked) requestAnimationFrame(() => sec.scrollIntoView());
   return sec;
 }
 
@@ -4706,6 +4962,120 @@ function pinCard() {
     h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'On a shared TV, anyone can pick anyone\'s profile. A PIN stops that for yours.' }), form);
 }
 
+/* ---------- Notifications with SignalBox closed ---------- */
+
+const pushCan = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && window.isSecureContext;
+const isIos = () => /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const isInstalled = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+/** What this device is called in the list, so people can tell their phone from their laptop */
+function deviceName() {
+  const ua = navigator.userAgent;
+  const what = /iPhone/.test(ua) ? 'iPhone' : isIos() ? 'iPad' : /Android/.test(ua) ? (/Mobile/.test(ua) ? 'Android phone' : 'Android tablet') : /Mac/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows PC' : /CrOS/.test(ua) ? 'Chromebook' : 'Computer';
+  const app = /Edg/.test(ua) ? 'Edge' : /Firefox|FxiOS/.test(ua) ? 'Firefox' : /Chrome|CriOS/.test(ua) ? 'Chrome' : 'Safari';
+  return isIos() && isInstalled() ? what : `${what} · ${app}`;
+}
+// Who turned it on in this browser, and what the server calls this device: { user, id }
+const pushMine = () => { try { return JSON.parse(localStorage.getItem('sb.push')) || null; } catch { return null; } };
+const pushKeep = (v) => { try { if (v) localStorage.setItem('sb.push', JSON.stringify(v)); else localStorage.removeItem('sb.push'); } catch { /* private mode */ } };
+
+/** Give the server this browser's current address for notifications, making one if there's none (or it was made for another key). */
+async function pushRegister(key) {
+  const reg = await navigator.serviceWorker.ready;
+  const want = Uint8Array.from(atob(key.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  let sub = await reg.pushManager.getSubscription();
+  const has = sub && sub.options && sub.options.applicationServerKey ? new Uint8Array(sub.options.applicationServerKey) : null;
+  if (sub && has && (has.length !== want.length || has.some((b, i) => b !== want[i]))) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: want });
+  const d = await api('/me/push/on', { method: 'POST', body: { subscription: sub.toJSON(), name: deviceName() } });
+  pushKeep({ user: S.me.id, id: d.id });
+  return d;
+}
+async function pushDrop() {
+  pushKeep(null);
+  if (!pushCan()) return;
+  try { const reg = await navigator.serviceWorker.getRegistration(); const sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch { /* the server stops sending anyway */ }
+}
+/** Signing out: the server stops sending to this device, and the browser gives up its address too. Never holds up signing out. */
+async function pushForget() {
+  if (pushMine()) await Promise.race([pushDrop(), new Promise((r) => { setTimeout(r, 2000); })]);
+}
+/** Each time SignalBox opens: browsers change these addresses now and then, and someone else may have signed in here. */
+async function pushSync() {
+  const mine = pushMine();
+  if (!mine || !pushCan()) return;
+  try {
+    if (mine.user !== S.me.id || Notification.permission !== 'granted') { await pushDrop(); return; }
+    const d = await api('/me/push');
+    if (d.key) await pushRegister(d.key);
+  } catch { /* next time */ }
+}
+
+function pushCard() {
+  const label = h('span', { class: 'lbl' });
+  const box = h('div');
+  const el = h('section', { class: 'card', id: 'my-push', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Notifications' }), label), box);
+  const learn = h('a', { href: 'https://signalbox.site/docs/notifications/', target: '_blank', rel: 'noopener', text: 'How it works' });
+  const out = h('div', { role: 'status' });
+  const intro = () => h('p', { class: 'muted', style: 'margin-bottom:14px' }, 'Get told on this device when something\'s ready, even with SignalBox closed. ', learn);
+
+  /** Why this device can't, in place of the button. Empty when it can. */
+  const cant = () => {
+    if (!window.isSecureContext) return h('p', null, 'Notifications need SignalBox opened at an https:// address. ', h('a', { href: 'https://signalbox.site/docs/remote-access/', target: '_blank', rel: 'noopener', text: 'How to set one up' }));
+    if (isIos() && !isInstalled()) return h('div', { class: 'push-steps' }, h('p', { text: `On ${/iPhone/.test(navigator.userAgent) ? 'an iPhone' : 'an iPad'}, this works from the Home Screen app:` }),
+      h('ol', null, h('li', { text: 'In Safari, tap Share, then Add to Home Screen.' }), h('li', { text: 'If it asks, leave Open as Web App on.' }), h('li', { text: 'Open SignalBox from its new icon, sign in, and come back to this page.' })));
+    if (isIos() && !pushCan()) return h('p', { text: 'This icon can\'t get notifications. Take SignalBox off your Home Screen, open it in Safari, and add it again with Share, then Add to Home Screen. It needs iOS 16.4 or newer.' });
+    if (!pushCan()) return h('p', { text: 'This browser can\'t get notifications. Private windows usually can\'t either.' });
+    if (Notification.permission === 'denied') return h('p', { text: isIos() ? 'Notifications are blocked for SignalBox. Allow them in the iPhone\'s Settings app, under Notifications, then come back here.' : 'Notifications are blocked for this site. Allow them in the browser\'s settings for this address, then reload the page.' });
+    return null;
+  };
+
+  const paint = (d) => {
+    if (d.locked) { label.textContent = ''; clear(box, h('p', { class: 'muted', text: 'This is a shared demo account, so notifications are off.' })); return; }
+    const mine = pushMine();
+    const here = mine && mine.user === S.me.id && pushCan() && Notification.permission === 'granted' ? d.devices.find((x) => x.id === mine.id) : null;
+    const others = d.devices.filter((x) => x !== here);
+    label.textContent = here ? 'On' : 'Off here';
+    const why = here ? null : cant();
+    const act = async (btn, text, fn) => {
+      busy(btn, true, text);
+      msg(out, '');
+      try { await fn(); } catch (err) { msg(out, err.message); busy(btn, false); }
+    };
+    const on = h('button', { class: 'btn primary', type: 'button', text: 'Turn on for this device' });
+    // The browser only asks right after a tap, so that comes before anything else
+    on.addEventListener('click', () => act(on, 'Turning on…', async () => {
+      const p = await Notification.requestPermission();
+      if (p !== 'granted') { paint(d); if (p !== 'denied') msg(out, 'Not turned on. Your browser needs you to allow it.'); return; }
+      const next = await pushRegister(d.key);
+      paint(next);
+      msg(out, 'On. Send yourself a test to see one.', 'ok');
+    }));
+    const test = h('button', { class: 'btn', type: 'button', text: 'Send a test' });
+    test.addEventListener('click', () => act(test, 'Sending…', async () => {
+      await api('/me/push/test', { method: 'POST', body: { id: here.id } });
+      busy(test, false);
+      msg(out, 'Sent. It should show up in a few seconds.', 'ok');
+    }));
+    const off = h('button', { class: 'btn ghost', type: 'button', text: 'Turn off here' });
+    off.addEventListener('click', () => act(off, 'Turning off…', async () => { const next = await api('/me/push/off', { method: 'POST', body: { id: here.id } }); await pushDrop(); paint(next); }));
+    const toggles = d.devices.length ? d.kinds.map((k) => {
+      const box1 = h('input', { type: 'checkbox', checked: d.prefs[k.id] });
+      box1.addEventListener('change', async () => {
+        try { d.prefs = (await api('/me/push/prefs', { method: 'POST', body: { [k.id]: box1.checked } })).prefs; msg(out, ''); } catch (err) { box1.checked = !box1.checked; msg(out, err.message); }
+      });
+      return h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: k.name }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: k.hint })), box1);
+    }) : null;
+    const list = others.length ? h('div', { style: 'margin-top:14px' }, h('span', { class: 'lbl', text: here ? 'Also on' : 'On these devices' }), others.map((x) => {
+      const rm = h('button', { class: 'btn small ghost', type: 'button', text: 'Turn off', 'aria-label': `Turn off on ${x.name}` });
+      rm.addEventListener('click', () => act(rm, '', async () => paint(await api('/me/push/off', { method: 'POST', body: { id: x.id } }))));
+      return h('div', { class: 'li' }, h('div', { class: 'grow' }, h('span', { text: x.name }), h('span', { class: 'muted', style: 'display:block;font-size:13px', text: `Turned on ${ago(x.at)}` })), rm);
+    })) : null;
+    clear(box, intro(), why, toggles, out, h('div', { class: 'btns', style: 'margin-top:10px' }, here ? [test, off] : why ? null : on), list);
+  };
+  api('/me/push').then(paint).catch((err) => clear(box, h('p', { class: 'err-line', text: err.message })));
+  return el;
+}
+
 /** How this person likes playback: skipping intros and credits, the next episode, "Are you still watching?" */
 function playCard() {
   const p = S.play || { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3 };
@@ -4790,14 +5160,14 @@ function avatarCard() {
       ...AVATARS.map((id) => h('button', { class: 'pic-pick', type: 'button', 'data-pic': id, 'aria-label': id[0].toUpperCase() + id.slice(1), 'aria-pressed': String(S.me.avatar === id), onclick: () => send({ avatar: id }) }, avatar('', '', 56, id, bg))),
     ]);
     clear(bgs, [
-      h('button', { class: 'pic-pick bg-own', type: 'button', 'aria-label': 'Each picture\'s own colour', title: 'Each picture\'s own colour', 'aria-pressed': String(!bg), onclick: () => send({ bg: '' }) }, h('span', { class: 'bg-dot own' })),
+      h('button', { class: 'pic-pick bg-own', type: 'button', 'aria-label': 'Each picture\'s own color', title: 'Each picture\'s own color', 'aria-pressed': String(!bg), onclick: () => send({ bg: '' }) }, h('span', { class: 'bg-dot own' })),
       ...AVATAR_BGS.map(([id, name]) => h('button', { class: 'pic-pick', type: 'button', 'data-bg': id, 'aria-label': `${name} background`, title: name, 'aria-pressed': String(bg === id), onclick: () => send({ bg: id }) }, h('span', { class: 'bg-dot', style: `background:${bgCss(id)}` }))),
     ]);
   };
   paint();
   return h('section', { class: 'card', id: 'my-picture', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Profile picture' })),
     h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Shown when someone picks a profile on a shared TV, and next to your requests. The first one is just the first letter of your name.' }), pics,
-    h('div', { class: 'lbl', style: 'margin:18px 0 10px', text: 'Background colour' }), bgs, out);
+    h('div', { class: 'lbl', style: 'margin:18px 0 10px', text: 'Background color' }), bgs, out);
 }
 
 function themeCard() {
@@ -4811,7 +5181,7 @@ function themeCard() {
       try { await api('/me/theme', { method: 'POST', body: { theme: id } }); out.textContent = ''; } catch (err) { setTheme(before); picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeId === before))); msg(out, err.message); }
     } }, h('span', { class: 'theme-dot', style: `color:${color}` }), h('span', { text: name })));
   return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Theme' })),
-    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Pick the colour SignalBox uses for you. Your TVs follow it too.' }), h('div', { class: 'themes' }, picks), out);
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Pick the color SignalBox uses for you. Your TVs follow it too.' }), h('div', { class: 'themes' }, picks), out);
 }
 
 /* ================= Stage 2: shared bits ================= */
@@ -4847,6 +5217,8 @@ const ICON = {
   check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6L20.5 8.8 18.7 7z',
   trash: 'M9 3h6l1 1.5h4V7H4V4.5h4zM5.5 8.5h13L17.6 21H6.4zM9.25 11v7.5h1.5V11zM13.25 11v7.5h1.5V11z', top: 'M4 3h16v2.5H4zM12 7l6.65 6.6-1.8 1.8-3.6-3.6V21h-2.5v-9.2l-3.6 3.6-1.8-1.8z',
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
+  playlist: 'M3 5h12v2.3H3zM3 10h12v2.3H3zM3 15h7.5v2.3H3zM16.85 12.5h2.3v3.35h3.35v2.3h-3.35v3.35h-2.3v-3.35H13.5v-2.3h3.35z',
+  shuffle: 'M16 4.4 20.6 8 16 11.6V9.15h-1.5L8.3 17.2H3v-2.3h4.2L13.4 6.85H16zM3 6.85h5.3l1.9 2.5-1.45 1.85L7.2 9.15H3zM13.4 17.2l-2.1-2.75 1.45-1.85 1.75 2.3H16v-2.45L20.6 16 16 19.65V17.2z',
   restart: 'M12 4a8 8 0 1 1-7.9 9.3h2.05A6 6 0 1 0 7.76 7.76L10.5 10.5H3.5v-7l2.85 2.85A7.96 7.96 0 0 1 12 4z',
   trailer: 'M4 10h16v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM3.4 8.6 2.9 6.7a1.5 1.5 0 0 1 1.05-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.5 1.9zM6.6 4.7l3.2 2.9 2.4-.65-3.2-2.9zM12.4 3.15l3.2 2.9 2.4-.65-3.2-2.9z',
   marked: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21.5L12 17.4 5.5 21.5V4.5A1.5 1.5 0 0 1 7 3z',
@@ -4904,7 +5276,9 @@ function pcard(href, src, title, sub, opts = {}) {
 function renderLibrary(q) {
   document.title = 'Library · SignalBox';
   const c = S.connected;
-  const tabs = [c.radarr && c.sonarr ? ['all', 'All', ['radarr', 'sonarr']] : null, c.radarr ? ['movies', 'Movies', ['radarr']] : null, c.sonarr ? ['shows', 'Shows', ['sonarr']] : null].filter(Boolean);
+  const tabs = [c.radarr && c.sonarr ? ['all', 'All', ['radarr', 'sonarr']] : null, c.radarr ? ['movies', 'Movies', ['radarr']] : null, c.sonarr ? ['shows', 'Shows', ['sonarr']] : null,
+    c.radarr ? ['collections', 'Collections', []] : null, c.radarr || c.sonarr ? ['playlists', 'Playlists', []] : null].filter(Boolean);
+  const LISTS = ['collections', 'playlists']; // these two are lists of lists: no sorting, and nothing missing
   let tab = tabs.some(([k]) => k === q.get('tab')) ? q.get('tab') : (tabs[0] || [])[0];
   const main = shell('/library', h('div', { class: 'title-row' }, h('h1', { text: 'Library' }), h('span', { class: 'lbl', id: 'lib-count' })));
   if (!tabs.length) {
@@ -4912,7 +5286,7 @@ function renderLibrary(q) {
     return;
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
-  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, h('span', { class: 'seg-logos', 'aria-hidden': 'true' }, logoRow(ids)), h('span', { text: label })));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, ids.length ? h('span', { class: 'seg-logos', 'aria-hidden': 'true' }, logoRow(ids)) : null, h('span', { text: label })));
   let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
   const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
   const statusBtns = Object.entries(STATUS_LABEL).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-status': k, onclick: () => {
@@ -4921,23 +5295,46 @@ function renderLibrary(q) {
     syncUrl();
     load(true);
   } }, h('span', { text: label }), h('span', { class: 'n' })));
-  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title' });
+  const was = (S.back && placeNow().lib) || null; // coming back from a title: the same filter, and as many posters as you'd opened
+  const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title', value: was ? was.filter : '' });
   const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }), h('option', { value: 'size', text: 'Biggest first' }));
   if (q.get('sort') === 'size' || q.get('sort') === 'title') sort.value = q.get('sort');
   const grid = h('div', { class: 'pgrid' });
   const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
   const showing = h('p', { class: 'lbl', id: 'lib-showing', style: 'margin:-6px 0 14px' });
-  add(main, cw, h('div', { class: 'toolbar' }, tabs.length > 1 ? h('div', { class: 'seg', role: 'group', 'aria-label': 'Movies, shows or both' }, segBtns) : null,
-    h('div', { class: 'seg counts', role: 'group', 'aria-label': 'On disk, partial or missing' }, statusBtns), filter, sort), showing, grid, more);
+  const counts = h('div', { class: 'seg counts', role: 'group', 'aria-label': 'On disk, partial or missing' }, statusBtns);
+  const newList = h('button', { class: 'btn', type: 'button', text: 'New playlist', hidden: true, onclick: async () => { const id = await newPlaylist(); if (id) location.hash = `#/playlist/${id}`; } });
+  const cwBox = h('div', null, cw);
+  add(main, cwBox, h('div', { class: 'toolbar lib-tools' }, tabs.length > 1 ? h('div', { class: 'seg libtabs', role: 'group', 'aria-label': 'What to show' }, segBtns) : null, counts, filter, sort, newList), showing, grid, more);
+  const place = placeNow();
   let offset = 0;
   let seq = 0;
   let deb;
   filter.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => load(true), 300); });
   sort.addEventListener('change', () => { syncUrl(); load(true); });
   more.addEventListener('click', () => load(false));
-  function syncUrl() { history.replaceState(null, '', `#/library?tab=${tab}${status !== 'ondisk' ? `&status=${status}` : ''}${sort.value !== 'added' ? `&sort=${sort.value}` : ''}`); }
+  function syncUrl() { setHash(`#/library?tab=${tab}${LISTS.includes(tab) ? '' : `${status !== 'ondisk' ? `&status=${status}` : ''}${sort.value !== 'added' ? `&sort=${sort.value}` : ''}`}`); }
+  async function loadLists(my) {
+    const what = tab;
+    clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+    more.hidden = true;
+    let d;
+    try { d = await api(`/${what}`); } catch (err) { if (my === seq) { clear(grid, h('p', { class: 'err-line', text: err.message })); showing.textContent = ''; } return; }
+    if (my !== seq) return;
+    const term = filter.value.trim().toLowerCase();
+    const items = d.items.filter((x) => x.title.toLowerCase().includes(term));
+    const countEl = document.getElementById('lib-count');
+    if (countEl) countEl.textContent = plural(d.items.length, what.slice(0, -1));
+    showing.textContent = '';
+    place.lib = { filter: filter.value, shown: 0 };
+    clear(grid, items.length ? items.map(what === 'playlists' ? playlistCard : collectionTile)
+      : h('p', { class: 'muted', text: term ? 'Nothing matches that.' : what === 'playlists' ? 'You don\'t have a playlist yet. Make one here, or use Add to playlist on any movie, show or episode.' : 'No collections yet. When you have two or more movies from the same series, they show up here together.' }));
+  }
   async function load(reset) {
     const my = ++seq;
+    const lists = LISTS.includes(tab);
+    counts.hidden = lists; sort.hidden = lists; cwBox.hidden = lists; newList.hidden = tab !== 'playlists';
+    if (lists) return loadLists(my);
     if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…')); }
     let d;
     try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60', status })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
@@ -4952,9 +5349,10 @@ function renderLibrary(q) {
     add(grid, d.items.map(libCard));
     offset = d.offset + d.items.length;
     more.hidden = offset >= d.total;
+    place.lib = { filter: filter.value, shown: offset };
     showing.textContent = d.total ? `Showing ${offset} of ${d.total}${d.sizeTotal ? ` · ${fmtBytes(d.sizeTotal)} on disk` : ''}` : '';
   }
-  load(true);
+  load(true).then(async () => { while (was && offset < was.shown && !more.hidden && main.isConnected) { const n = offset; await load(false); if (offset === n) break; } });
   paintContinue(cw);
   /** A poster in the grid: shows get an episode badge (70/110), and seasons and size underneath. */
   function libCard(it) {
@@ -5018,7 +5416,7 @@ function fileChips(f) {
       h('div', { class: 'chips' },
         f.quality ? h('span', { class: 'chip', text: f.quality }) : null,
         f.play.label ? h('span', { class: 'chip', text: f.play.label }) : null,
-        f.subtitles ? h('span', { class: 'chip', text: subsLabel(f.subtitles) }) : null,
+        f.subtitles ? h('span', { class: 'chip file-subs', text: subsLabel(f.subtitles) }) : null,
         f.size ? h('span', { class: 'chip', text: fmtBytes(f.size) }) : null,
         chip),
       tip),
@@ -5195,6 +5593,7 @@ async function renderMovie(id) {
         watchlistButton('movie', m),
         resume ? ibtn('a', 'restart', 'Start over', { href: `#/watch/movie/${m.id}?from=0` }) : null,
         ibtn('button', p && p.done ? 'checked' : 'check', p && p.done ? 'Mark unwatched' : 'Mark watched', { class: p && p.done ? 'seen' : '', onclick: toggleWatched }),
+        m.file ? playlistButton({ kind: 'movie', id: m.id }, m.title) : null,
         m.file ? offlineButton(() => [{ kind: 'movie', id: m.id, title: m.title, sub: m.year ? String(m.year) : '', duration: (m.runtime || 0) * 60, back: `#/movie/${m.id}` }]) : null,
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', runtime: m.runtime }) },
@@ -5210,6 +5609,7 @@ async function renderMovie(id) {
         ])),
       p && !p.done && p.pos > 0 ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null),
     m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
+    collectionRow(m.id),
     extrasRow('movie', m.id, main.querySelector('.dbtns')),
     moreLikeThis('movie', m.id));
 }
@@ -5293,6 +5693,200 @@ function moreLikeThis(kind, id) {
   return sec;
 }
 
+/* ================= Collections and playlists ================= */
+
+/** A title in a list, played as part of that list (`c264` a collection, `p12` a playlist), maybe shuffled */
+const inListHref = (list, x, seed) => `#/watch/${x.kind}/${x.id}?${new URLSearchParams({ list, ...(seed ? { seed: String(seed) } : {}), ...(x.again ? { from: '0' } : {}) })}`;
+
+/** Every movie in the series, on the movie's own page. Hidden when it's not part of one. */
+function collectionRow(id) {
+  const row = h('div', { class: 'row-scroll' });
+  const head = h('a', { class: 'lbl' });
+  const sec = h('section', { class: 'drow collrow', hidden: true }, h('h2', null, head), row);
+  api(`/library/movie/${id}/collection`).then((d) => {
+    const c = d.collection;
+    if (!c || !sec.isConnected) return;
+    head.textContent = `${c.title} ›`;
+    head.href = `#/collection/${c.id}`;
+    sec.setAttribute('aria-label', c.title);
+    clear(row, c.items.map((x) => { const el = collectionCard(x); if (x.id === Number(id)) el.setAttribute('aria-current', 'page'); return el; }));
+    sec.hidden = false;
+  }).catch(() => {});
+  return sec;
+}
+function collectionCard(x) {
+  return pcard(titleHref(x), x.poster, x.title, x.year ? String(x.year) : '', { pct: x.progress ? x.progress.pct : 0, done: x.progress && x.progress.done,
+    badge: x.hasFile ? null : x.libraryId ? 'Not on disk' : x.listed ? 'On Watchlist' : 'Not in library' });
+}
+
+async function renderCollection(id) {
+  const main = loadingPage('/library');
+  let c;
+  try { c = await api(`/collection/${id}`); } catch (err) { if (main.isConnected) failedPage(main, err, '#/library?tab=collections', 'Back to Collections'); return; }
+  if (!main.isConnected) return;
+  document.title = `${c.title} · SignalBox`;
+  const missing = c.items.length - c.count;
+  const list = `c${c.id}`;
+  clear(main,
+    backdrop(c.fanart, c.poster),
+    h('a', { class: 'lbl back', href: '#/library?tab=collections', text: '← Collections' }),
+    h('section', { class: 'dhero short', 'aria-label': c.title },
+      h('h1', { text: c.title }),
+      facts([plural(c.count, 'movie'), hoursMin(c.minutes * 60), missing ? `${missing} you don't have` : null]),
+      c.overview ? h('p', { class: 'dsum', text: c.overview }) : null,
+      h('div', { class: 'dbtns ibtns' },
+        c.play ? ibtn('a', 'play', `${c.play.resume ? 'Resume' : c.play.again ? 'Watch again ·' : 'Play'} ${c.play.label}`, { class: 'play', href: inListHref(list, c.play) }) : null,
+        c.shuffle ? ibtn('a', 'shuffle', 'Shuffle', { href: inListHref(list, { ...c.shuffle, again: true }, c.shuffle.seed) }) : null,
+        playlistButton({ kind: 'collection', id: c.id }, c.title))),
+    h('section', { class: 'drow', 'aria-label': 'Movies' }, h('div', { class: 'pgrid' }, c.items.map(collectionCard))));
+}
+
+/** A whole collection, in the Library and in search */
+const collectionTile = (c) => pcard(`#/collection/${c.id}`, c.poster, c.title, `${plural(c.count, 'movie')}${c.years ? ` · ${c.years}` : ''}`, { pct: Math.round((c.watched / c.count) * 100), done: c.watched === c.count });
+
+/** A playlist's picture: up to four posters from it */
+function listCover(posters, title, cls = 'lg') {
+  const pics = (posters || []).filter((p) => SAFE_IMG.test(p));
+  if (pics.length < 4) return poster(pics[0], title, cls);
+  return h('div', { class: `poster four ${cls}`, 'aria-hidden': 'true' }, pics.map((src) => h('img', { src, alt: '', loading: 'lazy' })));
+}
+const playlistCard = (p) => h('a', { class: 'pcard', href: `#/playlist/${p.id}` }, h('div', { class: 'pwrap' }, listCover(p.posters, p.title)), h('div', { class: 't', text: p.title }), h('div', { class: 'd', text: plural(p.count, 'title') }));
+
+/** Asks for a name and makes it, with something in it if `what` is given. Gives back its id, or null. */
+async function newPlaylist(what = null) {
+  const name = await imText('New playlist', 'Name', '', 'Make it', '// Playlists');
+  if (!name) return null;
+  try { return (await post('/playlists', { name, ...(what || {}) })).id; } catch (err) { toast('Couldn\'t make the playlist', err.message, 'err'); return null; }
+}
+
+/** The Add to playlist button on a movie, show, season, episode or collection */
+function playlistButton(what, title) {
+  return ibtn('button', 'playlist', 'Add to playlist', { 'aria-haspopup': 'dialog', onclick: () => playlistSheet(what, title) });
+}
+async function playlistSheet(what, title) {
+  let items;
+  try { items = (await api(`/playlists?${new URLSearchParams(what)}`)).items; } catch (err) { toast('Couldn\'t get your playlists', err.message, 'err'); return; }
+  const many = !['movie', 'episode'].includes(what.kind);
+  const name = h('input', { class: 'input', maxlength: 60, placeholder: 'Name for a new playlist', 'aria-label': 'Name for a new playlist', autocomplete: 'off' });
+  // A tap puts it in or takes it out right away, and the tick shows where it is
+  const row = (p) => {
+    const count = h('span', { class: 'meta', text: String(p.count) });
+    const b = h('button', { type: 'button', 'aria-pressed': String(!!p.has) }, listCover(p.posters, p.title, ''), h('b', { class: 'grow ellipsis', text: p.title }), count, h('span', { class: 'tick' }, icon('check')));
+    b.addEventListener('click', async () => {
+      b.disabled = true;
+      try {
+        const r = await post(`/playlists/${p.id}/${p.has ? 'remove' : 'add'}`, what);
+        const n = r.added != null ? r.added : r.removed;
+        toast(`${p.has ? 'Removed from' : 'Added to'} ${p.title}`, many ? plural(n, 'title') : title);
+        p.has = !p.has;
+        b.setAttribute('aria-pressed', String(p.has));
+        count.textContent = String(r.count);
+      } catch (err) { toast('Couldn\'t change that playlist', err.message, 'err'); }
+      b.disabled = false;
+      b.focus();
+    });
+    return b;
+  };
+  const made = await imAsk({ title: `Add ${title} to a playlist`, label: '// Playlists', yes: 'Make a new playlist', no: 'Done', value: () => name.value.trim() || (name.focus(), null),
+    body: () => [items.length ? h('div', { class: 'impick plpick' }, items.map(row)) : null, name] });
+  if (!made) return;
+  try { const r = await post('/playlists', { name: made, ...what }); toast(`Added to ${r.title}`, many ? plural(r.added, 'title') : title); } catch (err) { toast('Couldn\'t make the playlist', err.message, 'err'); }
+}
+
+async function renderPlaylist(id) {
+  const main = loadingPage('/library');
+  const bodyBox = h('section', { class: 'pllist', 'aria-label': 'In this playlist' });
+  const head = h('section', { class: 'mhero plhero' });
+  const back = h('div');
+  const editBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Edit', 'aria-pressed': 'false', onclick: () => { editing = !editing; paint(); } });
+  let d;
+  let editing = false;
+  let dragging = null;
+  let saving = Promise.resolve();
+  let last = 0;
+  const load = async () => { d = await api(`/playlists/${id}`); };
+  try { await load(); } catch (err) { if (main.isConnected) failedPage(main, err, '#/library?tab=playlists', 'Back to Playlists'); return; }
+  if (!main.isConnected) return;
+  clear(main, back, h('a', { class: 'lbl back', href: '#/library?tab=playlists', text: '← Playlists' }), head, h('div', { class: 'plbar' }, editBtn), bodyBox);
+  paint();
+
+  /** Shown right away, then saved. One after another, and only the last answer is drawn, so quick taps don't jump back. */
+  function change(items, path, body, what) {
+    const n = ++last;
+    d = { ...d, items };
+    paint();
+    saving = saving.then(async () => {
+      let bad = null;
+      try { await post(`/playlists/${id}/${path}`, body); } catch (err) { bad = err; }
+      if (bad) toast(what, bad.message, 'err');
+      if (n !== last || !main.isConnected) return;
+      try { await load(); if (n === last && main.isConnected) paint(); } catch { /* the next visit gets it */ }
+    });
+  }
+  const arrange = (items) => change(items, 'order', { keys: items.map((x) => x.key) }, 'Couldn\'t save the order');
+  const swap = (i, j) => { const a = [...d.items]; [a[i], a[j]] = [a[j], a[i]]; arrange(a); };
+  const small = (text, label, f, off, go) => h('button', { class: 'btn small icon', type: 'button', 'data-f': f, 'aria-label': label, title: label, text, disabled: off, onclick: go });
+
+  function line(x, i) {
+    const p = x.progress;
+    const pic = h('div', { class: 'still', 'aria-hidden': 'true' }, x.still && SAFE_IMG.test(x.still) ? h('img', { src: x.still, alt: '', loading: 'lazy', onerror: (e) => e.currentTarget.remove() }) : h('span', { class: 'ph', text: initials(x.title) }),
+      p && !p.done && p.pos > 0 ? h('div', { class: 'pbar' }, h('i', { style: `width:${p.pct}%` })) : null, p && p.done ? h('span', { class: 'seen', text: '✓' }) : null);
+    const words = h('div', { class: 'etext' }, h('b', { class: 'etitle', text: x.title }), h('span', { class: 'facts', text: [x.sub, x.runtime ? hoursMin(x.runtime * 60) : null].filter(Boolean).join(' · ') }));
+    if (!editing) {
+      if (x.gone) return h('div', { class: 'ewrap gone' }, h('div', { class: 'erow off' }, pic, words));
+      return h('div', { class: 'ewrap' }, h('a', { class: 'erow', href: `#/${x.kind}/${x.id}` }, pic, words),
+        h('a', { class: 'eplay', href: inListHref(`p${d.id}`, { ...x, again: p && p.done }), 'aria-label': `Play ${x.title} from here`, title: 'Play from here', text: '▶' }));
+    }
+    const el = h('div', { class: `ewrap edit${x.gone ? ' gone' : ''}`, draggable: 'true' }, h('div', { class: 'erow' }, pic, words),
+      h('div', { class: 'plmove' }, small('↑', `Move ${x.title} up`, `u${x.key}`, i === 0, () => swap(i, i - 1)), small('↓', `Move ${x.title} down`, `d${x.key}`, i === d.items.length - 1, () => swap(i, i + 1)),
+        small('✕', `Remove ${x.title}`, `x${x.key}`, false, () => change(d.items.filter((y) => y !== x), 'remove', { key: x.key }, 'Couldn\'t take that out'))));
+    const below = (e) => { const r = el.getBoundingClientRect(); return e.clientY > r.top + r.height / 2; };
+    const mark = (c) => { el.classList.toggle('to-t', c === 't'); el.classList.toggle('to-b', c === 'b'); };
+    el.addEventListener('dragstart', (e) => { dragging = x; el.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.title); });
+    el.addEventListener('dragend', () => { dragging = null; el.classList.remove('dragging'); });
+    el.addEventListener('dragover', (e) => { if (!dragging || dragging === x) return; e.preventDefault(); mark(below(e) ? 'b' : 't'); });
+    el.addEventListener('dragleave', () => mark(null));
+    el.addEventListener('drop', (e) => {
+      if (!dragging || dragging === x) return;
+      e.preventDefault();
+      const rest = d.items.filter((y) => y !== dragging);
+      rest.splice(rest.indexOf(x) + (below(e) ? 1 : 0), 0, dragging);
+      dragging = null;
+      arrange(rest);
+    });
+    return el;
+  }
+
+  function paint() {
+    const f = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : null;
+    const list = `p${d.id}`;
+    document.title = `${d.title} · SignalBox`;
+    clear(back, backdrop(d.fanart, d.posters[0], true));
+    clear(head, listCover(d.posters, d.title), h('div', { class: 'mtext' },
+      h('p', { class: 'lbl', text: 'Playlist' }), h('h1', { text: d.title }),
+      facts([plural(d.items.length, 'title'), d.minutes ? hoursMin(d.minutes * 60) : null]),
+      h('div', { class: 'dbtns ibtns' },
+        d.play ? ibtn('a', 'play', d.play.resume ? 'Resume' : d.play.again ? 'Watch again' : 'Play', { class: 'play', href: inListHref(list, d.play), title: d.play.label }) : null,
+        d.shuffle ? ibtn('a', 'shuffle', 'Shuffle', { href: inListHref(list, { ...d.shuffle, again: true }, d.shuffle.seed) }) : null,
+        ibtn('button', 'pencil', 'Rename', { onclick: async () => {
+          const name = await imText('Rename playlist', 'Name', d.title, 'Save', '// Playlists');
+          if (!name || name === d.title) return;
+          try { d = { ...d, title: (await post(`/playlists/${id}/rename`, { name })).title }; paint(); } catch (err) { toast('Couldn\'t rename it', err.message, 'err'); }
+        } }),
+        ibtn('button', 'trash', 'Delete playlist', { onclick: async () => {
+          if (!await imSure(`Delete ${d.title}?`, 'Only the playlist goes away. The movies and episodes in it stay in the library.', 'Delete playlist', '// Playlists')) return;
+          try { await post(`/playlists/${id}/delete`); toast(`Deleted ${d.title}`); location.hash = '#/library?tab=playlists'; } catch (err) { toast('Couldn\'t delete it', err.message, 'err'); }
+        } }))));
+    if (!d.items.length) editing = false;
+    editBtn.hidden = !d.items.length;
+    editBtn.textContent = editing ? 'Done' : 'Edit';
+    editBtn.setAttribute('aria-pressed', String(editing));
+    clear(bodyBox, d.items.length ? d.items.map(line) : h('p', { class: 'muted', text: 'Nothing in here yet. Open a movie, show or episode and press Add to playlist.' }));
+    const again = f && bodyBox.querySelector(`[data-f="${f}"]:not(:disabled)`);
+    if (again) again.focus();
+  }
+}
+
 /** The episode to start with: the one in progress or next unwatched, else the very first (watching again). */
 function startEpisode(s) {
   const next = s.episodes.find((e) => e.id === s.next);
@@ -5342,6 +5936,7 @@ async function renderShow(id) {
           b.addEventListener('click', () => markWatched({ kind: 'show', id: s.id, watched: !all }, b, () => { const y = window.scrollY; return renderShow(id).then(() => window.scrollTo(0, y)); }));
           return b;
         })() : null,
+        start ? playlistButton({ kind: 'show', id: s.id }, s.title) : null,
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: start ? start.ep.season : null }) },
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
@@ -5438,6 +6033,7 @@ async function renderEpisode(id) {
             b.addEventListener('click', () => markWatched({ kind: 'episode', id: e.id, watched: !done }, b, () => { const y = window.scrollY; return renderEpisode(id).then(() => window.scrollTo(0, y)); }));
             return b;
           })(),
+          playlistButton({ kind: 'episode', id: e.id }, `${e.show}, ${epLabel(e)}`),
           offlineButton(() => [epMeta({ id: e.seriesId, title: e.show }, e)]),
           adminMenu([
             { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: e.seriesId, title: e.show, app: 'Sonarr', seasons: e.admin.seasons, episodes: e.admin.episodes, season: e.season, ep: e.number }) },
@@ -5517,6 +6113,7 @@ async function renderSeason(id, n) {
           b.addEventListener('click', () => markWatched({ kind: 'season', id: s.id, season: num, watched: !all }, b, () => reloadSeason(s.id, num, main)));
           return b;
         })(),
+        playlistButton({ kind: 'season', id: s.id, season: num }, `${s.title}, Season ${num}`),
         offlineButton(() => eps.filter((e) => e.file && !(e.progress && e.progress.done)).map((e) => epMeta(s, e)), 'Download season'),
         adminMenu([
           { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: s.id, title: s.title, app: 'Sonarr', seasons: showSeasons(s), episodes: (s.admin && s.admin.episodes) || [], season: num }) },
@@ -5904,19 +6501,25 @@ function castSdk() {
   return castLoading;
 }
 
+const CAP_SIZES = [60, 80, 100, 125, 150, 200]; // percent
+
 async function renderWatch(kind, id, q) {
   stopAudio(true);
   const here = location.hash;
   const left = () => location.hash !== here; // they went somewhere else while this was loading: don't open the player over it
   let info;
-  try { info = await api(`/library/${kind}/${id}`); } catch (err) { if (!left()) shell('/library', h('p', { class: 'err-line', text: err.message })); return; }
+  // Playing from a playlist or a collection: the server says what comes next in it
+  const inList = new URLSearchParams([...q].filter(([k]) => k === 'list' || k === 'seed'));
+  try { info = await api(`/library/${kind}/${id}${String(inList) ? `?${inList}` : ''}`); } catch (err) { if (!left()) shell('/library', h('p', { class: 'err-line', text: err.message })); return; }
   if (left()) return;
   const isEp = kind === 'episode';
   const isExtra = kind === 'extra';
   const title = isEp ? info.show : isExtra ? info.parent.title : info.title;
-  const sub = isEp ? `S${info.season} · E${info.number} · ${info.title}` : isExtra ? `${info.label} · ${info.title}` : (info.year ? String(info.year) : '');
+  const from = info.from || null;
+  const sub = [isEp ? `S${info.season} · E${info.number} · ${info.title}` : isExtra ? `${info.label} · ${info.title}` : (info.year ? String(info.year) : ''), from ? `${from.title}, ${from.n} of ${from.total}` : ''].filter(Boolean).join(' · ');
+  const nextHref = (start) => `#/watch/${info.next.kind || 'episode'}/${info.next.id}${from || start ? `?${new URLSearchParams([...(from ? inList : []), ...(start ? [['from', '0']] : [])])}` : ''}`;
   document.title = `${title} · SignalBox`;
-  const backHref = isEp ? `#/episode/${info.id}` : isExtra ? `#/${info.parent.kind}/${info.parent.id}` : `#/movie/${info.id}`;
+  const backHref = from ? `#/${from.kind}/${from.id}` : isEp ? `#/episode/${info.id}` : isExtra ? `#/${info.parent.kind}/${info.parent.id}` : `#/movie/${info.id}`;
   const key = `${kind}:${info.id}`;
   const caps = browserCaps();
   let remote = null; // while this video plays on a Chromecast: { player, ctl, at(), seek(), detach() }
@@ -5932,13 +6535,17 @@ async function renderWatch(kind, id, q) {
   const qualSel = h('select', { class: 'input vspeed vq', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
   const capSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:200px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Subtitles', hidden: true });
   const capBox = h('div', { class: 'vcap', 'aria-live': 'off' });
+  const capNoteBox = h('div', { class: 'capnote', role: 'status', hidden: true });
+  const capBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Subtitle timing and size', title: 'Subtitle timing and size', 'aria-expanded': 'false', text: 'Aa' });
+  const capMenu = h('div', { class: 'menu up capmenu', role: 'group', 'aria-label': 'Subtitle timing and size', hidden: true });
+  const capWrap = h('div', { class: 'menu-wrap capwrap', hidden: true }, capBtn, capMenu);
   const fullBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Full screen' }, icon('full'));
   const castBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Cast to a TV', title: 'Cast to a TV', hidden: true }, icon('cast'));
   const airBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'AirPlay', title: 'AirPlay', hidden: true }, icon('airplay'));
   const tvBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Play on a TV', title: 'Play on a TV', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('tv'));
   const tvMenu = h('div', { class: 'menu up', role: 'menu', 'aria-label': 'Play on a TV', hidden: true });
   const tvWrap = h('div', { class: 'menu-wrap', hidden: true }, tvBtn, tvMenu);
-  const nextBtn = info.next ? h('a', { class: 'vbtn', href: `#/watch/episode/${info.next.id}`, text: 'Next episode ›' }) : null;
+  const nextBtn = info.next ? h('a', { class: 'vbtn', href: nextHref(), text: from ? 'Next ›' : 'Next episode ›' }) : null;
   const modeChip = h('span', { class: 'chip', style: 'margin-left:auto' });
   const overlay = h('div');
   const root = h('div', { class: 'watch', role: 'region', 'aria-label': 'Video player' }, video,
@@ -5947,8 +6554,8 @@ async function renderWatch(kind, id, q) {
       h('div', { class: 'vrow' }, playBtn,
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds', text: '−10', onclick: () => seekTo(now() - 10) }),
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekTo(now() + 30) }),
-        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, qualSel, speed, nextBtn, castBtn, airBtn, tvWrap, fullBtn)),
-    capBox, overlay);
+        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, capWrap, qualSel, speed, nextBtn, castBtn, airBtn, tvWrap, fullBtn)),
+    capBox, capNoteBox, overlay);
   clear(app, root);
 
   const retry = h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => renderWatch(kind, id, q) });
@@ -6040,29 +6647,153 @@ async function renderWatch(kind, id, q) {
 
   // Subtitles: drawn by SignalBox itself (not the browser's <track>), so they stay in step on converted
   // streams that start partway in. The choice is remembered by language on this device.
+  // Text ones are drawn as text; picture ones (Blu-ray and DVD rips) are pictures laid over the video.
   let cues = [];
   let capOn = '';
+  let pics = null; // the picture track that's on: { track, box, size, dar, since, until, cues, seen, asking, askedAt }
   const tracks = Array.isArray(plan.subtitles) ? plan.subtitles : [];
+  const textTracks = tracks.filter((x) => !x.picture); // what a Chromecast can show
+  const savedShifts = () => { try { return JSON.parse(localStorage.getItem('sb.capshift')) || {}; } catch { return {}; } };
+  let capShift = Number(savedShifts()[key]) || 0; // seconds later (or earlier, below 0) than the file says, for this title
+  let capSize = CAP_SIZES.includes(Number(localStorage.getItem('sb.capsize'))) ? Number(localStorage.getItem('sb.capsize')) : 100;
   const paintCap = () => {
-    const t = now();
+    if (pics) { paintPics(); return; }
+    const t = now() - capShift;
     const c = capOn ? cues.find((x) => t >= x.a && t <= x.z) : null;
     if ((c && capBox.dataset.at === String(c.a)) || (!c && !capBox.firstChild)) return;
     capBox.dataset.at = c ? String(c.a) : '';
     clear(capBox, c ? h('span', {}, cueNodes(c.text)) : null);
   };
+  const picSrc = (name) => `/api/play/${kind}/${info.id}/subs/${pics.track.id}/${name}`;
+  /** Which pictures come up around here. The server reads them out of the file as it goes, so this asks again
+   *  every few seconds until it has caught up, and later whenever what we have runs out. */
+  async function askPics(t) {
+    const me = pics;
+    if (me.asking || Date.now() - me.askedAt < (me.asked < 6 ? 700 : 2500)) return;
+    me.asking = true;
+    me.asked += 1;
+    me.askedAt = Date.now();
+    try {
+      const d = await api(`/play/${kind}/${info.id}/subs/${me.track.id}.json?at=${Math.max(0, t).toFixed(1)}`);
+      if (pics !== me) return;
+      Object.assign(me, { box: d.box, size: d.size, dar: d.dar, since: d.since, until: d.until, cues: d.cues, fails: 0 });
+      if (d.until > t) { if (me.told) capNoteBox.hidden = true; } else if (me.asked >= 4 && !me.told) { me.told = true; capNote('Reading the subtitles from the file. They\'ll show in a moment.', 8000); }
+    } catch (err) {
+      if (pics !== me) return;
+      me.fails = (me.fails || 0) + 1;
+      if (me.fails === 4) toast('Couldn\'t load those subtitles', err.message, 'err');
+      me.askedAt = Date.now() + me.fails * 3000; // ask less often while it isn't working
+    } finally { me.asking = false; }
+    paintPics();
+  }
+  function paintPics() {
+    const t = now() - capShift;
+    if (t < pics.since || t > pics.until - (pics.until < 1e6 ? 60 : 0)) askPics(t);
+    let c = null;
+    let next = null;
+    for (const x of pics.cues) { if (x.s > t) { next = x; break; } if (t < x.e) c = x; }
+    if (next && next.s - t < 20) for (const x of next.pics) if (!pics.seen.has(x[4])) { const im = new Image(); im.src = picSrc(x[4]); pics.seen.set(x[4], im); if (pics.seen.size > 12) pics.seen.delete(pics.seen.keys().next().value); }
+    const id = c ? String(c.s) : '';
+    if (capBox.dataset.at !== id || !!capBox.firstChild !== !!c) {
+      capBox.dataset.at = id;
+      clear(capBox, c ? c.pics.map((x) => h('img', { src: picSrc(x[4]), alt: '', draggable: 'false' })) : null);
+    }
+    if (c) placePics(c);
+  }
+  /** Lays the pictures where the disc had them: over the video's own rectangle, not the black bars of the window */
+  function placePics(c) {
+    const W = root.clientWidth, H = root.clientHeight;
+    const dar = video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : pics.dar;
+    const vw = Math.min(W, H * dar), vh = vw / dar;
+    const [bx, by, bw, bh] = pics.box;
+    const cw = vw * bw, ch = vh * bh, left = (W - vw) / 2 + bx * vw, top = (H - vh) / 2 + by * vh;
+    const k = capSize / 100;
+    const floor = H - (root.classList.contains('idle') ? 8 : Math.max(150, root.querySelector('.vbar').offsetHeight - 10)); // the bar can wrap to two rows
+    [...capBox.children].forEach((im, i) => {
+      const [x, y, w, hh] = c.pics[i];
+      const iw = (w / pics.size.w) * cw * k, ih = (hh / pics.size.h) * ch * k;
+      const midX = left + ((x + w / 2) / pics.size.w) * cw;
+      const low = y + hh / 2 > pics.size.h / 2; // bigger ones grow up from the bottom, or down from the top
+      const y0 = low ? top + ((y + hh) / pics.size.h) * ch - ih : top + (y / pics.size.h) * ch;
+      im.style.width = `${iw}px`;
+      im.style.height = `${ih}px`;
+      im.style.left = `${Math.max(0, Math.min(W - iw, midX - iw / 2))}px`;
+      im.style.top = `${Math.max(0, low ? Math.min(y0, floor - ih) : y0)}px`;
+    });
+  }
   async function pickCaps(id) {
     capOn = id;
     cues = [];
-    paintCap();
+    pics = null;
+    clear(capBox);
+    capBox.dataset.at = '';
     const tr = tracks.find((x) => x.id === id);
+    capBox.classList.toggle('pics', !!(tr && tr.picture));
+    capWrap.hidden = !tr;
+    if (!tr) closeCapMenu();
     if (tr) localStorage.setItem('sb.captions', tr.language); else localStorage.setItem('sb.captions', 'off');
     if (!tr) return;
+    if (tr.picture) { pics = { track: tr, cues: [], since: 0, until: -1, seen: new Map(), asked: 0, askedAt: 0 }; paintPics(); return; }
     try {
       const res = await fetch(`/api/play/${kind}/${info.id}/subs/${tr.id}.vtt`, { credentials: 'same-origin' });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
       if (capOn === id) { cues = parseVtt(await res.text()); paintCap(); }
     } catch (err) { toast('Couldn\'t load those subtitles', err.message, 'err'); }
   }
+  // Timing and size, behind the Aa button (G and H on a keyboard move the timing too)
+  let noteT;
+  function capNote(text, ms = 1500) {
+    capNoteBox.textContent = text;
+    capNoteBox.hidden = false;
+    clearTimeout(noteT);
+    noteT = setTimeout(() => { capNoteBox.hidden = true; }, ms);
+  }
+  const shiftText = () => (capShift ? `${Math.abs(capShift).toFixed(1)} s ${capShift > 0 ? 'later' : 'earlier'}` : 'As in the file');
+  const shiftNow = h('output', { class: 'capval', 'aria-live': 'polite' });
+  const sizeNow = h('output', { class: 'capval', 'aria-live': 'polite' });
+  const shiftReset = h('button', { class: 'btn small ghost', type: 'button', text: 'Reset', 'aria-label': 'Reset the timing', onclick: () => moveCaps(-capShift) });
+  const smaller = h('button', { class: 'vbtn', type: 'button', text: 'A−', 'aria-label': 'Smaller', onclick: () => sizeCaps(-1) });
+  const bigger = h('button', { class: 'vbtn', type: 'button', text: 'A+', 'aria-label': 'Bigger', onclick: () => sizeCaps(1) });
+  function paintCapMenu() {
+    shiftNow.textContent = shiftText();
+    shiftReset.hidden = !capShift;
+    sizeNow.textContent = `${capSize}%`;
+    smaller.disabled = capSize === CAP_SIZES[0];
+    bigger.disabled = capSize === CAP_SIZES[CAP_SIZES.length - 1];
+    capBox.style.setProperty('--cap', String(capSize / 100));
+  }
+  function moveCaps(by) {
+    capShift = Math.max(-300, Math.min(300, Math.round((capShift + by) * 10) / 10));
+    const all = savedShifts();
+    delete all[key];
+    if (capShift) all[key] = capShift;
+    localStorage.setItem('sb.capshift', JSON.stringify(Object.fromEntries(Object.entries(all).slice(-200)))); // the last 200 titles are plenty
+    paintCapMenu();
+    paintCap();
+  }
+  function sizeCaps(by) {
+    capSize = CAP_SIZES[Math.max(0, Math.min(CAP_SIZES.length - 1, CAP_SIZES.indexOf(capSize) + by))];
+    localStorage.setItem('sb.capsize', String(capSize));
+    paintCapMenu();
+    paintCap();
+  }
+  const step = (by, label, name) => h('button', { class: 'vbtn', type: 'button', text: label, 'aria-label': name, onclick: () => moveCaps(by) });
+  add(capMenu, h('div', { class: 'lbl', text: 'Timing' }),
+    h('div', { class: 'caprow' }, step(-0.5, '−0.5', 'Half a second earlier'), step(-0.1, '−0.1', 'A tenth of a second earlier'), step(0.1, '+0.1', 'A tenth of a second later'), step(0.5, '+0.5', 'Half a second later')),
+    h('div', { class: 'capline' }, shiftNow, shiftReset),
+    h('p', { class: 'hint', text: 'Too late? Press minus. Kept for this title on this device.' }),
+    h('div', { class: 'lbl', text: 'Size' }),
+    h('div', { class: 'caprow' }, smaller, sizeNow, bigger));
+  const capOutside = (e) => { if (!capWrap.contains(e.target)) closeCapMenu(); };
+  function closeCapMenu() { capMenu.hidden = true; capBtn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', capOutside, true); }
+  capBtn.addEventListener('click', () => {
+    if (!capMenu.hidden) { closeCapMenu(); return; }
+    capMenu.hidden = false;
+    capBtn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('click', capOutside, true);
+  });
+  onLeave(closeCapMenu);
+  paintCapMenu();
   if (tracks.length) {
     capSel.hidden = false;
     const want = localStorage.getItem('sb.captions');
@@ -6070,19 +6801,20 @@ async function renderWatch(kind, id, q) {
     add(capSel, h('option', { value: '', text: 'Subtitles off' }), tracks.map((x) => h('option', { value: x.id, text: x.label, selected: !!first && x.id === first.id })));
     capSel.addEventListener('change', () => pickCaps(capSel.value));
     if (first) pickCaps(first.id);
-    video.addEventListener('timeupdate', paintCap);
+    // The browser reports its place only about 4 times a second, which is too coarse for a 0.1 s nudge
+    every(100, () => { if (capOn && !remote) paintCap(); });
     video.addEventListener('seeked', paintCap);
   }
 
   const p = info.progress;
-  const from = q.get('from') != null ? Number(q.get('from')) : (p && !p.done && p.pos > 30 ? p.pos : 0);
+  const startAt = q.get('from') != null ? Number(q.get('from')) : (p && !p.done && p.pos > 30 ? p.pos : 0);
   video.addEventListener('loadedmetadata', () => {
     if (native() && pendingSeek > 0 && pendingSeek < video.duration - 5) { video.currentTime = pendingSeek; pendingSeek = 0; }
     video.play().catch(() => {}); // autoplay may need a tap
   }, { once: false });
-  load(from, true);
-  if (from > 30) {
-    const chip = h('div', { class: 'resume-chip' }, h('span', { text: `Resumed at ${clock(from)}` }), h('button', { class: 'btn small', type: 'button', text: 'Start over', onclick: () => { seekTo(0); chip.remove(); } }));
+  load(startAt, true);
+  if (startAt > 30) {
+    const chip = h('div', { class: 'resume-chip' }, h('span', { text: `Resumed at ${clock(startAt)}` }), h('button', { class: 'btn small', type: 'button', text: 'Start over', onclick: () => { seekTo(0); chip.remove(); } }));
     root.append(chip);
     setTimeout(() => chip.remove(), 7000);
   }
@@ -6184,7 +6916,7 @@ async function renderWatch(kind, id, q) {
 
   // Hide the controls while watching
   let idleT;
-  function poke() { root.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused) root.classList.add('idle'); }, 3000); }
+  function poke() { root.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused && capMenu.hidden) root.classList.add('idle'); }, 3000); }
   root.addEventListener('mousemove', poke);
   root.addEventListener('touchstart', poke, { passive: true });
   const keys = (e) => {
@@ -6200,6 +6932,8 @@ async function renderWatch(kind, id, q) {
     else if (e.key === 'ArrowRight') seekTo(now() + 10);
     else if (e.key === 'f') toggleFull();
     else if (e.key === 'm') video.muted = !video.muted;
+    else if ((e.key === 'g' || e.key === 'h') && capOn && !e.ctrlKey && !e.metaKey && !e.altKey) { moveCaps(e.key === 'g' ? -0.1 : 0.1); capNote(`Subtitles: ${shiftText().toLowerCase()}`); }
+    else if (e.key === 'Escape' && !capMenu.hidden) { closeCapMenu(); capBtn.focus(); }
     else if (e.key === 'Escape' && !document.fullscreenElement) location.hash = backHref;
     else return;
     poke();
@@ -6249,7 +6983,7 @@ async function renderWatch(kind, id, q) {
   const stillAsk = () => prefs.askAfter > 0 && chain() >= prefs.askAfter;
   function goNext(auto) {
     sessionStorage.setItem('sb.chain', String(auto ? chain() + 1 : 0));
-    location.hash = `#/watch/episode/${info.next.id}`;
+    location.hash = nextHref();
   }
   function upNext(ended) {
     if (!info.next) return;
@@ -6260,7 +6994,7 @@ async function renderWatch(kind, id, q) {
       if (!ended) return;
       const card = h('div', { class: 'upnext still', role: 'dialog', 'aria-label': 'Are you still watching?' },
         h('div', { class: 'lbl', text: 'Are you still watching?' }),
-        h('b', { class: 'upt', text: `Up next: ${info.show}, S${nx.season} · E${nx.number}` }),
+        h('b', { class: 'upt', text: `Up next: ${nx.label || `${info.show}, S${nx.season} · E${nx.number}`}` }),
         h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Keep watching', onclick: () => goNext(false) }), h('a', { class: 'btn ghost', href: backHref, text: 'I\'m done' })));
       root.append(card);
       root.classList.remove('idle');
@@ -6275,7 +7009,7 @@ async function renderWatch(kind, id, q) {
       h('div', { class: 'upimg' }, nx.still ? h('img', { src: nx.still, alt: '', loading: 'lazy' }) : null, n != null ? ring : null),
       h('div', { class: 'uptext' },
         h('div', { class: 'lbl' }, 'Up next', count),
-        h('b', { class: 'upt', text: `S${nx.season} · E${nx.number} · ${nx.title}` }),
+        h('b', { class: 'upt', text: nx.label || `S${nx.season} · E${nx.number} · ${nx.title}` }),
         h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Play now', onclick: () => goNext(false) }),
           h('button', { class: 'btn ghost', type: 'button', text: ended ? 'Cancel' : 'Watch credits', onclick: () => { clearInterval(tick); card.remove(); if (ended) location.hash = backHref; } }))));
     root.append(card);
@@ -6343,7 +7077,7 @@ async function renderWatch(kind, id, q) {
         const art = info.still || info.fanart || info.poster;
         if (/^https:/.test(art || '')) md.images = [new chrome.cast.Image(art)];
         mi.metadata = md;
-        mi.tracks = tracks.map((t, i) => {
+        mi.tracks = textTracks.map((t, i) => {
           const tr = new chrome.cast.media.Track(i + 1, chrome.cast.media.TrackType.TEXT);
           tr.trackContentId = `${base}/api/play/${kind}/${info.id}/subs/${t.id}.vtt?${kq}`;
           tr.trackContentType = 'text/vtt';
@@ -6355,7 +7089,7 @@ async function renderWatch(kind, id, q) {
         const req = new chrome.cast.media.LoadRequest(mi);
         req.currentTime = at;
         req.autoplay = true;
-        const on = tracks.findIndex((t) => t.id === capOn);
+        const on = textTracks.findIndex((t) => t.id === capOn);
         if (on >= 0) req.activeTrackIds = [on + 1];
         await session.loadMedia(req);
       } catch (err) {
@@ -6377,7 +7111,7 @@ async function renderWatch(kind, id, q) {
       if (wasPlaying && player.playerState === 'IDLE' && total() && last >= total() - 30) {
         wasPlaying = false;
         saveProgress(key, total(), total());
-        if (info.next && prefs.autoplay !== false && !isExtra) location.hash = `#/watch/episode/${info.next.id}?from=0`;
+        if (info.next && prefs.autoplay !== false && !isExtra) location.hash = nextHref(true);
         else location.hash = backHref;
       }
     };
@@ -6407,7 +7141,7 @@ async function renderWatch(kind, id, q) {
     if (!castPanel.firstChild) {
       const range = h('input', { class: 'range', type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Position on the TV' });
       range.addEventListener('change', () => { if (remote && d) { remote.player.currentTime = (Number(range.value) / 1000) * (total() || remote.player.duration); remote.ctl.seek(); } });
-      const subsSel = tracks.length ? h('select', { class: 'input vspeed', style: 'width:auto;max-width:220px;min-height:44px', 'aria-label': 'Subtitles on the TV' }, h('option', { value: '', text: 'Subtitles off' }), tracks.map((x, i) => h('option', { value: String(i + 1), text: x.label, selected: x.id === capOn }))) : null;
+      const subsSel = textTracks.length ? h('select', { class: 'input vspeed', style: 'width:auto;max-width:220px;min-height:44px', 'aria-label': 'Subtitles on the TV' }, h('option', { value: '', text: 'Subtitles off' }), textTracks.map((x, i) => h('option', { value: String(i + 1), text: x.label, selected: x.id === capOn }))) : null;
       if (subsSel) subsSel.addEventListener('change', () => {
         const ms = cast.framework.CastContext.getInstance().getCurrentSession()?.getMediaSession();
         if (ms) ms.editTracksInfo(new chrome.cast.media.EditTracksInfoRequest(subsSel.value ? [Number(subsSel.value)] : []), () => {}, () => toast('Couldn\'t change subtitles on the TV', '', 'err'));
@@ -6625,6 +7359,7 @@ async function offlineOne(job) {
     await cache.put(`${base}.mp4`, new Response(counted, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(total) } }));
     const subs = [];
     for (const t of (plan && plan.subtitles) || []) {
+      if (t.picture) continue; // the phone's own player only shows text
       try {
         const r = await fetch(`/api/play/${x.kind}/${x.id}/subs/${t.id}.vtt`, { credentials: 'same-origin' });
         if (!r.ok) continue;
@@ -6777,20 +7512,20 @@ async function renderMusic() {
   document.title = 'Music · SignalBox';
   const search = h('input', { class: 'input', type: 'search', placeholder: 'Search artists, albums, songs', 'aria-label': 'Search music' });
   const body = h('div', null, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+  if (!S.connected.navidrome) { musicMissing(shell('/music', h('div', { class: 'title-row' }, h('h1', { text: 'Music' })))); return; }
   const main = shell('/music', h('div', { class: 'title-row' }, h('h1', { text: 'Music' })), musicTabs('/music'), h('div', { class: 'toolbar' }, search), body);
-  if (!S.connected.navidrome) { clear(body); musicMissing(main); return; }
+  void main;
   let home;
   const paintHome = () => clear(body,
     musicShelf('Recently added', home.newest), musicShelf('Played lately', home.recent), musicShelf('Played most', home.frequent), musicShelf('Something different', home.random),
     !home.newest.length ? h('p', { class: 'muted', text: 'No music yet. Navidrome shows albums once it has scanned your music folder.' }) : null);
-  try { home = await api('/music/home'); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
-  paintHome();
   let t = 0;
+  // Listening before the page has its albums, so what you type while it loads isn't lost
   search.addEventListener('input', () => {
     clearTimeout(t);
     t = setTimeout(async () => {
       const q = search.value.trim();
-      if (!q) { paintHome(); return; }
+      if (!q) { if (home) paintHome(); return; }
       let r;
       try { r = await api(`/music/find?${new URLSearchParams({ q })}`); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); return; }
       if (search.value.trim() !== q) return;
@@ -6801,6 +7536,8 @@ async function renderMusic() {
         !r.artists.length && !r.albums.length && !r.songs.length ? h('p', { class: 'muted', text: 'Nothing matches that.' }) : null);
     }, 250);
   });
+  try { home = await api('/music/home'); } catch (err) { if (!search.value.trim()) clear(body, h('p', { class: 'err-line', text: err.message })); return; }
+  if (!search.value.trim()) paintHome();
 }
 
 async function renderMusicAlbums(q) {
@@ -6820,7 +7557,7 @@ async function renderMusicAlbums(q) {
     offset += d.items.length;
     more.hidden = !d.more;
   };
-  sort.addEventListener('change', () => { history.replaceState(null, '', `#/music/albums?sort=${sort.value}`); load(true); });
+  sort.addEventListener('change', () => { setHash(`#/music/albums?sort=${sort.value}`); load(true); });
   more.addEventListener('click', () => load(false));
   load(true);
 }
@@ -7459,7 +8196,7 @@ function imTabs(active) {
 }
 
 /** A small sheet with a question. Resolves with what `value` gives, or null when it's closed. */
-function imAsk({ title, label = '// Photos', body, yes, danger = false, value = () => true }) {
+function imAsk({ title, label = '// Photos', body, yes, no = 'Cancel', danger = false, value = () => true }) {
   return new Promise((resolve) => {
     let out = null;
     const go = yes ? h('button', { class: `btn ${danger ? 'danger sure' : 'primary'}`, type: 'submit', text: yes }) : null;
@@ -7467,17 +8204,18 @@ function imAsk({ title, label = '// Photos', body, yes, danger = false, value = 
       h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: label }), h('h2', { text: title })),
         h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: () => dlg.close() })),
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); const v = value(); if (v == null || v === '') return; out = v; dlg.close(); } },
-        body((v) => { out = v; dlg.close(); }), h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: () => dlg.close() }))));
+        body((v) => { out = v; dlg.close(); }), h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: no, onclick: () => dlg.close() }))));
     dlg.addEventListener('close', () => { dlg.remove(); resolve(out); });
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
     document.body.append(dlg);
     dlg.showModal();
+    onLeave(() => { if (dlg.open) dlg.close(); });
   });
 }
-const imSure = (title, text, yes) => imAsk({ title, yes, danger: true, body: () => h('p', { class: 'muted', text }) });
-function imText(title, label, value = '', yes = 'Save') {
+const imSure = (title, text, yes, label) => imAsk({ title, label, yes, danger: true, body: () => h('p', { class: 'muted', text }) });
+function imText(title, label, value = '', yes = 'Save', head = undefined) {
   const input = h('input', { class: 'input', value, maxlength: 100, 'aria-label': label, placeholder: label, autocomplete: 'off' });
-  return imAsk({ title, yes, body: () => input, value: () => input.value.trim() });
+  return imAsk({ title, label: head, yes, body: () => input, value: () => input.value.trim() });
 }
 
 /** Pick one of your albums, or make a new one, and put these photos in it */
@@ -8124,6 +8862,176 @@ async function settingsCache(body, note) {
       h('div', { class: 'btns', style: 'margin-top:10px' }, now, d.areas.some((a) => a.files) ? clearBtn('all', 'Empty all', 'Every cache') : null)));
 }
 
+/* ---------- Backup and restore ---------- */
+
+const andList = (a) => (a.length < 2 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`);
+const field = (text, input, hint) => h('label', { class: 'f' }, h('span', { class: 'lbl', text }), input, hint ? h('p', { class: 'hint', text: hint }) : null);
+const codeField = () => h('input', { class: 'input code-input', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 16, required: true, placeholder: '000000' });
+const BACKUP_MAX = 32 * 1024 * 1024;
+
+/** A picked file as base64, and who made it when it's one of SignalBox's own (a copied signalbox.json has no password) */
+async function readBackup(file) {
+  if (file.size > BACKUP_MAX) throw new Error('That file is too big to be a SignalBox backup');
+  let by = null;
+  let locked = false;
+  try {
+    const head = JSON.parse((await file.slice(0, 2048).text()).split('\n')[0]);
+    if (head.signalbox === 'backup') { locked = true; by = head.by; }
+  } catch { /* the server says what's wrong with it */ }
+  const data = await new Promise((yes, no) => {
+    const r = new FileReader();
+    r.onload = () => yes(String(r.result).replace(/^[^,]*,?/, ''));
+    r.onerror = () => no(new Error('That file couldn\'t be read'));
+    r.readAsDataURL(file);
+  });
+  return { data, locked, by };
+}
+
+/** Pick a file, see what's in it, then replace everything with it. `first` = a new server, with the setup code instead of an account. */
+function restoreForm(box, { first = false, needCode = false, back = null } = {}) {
+  const base = first ? '/setup/restore' : '/settings/restore';
+  const cancel = (fn, text = 'Cancel') => (fn ? h('button', { class: 'btn ghost', type: 'button', text, onclick: fn }) : null);
+  let picked = null;
+
+  function pick() {
+    picked = null;
+    const setup = first ? h('input', { class: 'input code-input', id: 'code', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 9, required: true, placeholder: '0000 0000' }) : null;
+    const file = h('input', { class: 'input', type: 'file', id: 'bak-file', required: true });
+    const pw = h('input', { class: 'input', type: 'password', id: 'bak-pw', autocomplete: 'off' });
+    const hint = h('p', { class: 'hint' });
+    const pwRow = h('label', { class: 'f', hidden: true }, h('span', { class: 'lbl', text: 'Password for this backup' }), pw, hint);
+    const out = h('div');
+    const go = h('button', { class: 'btn primary', type: 'submit', text: 'Next' });
+    file.addEventListener('change', async () => {
+      clear(out);
+      picked = null;
+      pwRow.hidden = true;
+      const f = file.files[0];
+      if (!f) return;
+      try {
+        const got = await readBackup(f);
+        if (file.files[0] !== f) return; // another one was picked meanwhile
+        picked = got;
+        pwRow.hidden = !got.locked;
+        hint.textContent = `The SignalBox password ${got.by ? `${got.by} had` : 'its maker had'} on the day it was made.`;
+        if (got.locked) pw.focus();
+      } catch (err) { msg(out, err.message); }
+    });
+    const form = h('form', { class: 'stack', style: 'max-width:420px', novalidate: true },
+      first ? h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Setup code' }), setup, h('p', { class: 'hint' }, 'It\'s in the container log. Run ', h('code', { class: 'mono', text: 'docker logs signalbox' }), ' on the server.')) : null,
+      field('Backup file', file, 'Its name ends in .sbbackup. A signalbox.json you copied by hand works too.'), pwRow, out, h('div', { class: 'btns' }, go, cancel(back)));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!picked) return msg(out, 'Pick a backup file first');
+      busy(go, true, 'Opening…');
+      const body = { file: picked.data, filePassword: pw.value, ...(first ? { code: setup.value } : {}) };
+      try { confirmIt(body, await api(`${base}/check`, { method: 'POST', body })); } catch (err) { msg(out, err.message); busy(go, false, 'Next'); }
+    });
+    clear(box, form);
+  }
+
+  function confirmIt(sent, r) {
+    const c = r.has;
+    const { now } = r;
+    const row = (what, was, will) => h('tr', null, h('th', { scope: 'row', text: what }), now ? h('td', { text: was }) : null, h('td', { text: will }));
+    const pw = h('input', { class: 'input', type: 'password', id: 'bak-me', autocomplete: 'current-password', required: true });
+    const code = needCode ? codeField() : null;
+    const out = h('div');
+    const label = first ? 'Restore' : 'Replace everything';
+    const go = h('button', { class: `btn ${first ? 'primary' : 'danger'}`, type: 'submit', text: label });
+    const form = h('form', { class: 'stack', novalidate: true },
+      h('p', { text: r.at ? `This backup is from ${new Date(r.at).toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'short' })}${r.app ? `, SignalBox ${r.app}` : ''}.` : 'This is a copied settings file, so it doesn\'t say when it\'s from.' }),
+      h('table', { class: 'bak-table' },
+        now ? h('thead', null, h('tr', null, h('td'), h('th', { scope: 'col', text: 'Now' }), h('th', { scope: 'col', text: 'Backup' }))) : null,
+        h('tbody', null,
+          row('People', now && now.people, c.people), row('Services', now && now.services.length, c.services.length),
+          row('Requests', now && now.requests, c.requests), row('Linked TVs', now && now.tvs, c.tvs))),
+      h('p', { class: 'muted', text: `${first ? 'After this, everyone signs in with the password they had back then' : 'Everything SignalBox knows now is replaced, and everyone has to sign in again with the password they had back then'}. ${c.admins.length === 1 ? 'The admin is' : 'The admins are'} ${andList(c.admins)}. Your movies, shows and other files aren't touched.` }),
+      first ? null : h('div', { class: 'stack', style: 'max-width:420px' }, field('Your password now', pw), code ? field('Code from your authenticator app', code, 'A recovery code works too.') : null),
+      out, h('div', { class: 'btns' }, go, cancel(pick, 'Back')));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      busy(go, true, 'Restoring…');
+      try { await api(base, { method: 'POST', body: { ...sent, ...(first ? {} : { password: pw.value, code: code ? code.value : undefined }) } }); } catch (err) { msg(out, err.message); busy(go, false, label); return; }
+      await backAgain();
+    });
+    clear(box, form);
+    if (!first) pw.focus();
+  }
+  pick();
+}
+
+/** SignalBox starts over after a restore. Wait for it, then sign in with an account from the backup. */
+async function backAgain() {
+  S.me = null;
+  stopTimers();
+  gate('Starting again…', 'Your backup is restored. SignalBox is loading it now, which takes a few seconds.', h('p', { style: 'text-align:center' }, rolling(40)));
+  const until = Date.now() + 60000;
+  while (Date.now() < until) {
+    await new Promise((r) => { setTimeout(r, 800); });
+    try {
+      const st = await api('/state');
+      // The address may still say #/settings, which the person signing in next might not be able to open
+      history.replaceState(null, '', '/');
+      if (st.setup) { renderSetup(); toast('The backup didn\'t load', 'SignalBox couldn\'t start with it, so it went back to how it was. Its log says more.', 'err'); return; }
+      return renderLogin('Your backup is restored. Sign in with the password you had then.');
+    } catch { /* not up yet */ }
+  }
+  gate('SignalBox isn\'t back yet', 'Your backup is in place, but SignalBox hasn\'t started again. Start its container on the server, then reload this page.', h('button', { class: 'btn primary', type: 'button', text: 'Reload', onclick: () => location.reload() }));
+}
+
+function renderSetupRestore() {
+  document.title = 'Restore SignalBox';
+  const box = h('div');
+  restoreForm(box, { first: true, back: renderSetup });
+  gate('Restore from a backup', 'Bring your people, services and settings over from another server, or from before you reinstalled.', box);
+  document.getElementById('code').focus();
+}
+
+async function settingsBackup(body) {
+  let d;
+  try { d = await api('/settings/backup'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
+  const learn = h('a', { href: 'https://signalbox.site/docs/updates-and-backups/', target: '_blank', rel: 'noopener', text: 'How it works' });
+  if (d.locked) return clear(body, h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Backup' })), h('p', { class: 'muted', text: 'This is a shared demo account, so it can\'t make or restore backups.' })));
+  const state = h('span', { class: 'lbl' });
+  const lastMade = (at) => { state.textContent = at ? `Last one ${ago(at)}` : 'None made yet'; };
+  lastMade(d.last);
+
+  const make = h('div');
+  const paintMake = () => {
+    const pw = h('input', { class: 'input', type: 'password', id: 'make-pw', autocomplete: 'current-password', required: true });
+    const code = d.needCode ? codeField() : null;
+    const out = h('div');
+    const go = h('button', { class: 'btn primary', type: 'submit', text: 'Download backup' });
+    const form = h('form', { class: 'stack', style: 'max-width:420px', novalidate: true },
+      field('Your password', pw, 'It also locks the file. You\'ll need this same password to restore it, even if you change yours later.'),
+      code ? field('Code from your authenticator app', code, 'A recovery code works too.') : null, out, h('div', { class: 'btns' }, go));
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      busy(go, true, 'Making it…');
+      try {
+        const r = await api('/settings/backup', { method: 'POST', body: { password: pw.value, code: code ? code.value : undefined } });
+        const a = h('a', { href: r.url, download: r.name, text: 'Download it again' });
+        clear(make, h('div', { class: 'msg ok', role: 'status' }, `Backup made (${fmtBytes(r.bytes)}). `, a), h('p', { class: 'hint', style: 'margin-top:10px', text: 'Keep it somewhere other than this server, like your computer or a cloud drive.' }));
+        lastMade(r.at);
+        a.click();
+      } catch (err) { msg(out, err.message); busy(go, false, 'Download backup'); }
+    });
+    clear(make, form);
+  };
+  paintMake();
+
+  const restore = h('div');
+  const paintRestore = () => clear(restore, h('div', { class: 'btns' }, h('button', { class: 'btn ghost', type: 'button', text: 'Restore a backup', onclick: () => restoreForm(restore, { needCode: d.needCode, back: paintRestore }) })));
+  paintRestore();
+
+  clear(body,
+    h('section', { class: 'card', id: 'backup-make', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Backup' }), state),
+      h('p', { class: 'muted', style: 'margin-bottom:14px' }, 'One file with everything SignalBox remembers: people, services with their keys, settings, requests, playlists, linked TVs and where everyone is in what they\'re watching. Your movies and other media aren\'t in it. ', learn), make),
+    h('section', { class: 'card', id: 'backup-restore' }, h('div', { class: 'card-head' }, h('h2', { text: 'Restore' })),
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Go back to how SignalBox was when a backup was made. You\'ll see what\'s in the file before anything changes. On a new server, you can also restore from its very first page.' }), restore));
+}
+
 async function settingsTrailers(box) {
   let d;
   try { d = await api('/settings/trailers'); } catch (err) { return clear(box, h('p', { class: 'err-line', text: err.message })); }
@@ -8295,6 +9203,7 @@ async function settingsTvs(body, q = new URLSearchParams()) {
       msg(pinOut, r.releasesNoPin ? 'Admin profiles can find releases on Shared TVs, PIN or not.' : 'On Shared TVs, only admin profiles with a PIN can find releases.', 'ok');
     } catch (err) { msg(pinOut, err.message); noPin.checked = !noPin.checked; }
   });
+  const imBox = h('section', { class: 'card', style: 'margin-top:20px', id: 'tv-immich', hidden: true });
   const pinBox = h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Find releases on TVs' })),
     h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Admins can search for releases and grab one from the TV. On a TV that\'s just yours it always works. On a Shared TV anyone can pick a profile, so by default it only works for admin profiles with a PIN.' }),
     h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Allow on Shared TVs without a PIN' }),
@@ -8304,11 +9213,33 @@ async function settingsTvs(body, q = new URLSearchParams()) {
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Link a TV' })),
       h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Open SignalBox on the TV. It shows a 6-letter code; type it here, or scan the TV\'s QR code with your phone. Codes last 10 minutes.' }), form),
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: admin ? 'All TVs' : 'Your TVs' })), listBox),
+    imBox,
     admin ? pinBox : null);
+  // The Immich library on TVs: only its owner gets this box, and it's off on every TV until they turn it on
+  function paintIm(im) {
+    imBox.hidden = !im || !im.tvs.length;
+    if (imBox.hidden) return;
+    const imOut = h('div');
+    clear(imBox, h('div', { class: 'card-head' }, h('h2', { text: 'Your Immich photos on TVs' })),
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Other people use your TVs too, so your Immich library only shows on the ones you pick. TVs can look at it, never change it.' }),
+      im.tvs.some((t) => t.shared) ? h('p', { class: 'muted', style: 'margin-bottom:14px' }, im.hasPin ? 'On a Shared TV it only shows on your own profile, after your PIN.' : ['Shared TVs need a PIN on your profile first, because anyone can pick a profile without one. ', h('a', { href: '#/account', text: 'Set a PIN' })]) : null,
+      im.tvs.map((t) => {
+        const needsPin = t.shared && !im.hasPin;
+        const c = h('input', { type: 'checkbox', disabled: needsPin && !t.on });
+        c.checked = t.on;
+        c.addEventListener('change', async () => {
+          try { await api(`/tvs/${t.id}/immich`, { method: 'POST', body: { on: c.checked } }); t.on = c.checked; msg(imOut, c.checked ? `On for ${t.name}. Photos is in its menu the next time SignalBox opens there.` : `Off for ${t.name}.`, 'ok'); }
+          catch (err) { msg(imOut, err.message); c.checked = !c.checked; }
+        });
+        return h('label', { class: 'switch im-tv' }, h('span', null, h('b', { style: 'color:var(--white)', text: t.name }),
+          h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: !t.shared ? 'Your own TV. Anyone holding the remote can open it.' : needsPin ? 'Shared TV. Needs a PIN on your profile.' : 'Shared TV. Only on your profile, after the PIN.' })), c);
+      }), imOut);
+  }
   async function load() {
     let d;
     try { d = await api('/tvs'); } catch (err) { return clear(listBox, h('p', { class: 'err-line', text: err.message })); }
     if (admin) noPin.checked = d.releasesNoPin === true;
+    paintIm(d.immich);
     if (!d.tvs.length) return clear(listBox, h('div', { class: 'empty' }, h('b', { text: 'No TVs yet' }), 'Linked TVs show up here.'));
     clear(listBox, d.tvs.map((t) => {
       const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove' });
@@ -8379,7 +9310,7 @@ async function renderRead(svcId, id) {
     const go = () => fetch(`/api/read/${d.key}/progress`, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(place) }).catch(() => {});
     if (now) go(); else saveT = setTimeout(go, 1200);
   };
-  const themeBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Change the page colour', text: 'Aa', onclick: () => {
+  const themeBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Change the page color', text: 'Aa', onclick: () => {
     const order = ['dark', 'sepia', 'light'];
     prefs.theme = order[(order.indexOf(prefs.theme) + 1) % order.length];
     root.className = `reader theme-${prefs.theme}`;

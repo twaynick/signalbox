@@ -110,13 +110,18 @@ export function link(user, body) {
   return { tv: shape(tv) };
 }
 
-/** Linking on the TV itself: the person types their username and password with the remote.
+/** Linking on the TV itself: the person types their username and password with the remote (and their two-factor code, if they use that).
  *  Same lockout as the sign-in page; the TV is always a personal one (shared TVs are linked by an admin from a phone). */
 export async function linkWithPassword(body, ip) {
   prune();
   const p = pending.get(String(body.pairId || ''));
   if (!p || p.result || !safeEqual(sha(body.poll || ''), p.pollHash)) throw new UpstreamError('This code has expired. Get a new one and try again.', 410);
-  const u = await verify({ username: body.username, password: body.password }, ip);
+  let u;
+  try { u = await verify({ username: body.username, password: body.password, code: body.code }, ip); } catch (err) {
+    // The TV apps from 0.88 on ask for the code next. Older ones only show this message.
+    if (err.status === 428) err.message = 'This account uses two-factor sign-in. Update this app to type your code here, or link the TV with the code it shows instead.';
+    throw err;
+  }
   link(u, { code: p.code, shared: false });
   return pollPair(body);
 }

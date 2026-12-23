@@ -79,6 +79,13 @@ export function saveSettings(body) {
 
 /* ---------- What's inside a file ---------- */
 
+/** Width over height as it's meant to be seen (DVD pictures are stored squeezed) */
+function shape(v) {
+  const d = /^(\d+):(\d+)$/.exec(v.display_aspect_ratio || '');
+  const n = d && Number(d[1]) && Number(d[2]) ? Number(d[1]) / Number(d[2]) : num(v.width) / (num(v.height) || 1);
+  return n > 0.2 && n < 10 ? n : 16 / 9;
+}
+
 const probes = new Map(); // "path|mtime" → result (kept for the last 300 files)
 
 export async function probe(file) {
@@ -105,7 +112,7 @@ export async function probe(file) {
     duration: num(j.format && j.format.duration) || num(v && v.duration),
     container: extname(file.path).toLowerCase(),
     video: v ? {
-      codec: v.codec_name || '', profile: v.profile || '', pixFmt: v.pix_fmt || '', width: num(v.width), height: num(v.height),
+      codec: v.codec_name || '', profile: v.profile || '', pixFmt: v.pix_fmt || '', width: num(v.width), height: num(v.height), dar: shape(v),
       bitDepth: /10|12/.test(v.pix_fmt || '') || /10/.test(v.profile || '') ? 10 : 8,
       hdr: ['smpte2084', 'arib-std-b67'].includes(v.color_transfer), dolbyVision: (v.side_data_list || []).some((d) => /dovi|dolby/i.test(d.side_data_type || '')),
     } : null,
@@ -254,14 +261,20 @@ let thumbsRunning = 0;
 let thumbBytes = 0;
 const THUMB_BYTES = 16 * 1024 * 1024; // kept in memory, oldest dropped first
 
-/** One small picture from the file at `t` seconds (the page asks in 10-second steps). Kept in memory once made. */
-export async function thumbnail(file, t) {
+const thumbQueue = []; // pictures for a row of extras, waiting for a free spot
+
+/** One small picture from the file at `t` seconds (the page asks in 10-second steps). Kept in memory once made.
+ *  Two are made at a time. The seek bar gives up when that's full (it has moved on by then); with `wait`, it takes its turn. */
+export async function thumbnail(file, t, { wait = false } = {}) {
   const key = `${file.path}|${t}`;
   if (thumbs.has(key)) { const b = thumbs.get(key); thumbs.delete(key); thumbs.set(key, b); return b; }
   const tl = await tools();
   if (!tl.ffmpeg) throw new UpstreamError('ffmpeg isn\'t installed in this container', 501);
-  if (thumbsRunning >= 2) throw new UpstreamError('Busy making other previews', 503);
-  thumbsRunning++;
+  if (thumbsRunning >= 2) {
+    if (!wait || thumbQueue.length >= 60) throw new UpstreamError('Busy making other previews', 503);
+    await new Promise((r) => thumbQueue.push(r)); // whoever finishes hands over their spot
+    if (thumbs.has(key)) { nextThumb(); return thumbs.get(key); }
+  } else thumbsRunning++;
   try {
     const img = await new Promise((resolve, reject) => {
       const proc = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-ss', String(t), '-i', file.path,
@@ -283,9 +296,10 @@ export async function thumbnail(file, t) {
     while (thumbs.size > 800 || thumbBytes > THUMB_BYTES) { const k = thumbs.keys().next().value; thumbBytes -= thumbs.get(k).length; thumbs.delete(k); }
     return img;
   } finally {
-    thumbsRunning--;
+    nextThumb();
   }
 }
+function nextThumb() { const next = thumbQueue.shift(); if (next) next(); else thumbsRunning--; }
 
 /** A 2-second test encode with the chosen method, so the admin knows it really works. */
 export async function testMethod(method) {

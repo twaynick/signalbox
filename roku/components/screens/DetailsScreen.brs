@@ -17,6 +17,9 @@ sub init()
   m.extras = m.top.FindNode("extras")
   m.extras.ObserveField("rowItemSelected", "onExtra")
   m.top.FindNode("extrasLabel").font = fnt("mono", 26)
+  m.series = m.top.FindNode("series")
+  m.series.ObserveField("rowItemSelected", "onSeries")
+  m.top.FindNode("seriesLabel").font = fnt("mono", 26)
   m.top.FindNode("castLabel").font = fnt("mono", 26)
   m.page = m.top.FindNode("page")
   m.preview = m.top.FindNode("preview")
@@ -72,7 +75,7 @@ end sub
 ' The trailer file plays (with sound, once through) behind the page, like Netflix. Played as it is when the TV can,
 ' otherwise converted while it plays (a trailer is short, and it stops when the page closes).
 sub startPreview()
-  if m.pvPlan = invalid or not m.top.visible or m.qrBox <> invalid then return
+  if m.pvPlan = invalid or not m.top.visible or m.qrBox <> invalid or soundOn() then return
   c = CreateObject("roSGNode", "ContentNode")
   c.url = mediaUrl(m.pvPlan.url)
   if m.pvPlan.streamFormat <> invalid and m.pvPlan.streamFormat <> "" then c.streamFormat = m.pvPlan.streamFormat
@@ -208,6 +211,7 @@ sub load()
   ' Who's in a show or episode is looked up on its own, so the page doesn't wait for it (a movie's comes with the page)
   if m.top.args.kind <> "movie" and m.cast.content = invalid then apiCall("cast", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/cast")
   if m.top.args.kind = "episode" then return
+  if m.top.args.kind = "movie" and m.series.content = invalid then apiCall("series", "GET", "/api/tv/movie/" + m.top.args.id + "/collection")
   if m.extras.content = invalid then apiCall("extras", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/extras")
   if m.similar.content = invalid then apiCall("similar", "GET", "/api/tv/" + m.top.args.kind + "/" + m.top.args.id + "/similar")
 end sub
@@ -227,6 +231,7 @@ function zones() as object
   out = ["buttons"]
   if hasItems(row()) then out.Push("row")
   if m.top.args.kind = "show" and hasItems(m.cast) then out.Push("cast")
+  if hasItems(m.series) then out.Push("series")
   if hasItems(m.extras) then out.Push("extras")
   if hasItems(m.similar) then out.Push("similar")
   return out
@@ -235,6 +240,7 @@ end function
 function zoneNode(z as string) as object
   if z = "row" then return row()
   if z = "cast" then return m.cast
+  if z = "series" then return m.series
   if z = "extras" then return m.extras
   if z = "similar" then return m.similar
   return invalid
@@ -244,7 +250,7 @@ sub focusZone(z as string)
   if z <> "buttons" and not hasItems(zoneNode(z)) then z = "buttons"
   m.zone = z
   n = zoneNode(z)
-  if z = "cast" or z = "extras" or z = "similar" then
+  if z = "cast" or z = "series" or z = "extras" or z = "similar" then
     m.page.translation = [0, -n.translation[1] + 640]
     n.SetFocus(true)
   else if z = "row" then
@@ -306,6 +312,7 @@ sub setButtons(given as object)
   else if (given.Count() > 0 or noFile) and (m.youtube <> invalid or m.trailarr = true) then
     list.Push({ text: "Trailer", icon: "trailer", action: { yt: true } })
   end if
+  if given.Count() > 0 and m.data <> invalid then list.Push({ text: "Add to playlist", icon: "playlist", action: { playlist: true } })
   if given.Count() > 0 then list.Push({ text: subsText(), icon: "cc", action: { subs: true } })
   ' Admins on their own TV: search the indexers and grab a release, like Find releases on the web
   if m.global.canReleases = true and m.data <> invalid then list.Push({ text: "Find releases", icon: "search", action: { releases: true } })
@@ -346,6 +353,11 @@ sub chips(list as object)
 end sub
 
 sub handleApi(id as string, r as object)
+  if listsApi(id, r) then return
+  if id = "series" then
+    showSeries(r)
+    return
+  end if
   if id = "cast" then
     showCast(r)
     return
@@ -594,6 +606,79 @@ sub showSimilar(r as object)
   placeSimilar()
 end sub
 
+' The other movies in this one's series, with this one marked. The last tile opens them all together.
+' Servers before 0.84 don't know; then there's no row.
+sub showSeries(r as object)
+  if not r.ok or r.data = invalid or r.data.collection = invalid then return
+  c = r.data.collection
+  m.seriesId = c.id.ToStr()
+  root = CreateObject("roSGNode", "ContentNode")
+  line = root.CreateChild("ContentNode")
+  at = 0
+  for i = 0 to c.items.Count() - 1
+    n = seriesTile(line, c.items[i])
+    if n.lib = m.top.args.id then
+      n.badge = "This one"
+      n.badgeColor = theme().cyan
+      at = i
+    end if
+  end for
+  item(line, { title: "See them all", ShortDescriptionLine1: titlesText(c.items.Count()), HDPosterUrl: mediaUrl(c.poster), ext: "", lib: "", badge: "", badgeColor: "", pct: 0, ready: false })
+  m.series.content = root
+  m.series.jumpToRowItem = [0, at]
+  m.series.visible = true
+  label = m.top.FindNode("seriesLabel")
+  label.text = UCase(c.title)
+  label.visible = true
+  placeSimilar()
+end sub
+
+sub onSeries()
+  x = m.series.content.GetChild(0).GetChild(m.series.rowItemSelected[1])
+  if x.lib = m.top.args.id or (x.lib = "" and x.ext = "") then
+    go("ListScreen", { kind: "collection", id: m.seriesId })
+  else if x.lib <> "" then
+    ' Another movie takes this one's place, so Back still leaves
+    go("DetailsScreen", { kind: "movie", id: x.lib }, true)
+  else
+    openSeriesTile(x)
+  end if
+end sub
+
+sub listMade(_r as object)
+end sub
+
+' A show asks first: one of its seasons, or all of it
+sub playlistButton()
+  d = m.data
+  kind = m.top.args.kind
+  if kind <> "show" then
+    title = d.title
+    if kind = "episode" then title = d.show + " · S" + d.season.ToStr() + " · E" + d.number.ToStr()
+    addToPlaylist(["kind", kind, "id", d.id], title)
+    return
+  end if
+  names = []
+  m.plSeasons = []
+  for each s in d.seasonInfo
+    names.Push("Season " + s.number.ToStr())
+    m.plSeasons.Push(s.number)
+  end for
+  names.Push("The whole show")
+  openPicker("ADD TO PLAYLIST", d.title, names, "onPlaylistSeason")
+end sub
+
+sub onPlaylistSeason()
+  i = m.picker.selected
+  closePicker()
+  d = m.data
+  if i >= m.plSeasons.Count() then
+    addToPlaylist(["kind", "show", "id", d.id], d.title)
+  else
+    addToPlaylist(["kind", "season", "id", d.id, "season", m.plSeasons[i]], d.title + ", Season " + m.plSeasons[i].ToStr())
+  end if
+end sub
+
 sub showExtras(r as object)
   if not r.ok or r.data = invalid or r.data.items = invalid then return
   root = CreateObject("roSGNode", "ContentNode")
@@ -652,6 +737,11 @@ sub placeSimilar()
     m.top.FindNode("castLabel").translation = [140, y]
     m.cast.translation = [132, y + 34]
     y = y + 34 + m.cast.itemSize[1] + 24
+  end if
+  if m.series.visible then
+    m.top.FindNode("seriesLabel").translation = [140, y]
+    m.series.translation = [132, y + 34]
+    y = y + 34 + m.series.itemSize[1] + 24
   end if
   if m.extras.visible then
     m.top.FindNode("extrasLabel").translation = [140, y]
@@ -738,6 +828,8 @@ sub runAction(a as object)
     apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(a.body))
   else if a.watchedMenu = true then
     watchedMenu()
+  else if a.playlist = true then
+    playlistButton()
   else if a.subs = true then
     pickSubs()
   else if a.releases = true then
@@ -842,7 +934,7 @@ sub pickSubs()
   langs = subLangs()
   if m.subs = invalid then return
   if langs.Count() = 0 then
-    note = "This file has no text subtitles, inside it or next to it."
+    note = "This file has no subtitles, inside it or next to it."
     if m.subs.note <> invalid and m.subs.note <> "" then note = m.subs.note
     showToast("No subtitles", note)
     return

@@ -4,7 +4,7 @@
 function apiCall(id as string, method as string, path as string, body = invalid as dynamic) as object
   if m.tasks = invalid then m.tasks = {}
   task = CreateObject("roSGNode", "ApiTask")
-  task.request = { id: id, method: method, path: path, body: body }
+  task.request = { id: id, method: method, path: path, body: body, profile: m.global.profileId }
   task.ObserveField("response", "onApiResponse")
   m.tasks[id] = task
   task.control = "RUN"

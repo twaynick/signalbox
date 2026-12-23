@@ -2,21 +2,27 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.42.1 (make new Proxmox containers and VMs from the Servers card, apps for Android TV, Google TV, Fire TV, LG and Samsung plus a TV page for any TV browser, an alerts bell for admins, and the Roku app finds SignalBox on your network by itself; setup docs at [signalbox.site/docs](https://signalbox.site/docs/))**
+**v0.90.0.** What's new in each version is in the [changelog](CHANGELOG.md).
+
+SignalBox plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs, takes requests for new ones, and shows how the rest of your server is doing. There are no ads, no paid tier and no account anywhere but on your own machine.
 
 New here? Start with the docs: [install](https://signalbox.site/docs/install/), [first setup](https://signalbox.site/docs/first-setup/) and [every service](https://signalbox.site/docs/services/).
 
 - **First-run setup.** Create the admin account using a one-time code from the container log.
-- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx, Speedtest Tracker, Glances, Beszel, Syncthing, Tdarr, Nextcloud, Gluetun, Scrutiny, Gatus, Traefik, Nginx Proxy Manager, Vaultwarden, Kavita, Komga, Grimmory (BookLore), BookOrbit, Calibre-Web, Frigate, Unraid, TrueNAS, UniFi Network, Tailscale, Synology, Dockge, Komodo, rTorrent, ntfy, Mealie, FreshRSS, authentik, Kodi, Jellystat, Maintainerr, Storyteller, LazyLibrarian, autobrr, Ombi, JDownloader, PhotoPrism, FileBrowser, Seafile, Scrypted, Technitium DNS, OPNsense, pfSense, wg-easy, Caddy, Cloudflare Tunnels, Pangolin, Netdata, Healthchecks, Authelia, Pocket ID, CrowdSec, Tandoor, Karakeep, Linkwarden, Actual Budget, Gitea, Forgejo, n8n, Gotify, RomM and Minecraft servers. Each one is tested before it's saved, and keys never go back to the browser.
+- **Services.** Connect Radarr, Sonarr, SABnzbd, qBittorrent, Jellyfin, Plex, Audiobookshelf, Seerr (or Overseerr / Jellyseerr), Pulsarr, Prowlarr, Bazarr, Trailarr, Emby, Tautulli, NZBGet, Transmission, Deluge, Lidarr, Navidrome, Immich, Pi-hole, AdGuard Home, Uptime Kuma, Proxmox VE, Docker (through a socket proxy), Portainer, Home Assistant, Paperless-ngx, Speedtest Tracker, Glances, Beszel, Syncthing, Tdarr, Nextcloud, Gluetun, Scrutiny, Gatus, Traefik, Nginx Proxy Manager, Vaultwarden, Kavita, Komga, Grimmory (BookLore), BookOrbit, Calibre-Web, Frigate, Unraid, TrueNAS, UniFi Network, Tailscale, Synology, Dockge, Komodo, rTorrent, ntfy, Mealie, FreshRSS, authentik, Kodi, Jellystat, Maintainerr, Storyteller, LazyLibrarian, autobrr, Ombi, JDownloader, PhotoPrism, FileBrowser, Seafile, Scrypted, Technitium DNS, OPNsense, pfSense, wg-easy, Caddy, Cloudflare Tunnels, Pangolin, Netdata, Healthchecks, Authelia, Pocket ID, CrowdSec, Tandoor Recipes, Karakeep, Linkwarden, Actual Budget, Gitea, Forgejo, n8n, Gotify, RomM and Minecraft servers. Each one is tested before it's saved, and keys never go back to the browser.
 - **Dashboard.**
   - What's streaming on SignalBox, Plex, Jellyfin, Emby and Navidrome: server logo, episode, quality, Direct Play or Transcoding, paused, times under the bar, and total bandwidth
   - Downloads from every client (SABnzbd, NZBGet, qBittorrent, Transmission, Deluge), with pause/resume all, and buttons to pause, move up or remove a single download
   - Requests waiting on you
   - Recently added
+  - Trending movies and shows, one press away from your Watchlist
   - What's coming up in the next 7 days
   - Books in progress
-  - Health of every service
-- **People.** One or more admins plus members. Each person has their own list. You can turn on auto-approve per person, or for everyone.
+  - Health of every service, and a bell for anything that's wrong
+  - Your own links, and your own order, sizes and choice of cards
+- **People.** One or more admins plus members, each with their own Watchlist, picture, color and place in everything. You can turn on auto-approve per person or for everyone, cap what a child can watch at a rating, and put a PIN on a profile. Two-factor sign-in is there for whoever wants it.
+- **Search.** One box for your library, collections, playlists, music and books, plus anything you could add.
+- **Notifications on your phone** when something on your Watchlist is ready, a new episode is in, or a request needs you, even with SignalBox closed. Each person picks what they get.
 - **Built-in requests.** Search, then *Add to Watchlist*. Requests go straight to Radarr/Sonarr (after your OK for members), and no Seerr or Pulsarr is needed.
 - **Watchlist.** Live progress for every item, plus the reason when something isn't moving:
   - Waiting for OK
@@ -27,7 +33,7 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
   - Almost ready
   - Needs the admin (an import problem)
   - Not approved (with your reason)
-  - Ready, with a pop-up when something finishes
+  - Ready, with a pop-up when something finishes, and a notification on your phone if you turn them on
 - **Plex and Jellyfin watchlists too.** Each person's Plex watchlist (through Pulsarr, or straight from Plex for the account whose token is saved) and Jellyfin watchlist (when the Jellyfin Enhanced or KefinTweaks plugin is installed; they keep it as Jellyfin's "liked" flag) show on their Watchlist with the same live progress, marked with a small Plex or Jellyfin chip. Something on a watchlist that isn't in Radarr/Sonarr yet has a **Get it** button. SignalBox matches people by name; change it under Settings → People.
 - **Watch progress in sync.** What you're halfway through in Plex or Jellyfin shows in Continue watching and on posters, and what you watch in SignalBox goes back to both. No extra service needed.
 - **Indexers (Prowlarr).** A dashboard card with how many indexers work, which ones Prowlarr has paused and until when, its health warnings, and today's searches and grabs. **Test all indexers** says which failed and why.
@@ -40,22 +46,18 @@ New here? Start with the docs: [install](https://signalbox.site/docs/install/), 
 - **Servers (Proxmox VE).** Each node's CPU, memory and disk, and every VM and container with **Start**, **Shut down** and **Reboot** (each asks once more before it acts). **Shell** and **Terminal** open a node's shell or a container's console right in SignalBox (WebSockets must pass through any reverse proxy in front of it). Some Proxmox versions don't let API tokens open terminals; for those, add an optional console sign-in in the Proxmox settings. Proxmox's self-signed certificate is trusted the first time you save it, and only that certificate after that.
 - **Uptime (Uptime Kuma).** Every monitor, down ones first, with response time, 24-hour uptime and certificates that expire within two weeks.
 - **Ad blocking (Pi-hole 6 and AdGuard Home).** Queries and blocked in the last 24 hours, together and per server, the most blocked domains, and **Pause for 5 min** / **Turn blocking back on** for both at once.
-- **Photos (Immich).** Photos, videos, library size, disk use, background jobs, use per person and the latest uploads. The admin who connected it can open the whole library: browse, search, upload, make albums, favorite, archive and delete.
-- **Music (Lidarr and Navidrome).** A dashboard card with artists, albums, how many tracks are on disk, missing albums (with **Search for missing albums**), what's coming out in the next 30 days, what's downloading, and Navidrome's newest albums. Navidrome listeners show in Now playing.
+- **Photos.** Folders of photos and videos on your server, by date and by album. With **Immich**, a card with photos, videos, library size, disk use, background jobs, use per person and the latest uploads. The admin who connected it can open the whole library: browse, search, upload, make albums, favorite, archive and delete, and look through it on their own TVs.
+- **Music (Lidarr and Navidrome).** Your Navidrome library on the web and on TVs, with a player that keeps going while you browse, and a dashboard card with artists, albums, how many tracks are on disk, missing albums (with **Search for missing albums**), what's coming out in the next 30 days, what's downloading, and Navidrome's newest albums. Navidrome listeners show in Now playing.
 - **Emby.** Streams on Emby show in Now playing and new Emby titles in Recently added.
-- **Seerr and Pulsarr on Requests.** Their requests show on the Requests page next to SignalBox's own, with live progress from Radarr/Sonarr, and the ones waiting for an OK can be approved or declined right there.
-
+- **Seerr, Pulsarr and Ombi on Requests.** Their requests show on the Requests page next to SignalBox's own, with live progress from Radarr/Sonarr, and the ones waiting for an OK can be approved or declined right there.
 - **Library + video player:** movies and shows from Radarr/Sonarr, played straight from your media folders, with per-person resume and Continue watching. Movie, show and season pages are laid out like Plex: big artwork, one bright Play button, a cast row, a seasons row, episode lists with pictures, and a page for every episode with its guest stars. Admins get a ⋯ menu to make Radarr/Sonarr search again, re-read a title, or open it there, **Find releases**: search your indexers by hand and grab a specific release, such as a season pack, and **Delete files…** to free up space (sort the Library by **Biggest first** to see what takes the most).
-- **Books + audiobook player:** your Audiobookshelf library, chapters, speed, a mini player that keeps going while you browse, and per-person progress.
-
+- **The extras you'd miss from Plex:** Skip intro and Skip credits, the next episode by itself, trailers (also playing quietly behind a title's page), casting to a Chromecast, AirPlay or a linked Roku, saving to your phone for a flight, and a page for everyone in the cast.
+- **Collections and playlists:** the movies of a series on one page in the order they came out, and playlists each person makes from movies, shows and episodes. Both play one after another, on the web and on every TV app. See [docs/collections-and-playlists.md](docs/collections-and-playlists.md).
+- **Books + audiobook player:** your Audiobookshelf library, chapters, speed, a mini player that keeps going while you browse, and per-person progress. On TVs too, picking up where you left off.
 - **Converting:** files a browser can't play are converted while they play (just the audio when that's enough), with Intel/AMD/NVIDIA hardware help where available.
-
-- **Subtitles:** text subtitles inside your files and the ones Bazarr saves next to them, in the browser and on the TV.
-
+- **Subtitles:** text and picture subtitles (Blu-ray and DVD rips) inside your files, and the ones Bazarr saves next to them, in the browser and on the TV. In the browser you can also move them earlier or later and change their size.
 - **Roku app:** your Watchlist, library and player on the TV, with captions, fast-forward previews and shared family TVs. See [roku/README.md](roku/README.md).
 - **Android TV, Google TV, Fire TV, LG and Samsung apps,** plus a TV page at `/tv` for any TV with a browser. See [docs/other-tvs.md](docs/other-tvs.md); the apps' code is in `android/` and `tvapps/`.
-
-Not in this version yet: audiobooks on the TV.
 
 ## Install on Proxmox (one script)
 
@@ -163,13 +165,7 @@ SignalBox runs as user and group `10001`, not root and not `1000`. On most Linux
 
 ## Back up
 
-Everything is in one file, `/config/signalbox.json`, inside the volume:
-
-```sh
-docker cp signalbox:/config/signalbox.json ./signalbox-backup.json
-```
-
-It holds your service keys, so keep backups somewhere private (Proton Pass is fine for small files).
+**Settings → Backup** downloads one file with your people, services, settings and requests, locked with your password. Restore it from the same page, or from a new server's first page. [Updates and backups](docs/updates-and-backups.md) has the details, and how to copy the settings by hand.
 
 ## Security notes
 
@@ -181,6 +177,7 @@ It holds your service keys, so keep backups somewhere private (Proton Pass is fi
 - **Remote access:** if you put SignalBox behind a reverse proxy (Caddy, for example), set `SB_TRUST_PROXY=1`. That way it uses the proxy's client IP for lockouts and marks cookies `Secure` over HTTPS. Don't set it when the port is exposed directly.
 - **Away from home:** give each service an optional **Remote address** under Settings → Services (say `https://sonarr.example.com` behind your reverse proxy). Open links use it when SignalBox is opened from outside your network. SignalBox itself keeps using the LAN address.
 - **Scan to link:** the QR code on a TV's pairing screen opens `/link?code=…` at the address the TV uses to reach SignalBox. If phones should open a different address (say the TV uses a LAN IP but you want your HTTPS name), set `SB_PUBLIC_URL=https://signalbox.example.com`.
+- **Notifications:** off until someone turns them on for a device. They go through that browser's own push service (Apple, Google, Mozilla or Microsoft), encrypted for that device, and SignalBox won't send to any other address. A device stops getting them when it's signed out.
 - **Trending row:** movies come through your own Radarr, and shows through Seerr or TMDB if you set those up. Otherwise SignalBox asks [TVmaze](https://www.tvmaze.com) (data under CC BY-SA) for this week's TV schedule every 6 hours. Only the schedule is asked for; your library isn't sent. Turn it off under Settings → Requests.
 - **Cast pages:** the movies and shows on someone's page come from TMDB, through Seerr or your own TMDB key if you set one up. Otherwise SignalBox asks [Wikidata](https://www.wikidata.org) when you open the page. Only that person's TMDB id is sent, or their name if they came from TVmaze.
 - **Show casts and guest stars:** these come from Seerr or TMDB the same way. Otherwise SignalBox asks [TVmaze](https://www.tvmaze.com) (data under CC BY-SA) when you open a show or an episode, using that show's TheTVDB id. Your browser or TV loads the photos from TVmaze as well.
@@ -191,9 +188,15 @@ It holds your service keys, so keep backups somewhere private (Proton Pass is fi
 
 ```sh
 npm test                           # end-to-end tests against pretend services (player tests need ffmpeg)
-python3 tests/ui.py tests/out      # browser check + screenshots, stage 1 (needs Playwright)
+python3 tests/ui.py tests/out      # browser check + screenshots of the main pages (needs Playwright)
 python3 tests/ui_player.py tests/out   # browser check: library, video, books, audio
 python3 tests/ui_immich.py tests/out   # browser check: the Immich library
+python3 tests/ui_tvimmich.py tests/out # browser check: Immich on the TV page
+python3 tests/ui_push.py tests/out     # browser check: notifications
+python3 tests/ui_subs.py tests/out     # browser check: picture subtitles, timing and size (web, phone, TV page)
+python3 tests/ui_lists.py tests/out    # browser check: collections and playlists, web and TV page
+python3 tests/ui_tv.py tests/out       # browser check: the TV page (ui_tvapps.py: the LG and Samsung apps)
+python3 tests/ui_polish.py tests/out   # browser check: going back keeps your place, finding a service, folded settings
 node tests/dev.js                  # run against pretend services with sample people and requests
 ```
 
