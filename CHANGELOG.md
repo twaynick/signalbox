@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.94.2 · 2026-12-23
+- **Your profile picture at the top is as big as the search and bell buttons beside it**, on phones, tablets and computers. It was meant to be, but an older, smaller size won.
+- Roku app version 0.94.2 (number only). The apps haven't changed.
+
 ## 0.94.1 · 2026-12-23
 The privacy policy and terms cover every app.
 - **The privacy policy now covers the web app and the TV apps** for Roku, Android TV, Google TV, Fire TV, LG and Samsung. It used to go into detail only for Roku. It says what each one keeps on your device and what it sends to your server.

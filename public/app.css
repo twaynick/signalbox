@@ -1850,6 +1850,8 @@ textarea.input { border-radius: 18px; padding: 11px 16px; }
   .top .brand { background: none; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
   .top .find, .top .bell { background: rgba(255,255,255,.07); box-shadow: var(--g-thin); -webkit-backdrop-filter: none; backdrop-filter: none; color: #d3deea; }
   .top .find { height: 40px; border-radius: 20px; }
+  /* As big as the round buttons beside it. !important, because avatar() in app.js sets a size on the picture itself. */
+  .top .me .avatar { width: 40px !important; height: 40px !important; font-size: 17px !important; }
   .top .bell { width: 40px; height: 40px; }
   .top .bell.bad { color: var(--red); }
   .top .find:hover, .top .bell:hover, .top .find.on, .top .bell[aria-expanded=true] { background: rgba(255,255,255,.14); color: var(--white); }
@@ -1934,7 +1936,7 @@ textarea.input { border-radius: 18px; padding: 11px 16px; }
   .top .brand .word { font-size: 16px; }
   .top .find, .top .bell { width: 44px; height: 44px; border-radius: 22px; color: var(--bright); }
   .top .bell.bad { color: var(--red); }
-  .top .me .avatar { width: 44px; height: 44px; }
+  .top .me .avatar { width: 44px !important; height: 44px !important; font-size: 19px !important; }
   .alert-panel { top: calc(100% + 6px); border-radius: 24px; }
 
   /* Bottom: a pill that floats, with a brighter spot over the open page */

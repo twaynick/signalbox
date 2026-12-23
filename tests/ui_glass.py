@@ -98,6 +98,8 @@ def pages(args):
             check(page.evaluate("document.scrollingElement.scrollWidth <= innerWidth + 1"), f"{name}: no sideways scroll")
 
 
+            same = page.evaluate("(() => { const w = (s) => Math.round(document.querySelector(s).getBoundingClientRect().width); return [w('.top .me .avatar'), w('.top .bell')]; })()")
+            check(same[0] == same[1], f"{name}: the profile picture is as big as the bell {same}")
             if size:
                 top = page.locator(".top").bounding_box()
                 check(top["height"] < 125, f"{name}: the bar at the top is one or two lines ({round(top['height'])} px)")
