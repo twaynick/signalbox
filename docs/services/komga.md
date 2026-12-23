@@ -1,20 +1,44 @@
 # Komga
 
-Komga is a media server for comics and manga. SignalBox shows what you're in the middle of and what was just added.
+Komga is a media server for comics and manga. You can see what you're reading on the dashboard, and read it in SignalBox.
 
-## Set it up
+## Connect it
 
-1. In Komga, click your account (top right), go to **API Keys** and press **Generate**. You'll need Komga 1.13 or newer for API keys.
-2. In SignalBox, open **Settings → Services → Books → Komga**, put in its address (usually port `25600`), paste the key and press **Test and save**.
+1. In Komga, click your account (top right), go to **API Keys** and press **Generate**. You need Komga 1.13 or newer for this.
+2. In SignalBox, open **Settings → Services → Books → Komga**, enter its address (usually port `25600`), paste the key and press **Test and save**.
 
-## What you get
-
-On the **Reading** card you'll see the books that account has in progress, with how far through each one you are, and the series that were added most recently. You also get the number of series and books in your library. Tapping a cover opens it in SignalBox's own reader. A series opens at its first book you haven't finished.
+The key works as your Komga user, so SignalBox only sees the libraries you can. On the **Reading** card you'll find the books you're in the middle of, the newest series, and how many series and books you have.
 
 ## Reading in SignalBox
 
-Comics turn page by page (tap the right side, press →, or drag the slider), with the next pages loaded ahead. EPUBs show a chapter at a time with text size and page color buttons, and PDFs open in your browser's PDF viewer. Comic pages you read are saved back to Komga as well, so its own reader and apps stay in step. The reader is the same one Kavita uses; its [page](/docs/services/kavita/) has the details.
+Tap a cover to open it in SignalBox's reader. If it's a series, it starts with the first book you haven't finished.
 
-## Good to know
+For comics, tap the right side, press → or drag the slider to turn the page. SignalBox also saves the pages you've read in Komga, so its own reader and apps know where you are. EPUBs show one chapter at a time, with buttons for the text size and page color, and PDFs open in your browser's PDF viewer. The [Kavita page](/docs/services/kavita/) has more about the reader, since it's the same one.
 
-The key acts as your Komga user, so it only sees the libraries that user can see.
+## Docker Compose
+
+If you don't have Komga yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  komga:
+    image: gotson/komga:latest
+    container_name: komga
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - /mnt/media/comics:/data
+    ports:
+      - 25600:25600
+```
+
+Komga runs as your own user in this file, so create its folder before you start it:
+
+```sh
+mkdir config
+```
+
+Once it's running, open `http://<server-ip>:25600`. Your comics are under `/data`.

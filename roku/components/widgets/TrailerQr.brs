@@ -3,11 +3,12 @@ sub init()
   m.top.FindNode("titleLabel").font = fnt("bold", 44)
   m.top.FindNode("text").font = fnt("regular", 28)
   m.top.FindNode("wait").font = fnt("regular", 34)
-  m.dots = 0
-  m.tick = m.top.CreateChild("Timer")
-  m.tick.duration = 0.5
-  m.tick.repeat = true
-  m.tick.ObserveField("fire", "onTick")
+  ' The app's loading logo, rolling above "Getting the trailer" while the server gets it
+  wait = m.top.FindNode("wait")
+  logo = wait.GetParent().CreateChild("LoadingLogo")
+  logo.always = true
+  logo.size = 1.25
+  logo.label = wait
   m.top.FindNode("ring").blendColor = accent().hex + "66"
   m.qr = m.top.FindNode("qr")
   m.qr.ObserveField("loadStatus", "onQr")
@@ -32,10 +33,7 @@ sub onMode()
     else
       m.top.FindNode("text").text = "Your server is getting it from YouTube. This takes a few seconds the first time. Back to cancel."
     end if
-    m.tick.control = "start"
-    onTick()
   else
-    m.tick.control = "stop"
     lead = ""
     if m.top.note <> "" then lead = m.top.note + ". "
     if hasQr then
@@ -46,10 +44,6 @@ sub onMode()
   end if
 end sub
 
-sub onTick()
-  m.dots = (m.dots + 1) Mod 4
-  m.top.FindNode("wait").text = "Getting the trailer" + String(m.dots, ".")
-end sub
 
 sub onVideo()
   m.asks = 0

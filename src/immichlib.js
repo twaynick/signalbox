@@ -393,6 +393,53 @@ async function open(path, { method = 'GET', headers = {}, body, res, wait = 3000
 const edited = async (sep) => ((await major()) >= 3 ? `${sep}edited=true` : ''); // photos cropped in Immich look cropped here
 
 export const thumb = async (id, large, res) => open(`/assets/${check(id)}/thumbnail?size=${large ? 'preview' : 'thumbnail'}${await edited('&')}`, { res, headers: { Accept: 'image/*' } });
+
+// The small copies, kept in memory for a moment (never on disk: this is one person's library). A Roku asks for
+// pictures nearly one at a time, so every trip to Immich it doesn't have to wait for counts. When a TV gets a page
+// of a list, its pictures are fetched here at once, and most are waiting when the TV asks.
+const SMALL_MAX = 32 * 1024 * 1024;
+const SMALL_MS = 10 * 60000;
+const smalls = new Map(); // id → { at, got, size }, the one used longest ago first
+caches.push(smalls);
+async function fetchSmall(id) {
+  const up = await thumb(id, false);
+  const type = up.headers.get('content-type') || '';
+  if (!up.ok || !type.startsWith('image/') || type.includes('svg')) { up.body?.cancel().catch(() => {}); return null; }
+  return { type, body: Buffer.from(await up.arrayBuffer()) };
+}
+/** { type, body }, or null when Immich has no picture for it */
+export function smallThumb(id) {
+  check(id);
+  let hit = smalls.get(id);
+  if (hit && Date.now() - hit.at > SMALL_MS) hit = null;
+  if (!hit) {
+    hit = { at: Date.now(), size: 0, got: fetchSmall(id) };
+    const mine = hit;
+    const drop = () => { if (smalls.get(id) === mine) smalls.delete(id); };
+    // Not made yet, or Immich didn't answer: ask again next time
+    hit.got.then((im) => { if (im) { mine.size = im.body.length; trimSmalls(); } else drop(); }, drop);
+  }
+  smalls.delete(id);
+  smalls.set(id, hit);
+  return hit.got;
+}
+function trimSmalls() {
+  let total = 0;
+  for (const x of smalls.values()) total += x.size;
+  for (const [k, x] of smalls) {
+    if (total <= SMALL_MAX) break;
+    if (!x.size) continue;
+    total -= x.size;
+    smalls.delete(k);
+  }
+}
+/** Gets them ready in the background, a few at a time, in order */
+export function warm(ids) {
+  const list = ids.filter((id) => !smalls.has(id) || Date.now() - smalls.get(id).at > SMALL_MS);
+  const next = async () => { while (list.length) await smallThumb(list.shift()).catch(() => { list.length = 0; }); };
+  for (let i = 0; i < AT_ONCE; i++) next();
+}
+
 export const face = (id, res) => open(`/people/${check(id)}/thumbnail`, { res, headers: { Accept: 'image/*' } });
 
 const attach = (name) => `attachment; filename="${String(name).replace(/[^\w .()-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(name)}`;

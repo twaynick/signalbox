@@ -12,8 +12,8 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/MusicScreen.brs" />
   <children>
-    <Label id="title" text="Music" translation="[140,60]" color="0xFFFFFFFF" />
-    <RowList id="rows" translation="[132,180]" itemComponentName="SquareItem" numRows="3" itemSize="[1760,370]" rowItemSize="[[236,316]]" rowItemSpacing="[[6,0]]" itemSpacing="[0,10]" showRowLabel="[true]" rowLabelOffset="[[8,4]]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
-    <Label id="status" translation="[140,200]" width="1500" wrap="true" color="0x8798ADFF" />
+    <Label id="title" text="Music" translation="[180,60]" color="0xFFFFFFFF" />
+    <RowList id="rows" translation="[172,180]" itemComponentName="SquareItem" numRows="3" itemSize="[1760,370]" rowItemSize="[[236,316]]" rowItemSpacing="[[6,0]]" itemSpacing="[0,10]" showRowLabel="[true]" rowLabelOffset="[[8,4]]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
+    <Label id="status" translation="[180,200]" width="1500" wrap="true" color="0x8798ADFF" />
   </children>
 </component>

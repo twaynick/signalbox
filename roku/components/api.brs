@@ -31,3 +31,9 @@ function errorText(r as object) as string
   if r.error <> "" then return r.error
   return "Something went wrong (" + r.status.ToStr() + ")"
 end function
+
+' Something just loaded: may this page take the focus for it? Not under another page, not once it's gone,
+' and not while they're in the menu.
+function mayFocus() as boolean
+  return m.top.visible and m.top.GetParent() <> invalid and m.global.menuOpen <> true
+end function

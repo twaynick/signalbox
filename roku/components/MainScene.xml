@@ -10,10 +10,14 @@
   <script type="text/brightscript" uri="pkg:/components/BookPlayer.brs" />
   <children>
     <Rectangle id="bg" width="1920" height="1080" color="0x0A0C10FF" />
-    <Poster id="grid" uri="pkg:/images/bg_fhd.jpg" width="1920" height="1080" />
+    <!-- These two get their pictures in init(), after the startup logo has its own -->
+    <Poster id="grid" width="1920" height="1080" />
     <!-- The corner in the person's own color, for the glass to pick up -->
-    <Poster id="glow" uri="pkg:/images/glow.png" width="1920" height="1080" blendColor="0x00E5FFFF" />
+    <Poster id="glow" width="1920" height="1080" blendColor="0x00E5FFFF" />
     <Group id="screens" />
+    <SideMenu id="menu" visible="false" />
+    <!-- The first photos, fetched while Photos is lit in the menu (never seen; they're ready when the page opens) -->
+    <Group id="ahead" opacity="0" />
     <Group id="toast" visible="false" translation="[1290,930]">
       <Poster id="toastBox" uri="pkg:/images/panel.9.png" width="580" height="100" />
       <Poster id="toastRing" uri="pkg:/images/ring.9.png" width="580" height="100" blendColor="0x00FF9DAA" />

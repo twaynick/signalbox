@@ -114,7 +114,7 @@ sub paint(d as object)
     m.top.FindNode("sum").text = ""
     empty.text = "No download client is connected yet. Connect SABnzbd, qBittorrent or another one in Settings > Services on the web."
     m.list.content = CreateObject("roSGNode", "ContentNode")
-    focusBest()
+    if mayFocus() then focusBest()
     return
   end if
   m.buttons.visible = true
@@ -195,7 +195,7 @@ sub paint(d as object)
     empty.text = ""
   end if
   if errorsOf(d) <> "" then showToast("A download client didn't answer", errorsOf(d))
-  if not m.list.HasFocus() and not m.buttons.HasFocus() then focusBest()
+  if mayFocus() and not m.list.HasFocus() and not m.buttons.HasFocus() then focusBest()
 end sub
 
 function errorsOf(d as object) as string
@@ -281,6 +281,7 @@ sub openDialog(kicker as string, title as string, message as string, buttons as 
   d.ObserveField("buttonSelected", handler)
   d.ObserveField("closed", "closeDialog")
   m.dialog = d
+  m.top.asking = true
   d.SetFocus(true)
 end sub
 
@@ -288,6 +289,7 @@ sub closeDialog()
   if m.dialog = invalid then return
   m.top.RemoveChild(m.dialog)
   m.dialog = invalid
+  m.top.asking = false
   focusBest()
 end sub
 

@@ -1317,6 +1317,7 @@ function portainerHandler(state) {
 // Home Assistant
 function homeAssistantHandler(state) {
   const ents = {
+    'alarm_control_panel.house': { state: 'disarmed', attributes: { friendly_name: 'Alarm', code_format: 'number', code_arm_required: false, supported_features: 3 } },
     'light.kitchen': { state: 'on', attributes: { friendly_name: 'Kitchen', brightness: 191, supported_color_modes: ['brightness'] } },
     'light.porch': { state: 'off', attributes: { friendly_name: 'Porch', supported_color_modes: ['onoff'] } },
     'light.broken': { state: 'unavailable', attributes: { friendly_name: 'Broken bulb' } },
@@ -1339,6 +1340,8 @@ function homeAssistantHandler(state) {
   return async (req, res, url) => {
     if (req.headers.authorization !== `Bearer ${KEYS.homeassistant}`) return json(res, 401, { message: 'Unauthorized' });
     const p = url.pathname;
+    // Tests only: change what a pretend thing says, as if it happened in the house
+    if (p === '/__set' && req.method === 'POST') { const b = JSON.parse(await body(req)); Object.assign(ents[b.id].attributes, b.attributes || {}); if (b.state) ents[b.id].state = b.state; if ('silent' in b) state.haSilent = b.silent; return json(res, 200, {}); }
     if (p === '/api/config') return json(res, 200, { version: '2026.12.2', location_name: 'Home' });
     if (p === '/api/states') return json(res, 200, Object.entries(ents).map(([entity_id, e]) => ({ entity_id, ...e })));
     if (p.startsWith('/api/logbook/')) return json(res, 200, [
@@ -1352,6 +1355,18 @@ function homeAssistantHandler(state) {
     if (sv && req.method === 'POST') {
       const b = JSON.parse(await body(req));
       state.haCalls.push(`${sv[1]}.${sv[2]} ${JSON.stringify(b)}`);
+      if (sv[1] === 'alarm_control_panel') {
+        const e = ents[b.entity_id];
+        const arm = sv[2] !== 'alarm_disarm';
+        // A wrong code: HA's own panels answer 400 and say so; some brands say nothing and just don't change
+        if (b.code !== '1234' && (!arm || e.attributes.code_arm_required)) {
+          return state.haSilent ? json(res, 200, []) : json(res, 400, { message: `Invalid alarm code provided: ${b.code}` });
+        }
+        const to = arm ? sv[2].replace('alarm_arm_', 'armed_') : 'disarmed';
+        if (!arm) e.state = to;
+        else { e.state = 'arming'; setTimeout(() => { if (e.state === 'arming') e.state = to; }, state.haArmMs ?? 3000); }
+        return json(res, 200, []);
+      }
       const ids = [].concat(b.entity_id);
       for (const id of ids) {
         const e = ents[id];

@@ -1070,6 +1070,12 @@ span.np-srv { width: 22px; height: 22px; }
 .ha-dim::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--cyan); }
 .ha-box { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 8px; background: var(--card2); }
 .ha-box b { color: var(--white); }
+/* The alarm sits on top of Security; its box turns red while it's going off or about to */
+.ha-alarms { display: flex; flex-direction: column; gap: 10px; }
+.ha-alarm.alert { box-shadow: inset 0 0 0 1px var(--red), 0 0 18px rgba(255,59,92,.25); }
+.ha-alarm .btn { white-space: normal; }
+.alarm-code { font-size: 22px; letter-spacing: .2em; text-align: center; -webkit-text-security: disc; }
+@media (min-width: 641px) { dialog.sheet.code-sheet { width: min(420px, calc(100vw - 32px)); } }
 .ha-temp { font-family: var(--mono); font-size: 26px; color: var(--white); min-width: 3ch; text-align: center; }
 .ha-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
 .ha-split .btn { text-transform: capitalize; }
@@ -1811,7 +1817,7 @@ body::before {
 .mi.stuck { box-shadow: var(--g-thin), 0 0 0 1px rgba(255,84,112,.45); }
 .btn, .seg, .input, select.input, .theme-pick, .ha-tile { border-color: transparent; background-color: transparent; background-image: var(--g-fill); box-shadow: var(--g-thin); }
 .btn, .seg, .input, select.input { border-radius: 23px; }
-textarea.input { border-radius: 18px; }
+textarea.input { border-radius: 18px; padding: 11px 16px; }
 .input:focus { border-color: transparent; box-shadow: 0 0 0 2px var(--cyan); }
 .theme-pick[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--cyan) inset; }
 .btn.primary { background-image: linear-gradient(rgba(var(--acc),.2), rgba(var(--acc),.1)); }
@@ -1873,7 +1879,7 @@ textarea.input { border-radius: 18px; }
   .side a.on { color: var(--cyan2); background: rgba(var(--acc),.2); box-shadow: inset 0 1px .5px rgba(255,255,255,.3); }
 
   /* Under the mouse */
-  .btn:not(.play):not(:disabled):hover { background-color: rgba(255,255,255,.08); box-shadow: var(--g-edge); }
+  .btn:not(.play, .sure, .on):not(:disabled):hover { background-color: rgba(255,255,255,.08); box-shadow: var(--g-edge); }
   .tile:hover, .card.tile:hover { box-shadow: var(--g-thin), 0 0 0 1px var(--cyan); }
   .harrow { border-color: transparent; background: var(--g-sheen), rgba(18,22,30,.86); box-shadow: var(--g-edge), 0 6px 20px rgba(0,0,0,.4); }
 
@@ -2028,3 +2034,69 @@ input.input[type="file"] { display: flex; align-items: center; height: auto; pad
   .svc-find .seg button { flex: 1 0 auto; padding: 0 9px; font-size: 11.5px; letter-spacing: .02em; white-space: nowrap; }
 }
 #my-push, .card, details.svc { scroll-margin-top: 90px; }
+
+/* ---------- Glass, everywhere else ---------- */
+/* The smaller boxes inside cards and pop-ups */
+.node, .host, .mon, .ha-chip, .ha-row, .ha-door, .ha-box, .rel-confirm, .svc-tip, .card-edit, .fold, .del-opt, .offq label {
+  border-color: transparent; background: var(--g-fill); box-shadow: var(--g-thin); }
+.node, .host, .ha-box, .ha-tile, .card-edit, .del-opt { border-radius: 18px; }
+.mon, .ha-row, .ha-door, .ha-chip, .rel-confirm, .svc-tip, .offq label { border-radius: 14px; }
+.node, .host { padding: 14px 16px; }
+.ha-tile.on { box-shadow: var(--g-thin), inset 0 0 0 1px rgba(var(--acc),.4); }
+.mon.down { background: linear-gradient(rgba(255,84,112,.14), rgba(255,84,112,.07)); box-shadow: var(--g-thin), inset 0 0 0 1px rgba(255,84,112,.45); }
+.del-opt:has(input:checked) { background: linear-gradient(rgba(255,84,112,.16), rgba(255,84,112,.08)); box-shadow: var(--g-thin), inset 0 0 0 1px var(--red); }
+.offq label:has(input:checked) { background: linear-gradient(rgba(var(--acc),.16), rgba(var(--acc),.08)); box-shadow: var(--g-thin), inset 0 0 0 1px var(--cyan); }
+.epn, .part { border-radius: 12px; background: var(--g-fill); }
+.part[aria-pressed='true'] { background: rgba(var(--acc),.14); }
+.pill { border-color: transparent; background: var(--g-fill); box-shadow: var(--g-thin); }
+.msg, .offbanner { border-radius: 16px; padding-left: 16px; padding-right: 16px; }
+.src-chip { border-radius: 9px; }
+.chap { border-radius: 14px; }
+.chap:hover { border-color: transparent; background: rgba(255,255,255,.07); }
+.switch input { border-color: transparent; box-shadow: var(--g-thin); }
+/* Pictures: rounder, with a thin bright edge */
+.poster, .person .face, .phero .face, .thumb, .doc img, .offplay .still, :is(.erow, .epage, .xcard) .still, .xcard .xthumb, .phalb .phcover, .impeople .face, .ha-cam-img, .cam, .rd-book .rd-cover { border-color: rgba(255,255,255,.14); }
+.thumb, .ha-cam-img, .cam, .xcard .xthumb, .phalb .phcover, .offplay .still, :is(.erow, .epage, .xcard) .still { border-radius: 14px; }
+.cam-big { border-radius: 18px; }
+
+/* Over a film: see-through, with no blur. A blur would be worked out again for every frame. */
+.vbtn, .vskip, .phnav { border-color: transparent; background: var(--g-sheen), rgba(18,22,30,.55); box-shadow: var(--g-edge); }
+.vbtn { border-radius: 22px; }
+.vbtn:hover, .phnav:hover { background: var(--g-sheen), rgba(50,58,72,.7); }
+.vbtn.main { border-radius: 27px; border-color: transparent; background: var(--g-sheen), rgba(var(--acc),.2); box-shadow: var(--g-edge), 0 0 18px rgba(var(--acc),.3); }
+.mini:not(.music) .vbtn.main { background: var(--g-sheen), rgba(255,194,48,.18); box-shadow: var(--g-edge), 0 0 18px rgba(255,194,48,.3); }
+.vskip { border-radius: 24px; background: var(--g-sheen), rgba(18,22,30,.7); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.vskip:hover, .vskip:focus-visible { background: var(--white); }
+.upnext, .resume-chip, .vwait, .capnote, .castcard, .vmsg .card { border: 0; background: var(--g-sheen), rgba(18,22,30,.84); box-shadow: var(--g-edge), 0 12px 40px rgba(0,0,0,.5); }
+.upnext, .castcard { border-radius: 28px; }
+.upnext { padding: 16px; }
+.upnext .upimg { border-radius: 16px; }
+.resume-chip, .vwait, .capnote { border-radius: 24px; }
+.vprev img { border-radius: 14px; }
+.vprev span { border-radius: 9px; }
+.ytframe { border-radius: 24px; }
+
+/* Photos: the details and the buttons over a picture */
+.phinfo, .imup { border: 0; border-radius: 26px; background: var(--g-sheen), rgba(18,22,30,.72); box-shadow: var(--g-edge), 0 12px 40px rgba(0,0,0,.5); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+body.imdrop::after { border-radius: 26px; }
+@media (max-width: 720px) {
+  .phview.im .phinfo { left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); border-radius: 28px; padding-bottom: 18px; background: var(--g-sheen), rgba(18,22,30,.8); }
+  .phview.im .phacts { left: 14px; right: 14px; bottom: max(14px, calc(env(safe-area-inset-bottom) - 10px)); padding: 6px; border: 0; border-radius: 33px; background: var(--g-sheen), rgba(18,22,30,.6); box-shadow: var(--g-edge), 0 8px 28px rgba(0,0,0,.42); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+  .phview.im .phacts .vbtn { min-height: 48px; border-radius: 27px; background: none; box-shadow: none; }
+  .phview.im .phstage { padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
+}
+
+/* The reader's bars. The page itself stays plain, so it's easy to read. */
+.rd-top, .rd-bar { border: 0; border-radius: 26px; background: var(--g-sheen), rgba(18,22,30,.9); box-shadow: var(--g-edge), 0 8px 24px rgba(0,0,0,.3); }
+.rd-top { margin: 10px 12px; padding: 8px 10px 8px 18px; }
+.rd-bar { bottom: 12px; margin: 0 12px 12px; }
+.rd-stage { min-height: calc(100% - 70px); }
+.rd-page.fit-height { max-height: calc(100vh - 164px); }
+/* Light glass on the reader's light pages */
+.theme-sepia .rd-nav .btn, .theme-light .rd-nav .btn { color: #1d2229; background: rgba(0,0,0,.06); box-shadow: inset 0 0 0 1px rgba(0,0,0,.14), inset 0 1px 1px rgba(255,255,255,.8); }
+/* The terminal's bars. The screen behind the words stays black. */
+.term-head, .term-keys { background: var(--g-fill), #0d1016; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .phinfo, .imup, .phview.im .phinfo, .phview.im .phacts { background: #171c25; -webkit-backdrop-filter: none; backdrop-filter: none; }
+}

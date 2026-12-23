@@ -13,7 +13,9 @@ sub init()
   m.zone = "tabs"
   m.loading = false
   m.pics = []
-  watchLoading(m.top.FindNode("status"))
+  m.ahead = []
+  m.lastRow = 0
+  m.global.ObserveField("menuOpen", "paintTabs") ' no tab is lit while they're in the menu
 end sub
 
 sub onTakeFocus()
@@ -25,8 +27,15 @@ sub onTakeFocus()
       m.grid.translation = [132, 190]
       m.top.FindNode("count").translation = [1000, 86]
       m.zone = "grid"
+      watchLoading(m.top.FindNode("status"))
       if m.top.args.feed <> invalid then load("feed") else load("album")
     else
+      ' Opened from the menu: everything moves over to leave room for it
+      for each id in ["title", "tabs", "count", "grid", "status", "hint"]
+        n = m.top.FindNode(id)
+        n.translation = [n.translation[0] + 40, n.translation[1]]
+      end for
+      watchLoading(m.top.FindNode("status")) ' it remembers where the words go, so only once they're in place
       x = 0
       ' With Immich on this TV, its library comes first and the photo folders get a tab of their own
       if m.global.immich = "on" then
@@ -43,7 +52,7 @@ sub onTakeFocus()
         m.tabNodes.Push(n)
       end for
       ' The count stays clear of the last tab
-      if x > 840 then m.top.FindNode("count").translation = [1000, 86]
+      if x > 840 then m.top.FindNode("count").translation = [1040, 86]
       load(m.tabs[0][0])
     end if
   end if
@@ -69,8 +78,12 @@ sub focusZone(z as string)
     m.zone = "grid"
     m.top.SetFocus(true)
   end if
+  paintTabs()
+end sub
+
+sub paintTabs()
   for i = 0 to m.tabNodes.Count() - 1
-    m.tabNodes[i].focused = (m.zone = "tabs" and i = m.tabIndex)
+    m.tabNodes[i].focused = (m.global.menuOpen <> true and m.zone = "tabs" and i = m.tabIndex)
     m.tabNodes[i].primary = (i = m.tabIndex)
   end for
 end sub
@@ -88,6 +101,7 @@ sub load(mode as string)
   ' Answers for a tab that was left are ignored
   m.gen = m.gen + 1
   m.offset = 0
+  m.lastRow = 0
   m.total = -1
   m.pics = []
   m.grid.content = CreateObject("roSGNode", "ContentNode")
@@ -103,6 +117,14 @@ sub load(mode as string)
   m.top.FindNode("status").text = "Loading…"
   m.top.FindNode("count").text = ""
   m.loading = false
+  ' The menu may have asked for the first ones already
+  first = m.top.args.first
+  if first <> invalid and m.used <> true and first.feed = m.feed then
+    m.used = true
+    m.loading = true
+    handleApi("feed:" + m.gen.ToStr(), { ok: true, data: first.data })
+    return
+  end if
   more()
 end sub
 
@@ -111,7 +133,10 @@ sub more()
   m.loading = true
   gen = ":" + m.gen.ToStr()
   if m.feed <> "" then
-    apiCall("feed" + gen, "GET", m.feed + "limit=140&offset=" + m.offset.ToStr())
+    ' Two screens of them first, so there's something to see sooner
+    limit = "140"
+    if m.offset = 0 then limit = "42"
+    apiCall("feed" + gen, "GET", m.feed + "limit=" + limit + "&offset=" + m.offset.ToStr())
   else if m.mode = "albums" or m.mode = "folders" then
     apiCall("home" + gen, "GET", "/api/tv/photos/home")
   else if m.mode = "imalbums" then
@@ -234,7 +259,7 @@ sub handleApi(tag as string, r as object)
   else
     status.text = "Nothing here yet."
   end if
-  if m.zone = "grid" then focusZone("grid")
+  if m.zone = "grid" and mayFocus() then focusZone("grid")
 end sub
 
 function focusedNode() as object
@@ -256,6 +281,33 @@ sub onScroll()
   at = 0
   if f <> invalid and f.Count() >= 2 then at = f[0] * m.perRow + f[1]
   if m.total > 0 and m.offset < m.total and at > m.offset - 30 then more()
+  if f <> invalid and f.Count() >= 2 then loadAhead(f[0])
+end sub
+
+' Going down: the pictures of the next rows start loading before they're on screen
+sub loadAhead(row as integer)
+  down = row > m.lastRow
+  if row = m.lastRow then return
+  m.lastRow = row
+  if not down then return
+  if m.ahead.Count() = 0 then
+    box_ = m.top.CreateChild("Group")
+    box_.opacity = 0
+    for i = 0 to m.perRow * 2 - 1
+      p = box_.CreateChild("Poster")
+      aheadPoster(p)
+      m.ahead.Push(p)
+    end for
+  end if
+  for r = 3 to 2 step -1 ' the nearer row last: a Roku starts with what it was asked for last
+    line = m.grid.content.GetChild(row + r)
+    if line <> invalid then
+      for i = 0 to line.GetChildCount() - 1
+        ' Each row has its own seven, by turns, so one that's still loading is left alone
+        m.ahead[((row + r) Mod 2) * m.perRow + i].uri = line.GetChild(i).HDPosterUrl
+      end for
+    end if
+  end for
 end sub
 
 sub openPic(x as object, slideshow as boolean)
@@ -303,7 +355,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       focusZone("grid")
       return true
     end if
-    return key = "up" or key = "left" or key = "right"
+    return key = "up" or key = "right" ' left from the first tab opens the menu
   end if
   if key = "play" then
     x = focusedNode()

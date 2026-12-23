@@ -5,7 +5,6 @@ sub init()
   m.top.FindNode("heroMeta").font = fnt("regular", 28)
   m.top.FindNode("heroText").font = fnt("regular", 30)
   m.top.FindNode("empty").font = fnt("regular", 32)
-  m.top.FindNode("who").font = fnt("mono", 20)
   m.rows = m.top.FindNode("rows")
   m.rows.rowLabelFont = fnt("mono", 26)
   m.rows.ObserveField("rowItemFocused", "onItemFocused")
@@ -21,103 +20,26 @@ sub init()
   m.playKey = ""
   m.doneKey = ""
   m.top.ObserveField("visible", "onHomeVisible")
-
-  ' The menu: Home, Search, Watchlist, Library, (Music), (Photos), (Downloads), Settings.
-  ' On a shared TV the name in the bottom corner comes last: it's the switch-profile button.
-  m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "Watchlist" }, { id: "library", icon: "nav_library", name: "Library" }]
-  if m.global.canMusic = true then m.railDefs.Push({ id: "music", icon: "nav_music", name: "Music" })
-  if m.global.canBooks = true then m.railDefs.Push({ id: "books", icon: "nav_book", name: "Books" })
-  if m.global.canPhotos = true or m.global.immich = "on" then m.railDefs.Push({ id: "photos", icon: "nav_photo", name: "Photos" })
-  ' Downloads: only for an admin on their own TV (SignalBox says so in /api/tv/me)
-  if m.global.canDownloads = true then m.railDefs.Push({ id: "downloads", icon: "nav_download", name: "Downloads" })
-  m.railDefs.Push({ id: "settings", icon: "nav_gear", name: "Settings" })
-  m.rail = m.top.FindNode("rail")
-  items = m.top.FindNode("railItems")
-  m.railNodes = []
-  ' With Music and Photos the menu is longer: closer together, so Settings stays clear of the name below
-  railStep = 100
-  if m.railDefs.Count() > 7 then railStep = 88
-  if m.railDefs.Count() > 8 then railStep = 82
-  for i = 0 to m.railDefs.Count() - 1
-    g = items.CreateChild("Group")
-    g.translation = [0, i * railStep]
-    hi = g.CreateChild("Poster")
-    hi.uri = accentImg("btn_focus")
-    hi.width = 88
-    hi.height = 80
-    hi.visible = false
-    ic = g.CreateChild("Poster")
-    ic.uri = "pkg:/images/" + m.railDefs[i].icon + ".png"
-    ic.width = 44
-    ic.height = 44
-    ic.translation = [22, 18]
-    lb = g.CreateChild("Label")
-    lb.font = fnt("mono", 28)
-    lb.text = UCase(m.railDefs[i].name)
-    lb.translation = [96, 0]
-    lb.height = 80
-    lb.vertAlign = "center"
-    lb.visible = false
-    m.railNodes.Push({ hi: hi, icon: ic, label: lb })
-  end for
-  who = m.global.profileName
-  if who = invalid then who = ""
-  m.whoName = UCase(who)
-  m.whoLabel = m.top.FindNode("who")
-  m.whoLabel.text = UCase(Left(who, 8))
-  if m.global.shared = true then
-    ' A highlight behind the name, and "SWITCH PROFILE" under it while the menu is open
-    wb = m.top.FindNode("whoBox")
-    hi = wb.CreateChild("Poster")
-    hi.uri = accentImg("btn_focus")
-    hi.width = 88
-    hi.height = 96
-    hi.visible = false
-    wb.InsertChild(hi, 0)
-    m.whoSub = m.top.FindNode("whoSub")
-    m.whoSub.font = fnt("mono", 18)
-    m.railDefs.Push({ id: "profiles", who: true })
-    m.railNodes.Push({ hi: hi, who: true })
-  end if
-  m.railIndex = 0
-  m.railWasOpen = false
-  paintRail()
-end sub
-
-' Whether the menu has the focus. Always asked of the real focus, never remembered separately,
-' so the menu and the rows can't both think they're in charge.
-function inRail() as boolean
-  return m.rail.HasFocus()
-end function
-
-sub openMenu()
-  m.rail.SetFocus(true)
-  paintRail()
-end sub
-
-' The rows, or, while they're still loading, the screen itself (the menu only opens when asked)
-sub closeMenu()
-  if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
-    m.rows.SetFocus(true)
-  else
-    m.top.SetFocus(true)
-  end if
-  paintRail()
 end sub
 
 sub onTakeFocus()
-  if m.menuWanted = true then
-    openMenu()
-  else
-    ' Back from another screen: the rows (or the menu while they're still loading)
-    closeMenu()
-  end if
+  focusRows()
   if m.loaded <> true then
     m.loaded = true
     load()
     m.refresh.control = "start"
   end if
 end sub
+
+' The rows, or, while they're still loading, the screen itself (the menu only opens when asked)
+sub focusRows()
+  if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
+    m.rows.SetFocus(true)
+  else
+    m.top.SetFocus(true)
+  end if
+end sub
+
 sub onResumed()
   load()
 end sub
@@ -233,23 +155,16 @@ sub handleApi(id as string, r as object)
     end for
   end if
   ' Keep the focus where it was when only the numbers changed
-  wasMenu = inRail()
   focus = m.rows.rowItemFocused
   m.rows.content = root
   if focus <> invalid and focus.Count() = 2 and focus[0] < root.GetChildCount() then m.rows.jumpToRowItem = focus
   empty = m.top.FindNode("empty")
   if root.GetChildCount() = 0 then
     empty.text = "Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back."
-    if m.top.visible and not wasMenu and m.global.splash <> true then m.top.SetFocus(true)
+    if mayFocus() and m.global.splash <> true then m.top.SetFocus(true)
   else
     empty.text = ""
-    if m.top.visible and m.global.splash <> true then
-      if wasMenu then
-        openMenu()
-      else if not m.rows.IsInFocusChain() then
-        m.rows.SetFocus(true)
-      end if
-    end if
+    if mayFocus() and m.global.splash <> true and not m.rows.IsInFocusChain() then m.rows.SetFocus(true)
   end if
 end sub
 
@@ -302,12 +217,10 @@ sub onItemFocused()
   bd = m.top.FindNode("backdrop")
   if x.fanart <> invalid and x.fanart <> "" then
     bd.uri = mediaUrl(x.fanart)
-    m.top.FindNode("glassShut").uri = glassUrl(x.fanart, 104)
-    m.top.FindNode("glassOpen").uri = glassUrl(x.fanart, 404)
+    m.top.fanart = x.fanart
   else
     bd.uri = ""
-    m.top.FindNode("glassShut").uri = ""
-    m.top.FindNode("glassOpen").uri = ""
+    m.top.fanart = ""
   end if
   queuePreview(previewKey(x))
 end sub
@@ -425,69 +338,8 @@ sub onItemSelected()
   end if
 end sub
 
-sub paintRail()
-  t = theme()
-  open = inRail()
-  m.quiet = "0xD3DEEAFF" ' brighter than the usual grey: a picture shows through behind it
-  if open <> m.railWasOpen then
-    m.railWasOpen = open
-    into = 0.0
-    if open then into = 1.0
-    anim = m.top.FindNode("railAnim")
-    anim.control = "stop"
-    m.top.FindNode("railOpenO").keyValue = [m.top.FindNode("railOpen").opacity, into]
-    m.top.FindNode("railShutO").keyValue = [m.top.FindNode("railShut").opacity, 1.0 - into]
-    anim.control = "start"
-  end if
-  for i = 0 to m.railNodes.Count() - 1
-    n = m.railNodes[i]
-    on = open and i = m.railIndex
-    if n.who = true then
-      paintWho(on, open)
-    else
-      n.hi.visible = on
-      if open then n.hi.width = 380 else n.hi.width = 88
-      n.label.visible = open
-      if on then
-        n.icon.blendColor = t.bg
-        n.label.color = t.bg
-      else if i = 0 then
-        n.icon.blendColor = t.cyan
-        n.label.color = t.cyan
-      else
-        n.icon.blendColor = m.quiet
-        n.label.color = m.quiet
-      end if
-    end if
-  end for
-end sub
-
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
-  if inRail() then
-    ' In the menu, every key belongs to the menu
-    if key = "up" then
-      if m.railIndex > 0 then m.railIndex = m.railIndex - 1
-    else if key = "down" then
-      if m.railIndex < m.railNodes.Count() - 1 then m.railIndex = m.railIndex + 1
-    else if key = "right" or key = "options" then
-      closeMenu()
-      return true
-    else if key = "OK" then
-      openRail(m.railDefs[m.railIndex].id)
-      return true
-    else if key = "back" then
-      if m.rows.content <> invalid and m.rows.content.GetChildCount() > 0 then
-        closeMenu()
-        return true
-      end if
-      return false ' let Back leave the app from an empty Home
-    else
-      return true
-    end if
-    paintRail()
-    return true
-  end if
   ' Play on a Continue watching poster: pick up right where you left off, without the page
   if key = "play" and m.rows.IsInFocusChain() then
     x = focusedItem()
@@ -496,69 +348,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
       return true
     end if
   end if
-  ' Left from the first poster in a row, or the * button, opens the menu
-  ' (and while the rows are still loading, any arrow does)
-  rowsUp = m.rows.IsInFocusChain()
-  if key = "left" or key = "options" or (not rowsUp and (key = "up" or key = "down" or key = "right")) then
-    m.railIndex = 0
-    openMenu()
+  ' Left from the first poster and the * button open the menu, like on every page that has it (MainScene does that).
+  ' While the rows are still loading, any arrow does.
+  if not m.rows.IsInFocusChain() and (key = "up" or key = "down" or key = "right") then
+    go("menu")
     return true
   end if
   return false
 end function
-
-sub openRail(id as string)
-  if id = "home" then
-    closeMenu()
-    return
-  end if
-  ' Come back to the rows, not the menu, after the other screen
-  m.menuWanted = false
-  if id = "search" then
-    go("SearchScreen", {})
-  else if id = "list" then
-    go("MyListScreen", {})
-  else if id = "library" then
-    go("LibraryScreen", {})
-  else if id = "profiles" then
-    go("profiles")
-  else if id = "downloads" then
-    go("DownloadsScreen", {})
-  else if id = "music" then
-    go("MusicScreen", {})
-  else if id = "books" then
-    go("BooksScreen", {})
-  else if id = "photos" then
-    go("PhotosScreen", {})
-  else if id = "settings" then
-    go("SettingsScreen", {})
-  end if
-end sub
-
-' The name in the bottom corner (shared TVs): focusable as the last menu item, it switches profiles
-sub paintWho(on as boolean, open as boolean)
-  t = theme()
-  n = m.railNodes[m.railNodes.Count() - 1]
-  n.hi.visible = on
-  if open then
-    n.hi.width = 380
-    m.whoLabel.width = 340
-    m.whoLabel.horizAlign = "left"
-    m.whoLabel.translation = [44, 14]
-    m.whoLabel.text = Left(m.whoName, 16)
-  else
-    n.hi.width = 88
-    m.whoLabel.width = 128
-    m.whoLabel.horizAlign = "center"
-    m.whoLabel.translation = [-20, 34]
-    m.whoLabel.text = Left(m.whoName, 8)
-  end if
-  m.whoSub.visible = open
-  if on then
-    m.whoLabel.color = t.bg
-    m.whoSub.color = t.bg
-  else
-    m.whoLabel.color = m.quiet
-    m.whoSub.color = m.quiet
-  end if
-end sub

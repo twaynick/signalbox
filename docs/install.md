@@ -1,37 +1,35 @@
 # Install
 
-SignalBox is one Docker container. Sitting idle it uses around 200 MB of memory. Converting video while someone's watching takes more CPU, or a graphics chip if you have one (more on that in [video playback](/docs/video-playback/)).
+SignalBox is one Docker container that uses around 200 MB of memory when nobody's doing anything. It needs more CPU while it converts video, unless you have a graphics chip that can do that work. [Video playback](/docs/video-playback/) covers that part.
 
 ## On Proxmox
 
-If you run Proxmox, there's a script that does everything for you. Run this on the Proxmox host as root:
+There's a script that sets everything up. Run it on the Proxmox host as root:
 
 ```sh
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"
 ```
 
-It makes an unprivileged Debian LXC, installs Docker in it and starts SignalBox. If you've used the Proxmox community scripts, it'll look familiar. The first screen gives you two choices:
-- **Default Install** picks sensible settings and gets on with it. It only asks for your media folder, and which storage to use if you have more than one.
-- **Advanced Install** goes through every setting: container ID, hostname, disk, CPU cores, memory, storage, network, time zone, port, graphics chip and so on. Each one starts with a good default, and Back takes you to the screen before.
+It creates an unprivileged Debian LXC, installs Docker inside it and starts SignalBox. If you've used the Proxmox community scripts before, it'll look familiar.
 
-The media folder is the one on the host with your movies and shows, for the video player. It's mounted read-only, and you can leave it blank for now. If you have an Intel or AMD graphics chip, it's passed in for converting video.
+On the first screen, pick **Default Install** unless you know you want to change something. It only asks for your media folder, plus which storage to use if you have more than one. **Advanced Install** lets you set the container ID, hostname, disk, CPU cores, memory, storage, network, time zone, port, graphics chip and so on. The defaults are already filled in, and Back returns to the previous screen.
 
-When it's done it shows the address to open and your **setup code**. Head to the [first setup](/docs/first-setup/) from there.
+The media folder is wherever your movies and shows are on the host. SignalBox gets read-only access to it so it can play them. You can leave it blank for now and add it later. If the host has an Intel or AMD graphics chip, the script passes that through too, for converting video.
 
-If something goes wrong partway, it shows you the error and offers to remove the half-made container so you can start fresh.
+When the script finishes, it shows the address to open and your **setup code**. The [first setup](/docs/first-setup/) page picks up from there. If it fails partway, you'll see the error, and it offers to delete the unfinished container so you can try again.
 
-Updating later is one command: type `signalbox-update` in the container's Console, or run `pct exec <CTID> -- signalbox-update` from the host.
+To update later, type `signalbox-update` in the container's Console, or run `pct exec <CTID> -- signalbox-update` on the host.
 
 ### Without the questions
 
-You can give any answer up front, and `YES=1` skips the rest:
+You can set the answers ahead of time. `YES=1` skips any questions that are left:
 
 ```sh
 curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh
 CTID=120 MEDIA_DIR=/mnt/media YES=1 bash signalbox-lxc.sh
 ```
 
-The top of the script lists every name you can set.
+All the names you can use are listed at the top of the script.
 
 ## On any other Docker machine
 
@@ -59,22 +57,22 @@ volumes:
   signalbox-config:
 ```
 
-The `security_opt` and `cap_drop` lines take away Linux powers SignalBox never uses. You can leave them out, but there's no reason to.
+`security_opt` and `cap_drop` take away Linux permissions that SignalBox never uses. It runs without those lines too, but I'd leave them in.
 
-Start it, then check the log for your setup code:
+Start the container and look in its log for your setup code:
 
 ```sh
 docker compose up -d
 docker logs signalbox
 ```
 
-Now open `http://<server-ip>:1111` and carry on with the [first setup](/docs/first-setup/).
+Then open `http://<server-ip>:1111` and continue with the [first setup](/docs/first-setup/).
 
 ## Where your settings live
 
-Everything SignalBox remembers (people, settings, requests and service keys) is in a single file, `/config/signalbox.json`, inside the `signalbox-config` volume. Updating or rebuilding the container doesn't touch it. [Updates and backups](/docs/updates-and-backups/) covers how to back it up.
+People, settings, requests and service keys are all in one file, `/config/signalbox.json`, in the `signalbox-config` volume. Updating or rebuilding the container leaves it alone. To back it up, see [Updates and backups](/docs/updates-and-backups/).
 
-Inside the container SignalBox runs as user `10001`, not root. If you use the named volume above you don't need to think about this. If you'd rather use a folder (`./config:/config`), hand it to that user first or SignalBox won't be able to write to it:
+SignalBox runs as user `10001` inside the container, not as root. That doesn't matter if you use the named volume above. If you want to use a folder instead (`./config:/config`), give it to that user first, or SignalBox won't be able to write to it:
 
 ```sh
 mkdir config && sudo chown 10001:10001 config

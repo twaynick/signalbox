@@ -1,16 +1,55 @@
 # wg-easy
 
-wg-easy is the easy way to run a WireGuard VPN at home. SignalBox shows who's connected.
+If you use wg-easy for your WireGuard VPN, SignalBox can show who's connected. You need wg-easy 15 or newer.
 
-## Set it up
+Open **Settings → Services → Network → wg-easy**, enter its address (usually port `51821`) with your admin username and password, and press **Test and save**. This doesn't work with an account that has two-factor sign-in. If yours does, make a separate admin account without it.
 
-1. In SignalBox, open **Settings → Services → Network → wg-easy**.
-2. Put in wg-easy's address (usually port `51821`), your admin username and password, and press **Test and save**.
+The **VPN peers** card lists each device with its VPN address and how much data it has moved. A device counts as connected if it had a handshake in the last three minutes.
 
-## What you get
+## Docker Compose
 
-A **VPN peers** card with each device, whether it's connected right now (a handshake in the last three minutes), its VPN address and how much data it has moved.
+If you don't have wg-easy yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-## Good to know
+```yaml
+services:
+  wg-easy:
+    image: ghcr.io/wg-easy/wg-easy:15
+    container_name: wg-easy
+    restart: unless-stopped
+    environment:
+      - INSECURE=true    # allows plain http, for use at home
+    volumes:
+      - etc_wireguard:/etc/wireguard
+      - /lib/modules:/lib/modules:ro
+    ports:
+      - 51820:51820/udp    # the VPN
+      - 51821:51821/tcp    # the web page
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.src_valid_mark=1
+      - net.ipv6.conf.all.disable_ipv6=0
+      - net.ipv6.conf.all.forwarding=1
+      - net.ipv6.conf.default.forwarding=1
+    networks:
+      wg:
+        ipv4_address: 10.42.42.42
+        ipv6_address: fdcc:ad94:bacf:61a3::2a
 
-This needs wg-easy 15 or newer. Accounts with two-factor sign-in turned on can't be used here, so make a separate admin account without it if you use 2FA.
+networks:
+  wg:
+    driver: bridge
+    enable_ipv6: true
+    ipam:
+      driver: default
+      config:
+        - subnet: 10.42.42.0/24
+        - subnet: fdcc:ad94:bacf:61a3::/64
+
+volumes:
+  etc_wireguard:
+```
+
+Once it's running, open `http://<server-ip>:51821` and go through the setup wizard. On your router, forward UDP port `51820` to this machine, and never `51821`. If you put wg-easy behind an https proxy, take out the `INSECURE` line.

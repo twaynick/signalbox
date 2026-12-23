@@ -2,58 +2,56 @@
 
 ## Make your admin account
 
-The first time SignalBox starts, it writes an 8-digit **setup code** to its log. That way only someone with access to the server can create the first account.
+When SignalBox starts for the first time, it writes an 8-digit **setup code** to its log. You need the code to make the first account, so nobody can claim your server just by finding the address.
 
 ```sh
 docker logs signalbox
 ```
 
-Open SignalBox (`http://<server-ip>:1111`), type in the code, then pick your name, a username and a password of at least 10 characters. That's you set up as the admin, and you'll land on **Settings → Services**.
+Open SignalBox at `http://<server-ip>:1111` and type in the code. Then pick your name, a username and a password with at least 10 characters. That account is the admin, and SignalBox takes you to **Settings → Services**.
 
-> Lost the code? It's printed again every time the container starts, right up until the admin account exists. Run `docker restart signalbox && docker logs signalbox` and it'll be there.
+> If you've lost the code, run `docker restart signalbox && docker logs signalbox`. SignalBox prints it every time it starts until the admin account exists.
 
 ## Connect your services
 
-Every service has its own card in **Settings → Services**, grouped the same way as the dashboard. Open one up and:
+Every service has a card in **Settings → Services**, in the same groups as the dashboard. Radarr and Sonarr are the best ones to start with, because requests, the library and the video player all need them. The rest mostly add a card to the dashboard, so you can connect those whenever you like.
 
-1. Put in its **address**, like `http://192.168.1.20:7878`. Use the LAN IP or a hostname SignalBox can reach. Don't use `localhost`, because inside the container that just means SignalBox itself.
-2. Add its **key**, or a **username and password**, depending on the service. Not sure where to find it? Tap the ⓘ next to the service name. It tells you, and links to the full page here.
-3. Hit **Test** to check it, then **Test and save**. If the service doesn't answer, nothing gets saved.
+1. Open the service's card and enter its **address**, like `http://192.168.1.20:7878`. Use the LAN IP or a hostname that SignalBox can reach. `localhost` won't work, because inside the container that's SignalBox itself.
+2. Enter its **key**, or its **username and password**. If you don't know where to find those, tap the ⓘ next to the service's name. It tells you, and links to the full page here.
+3. Press **Test** to try it, then **Test and save**. If the service doesn't answer, SignalBox doesn't save anything.
 
-There's also an optional **Remote address**. That's the address you'd use for the service when you're out, say `https://sonarr.example.com` behind a reverse proxy. SignalBox only uses it for the "Open" links when you're away from home. There's more in [remote access](/docs/remote-access/).
-
-If you only connect two things today, make them Radarr and Sonarr. Requests, the library and the video player all depend on them. Everything else adds its own card to the dashboard.
+You can also fill in a **Remote address**, which is what you'd type to reach that service when you're out (say `https://sonarr.example.com` behind a reverse proxy). SignalBox uses it for the "Open" links when you're away from home, and [remote access](/docs/remote-access/) has more about it.
 
 ## The dashboard
 
-As you connect services, their cards show up on the dashboard: Now playing, Downloads, Requests waiting on you, Recently added, Coming up, Servers, Uptime and so on. Members get a simpler version with their list and what's new.
+Cards appear as you connect services: Now playing, Downloads, Requests waiting on you, Recently added, Coming up, Servers, Uptime and more. People who aren't admins get a simpler dashboard with their list and what's new.
 
-At the bottom there's a **Services** card with a status light for each connected service. Tap a name to open that service, or the gear to jump to its settings in SignalBox.
+The **Services** card at the bottom has a status light for each service you've connected. Tap a name to open that service, or the gear to change its settings in SignalBox.
 
-Up top you'll see a **Getting started** list. It ticks things off as you set them up (Radarr and Sonarr, a download client, people, a TV and so on), so it's an easy way to see what's left. Once you're done with it, press **Hide the guide**. You can bring it back from Edit layout.
+While you're setting up, there's also a **Getting started** list at the top. It ticks off Radarr and Sonarr, a download client, people, a TV and so on as you add them. Press **Hide the guide** when you don't need it any more. You can get it back from Edit layout.
 
 ### Make it yours
 
-Press **Edit layout** at the top right of the dashboard. Drag a card to move it, or use the arrows if you're on a phone. Every card can be a third, half, two thirds or the full width of the page: pick a size, or pull the card's right edge. **Auto** gives it its usual size and stretches it to fill the row. Your rows stay the same on a wide monitor, an upright one and a tablet; only phones stack the cards in one column. **Hide** takes a card off your dashboard without disconnecting anything, and **Show** puts it back. Changes save as you go, and **Reset to default** undoes the lot.
+Press **Edit layout** at the top right to rearrange the dashboard. You can drag cards around, or use the arrows on a phone. To resize one, pull its right edge or pick a third, half, two thirds or full width. **Auto** goes back to the card's usual size and stretches it to fill the row.
 
-Cards rearrange themselves to suit their size. A full-width Downloads card puts the queue on the left and unpacking on the right, for example, and a small one keeps to the essentials. A card narrower than the page scrolls inside when its list gets long, so it doesn't stretch everything next to it. On a phone every card is full width, whatever size you picked, and nothing scrolls inside.
+**Hide** takes a card off your dashboard but leaves the service connected, and **Show** brings the card back. Everything saves as you go. If you don't like where you ended up, **Reset to default** undoes all of it.
 
-Lots of cards also list their parts. Tap one to leave it out. If you don't have cameras in Home Assistant, turn off everything but **Lights & fans** on the Home card, make it half width, and you've got a simple panel of switches. Turning off **Unpacking** on Downloads runs the progress bars right across the card.
+Cards change what they show depending on their size. At full width, for example, Downloads puts the queue on the left and unpacking on the right, while a small one only has room for the basics. When a list gets long in a card narrower than the page, that card scrolls, so its neighbors don't get stretched. Your rows stay the same on a wide monitor, an upright one and a tablet. Phones always show the cards full width in one column, and nothing scrolls inside them.
 
-Everyone's layout is their own, so hiding the Cameras card for yourself doesn't hide it for anyone else. When you connect a new service, its card shows up next to where it would normally sit, and you can move it from there.
+Many cards also have parts you can turn off by tapping them. Say you only use the Home card for lights: turn off everything except **Lights & fans**, make the card half width, and it's a panel of switches. If you turn off **Unpacking** on Downloads, the progress bars get the whole width.
+
+Your layout is only yours, so hiding the Cameras card doesn't hide it for anyone else. When you connect a new service later, its card shows up near where it would normally go, and you can move it from there.
 
 ### Your own links
 
-The **Links** card is for the sites you open a lot. Press **Add link** and type an address, like `github.com` or `192.168.1.10`. The name, note and group are optional. Links with the same group sit together under its name.
+Use the **Links** card for sites you open a lot. Press **Add link** and type an address, like `github.com` or `192.168.1.10`. You can add a name, a note and a group if you want them, and links in the same group are listed together.
 
-SignalBox gets each site's icon and puts it in a circle like the other logos. A link to one of your services, like `radarr.example.com`, gets that service's logo. If a site has no icon, or the server can't reach it, you'll see the first two letters of the name. You can also type a **Picture address** to use any other picture on the web.
+SignalBox gets the site's icon and puts it in a circle like the other logos. If the link goes to one of your services, like `radarr.example.com`, it uses that service's logo. When a site has no icon, or your server can't reach it, you get the first two letters of the name. You can also use any picture on the web by putting its address in **Picture address**.
 
-**Edit** on the card is how you move, change and remove links. Drag them, or use the arrows. Your links are yours alone: other people have their own card.
+Press **Edit** on the card to move, change or remove links. Nobody else sees yours. Everyone has their own card.
 
-If you're not an admin, icons only come from public websites. A link to something on the home network still works, it just shows letters.
+For people who aren't admins, SignalBox only gets icons from public websites. They can still link to something on the home network, but that link shows letters.
 
 ## What next
 
-- Add the people you live with: [People and requests](/docs/people-and-requests/).
-- Watch your movies and shows in the browser: [Video playback](/docs/video-playback/).
-- Get it on the TV: [Roku app](/docs/roku/).
+You'll probably want to [add the people you live with](/docs/people-and-requests/) and set up [video playback](/docs/video-playback/) so everyone can watch in the browser. After that, put the [Roku app](/docs/roku/) on the TV.

@@ -334,9 +334,24 @@ end sub
 
 ' ---------- Photos ----------
 
+' The address of the photo timeline on this TV: Immich when it's on here, or else the photo folders
+function photosFeed() as string
+  if m.global.immich = "on" then return "/api/tv/immich/page?view=timeline&"
+  return "/api/tv/photos/timeline?"
+end function
+
+' A picture loaded only to have it ready: the same size and shape as a tile's (SquareItem), so the tile uses this copy
+sub aheadPoster(p as object)
+  p.loadDisplayMode = "scaleToZoom"
+  p.loadWidth = 220
+  p.loadHeight = 220
+  p.width = 220
+  p.height = 220
+end sub
+
 ' What the photo viewer needs to know about one photo from the server
 function photoOf(x as object) as object
-  return { full: mediaUrl(x.full), file: mediaUrl(x.file), v: x.v = true, name: orEmpty(x.name), t: x.t, wall: x.wall = true, info: orEmpty(x.info) }
+  return { full: mediaUrl(x.full), thumb: mediaUrl(x.thumb), file: mediaUrl(x.file), v: x.v = true, name: orEmpty(x.name), t: x.t, wall: x.wall = true, info: orEmpty(x.info) }
 end function
 
 ' When it was taken. Folder photos have a real time, shown in the TV's time zone; Immich's (wall) is the

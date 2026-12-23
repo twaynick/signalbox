@@ -1,34 +1,49 @@
 # ntfy
 
-ntfy sends push notifications from your scripts and services to your phone. SignalBox works with it both ways: it shows the latest notifications on your dashboard, and it can send its own alerts to your phone through it.
+ntfy sends push notifications to your phone from scripts and services. SignalBox can show the latest ones on your dashboard, and it can also send its own alerts through ntfy.
 
-## Set it up
+> If you only want SignalBox's alerts on your own phone, you don't need ntfy. Turn on [notifications](/docs/notifications/) on your Account page instead.
 
-1. In SignalBox, open **Settings → Services → Everyday → ntfy**.
-2. Put in your ntfy server's address.
-3. In **Topics to show**, list the topics you want on the dashboard, separated by commas, like `backups, homelab`.
-4. If you want SignalBox's own alerts on your phone, put a topic in **Send SignalBox alerts to**, like `signalbox`, and subscribe to that topic in the ntfy app.
-5. If any of those topics need a sign-in, make an access token in the ntfy web app (**Account → Access tokens**) and paste it in. It needs read access to the topics you show and write access to the alert topic. For open topics, leave it empty.
-6. Press **Test and save**. If you set an alert topic, you'll get a "SignalBox is connected" notification right away.
+## Connect it
 
-## What you get
+1. In SignalBox, open **Settings → Services → Everyday → ntfy** and enter your ntfy server's address.
+2. In **Topics to show**, list the topics you want on the dashboard with commas between them, like `backups, homelab`.
+3. To get SignalBox's alerts, put a topic in **Send SignalBox alerts to**, like `signalbox`, and subscribe to it in the ntfy app.
+4. If any of those topics need a sign-in, make an access token in the ntfy web app (**Account → Access tokens**) and paste it in. It has to be able to read the topics you show and write to the alert topic. If they're all open, leave it empty.
+5. Press **Test and save**. If you set an alert topic, you'll get a "SignalBox is connected" notification.
 
-A **Notifications** card with the newest messages from those topics over the last two days. Urgent ones (priority 5) get a red dot and high priority (4) gets amber. If a message has a click link, there's an **Open** link next to it.
+The **Notifications** card has the messages from the last two days. Urgent ones (priority 5) have a red dot, and high priority ones (4) have an amber one. If a message has a click link, there's an **Open** link next to it. SignalBox never posts to the topics it shows, only to the alert topic.
 
 ## SignalBox's alerts
 
-With an alert topic set, SignalBox checks your services every minute and tells you when:
+SignalBox checks your services every minute. It sends an alert when:
 
-- a service stops answering (after two checks in a row, so a quick restart doesn't wake you up), with a tap-through to that service
+- a service stops answering twice in a row, so a quick restart doesn't wake you up (tap the alert to open the service)
 - that service is back
-- someone makes a new request that's waiting for your approval
-- a library disk is almost full (once, and again only if it had room in between)
-- a new version of SignalBox is out
+- someone's request is waiting for your approval
+- a library disk is almost full, which you only hear about again if it had room in between
+- there's a new version of SignalBox
 
-Just want them on your own phone? You don't need ntfy for that: turn on [notifications](/docs/notifications/) on your Account page.
+You can also see all of these under the bell at the top of SignalBox, even without ntfy.
 
-The same things show under the bell in SignalBox's top bar, whether or not ntfy is set up.
+## Docker Compose
 
-## Good to know
+If you don't have ntfy yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-SignalBox only sends to the alert topic. It never posts to the topics it shows.
+```yaml
+services:
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    container_name: ntfy
+    restart: unless-stopped
+    command: serve
+    environment:
+      - TZ=Etc/UTC
+    volumes:
+      - ./cache:/var/cache/ntfy
+      - ./config:/etc/ntfy
+    ports:
+      - 80:80
+```
+
+Once it's running, open `http://<server-ip>`. If something else already uses port 80, change the left side, like `8090:80`. By default, anyone who can reach it can read and send messages, so set up access control before you open it to the internet.

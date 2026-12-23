@@ -810,7 +810,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
   ['GET', /^\/api\/tv\/photos\/album\/([0-9a-f]{8})$/, true, async (m, _b, q, u) => tvPhotos(await photos.album(u, m[1], q.get('path') || ''))],
   // The Immich library, on TVs where its owner turned it on (immichlib.guard, checked for every /api/tv/immich/ address)
-  ['GET', /^\/api\/tv\/immich\/page$/, true, async (_m, _b, q) => immichTv(await immichlib.page(q))],
+  ['GET', /^\/api\/tv\/immich\/page$/, true, async (_m, _b, q) => { const d = await immichlib.page(q); immichlib.warm(d.items.map((x) => x.id)); return immichTv(d); }],
   ['GET', /^\/api\/tv\/immich\/albums$/, true, async () => ({ albums: (await immichlib.albums()).albums.filter((a) => a.count > 0).map((a) => ({ id: a.id, name: a.name, count: a.count, order: a.order, coverUrl: a.cover ? `/api/immich/thumb/${a.cover}` : null })) })],
   // People without a name are left out: there are often hundreds, and nothing to tell them apart by from the sofa
   ['GET', /^\/api\/tv\/immich\/people$/, true, async () => ({ people: (await immichlib.people()).people.filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, coverUrl: `/api/immich/face/${p.id}` })) })],
@@ -1337,7 +1337,13 @@ async function api(req, res, url) {
     immichlib.guard(user);
     const im = /^\/api\/immich\/(thumb|face|video|file)\/([0-9a-f-]{36})$/.exec(p);
     if (im && (req.method === 'GET' || req.method === 'HEAD')) {
-      if (im[1] === 'thumb') return pipeImage(res, await immichlib.thumb(im[2], url.searchParams.get('size') === 'l', res));
+      if (im[1] === 'thumb' && url.searchParams.get('size') === 'l') return pipeImage(res, await immichlib.thumb(im[2], true, res));
+      if (im[1] === 'thumb') {
+        const pic = await immichlib.smallThumb(im[2]);
+        if (!pic) { res.writeHead(404, headers({ 'Cache-Control': 'no-store' })); return res.end(); }
+        res.writeHead(200, headers({ 'Content-Type': pic.type, 'Content-Length': String(pic.body.length), 'Cache-Control': 'private, max-age=86400' }));
+        return res.end(pic.body);
+      }
       if (im[1] === 'face') return pipeImage(res, await immichlib.face(im[2], res));
       return im[1] === 'video' ? immichlib.video(req, res, im[2]) : immichlib.original(req, res, im[2]);
     }

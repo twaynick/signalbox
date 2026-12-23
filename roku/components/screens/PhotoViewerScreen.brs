@@ -3,8 +3,12 @@ sub init()
   m.top.FindNode("when").font = fnt("mono", 26)
   m.top.FindNode("hint").font = fnt("mono", 24)
   m.top.FindNode("wait").font = fnt("regular", 30)
-  m.pic = m.top.FindNode("pic")
-  m.pic.ObserveField("loadStatus", "onLoaded")
+  ' Pictures wait in here at opacity 0, already loaded, so moving to one only has to show it
+  m.smalls = makeSlots("smalls", 5, 480, 270)
+  m.fulls = makeSlots("fulls", 3, 1920, 1080)
+  m.dir = 1
+  m.settle = m.top.FindNode("settle")
+  m.settle.ObserveField("fire", "loadFull")
   m.video = m.top.FindNode("video")
   m.video.ObserveField("state", "onVideo")
   m.chrome = m.top.FindNode("chrome")
@@ -41,6 +45,7 @@ sub onResumed()
 end sub
 sub onLeaving()
   m.slide.control = "stop"
+  m.settle.control = "stop"
   m.hide.control = "stop"
   m.video.control = "stop"
 end sub
@@ -65,9 +70,8 @@ sub show()
   else
     m.top.FindNode("hint").text = "Left/right to move  ·  Play/Pause for a slideshow  ·  OK for details"
   end if
+  showPicture()
   if x.v = true then
-    m.pic.visible = false
-    m.top.FindNode("wait").visible = false
     c = CreateObject("roSGNode", "ContentNode")
     c.url = x.file
     c.streamFormat = "mp4"
@@ -77,11 +81,6 @@ sub show()
     m.video.control = "play"
   else
     m.video.visible = false
-    m.top.FindNode("wait").visible = true
-    m.pic.visible = true
-    m.pic.uri = x.full
-    ' The next one loads while this one is on screen
-    if m.i + 1 < m.items.Count() and m.items[m.i + 1].v <> true then m.top.FindNode("next").uri = m.items[m.i + 1].full
     if m.playing then m.slide.control = "start"
   end if
 end sub
@@ -96,13 +95,120 @@ sub words()
   m.top.FindNode("when").text = line + "  ·  " + (m.i + 1).ToStr() + " of " + n.ToStr()
 end sub
 
-sub onLoaded()
-  st = m.pic.loadStatus
-  if st = "ready" then
-    m.top.FindNode("wait").visible = false
-  else if st = "failed" then
-    m.top.FindNode("wait").text = "This photo couldn't be shown."
+' ---------- Loading ahead ----------
+
+function makeSlots(id as string, count as integer, w as integer, h as integer) as object
+  slots = []
+  for i = 1 to count
+    p = m.top.FindNode(id).CreateChild("Poster")
+    p.width = 1920
+    p.height = 1080
+    p.loadDisplayMode = "scaleToFit"
+    p.loadWidth = w
+    p.loadHeight = h
+    p.opacity = 0
+    p.ObserveField("loadStatus", "onLoaded")
+    slots.Push(p)
+  end for
+  return slots
+end function
+
+function slotWith(slots as object, uri as string) as dynamic
+  if uri = "" then return invalid
+  for each p in slots
+    if p.uri = uri then return p
+  end for
+  return invalid
+end function
+
+' Puts a picture in a slot that isn't holding one of `keep`, unless it's in one already
+sub fetchInto(slots as object, uri as string, keep as object)
+  if uri = "" or slotWith(slots, uri) <> invalid then return
+  for each p in slots
+    used = false
+    for each k in keep
+      if k <> "" and p.uri = k then used = true ' past either end there's nothing to keep
+    end for
+    if not used then
+      p.opacity = 0
+      p.uri = "" ' so its loadStatus isn't still the last picture's
+      p.uri = uri
+      return
+    end if
+  end for
+end sub
+
+' The address of the photo `d` places on ("" past the ends, and a video has no full picture)
+function urlAt(d as integer, which as string) as string
+  j = m.i + d
+  if j < 0 or j >= m.items.Count() then return ""
+  x = m.items[j]
+  if which = "full" and x.v = true then return ""
+  return orEmpty(x[which])
+end function
+
+sub showPicture()
+  m.settle.control = "stop"
+  paintPicture()
+  small = urlAt(0, "thumb")
+  keep = []
+  for d = -2 to 2
+    keep.Push(urlAt(d, "thumb"))
+  end for
+  ' This one last: a Roku starts with the picture it was asked for last
+  for each d in [-2 * m.dir, 2 * m.dir, -m.dir, m.dir]
+    fetchInto(m.smalls, urlAt(d, "thumb"), keep)
+  end for
+  fetchInto(m.smalls, small, keep)
+  ' Holding the arrow down goes past photos quicker than they load, so the full one waits until they stop.
+  ' Without a small copy to show meanwhile there's nothing to wait for.
+  if slotWith(m.fulls, urlAt(0, "full")) <> invalid or small = "" or m.moved <> true then
+    loadFull()
+  else
+    m.settle.control = "start"
   end if
+end sub
+
+' This photo first; once it's there, the next one the way they're going, then the one behind
+sub loadFull()
+  keep = [urlAt(0, "full"), urlAt(m.dir, "full"), urlAt(-m.dir, "full")]
+  for each uri in keep
+    if uri <> "" then
+      fetchInto(m.fulls, uri, keep)
+      p = slotWith(m.fulls, uri)
+      if p <> invalid and p.loadStatus <> "ready" and p.loadStatus <> "failed" then exit for
+    end if
+  end for
+  paintPicture()
+end sub
+
+' The best copy that's loaded: the full picture, or the small one
+sub paintPicture()
+  big = slotWith(m.fulls, urlAt(0, "full"))
+  small = slotWith(m.smalls, urlAt(0, "thumb"))
+  bigOn = big <> invalid and big.loadStatus = "ready"
+  for each p in m.fulls
+    if bigOn and p.isSameNode(big) then p.opacity = 1 else p.opacity = 0
+  end for
+  smallOn = not bigOn and small <> invalid and small.loadStatus = "ready"
+  for each p in m.smalls
+    if smallOn and p.isSameNode(small) then p.opacity = 1 else p.opacity = 0
+  end for
+  if m.items[m.i].v = true then return
+  wait_ = m.top.FindNode("wait")
+  failed = big <> invalid and big.loadStatus = "failed"
+  if failed then wait_.text = "This photo couldn't be shown." else wait_.text = "Loading…"
+  wait_.visible = not bigOn and (failed or not smallOn)
+end sub
+
+sub onLoaded(event as object)
+  if m.items = invalid then return
+  st = event.GetData()
+  if st <> "ready" and st <> "failed" then return
+  paintPicture()
+  ' The current one is there: on to its neighbors
+  big = slotWith(m.fulls, urlAt(0, "full"))
+  if (big <> invalid and big.loadStatus <> "loading") or m.items[m.i].v = true then loadFull()
 end sub
 
 sub onVideo()
@@ -123,7 +229,9 @@ sub go1(d as integer)
   end if
   if j < 0 then return
   m.i = j
-  m.top.FindNode("wait").text = "Loading…"
+  m.dir = d
+  m.moved = true
+  m.top.FindNode("wait").visible = false
   show()
 end sub
 

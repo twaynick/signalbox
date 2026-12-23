@@ -1,16 +1,36 @@
 # Maintainerr
 
-Maintainerr cleans up your library on rules you set, like removing movies nobody has watched in a year. SignalBox shows what's about to go, so nothing disappears by surprise.
+Maintainerr cleans up your library with rules you set, like removing movies nobody has watched in a year. SignalBox shows what's about to be removed, so you have time to watch it or keep it.
 
-## Set it up
+In SignalBox, open **Settings → Services → Library → Maintainerr**, enter its address (usually port `6246`) and press **Test and save**.
 
-1. In SignalBox, open **Settings → Services → Library → Maintainerr**.
-2. Put in Maintainerr's address (usually port `6246`) and press **Test and save**. There's no key.
+The **Leaving soon** card lists the titles in your active rules and how many days each one has left, soonest first. Anything with three days or less is amber. SignalBox gets the names from Radarr and Sonarr, so connect those too.
 
-## What you get
+There's no key to enter, because Maintainerr doesn't have them. That also means anyone who can reach its address can use it, so keep it on your home network.
 
-A **Leaving soon** card listing the titles in your active rules, soonest first, with how many days each has left. Anything going within three days is marked in amber. Titles are matched to Radarr and Sonarr so you see names, not ID numbers.
+## Docker Compose
 
-## Good to know
+If you don't have Maintainerr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-Maintainerr doesn't have API keys, so anyone who can reach its address can use it. Keep it on your home network.
+```yaml
+services:
+  maintainerr:
+    image: ghcr.io/maintainerr/maintainerr:latest
+    container_name: maintainerr
+    restart: unless-stopped
+    user: "1000:1000"
+    environment:
+      - TZ=Etc/UTC
+    volumes:
+      - ./data:/opt/data
+    ports:
+      - 6246:6246
+```
+
+Maintainerr runs as your own user in this file, so create its folder before you start it:
+
+```sh
+mkdir data
+```
+
+Once it's running, open `http://<server-ip>:6246`.

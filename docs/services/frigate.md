@@ -1,23 +1,58 @@
 # Frigate
 
-Frigate is the NVR a lot of homelabs run for their cameras, with object detection on a Coral or a GPU. SignalBox shows you what each camera sees right now and what Frigate spotted recently, without opening Frigate itself.
+Frigate records your cameras and recognizes what's in the picture, using a Coral or a GPU. SignalBox shows what each camera sees right now and what Frigate spotted recently.
 
-## Set it up
+## Connect it
 
-Frigate has two ports, and either one works.
+Frigate has two ports. I'd use `8971`, because it has a sign-in:
 
-The one I'd use is the authenticated port, `8971`. It's HTTPS with Frigate's own self-signed certificate, and it wants a Frigate username and password. Make a user for SignalBox in Frigate under **Settings → Users** (the viewer role is plenty), then in SignalBox open **Settings → Services → Home → Frigate**, enter `https://your-frigate:8971` with that username and password, and press **Test and save**. SignalBox reads the certificate the first time and trusts only that one from then on, so you'll see "Trusted its certificate" in the test result.
+1. In Frigate, go to **Settings → Users** and make a user for SignalBox. The viewer role is enough.
+2. In SignalBox, open **Settings → Services → Home → Frigate** and enter `https://your-frigate:8971` with that username and password.
+3. Press **Test and save**.
 
-The other option is the internal port `5000`, which has no sign-in at all. Leave the username and password empty if you use it. Only do that if port 5000 isn't reachable from outside your network, since anyone who can reach it can see your cameras.
+Frigate uses a self-signed certificate on that port. SignalBox reads it the first time and only trusts that one from then on, which is why the test says "Trusted its certificate". If you change the certificate later, SignalBox won't connect until you save Frigate again. That way, nobody can swap in a different server without you noticing.
 
-## What you get
+The other port is `5000`, which has no sign-in. If you use that one, leave the username and password empty. Anyone who can reach port 5000 can see your cameras, so make sure it's not reachable from outside your network.
 
-A **Cameras** card with the latest frame from every camera, refreshed every 15 seconds. Cameras that aren't sending video show as offline in red. Click a camera to open it in Frigate.
+## The Cameras card
 
-Below that are the most recent detections (person, car, dog and so on, with the face or plate name if Frigate recognized one), how full the recordings drive is, how fast your detector is running, and whether there's a newer Frigate out.
+You get the latest picture from every camera, updated every 15 seconds. Click a camera to open it in Frigate. If one isn't sending video, it's red and says offline.
 
-## Good to know
+Under the cameras are the latest detections (person, car, dog and so on), with the name if Frigate recognized a face or a plate. The card also shows how full the recordings drive is, how fast your detector is, and whether there's a newer Frigate.
 
-Camera pictures only go to admins. Everyone else on your SignalBox never sees the card, and the picture addresses refuse them too.
+Only admins see this card. SignalBox won't give the pictures to anyone else, even if they have the address.
 
-If you change Frigate's certificate later, SignalBox will refuse to connect until you save Frigate again in Settings. That's on purpose: it means nobody can quietly swap in a different server.
+## Docker Compose
+
+If you don't have Frigate yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:stable
+    container_name: frigate
+    restart: unless-stopped
+    stop_grace_period: 30s
+    shm_size: 512mb    # raise this if you have a lot of cameras
+    environment:
+      - FRIGATE_RTSP_PASSWORD=change-me
+    volumes:
+      - /etc/localtime:/etc/localtime:ro
+      - ./config:/config
+      - ./storage:/media/frigate
+      - type: tmpfs
+        target: /tmp/cache
+        tmpfs:
+          size: 1000000000
+    ports:
+      - 8971:8971        # web page, with sign-in
+      - 8554:8554        # camera streams
+      - 8555:8555/tcp    # live view
+      - 8555:8555/udp
+    # Uncomment what you have:
+    # devices:
+    #   - /dev/bus/usb:/dev/bus/usb                  # USB Coral
+    #   - /dev/dri/renderD128:/dev/dri/renderD128    # Intel or AMD graphics
+```
+
+Once it's running, open `https://<server-ip>:8971`. It has to be https. Sign in as `admin` with the random password that `docker logs frigate` shows. Then add your cameras to Frigate's config.

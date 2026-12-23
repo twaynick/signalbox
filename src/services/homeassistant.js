@@ -1,4 +1,4 @@
-// Home Assistant: lights and fans (on/off, dim), locks, garage doors, door and window sensors, smoke/leak
+// Home Assistant: the alarm (arm, disarm), lights and fans (on/off, dim), locks, garage doors, door and window sensors, smoke/leak
 // alarms, low batteries, the thermostat (set point and mode), recent activity and camera snapshots.
 // Uses a long-lived access token (your HA profile → Security → Long-lived access tokens).
 // SignalBox finds these by entity type, so there's nothing to set up beyond the token.
@@ -11,6 +11,11 @@ const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); retur
 export const clearCaches = () => caches.forEach((c) => c.clear());
 
 export const ENTITY = /^[a-z_]{1,40}\.[a-z0-9_]{1,120}$/;
+
+// Alarm panels: what they can do is a sum of these (Home Assistant's AlarmControlPanelEntityFeature)
+const ARM_HOME = 1;
+const ARM_AWAY = 2;
+const ALARM_CODE = /^[\x20-\x7e]{1,32}$/;
 
 function call(path, { method = 'GET', body, conn, timeout = 8000, raw = false } = {}) {
   const s = conn || need('homeassistant');
@@ -36,6 +41,13 @@ const usable = (e) => !['unavailable', 'unknown'].includes(e.state) || e.entity_
 export const overview = remember(3000, async () => {
   const all = (await states()).filter((e) => ENTITY.test(e.entity_id || ''));
   const of = (domain) => all.filter((e) => e.entity_id.startsWith(`${domain}.`) && usable(e) && !(e.attributes && e.attributes.hidden));
+  // A panel that's stopped answering stays on the card and says so: one that vanished would look like no alarm at all
+  const alarms = all.filter((e) => e.entity_id.startsWith('alarm_control_panel.') && !(e.attributes && e.attributes.hidden)).map((e) => {
+    const a = e.attributes || {};
+    const can = Number.isInteger(a.supported_features) ? a.supported_features : ARM_HOME | ARM_AWAY;
+    const format = ['number', 'text'].includes(a.code_format) ? a.code_format : null;
+    return { id: e.entity_id, name: nameOf(e), state: e.state, home: !!(can & ARM_HOME), away: !!(can & ARM_AWAY), code: format, codeToArm: !!format && a.code_arm_required !== false };
+  }).sort((a, b) => a.name.localeCompare(b.name)).slice(0, 4);
   const lights = of('light').map((e) => {
     const modes = (e.attributes && e.attributes.supported_color_modes) || [];
     return {
@@ -71,11 +83,31 @@ export const overview = remember(3000, async () => {
     .map((e) => ({ id: e.entity_id, name: nameOf(e).replace(/\s*battery( level)?$/i, ''), percent: Math.round(Number(e.state)) }));
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
   return {
-    lights: lights.slice(0, 40), lightsOn: lights.filter((l) => l.on).length, fans: fans.slice(0, 12), locks, garages, climate, cameras: cameras.slice(0, 8),
-    links: links('homeassistant'), doors: doors.slice(0, 20), doorsOpen: doors.filter((d) => d.open).length, safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length,
-    issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length, lowBatteries: lowBatteries.slice(0, 20),
+    alarms, lights: lights.slice(0, 40), lightsOn: lights.filter((l) => l.on).length, fans: fans.slice(0, 12), locks, garages, climate, cameras: cameras.slice(0, 8),
+    links: links('homeassistant'), doors: doors.slice(0, 20), doorsOpen: doors.filter((d) => d.open).length, safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
+    issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length + alarms.length, lowBatteries: lowBatteries.slice(0, 20),
   };
 });
+
+/** Arm or disarm. The code goes to Home Assistant and nowhere else: it isn't kept, and because Home Assistant's
+ *  answer could repeat it, that answer never reaches the log either (these errors have no detail). */
+async function alarmAct(panel, service, code) {
+  const has = code !== undefined && code !== null && code !== '';
+  if (has && (typeof code !== 'string' || !ALARM_CODE.test(code))) throw new UpstreamError('That doesn\'t look like an alarm code', 400);
+  const needs = service === 'alarm_disarm' ? !!panel.code : panel.codeToArm;
+  const refuse = (text, status) => { const e = new UpstreamError(text, status); e.extra = { needsCode: true }; return e; };
+  if (needs && !has) throw refuse('Enter the alarm code', 400);
+  try {
+    await call(`/services/alarm_control_panel/${service}`, { method: 'POST', body: { entity_id: panel.id, ...(has ? { code } : {}) }, timeout: 20000 });
+  } catch (err) {
+    if (err.status === 504) throw new UpstreamError(/timed out/.test(err.message) ? 'Home Assistant didn\'t answer in time. Check what the alarm says before you try again.' : 'Home Assistant is unreachable', 504);
+    if (/answered (400|500)/.test(err.message)) throw refuse(has ? 'The alarm didn\'t accept that. Check the code and try again.' : 'The alarm didn\'t accept that. It may need a code.', 422);
+    throw new UpstreamError(err.message, err.status || 502);
+  } finally {
+    clearCaches();
+  }
+  return { ok: true };
+}
 
 /** What the dashboard buttons may do, and the Home Assistant service each one calls. */
 export async function act(b) {
@@ -85,6 +117,12 @@ export async function act(b) {
   const find = (list) => list.find((x) => x.id === entity) || (() => { throw new UpstreamError('Home Assistant doesn\'t list that', 404); })();
   let domain, service, data;
   switch (action) {
+    case 'alarm.arm_home': case 'alarm.arm_away': {
+      const a = find(o.alarms);
+      if (!(action === 'alarm.arm_home' ? a.home : a.away)) throw new UpstreamError('That alarm doesn\'t have that mode', 400);
+      return alarmAct(a, `alarm_${action.slice(6)}`, b.code);
+    }
+    case 'alarm.disarm': return alarmAct(find(o.alarms), 'alarm_disarm', b.code);
     case 'light.toggle': find(o.lights); [domain, service, data] = ['light', 'toggle', { entity_id: entity }]; break;
     case 'light.dim': {
       find(o.lights);
@@ -134,13 +172,13 @@ export async function image(query) {
 /** What happened in the last 24 hours to the things on the card (newest first, at most 8) */
 export const activity = remember(10000, async () => {
   const o = await overview();
-  const ids = new Set([...o.lights, ...o.fans, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate].map((x) => x.id));
+  const ids = new Set([...o.alarms, ...o.lights, ...o.fans, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate].map((x) => x.id));
   if (!ids.size) return { items: [] };
   const since = new Date(Date.now() - 24 * 3600000).toISOString();
   const list = (await call(`/logbook/${encodeURIComponent(since)}`, { timeout: 10000 }).catch(() => [])) || [];
   const items = (Array.isArray(list) ? list : [])
     .filter((x) => x && ids.has(x.entity_id) && x.when)
-    .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || x.state || '').slice(0, 80)}`.trim() }))
+    .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || x.state || '').slice(0, 80).replace(/_/g, ' ')}`.trim() }))
     .filter((x) => Number.isFinite(x.at))
     .sort((a, b) => b.at - a.at).slice(0, 8);
   return { items };

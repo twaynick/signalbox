@@ -1,21 +1,43 @@
 # Trailarr
 
-Trailarr downloads trailers for everything in Radarr and Sonarr and saves each one next to its movie or show. SignalBox already plays trailer files like any other video, so once Trailarr has one, the **Trailer** button starts it straight away on the web and on every TV, Roku included.
+Trailarr downloads a trailer for everything in Radarr and Sonarr and saves it next to the movie or show. SignalBox plays those like any other video, so the **Trailer** button works right away on the web and on every TV. That includes Roku, which can't play YouTube itself.
 
-## Set it up
+## Connect it
 
-1. Install Trailarr and connect it to Radarr and Sonarr (it walks you through this the first time). Its address is usually port `7889`.
+1. Install Trailarr and connect it to Radarr and Sonarr. It walks you through that the first time. It's usually on port `7889`.
 2. In Trailarr, go to **Settings → About** and copy the **API Key**.
-3. In SignalBox, open **Settings → Services → Library → Trailarr**, put in its address, paste the key and press **Test and save**.
+3. In SignalBox, open **Settings → Services → Library → Trailarr**, enter its address, paste the key and press **Test and save**.
 
-Trailarr needs to see your media folders at the same paths Radarr and Sonarr use, so the trailers land in the right place. If your Radarr and Sonarr run in Docker, give Trailarr the same folder mappings they have.
+Trailarr has to see your media folders at the same paths as Radarr and Sonarr, or the trailers end up in the wrong place. If those run in Docker, give Trailarr the same folder mappings.
 
-## What you get
+## Getting trailers
 
-- A **Trailers** card on the dashboard: how many of your movies and shows have a trailer, what Trailarr is downloading right now, and anything that keeps failing, with Trailarr's reason.
-- On a Roku, pressing **Trailer** on something that doesn't have one yet asks Trailarr for it. The TV waits while it downloads (usually under a minute), then plays it. After that it's there for everyone.
-- Admins get **Get the trailer (Trailarr)** in the ⋯ menu on movie and show pages.
+If you press **Trailer** on a Roku and there isn't one yet, SignalBox asks Trailarr for it. The TV waits while it downloads, usually for less than a minute, and then plays it. Everyone else has it after that too. Admins can also use **Get the trailer (Trailarr)** in the ⋯ menu on a movie or show page.
 
-Trailarr picks the trailer with its own trailer profiles. SignalBox asks for the profile that's turned on for movies (or for shows) with the highest priority. If you've only set up a profile for movies, add one for shows under **Trailarr → Settings → Profiles** as well.
+SignalBox uses the Trailarr profile that's turned on for movies, or for shows, and has the highest priority. If you've only set one up for movies, add one for shows under **Trailarr → Settings → Profiles**.
 
-Things you find in search and haven't added yet aren't in Radarr or Sonarr, so Trailarr can't help with those. They still play from YouTube, as described in the [video playback guide](/docs/video-playback/).
+The **Trailers** card on the dashboard shows how many of your movies and shows have a trailer and what's downloading. If one keeps failing, it's listed with Trailarr's reason.
+
+Trailarr can't help with things you haven't added yet, because they aren't in Radarr or Sonarr. Those trailers still come from YouTube, and the [video playback guide](/docs/video-playback/) explains how.
+
+## Docker Compose
+
+If you don't have Trailarr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  trailarr:
+    image: nandyalu/trailarr:latest
+    container_name: trailarr
+    restart: unless-stopped
+    environment:
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - /mnt/media/movies:/movies   # the same as in Radarr
+      - /mnt/media/tv:/tv           # the same as in Sonarr
+    ports:
+      - 7889:7889
+```
+
+Once it's running, open `http://<server-ip>:7889`.

@@ -27,6 +27,39 @@ test('every service and guide has a page', () => {
   for (const [slug] of GUIDES) assert.ok(existsSync(join(DEFAULT_OUT, slug === 'index' ? '' : slug, 'index.html')), `no guide ${slug}`);
 });
 
+test('every service page ends with a Docker Compose file, or says why there is none', () => {
+  // Whole operating systems, and Kodi, which runs on the box under the TV
+  const NO_COMPOSE = ['proxmox', 'unraid', 'truenas', 'synology', 'opnsense', 'pfsense', 'kodi'];
+  for (const c of CATALOG) {
+    const md = readFileSync(join(SITE, '..', 'docs', 'services', `${c.id}.md`), 'utf8');
+    const parts = md.split('\n## Docker Compose\n');
+    assert.equal(parts.length, 2, `${c.id}.md needs one "## Docker Compose" section`);
+    assert.doesNotMatch(parts[1], /^## /m, `${c.id}.md: Docker Compose should be the last section`);
+    const files = [...parts[1].matchAll(/^```yaml\n([\s\S]*?)^```$/gm)].map((m) => m[1]).filter((y) => /^services:$/m.test(y));
+    assert.equal(files.length, NO_COMPOSE.includes(c.id) ? 0 : 1, `${c.id}.md: number of compose files`);
+    for (const y of files) {
+      assert.match(y, /^ {4}image: \S+/m, `${c.id}: no image`);
+      assert.doesNotMatch(y, /\t/, `${c.id}: tabs aren't allowed in YAML`);
+      assert.doesNotMatch(y, /\$\{/, `${c.id}: needs a .env file, but the page should work with one paste`);
+      const ports = [...y.matchAll(/^ {6}- (\d+:\d+(?:\/udp)?)/gm)].map((m) => m[1]);
+      assert.equal(new Set(ports).size, ports.length, `${c.id}: the same port twice`);
+      assert.match(parts[1], /\(\/docs\/docker-compose\/\)/, `${c.id}: link the Docker Compose guide`);
+    }
+  }
+});
+
+test('links to a section of a docs page point at a heading that exists', () => {
+  const bad = [];
+  for (const f of files(DEFAULT_OUT).filter((x) => x.endsWith('.html'))) {
+    const html = readFileSync(f, 'utf8');
+    for (const [, path, id] of html.matchAll(/href="(\/docs\/[^"#]*)?#([^"]+)"/g)) {
+      const target = path ? readFileSync(join(SITE, path, 'index.html'), 'utf8') : html;
+      if (!target.includes(`id="${id}"`)) bad.push(`${relative(SITE, f)} → ${path || ''}#${id}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});
+
 test('every service has a colour for the circle around its logo', () => {
   const app = readFileSync(join(SITE, '..', 'public', 'app.js'), 'utf8');
   const map = /const LOGO_COLOR = \{([\s\S]*?)\n\};/.exec(app)[1];

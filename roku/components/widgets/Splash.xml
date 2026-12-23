@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The startup logo. Roku can only show a still picture while the app loads (images/splash_*.jpg: the name on its own),
-     so this starts from the same picture and draws the logo above the name. If the app isn't "ready" a second later,
+<!-- The startup logo. Roku can only show a still picture while the app loads (images/splash_*.jpg: the name under
+     an unlit logo), so this starts from the same picture and the logo lights up as it's drawn. If the app isn't "ready" a second later,
      the wave starts rolling, so it doesn't look frozen.
      The logo always finishes drawing first; "gone" turns true once it has faded away.
-     The frames are pictures of public/splash.svg and public/loading.svg, 30 a second. -->
+     The frames are pictures of public/splash.svg and public/loading.svg, 30 a second.
+     Everything in the first frame loads with loadSync. Without it Roku closes its own picture before ours is there, and
+     the page behind flashes by. The bigger sheets load while the first half second plays. -->
 <component name="Splash" extends="Group">
   <interface>
     <field id="ready" type="boolean" value="false" onChange="onReady" />
@@ -17,8 +19,11 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/widgets/Splash.brs" />
   <children>
-    <Poster uri="pkg:/images/splash_fhd.jpg" width="1920" height="1080" />
-    <Sprite id="box" translation="[844,354]" cols="8" rows="7" frameWidth="232" frameHeight="232" />
+    <Rectangle width="1920" height="1080" color="0x0A0C10FF" />
+    <Poster loadSync="true" uri="pkg:/images/splash_name.png" width="480" height="80" translation="[720,644]" />
+    <Poster id="unlit" loadSync="true" uri="pkg:/images/splash_unlit.png" width="232" height="232" translation="[844,354]" />
+    <Sprite id="box" loadSync="true" uri="pkg:/images/splash_box1.png" translation="[844,354]" cols="5" rows="3" frameWidth="232" frameHeight="232" visible="false" />
+    <Sprite id="box2" uri="pkg:/images/splash_box2.png" translation="[844,354]" cols="6" rows="6" frameWidth="232" frameHeight="232" visible="false" />
     <Poster id="boxed" uri="pkg:/images/splash_boxed.png" width="232" height="232" translation="[844,354]" visible="false" />
     <Sprite id="wave" uri="pkg:/images/splash_wave.png" translation="[880,418]" cols="12" rows="8" frameWidth="160" frameHeight="104" visible="false" />
     <!-- Only a heartbeat: one tick for every picture the TV draws -->

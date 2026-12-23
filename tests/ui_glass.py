@@ -21,7 +21,7 @@ PAGES = ["/", "/library", "/movie/2", "/show/10", "/episode/301", "/list", "/req
          "/offline", "/search", "/account", "/settings/services", "/settings/people", "/settings/requests", "/settings/playback", "/settings/photos", "/settings/tvs", "/settings/cache",
          "/library?tab=collections", "/collection/7001", "/library?tab=playlists"]
 WIDE = [(1440, 900), (820, 1100)]  # a laptop, and a tablet held upright
-FLOATING = {"tabbar", "more-sheet", "brand", "find", "bell", "menu", "alert-panel", "player", "imbar", "toast"}
+FLOATING = {"tabbar", "more-sheet", "brand", "find", "bell", "menu", "alert-panel", "player", "imbar", "imup", "toast"}
 
 # Text closer than 5 px to the left or right edge of anything drawn as a rounded box
 TIGHT = r"""() => {

@@ -52,7 +52,7 @@ sub handleApi(id as string, r as object)
   end if
   status.text = ""
   m.rows.content = root
-  m.rows.SetFocus(true)
+  if mayFocus() then m.rows.SetFocus(true)
   for each l in r.data.libraries
     if l.total > 0 then m.libs.Push(l)
   end for

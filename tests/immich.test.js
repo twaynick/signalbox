@@ -375,3 +375,27 @@ test('a TV gets the library in pages, across months, with nothing twice', async 
   const r = await fetch(`${(await t.media(`/api/immich/video/${im.assets[2].id}`)).url}`, { headers: { Range: 'bytes=0-3' } });
   assert.equal(r.status, 206);
 });
+
+test('a page for a TV gets its thumbnails ready, each asked for once', async () => {
+  as([4, 0, 1]);
+  const t = await linkTv(tanner, false);
+  await tanner(`/api/tvs/${t.id}/immich`, { on: true });
+  im.thumbs.length = 0;
+  const { items } = (await t.get('/api/tv/immich/page?view=timeline&offset=0&limit=20')).data;
+  const asked = () => im.thumbs.filter((x) => x.startsWith('s:')).map((x) => x.slice(2));
+  for (let i = 0; i < 200 && asked().length < 20; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.deepEqual(asked().sort(), items.map((x) => x.id).sort());
+  const pic = await tanner.raw(items[0].thumb);
+  assert.equal(pic.status, 200);
+  assert.equal(Number(pic.headers.get('content-length')), (await pic.arrayBuffer()).byteLength);
+  assert.equal(asked().length, 20, 'no second trip to Immich');
+  // Nobody else gets it because it's in memory, and another connection starts empty
+  assert.equal((await mom.raw(items[0].thumb)).status, 403);
+  lib.clearCaches();
+  await (await tanner.raw(items[0].thumb)).arrayBuffer();
+  assert.equal(asked().length, 21);
+  // One Immich doesn't know is a 404, and isn't remembered
+  const none = '/api/immich/thumb/0b6a0c3e-1f2d-4a5b-8c9d-999999999999';
+  assert.equal((await tanner.raw(none)).status, 404);
+  assert.equal((await tanner.raw(none)).status, 404);
+});

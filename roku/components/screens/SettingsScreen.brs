@@ -42,6 +42,7 @@ sub init()
     dot.height = 56
     dot.translation = [64, 22]
     dot.blendColor = x.hex + "FF"
+    if x.id = "cyan" then dot.blendColor = "0x00E4FFFF" ' one step off, so paintAccent doesn't turn it into the theme in use
     name = lbl(g, x.name, "semibold", 28, t.text, 0, 92, 184)
     name.horizAlign = "center"
     m.swatches.Push({ g: g, bg: bg, name: name })
@@ -72,14 +73,16 @@ sub init()
   end for
   m.btnIndex = 0
   m.zone = "themes"
+  m.global.ObserveField("menuOpen", "paint") ' nothing here is lit while they're in the menu
   paint()
 end sub
 
 sub paint()
   t = theme()
+  here = m.global.menuOpen <> true
   for i = 0 to m.swatches.Count() - 1
     s = m.swatches[i]
-    focused = (m.zone = "themes" and i = m.themeIndex)
+    focused = (here and m.zone = "themes" and i = m.themeIndex)
     current = (m.themes[i].id = accent().id)
     if focused then
       s.bg.uri = "pkg:/images/btn_white.9.png"
@@ -94,7 +97,7 @@ sub paint()
     if current then s.name.text = m.themes[i].name + " *" else s.name.text = m.themes[i].name
   end for
   for i = 0 to m.btns.Count() - 1
-    m.btns[i].focused = (m.zone = "actions" and i = m.btnIndex)
+    m.btns[i].focused = (here and m.zone = "actions" and i = m.btnIndex)
   end for
 end sub
 
@@ -258,6 +261,7 @@ sub openPlayback()
   d.ObserveField("buttonSelected", "onPlayPicked")
   d.ObserveField("closed", "closePlayback")
   m.dialog = d
+  m.top.asking = true
   d.SetFocus(true)
 end sub
 
@@ -288,6 +292,7 @@ sub closePlayback()
   if m.dialog = invalid then return
   m.top.RemoveChild(m.dialog)
   m.dialog = invalid
+  m.top.asking = false
   m.playRow = 0
   m.top.SetFocus(true)
 end sub

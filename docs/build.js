@@ -33,6 +33,7 @@ export const GUIDES = [
   ['other-tvs', 'Android TV and other TVs'],
   ['remote-access', 'Remote access'],
   ['updates-and-backups', 'Updates and backups'],
+  ['docker-compose', 'Docker Compose'],
   ['settings-reference', 'Settings reference'],
   ['troubleshooting', 'Troubleshooting'],
 ];
@@ -176,6 +177,12 @@ function write(rel, html) {
   writeFileSync(file, html);
 }
 
+// Every service page ends with a Docker Compose section. A few services are whole systems with no compose file.
+const composeLink = (html) => {
+  const section = html.split('<h2 id="docker-compose">')[1] || '';
+  return section.includes('data-lang="yaml"') ? '<a href="#docker-compose">Run it with Docker Compose</a>' : '<a href="#docker-compose">How to get it</a>';
+};
+
 export function build(out = DEFAULT_OUT) {
   OUT = out;
   if (existsSync(OUT)) rmSync(OUT, { recursive: true });
@@ -197,6 +204,7 @@ export function build(out = DEFAULT_OUT) {
 <dt>Usual port</dt><dd><code>${esc(c.port)}</code></dd>
 <dt>Signs in with</dt><dd>${esc(c.optionalKey || c.optionalLogin ? `${SIGN_IN[c.auth]} (only if it asks for one)` : c.userLabel ? `${c.userLabel} and password` : SIGN_IN[c.auth])}</dd>
 <dt>Where in SignalBox</dt><dd>Settings → Services → ${esc(c.category)} → ${esc(c.name)}</dd>
+<dt>Don't have it yet?</dt><dd>${composeLink(r.html)}</dd>
 </dl>
 </div>`;
     write(`services/${c.id}`, page({ slug: `services/${c.id}`, title: r.title || c.name, summary: r.summary || c.does, body: facts + r.html, source: `services/${c.id}.md` }));

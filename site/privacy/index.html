@@ -9,55 +9,79 @@
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
 </head>
-<body>
+<body class="page">
 <header>
   <a class="brand" href="/"><img src="/logo.svg" width="30" height="30" alt=""><span>SIGNAL<b>BOX</b></span></a>
-  <nav><a href="/">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a><a href="/privacy/" aria-current="page">Privacy</a><a href="/terms/">Terms</a></nav>
+  <nav><a href="/">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a></nav>
 </header>
 <main>
-<p class="lbl">// Effective December 15, 2026</p>
+<p class="lbl">// Effective December 23, 2026</p>
 <h1>Privacy policy</h1>
-<p>This policy covers the SignalBox apps, including the SignalBox Roku app, and the SignalBox server software. The short version: <b>SignalBox runs on a server you (or someone in your household) control, and the apps talk only to that server. The SignalBox project doesn't run any service that collects, receives or stores your information.</b></p>
+<p>This policy covers the SignalBox web app, the TV apps for Roku, Android TV, Google TV, Fire TV, LG and Samsung, the SignalBox server software, and this website. <b>SignalBox runs on a server that you, or someone in your household, control. What you do in the apps goes to that server, and the SignalBox project doesn't collect, receive or store any of it.</b></p>
+<p>Some things do come from other companies, like posters and YouTube trailers. This page lists those, along with what each app keeps on your device.</p>
 
 <h2>Who runs what</h2>
-<p>SignalBox is free, open-source software. Each household installs it on their own server. Whoever installs it (the "admin") controls that server and the information on it. The SignalBox project, which publishes the software, has no access to anyone's SignalBox server, account or data.</p>
+<p>SignalBox is free, open-source software that each household installs on its own server. The person who installs it (the "admin") controls that server and the information on it. The SignalBox project only publishes the software. It has no access to anyone's SignalBox server, account or data.</p>
 
-<h2>What the Roku app stores on your TV</h2>
+<h2>What the apps send to your server</h2>
+<p>Every app sends your server what you browse, search for, request, add to your watchlist and play, and where you stopped, so you can pick it up again on another screen. They also tell it which video and audio formats the device can play, so it knows whether to convert a file.</p>
+<p>When you link a TV, the app sends the TV's name and model so you can recognize it in SignalBox. Roku, Android TV, Google TV and Fire TV use the name set on the device. LG and Samsung TVs are just called "LG TV" or "Samsung TV", plus the model.</p>
+<p>The TV apps can look for your server so you don't have to type its address. To do that, the app reads the TV's own address on your home network and tries port 1111 on the other addresses near it. This stays on your network, and the results aren't sent to anyone.</p>
+
+<h2>What the TV apps keep on your TV</h2>
+<p>All of the TV apps keep the address of your server. Once you link the TV, they also keep a device token and a media key from your server, so the TV can sign in and play video, and a few choices like your subtitle language and audiobook speed. The <b>/tv</b> page keeps the same things if you open it in a TV's browser.</p>
+<p>The token and key stop working when you unlink the TV in the app or remove it in SignalBox. Removing the app deletes what it kept. If you used the browser, clear its data for your server's address.</p>
+<p>The apps don't use your TV's advertising ID, microphone, camera or location. On Android TV, Google TV and Fire TV, the only permission the app has is internet access.</p>
+
+<h2>What the web app keeps in your browser</h2>
+<p>When you sign in on a computer, phone or tablet, your server sets one cookie to keep you signed in. It runs out after 30 days, and it isn't used for tracking or advertising.</p>
+<p>The browser also remembers choices such as your theme, video quality, subtitle settings and reader settings, along with a copy of the app itself so it opens faster. If you save videos to watch offline, they stay on that device with a list of what you saved and where you stopped. Signing out doesn't delete them. You can remove them on the Offline page, or clear the browser's data for your server's address to remove everything.</p>
+<p>The web app doesn't ask for your location, microphone or camera.</p>
+
+<h2>Things your device loads from other companies</h2>
+<p>A company you load something from can see your IP address and basic details about your browser or TV, like any website you visit. It can usually tell which picture or trailer you asked for too. SignalBox doesn't send these companies your name or your SignalBox account.</p>
 <ul>
-  <li>The address of your SignalBox server, which you type in.</li>
-  <li>A device token and a media key that your server issues when you link the TV. These let the TV sign in to your server and play video. Unlinking the TV in the app, or removing it in SignalBox, makes them stop working.</li>
+  <li>Posters, artwork and photos of cast members may load straight from <a href="https://www.themoviedb.org/privacy-policy">The Movie Database</a>, <a href="https://thetvdb.com/privacy-policy">TheTVDB</a> or <a href="https://www.tvmaze.com/site/privacy">TVmaze</a>.</li>
+  <li>If a trailer isn't on your server, the web app and most TV apps play it from YouTube, using YouTube's privacy-enhanced player. A muted trailer can also start by itself a few seconds after you open a movie or show. You can turn that off in your playback settings. <a href="https://policies.google.com/privacy">Google's privacy policy</a> covers YouTube. On Roku, your server downloads the trailer and the Roku plays it from there.</li>
+  <li>If you open the video player in a desktop or Android browser like Chrome, over a secure (https) address, it loads Google's Cast code from gstatic.com so it can find a Chromecast. When you cast, the Chromecast gets the video from your server. Google's privacy policy covers this too.</li>
+  <li>Notifications are off until you turn them on for a device. They go through the push service that your browser uses, which is run by Apple, Google, Mozilla or Microsoft. The messages are encrypted so that only your device can read them.</li>
+  <li>If you connect your Plex account, you sign in on Plex's own page. SignalBox never sees your Plex password. Your server keeps a key for your household's Plex server, and <a href="https://www.plex.tv/about/privacy-legal/">Plex's privacy policy</a> covers the rest.</li>
 </ul>
 
-<h2>What the Roku app sends, and where</h2>
-<p>Everything below goes <b>only to your own SignalBox server</b>, at the address you entered:</p>
+<h2>What your server contacts</h2>
+<p>Your server talks to the services the admin connects, like Radarr, Plex or Home Assistant. Most of them run at home, but some, like Tailscale or Cloudflare, are online. Your server can also contact these sites, which see its IP address:</p>
 <ul>
-  <li>When linking: the TV's name and model (from the Roku settings), so you can recognize it in SignalBox.</li>
-  <li>Which video and audio formats the TV can play, so the server knows whether to convert a file.</li>
-  <li>What you browse, search for, add to your list and watch, and where you stopped, so you can resume and see your list's progress.</li>
+  <li>GitHub, every 6 hours, to see if there's a new version of SignalBox. It also gets yt-dlp there, the program that downloads trailers for Roku.</li>
+  <li>YouTube, to download a trailer when someone plays one on a Roku.</li>
+  <li>TVmaze, for the week's TV schedule and for show casts, and Wikidata, for the movies and shows on a cast member's page. They get the id of the show or person being looked up, or the person's name, but not who's looking.</li>
+  <li>The Movie Database, if the admin adds a key for it.</li>
+  <li>Plex, if someone connects their Plex account or the server reads Plex watchlists.</li>
+  <li>jsDelivr, once for the logo of each connected service, and any site someone adds to the Links card, to get its icon.</li>
+  <li>The push services above, for people who turn on notifications.</li>
 </ul>
-<p>Movie and show artwork may be loaded straight from The Movie Database (image.tmdb.org) or TheTVDB (artworks.thetvdb.com), because those are the addresses your server gives the TV. Those requests are subject to those services' own privacy policies.</p>
+<p>An admin can turn several of these off. The <a href="/docs/settings-reference/">settings reference</a> explains how.</p>
+
+<h2>What your server stores</h2>
+<p>Your SignalBox server stores the people in your household and their sign-in details (passwords are stored only as secure hashes). It also stores their watchlists, playlists, requests, watch progress and settings, the TVs and browsers that are signed in, and the connection details for the services the admin connects. All of that stays on the server, unless the admin downloads a backup. If the admin connects services that keep watch progress or requests of their own, like Plex, Jellyfin or Seerr, your server shares those with them.</p>
+<p>It keeps this until someone deletes it. If you want to see, change or delete your information, ask your SignalBox admin. Admins can remove people and TVs in Settings. That ends the person's account and unlinks their TVs, but some of their old watch progress and requests may stay in SignalBox's files. Deleting SignalBox's config volume removes everything it stores.</p>
 
 <h2>What we don't do</h2>
-<ul>
-  <li>No analytics, tracking, advertising or crash reporting in the apps.</li>
-  <li>No accounts with the SignalBox project, and nothing sent to the project.</li>
-  <li>No selling or sharing of information, because the project never receives any.</li>
-</ul>
+<p>SignalBox has no analytics, tracking, advertising or crash reporting. You don't have an account with the SignalBox project, and the apps send it nothing. We don't sell or share your information, because we never receive any.</p>
 
-<h2>Your server</h2>
-<p>Your SignalBox server stores the people in your household, their sign-in details (passwords are stored only as secure hashes), their lists, requests and watch progress, linked TVs, and the connection details for the services the admin connects (like Radarr or Plex). It stays on that server. To see, change or delete your information, ask your SignalBox admin. Admins can remove people and TVs in Settings, and removing SignalBox's config volume deletes everything.</p>
+<h2>The company that makes your device</h2>
+<p>The maker of your TV or streaming player, and the store you got the app from, collect their own information about your device and how you use it. The SignalBox project doesn't control that. An app store may show us totals, like how many times the app was installed, but not what you do in SignalBox. Here are the policies from <a href="https://docs.roku.com/published/userprivacypolicy/en/us">Roku</a>, <a href="https://policies.google.com/privacy">Google</a>, <a href="https://www.amazon.com/gp/help/customer/display.html?nodeId=GX7NJQ4ZB8MHFRNJ">Amazon</a>, <a href="https://www.lg.com/us/privacy">LG</a> and <a href="https://www.samsung.com/us/account/privacy-policy/">Samsung</a>.</p>
 
-<h2>Roku</h2>
-<p>Roku collects its own information about your device and how you use it, under <a href="https://www.roku.com/legal/privacy">Roku's privacy policy</a>. The SignalBox project doesn't receive any of it.</p>
+<h2>This website</h2>
+<p>signalbox.site has no analytics, ads or cookies of its own. It's hosted by Cloudflare, which handles visitors' IP addresses to deliver the pages and protect the site, under <a href="https://www.cloudflare.com/privacypolicy/">Cloudflare's privacy policy</a>.</p>
 
 <h2>Children</h2>
-<p>SignalBox isn't directed at children under 13, and the project collects no information from anyone. Content restrictions for children are up to the admin of each server.</p>
+<p>SignalBox isn't directed at children under 13, and the project doesn't collect information from them or anyone else. Each server's admin decides what children on it can see.</p>
 
 <h2>Changes</h2>
-<p>If this policy changes, the new version is posted here with a new effective date.</p>
+<p>If this policy changes, the new version will be posted here with a new effective date.</p>
 
 <h2>Contact</h2>
-<p>Questions about this policy: <a href="https://github.com/twaynick/signalbox/issues">open an issue on GitHub</a>.</p>
+<p>If you have a question about this policy, <a href="https://github.com/twaynick/signalbox/issues">open an issue on GitHub</a>. Issues are public, so leave out anything private.</p>
 </main>
 <footer><span>SignalBox is free, open-source software (AGPL-3.0).</span><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a><a href="https://github.com/twaynick/signalbox/issues">Report a problem</a></footer>
 </body>

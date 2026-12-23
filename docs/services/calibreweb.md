@@ -1,21 +1,32 @@
 # Calibre-Web
 
-If your ebooks live in a Calibre library behind Calibre-Web (or Calibre-Web Automated), SignalBox can show what you added lately on the Reading card.
+If you use Calibre-Web (or Calibre-Web Automated) for your ebooks, SignalBox can show your newest ones and open them. It gets them from Calibre-Web's OPDS feed, the same one e-reader apps use.
 
-## Set it up
+In SignalBox, open **Settings → Services → Books → Calibre-Web** and enter its address (usually port `8083`) with the username and password you sign in with. You can leave both empty if you've turned on anonymous browsing. Then press **Test and save**.
 
-SignalBox reads Calibre-Web's OPDS feed, which is the same one e-reader apps use.
+The books are in the **Recently added** row on the Reading card, with your total number of books and series. Click one to read it in SignalBox. It opens the EPUB if there is one, then a CBZ, then a PDF.
 
-1. In SignalBox, open **Settings → Services → Books → Calibre-Web**.
-2. Put in Calibre-Web's address (usually port `8083`).
-3. Enter the username and password you sign in to Calibre-Web with, and press **Test and save**. If you've turned on anonymous browsing, you can leave both empty.
+SignalBox remembers your place in those books, but Calibre-Web has nowhere to share reading progress. That's why they don't show in **Continue reading**. Kavita, Komga and BookOrbit do support that. To send a book to your e-reader, use Calibre-Web itself.
 
-## What you get
+## Docker Compose
 
-Your newest books show up in the **Recently added** row on the Reading card, with their covers, and the totals line tells you how many books and series you have. Clicking a book opens it in SignalBox's own reader. It uses the book's EPUB if there is one, then a CBZ, then a PDF.
+If you don't have Calibre-Web yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-## Good to know
+```yaml
+services:
+  calibre-web:
+    image: lscr.io/linuxserver/calibre-web:latest
+    container_name: calibre-web
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - /mnt/media/calibre:/books
+    ports:
+      - 8083:8083
+```
 
-When you read a Calibre-Web book in SignalBox, your place is kept in SignalBox. To send a book to your e-reader, use Calibre-Web itself.
-
-Calibre-Web doesn't keep reading progress anywhere SignalBox can see it, so its books won't show in **Continue reading**. If you want that, Kavita, Komga and BookOrbit all do it.
+Once it's running, open `http://<server-ip>:8083`. Sign in as `admin` with the password `admin123` and change it. When it asks where your Calibre library is, enter `/books`. That folder has to have a `metadata.db` in it, which you get from Calibre on your computer.

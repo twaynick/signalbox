@@ -1,12 +1,30 @@
 # Tautulli
 
-Tautulli keeps track of everything that's been played on Plex.
-
-## Set it up
+Tautulli keeps track of everything people play on Plex.
 
 1. In Tautulli, go to **Settings → Web Interface** and scroll down to **API**. Tick **Enable API** and copy the **API key**.
-2. In SignalBox, open **Settings → Services → Watch → Tautulli**, put in its address (usually port `8181`), paste the key and press **Test and save**.
+2. In SignalBox, open **Settings → Services → Watch → Tautulli**, enter its address (usually port `8181`), paste the key and press **Test and save**.
 
-## What you get
+The **Plex this week** card adds up the plays and hours from the last 7 days and how many people were watching, with a bar for each day. You'll also see who watched the most, the most watched show and movie, and the last few things people played.
 
-A **Plex this week** card covering the last 7 days: how many plays, how many hours and how many people, a bar for each day, who watched the most, the most watched show and movie, and the latest few plays.
+## Docker Compose
+
+If you don't have Tautulli yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  tautulli:
+    image: lscr.io/linuxserver/tautulli:latest
+    container_name: tautulli
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+    ports:
+      - 8181:8181
+```
+
+Once it's running, open `http://<server-ip>:8181`.

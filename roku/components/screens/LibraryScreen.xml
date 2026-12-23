@@ -13,11 +13,11 @@
   <script type="text/brightscript" uri="pkg:/components/lists.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/LibraryScreen.brs" />
   <children>
-    <Label id="title" text="Library" translation="[140,60]" color="0xFFFFFFFF" />
-    <Group id="tabs" translation="[140,166]" />
-    <Label id="count" translation="[1100,186]" width="690" horizAlign="right" color="0x8798ADFF" />
+    <Label id="title" text="Library" translation="[180,60]" color="0xFFFFFFFF" />
+    <Group id="tabs" translation="[180,166]" />
+    <Label id="count" translation="[1140,186]" width="690" horizAlign="right" color="0x8798ADFF" />
     <!-- Rows of 7 in a RowList rather than a MarkupGrid: a grid keeps the Up key on its top row, so you could never get back to the tabs -->
-    <RowList id="grid" translation="[132,270]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" />
-    <Label id="status" translation="[140,300]" width="1400" color="0x8798ADFF" />
+    <RowList id="grid" translation="[172,270]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" />
+    <Label id="status" translation="[180,300]" width="1400" color="0x8798ADFF" />
   </children>
 </component>

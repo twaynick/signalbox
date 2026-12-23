@@ -23,8 +23,9 @@
       <!-- A playlist: four posters from it -->
       <Group id="four" visible="false" />
       <Label id="initials" width="220" height="330" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
-      <Rectangle id="track" width="220" height="8" translation="[0,322]" color="0x000000AA" visible="false" />
-      <Rectangle id="fill" width="0" height="8" translation="[0,322]" color="0x00E5FFFF" visible="false" />
+      <!-- Pictures, not Rectangles: a MaskGroup doesn't cut a Rectangle on a real Roku -->
+      <Poster id="track" uri="pkg:/images/white.png" width="220" height="8" translation="[0,322]" blendColor="0x000000AA" visible="false" />
+      <Poster id="fill" uri="pkg:/images/white.png" width="1" height="8" translation="[0,322]" blendColor="0x00E5FFFF" visible="false" />
     </MaskGroup>
     <Group id="badge" translation="[18,18]" visible="false">
       <Poster id="badgeBg" uri="pkg:/images/pill_34.9.png" width="140" height="34" blendColor="0x0A0C10E6" />

@@ -750,7 +750,7 @@ function mainScreen(sc, section) {
   sc.el.append(main, rail);
   const items = [...SECTIONS, ...(S.me.music ? [['music', 'music', 'Music']] : []), ...(S.me.books ? [['books', 'book', 'Books']] : []), ...(S.me.photos || immichOn() ? [['photos', 'photo', 'Photos']] : []), ...(S.me.downloads ? [['downloads', 'download', 'Downloads']] : []), ['settings', 'gear', 'Settings']];
   if (items.length > 8) rail.classList.add('many'); // closer together, so Settings stays clear of the name
-  rail.append(h('img', { class: 'mark', src: '../logo.svg', alt: '' }));
+  rail.append(h('img', { class: 'mark', src: '../logo.svg', alt: '' }), h('div', { class: 'word' }, 'SIGNAL', h('span', { class: 'b', text: 'BOX' })));
   const btns = items.map(([id, ic, label]) => {
     const b = h('button', { class: 'ri f', type: 'button', 'data-id': id }, icon(ic), h('span', { text: label }));
     b.addEventListener('click', () => open(id, true));
@@ -2050,6 +2050,9 @@ function photoViewer(sc, items, start, { slideshow = false, more = null, total =
     x.told = true;
     try { const d = await api(x.info); x.name = d.title; x.sub = d.sub; if (items[i] === x) words(); } catch { x.told = false; }
   };
+  // The photos on either side load ahead: the one they're heading for first
+  let dir = 1, ahead = [];
+  const loadAhead = () => { ahead = [i + dir, i - dir].map((j) => items[j]).filter((x) => x && !x.v).map((x) => { const im = new Image(); im.src = media(x.full); return im; }); };
   const paint = () => {
     const x = items[i];
     clearTimeout(timer);
@@ -2062,12 +2065,19 @@ function photoViewer(sc, items, start, { slideshow = false, more = null, total =
       el.addEventListener('ended', () => { if (playing) go(1); });
       el.addEventListener('error', () => el.replaceWith(h('p', { class: 'pv-cant', text: 'This TV can\'t play this video.' })), { once: true });
     } else {
-      el = h('img', { src: media(x.full), alt: '' });
+      const full = h('img', { src: media(x.full), alt: '' });
+      el = full;
+      // Not loaded yet: the small copy from the grid, stretched, until it is
+      if (!full.complete) {
+        el = h('img', { class: 'small', src: media(x.thumb), alt: '' });
+        const small = el;
+        full.className = 'after';
+        full.addEventListener('load', () => { if (small.isConnected) small.replaceWith(full); if (items[i] === x) loadAhead(); }, { once: true });
+        full.addEventListener('error', () => { if (small.isConnected) small.replaceWith(h('p', { class: 'pv-cant', text: 'This photo couldn\'t be shown.' })); }, { once: true });
+      } else loadAhead();
       if (playing) timer = setTimeout(() => go(1), 6000);
     }
     pic.replaceChildren(el);
-    const nx = items[i + 1];
-    if (nx && !nx.v) { const im = new Image(); im.src = media(nx.full); }
     if (more && i >= items.length - 4) more();
   };
   const go = async (d) => {
@@ -2076,6 +2086,7 @@ function photoViewer(sc, items, start, { slideshow = false, more = null, total =
     if (j >= items.length) { if (!playing) return; j = 0; }
     if (j < 0) return;
     i = j;
+    dir = d;
     paint();
   };
   const toggle = () => { playing = !playing; sc.el.classList.toggle('playing', playing); if (playing) sc.el.classList.remove('chrome'); else showChrome(); paint(); };

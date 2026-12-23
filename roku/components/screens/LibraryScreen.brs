@@ -24,6 +24,7 @@ sub init()
   m.zone = "tabs"
   m.loading = ""
   watchLoading(m.top.FindNode("status"))
+  m.global.ObserveField("menuOpen", "paintTabs") ' no tab is lit while they're in the menu
 end sub
 
 sub onTakeFocus()
@@ -57,7 +58,7 @@ end sub
 sub paintTabs()
   for i = 0 to m.tabNodes.Count() - 1
     n = m.tabNodes[i]
-    n.focused = (m.zone = "tabs" and i = m.tabIndex)
+    n.focused = (m.global.menuOpen <> true and m.zone = "tabs" and i = m.tabIndex)
     n.primary = (i = m.tabIndex)
   end for
 end sub
@@ -172,7 +173,7 @@ sub showLists(items as object)
   status = m.top.FindNode("status")
   status.text = ""
   if n = 0 and not own then status.text = "When you have two or more movies from the same series, they show up here together."
-  if m.zone = "grid" and m.top.visible and m.plDialog = invalid then focusZone("grid")
+  if m.zone = "grid" and mayFocus() and m.plDialog = invalid then focusZone("grid")
 end sub
 
 ' Load the next page when they get near the end
@@ -199,6 +200,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   if m.zone = "tabs" then
     if key = "left" then
+      if m.tabIndex = 0 then return false ' the menu
       pickTab(m.tabIndex - 1)
       return true
     else if key = "right" then

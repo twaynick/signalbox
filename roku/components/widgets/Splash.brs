@@ -1,6 +1,8 @@
 sub init()
   m.top.id = "splash"
   m.box = m.top.FindNode("box")
+  m.box2 = m.top.FindNode("box2")
+  m.unlit = m.top.FindNode("unlit")
   m.boxed = m.top.FindNode("boxed")
   m.wave = m.top.FindNode("wave")
   m.beat = m.top.FindNode("beat")
@@ -21,17 +23,15 @@ sub begin()
   if m.top.skipDrawing then
     m.t = 2.6
   else
-    m.box.ObserveField("loadStatus", "onLoaded")
-    m.box.uri = "pkg:/images/splash_box.png"
+    m.box.visible = true
   end if
-  m.wave.ObserveField("loadStatus", "onLoaded")
+  m.box.ObserveField("loadStatus", "onLoaded")
   onLoaded()
 end sub
 
-' Drawing starts once the pictures are in memory, so the first frames aren't lost
+' Drawing starts as soon as the first pictures are in memory (normally right away)
 sub onLoaded()
   if m.playing or m.leaving then return
-  if not settled(m.wave) then return
   if not m.top.skipDrawing and not settled(m.box) then return
   m.playing = true
   m.clock.Mark()
@@ -52,13 +52,21 @@ sub onTick()
   dt = m.clock.TotalMilliseconds() / 1000
   m.clock.Mark()
   if dt > 0.05 then dt = 0.05
+  ' The rest of the box (from picture 15) and the wave are bigger and load meanwhile. If one is late, the drawing waits for it.
+  if m.t < 0.5 and m.t + dt >= 0.5 and not settled(m.box2) then return
+  if m.t < 1.2 and m.t + dt >= 1.2 and not settled(m.wave) then return
   m.t = m.t + dt
-  if m.t < 1.7 then
+  if m.t < 0.5 then
     m.box.frame = Int(m.t * 30)
+  else if m.t < 1.7 then
+    m.box2.frame = Int(m.t * 30) - 15
+    m.box2.visible = true
+    m.box.visible = false
   else if not m.boxed.visible then
     m.boxed.visible = true
     m.box.visible = false
-    m.box.uri = "" ' its big picture isn't needed any more
+    m.box2.visible = false
+    m.box2.uri = "" ' its big picture isn't needed any more
   end if
   if m.t >= 1.2 then
     n = Int((m.t - 1.2) * 30)
@@ -71,6 +79,7 @@ sub onTick()
     end if
     m.wave.frame = n
     m.wave.visible = true
+    if m.t >= 2.6 then m.unlit.visible = false ' all lit, and it mustn't show behind the rolling wave
   end if
   leave()
 end sub

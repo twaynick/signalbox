@@ -1,10 +1,12 @@
 # Video playback
 
-SignalBox can play your Radarr and Sonarr movies and shows right off your disks, in any browser and in the Roku app. Everyone keeps their own spot, and **Continue watching** takes them back to where they stopped.
+SignalBox can play the movies and shows in Radarr and Sonarr straight from your disks, in any browser and in the TV apps. Everyone has their own place in what they're watching, under **Continue watching**.
+
+Setting it up takes two steps. SignalBox needs to be able to read the files, and it needs to know where they are.
 
 ## Step 1: give SignalBox your media folders
 
-SignalBox reads the files directly, so it needs the folders mounted in. Read-only is all it needs. Add the folder to `docker-compose.yml`:
+Add your media folder to `docker-compose.yml`. SignalBox only needs to read it, so leave the `:ro` on:
 
 ```yaml
     volumes:
@@ -12,121 +14,136 @@ SignalBox reads the files directly, so it needs the folders mounted in. Read-onl
       - /mnt/media:/media:ro
 ```
 
-Then run `docker compose up -d`. If you used the Proxmox script, just answer its media folder question and it wires this up for you, through the LXC and into the container.
+Then run `docker compose up -d`. If you gave the Proxmox script your media folder, it already did all of this.
 
-SignalBox runs as its own user (`10001`), so the files need to be readable by everyone. The usual `755` on folders and `644` on files is fine.
+SignalBox runs as its own user (`10001`), so everyone on the machine needs permission to read the files. The usual `755` on folders and `644` on files is fine.
 
 ## Step 2: tell it where things are
 
-Radarr and Sonarr tell SignalBox where each file is, but from their own point of view, something like `/data/movies/Dune (2021)/Dune.mkv`. SignalBox probably sees that same folder somewhere else. In **Settings → Video playback** you tell it how one maps to the other.
+Radarr and Sonarr tell SignalBox where each file is, but they use their own paths, like `/data/movies/Dune (2021)/Dune.mkv`. SignalBox probably has that folder under a different path, so you have to say which one matches which. You do that in **Settings → Video playback**.
 
 For example, if Radarr and Sonarr use `/data` and you mounted the same disk at `/media`:
 
 - `/data/movies` → `/media/movies`
 - `/data/tv` → `/media/tv`
 
-Press **Save and check**. SignalBox picks a real file from your library and tries to open it, so you know straight away whether it works. If it can't open it, nine times out of ten it's the file permissions from step 1.
+Press **Save and check**. SignalBox tries to open a real file from your library, so you know right away whether it worked. If it can't open the file, check the permissions from step 1 first.
 
 ## Converting
 
-Browsers can play H.264, VP9 and AV1 video with AAC, MP3, Opus or FLAC audio, so those files go out untouched. Anything else gets converted as it plays.
+Browsers can play H.264, VP9 and AV1 video with AAC, MP3, Opus or FLAC audio. SignalBox sends those files as they are and converts everything else while it plays.
 
-If only the audio needs converting (DTS, TrueHD, or Dolby Digital in Chrome and Firefox), that's cheap. Any CPU can handle a few of those at once.
+Sometimes only the audio needs converting: DTS, TrueHD, or Dolby Digital in Chrome and Firefox. That's easy work, and any CPU can do several at once. Converting the picture is a lot harder. That happens with XviD, 10-bit H.264, and HEVC in browsers that can't play it. Without a graphics chip, one 1080p stream takes about one CPU core.
 
-If the picture needs converting too (XviD, 10-bit H.264, or HEVC in a browser that can't play it), that's much heavier. In software, one 1080p stream keeps about one CPU core busy.
+iPhones and iPads get MKVs and converted video as an HLS stream. It starts at 720p and goes up if the connection is fast enough. You can also pick the quality yourself in the player on a phone.
 
-iPhones and iPads get MKVs and converted video as an HLS stream, which they're happy with. It starts at 720p and steps up if the connection can keep up. On phones you can also pick the quality yourself in the player.
+## Using your graphics chip (Intel Quick Sync, AMD)
+
+If your server has an Intel or AMD graphics chip, it can take over most of the converting. SignalBox uses it through VA-API.
+
+In an unprivileged Proxmox LXC, you have to pass the chip through first. On the Proxmox host:
+
+1. Run `ls -l /dev/dri` and check that `renderD128` is in the list. If it isn't, the host doesn't see the chip.
+2. Find the number of the `render` group inside the LXC with `pct exec <CTID> -- getent group render | cut -d: -f3`. You'll get something like `993`.
+3. In the Proxmox web page, go to **CT → Resources → Add → Device Passthrough**. The path is `/dev/dri/renderD128`, and "GID in CT" is the number you just found. Or run `pct set <CTID> -dev0 /dev/dri/renderD128,gid=<number>`.
+4. Restart the LXC.
+
+Then add the device and the same group number to `docker-compose.yml`:
+
+```yaml
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - "993"
+```
+
+Run `docker compose up -d`. In **Settings → Video playback → Converting**, choose **Intel / AMD graphics (VA-API)** and press **Test this method**. If the test fails, SignalBox keeps using the CPU, so it's safe to try.
+
+> NVIDIA cards need the NVIDIA Container Toolkit and an ffmpeg built with NVENC. The settings page tells you whether the ffmpeg in the image has it.
 
 ## Subtitles
 
-SignalBox finds three kinds of subtitles and offers them all in the player's Subtitles menu:
+The player's Subtitles menu lists the subtitles inside the file and any subtitle files next to it. The ones inside can be text (SRT, ASS/SSA, MP4 text or WebVTT) or pictures (PGS from Blu-ray rips, VobSub from DVDs). Picture ones say "Picture" in the menu.
 
-- Text subtitles inside the file (SRT, ASS/SSA, MP4 text, WebVTT).
-- Picture subtitles inside the file: PGS from Blu-ray rips and VobSub from DVDs. They say "Picture" in the menu.
-- Subtitle files sitting next to the video with the same name, like `Movie (2024).en.srt` or `Movie (2024).en.forced.srt`. That's how Bazarr saves them, so anything Bazarr fetches just shows up.
+A file next to the video needs the same name, like `Movie (2024).en.srt` or `Movie (2024).en.forced.srt`. Bazarr names them that way, so you don't have to do anything with the ones it gets.
 
-The language comes from the file's tags or the `.en` part of the name. `.forced`, `.sdh`, `.cc` and `.hi` show up in the label too. The web player remembers the last language you picked on that device.
+The language comes from the tags in the file, or from the `.en` in the name. You'll also see `.forced`, `.sdh`, `.cc` and `.hi` in the label. The web player remembers the last language you picked on that device.
 
 ### Picture subtitles
 
-Blu-rays and DVDs store subtitles as little pictures instead of text. SignalBox takes the pictures out of the file and lays them over the video, so nothing extra gets converted and the CPU has almost nothing to do. They look the way they did on the disc.
+Blu-rays and DVDs store subtitles as small pictures, not text. SignalBox takes them out of the file and puts them on top of the video. They look like they did on the disc, and it takes hardly any CPU, because the video itself doesn't have to be converted.
 
-The first time, SignalBox has to read through the file to find them. It starts at the spot you're watching, so they usually show up within seconds, but on a big Blu-ray rip or a slow disk it can take longer, and longer again if you skip far ahead. After that they're kept, and come up straight away.
+SignalBox has to read through the file to find them the first time. It starts from where you're watching, so they usually show up within seconds. A big Blu-ray rip or a slow disk can take longer, and so can skipping far ahead. After that, SignalBox keeps them, and they load right away.
 
-Where they show:
-
-- **The web player, the Roku app and the other TV apps** all show them. If a language has a text track too, the TV apps use the text one.
-- **A Chromecast and downloads on your phone** only show text subtitles. For those, have Bazarr grab a text version. (AirPlay doesn't show any subtitles from SignalBox.)
-- Subtitles in recordings of European TV (DVB) aren't supported yet.
+They work in the web player, the Roku app and the other TV apps. If a language also has text subtitles, the TV apps use those. Chromecast and videos saved on your phone only show text subtitles, so have Bazarr get a text version for those. AirPlay doesn't show any subtitles from SignalBox. The DVB subtitles in recordings of European TV aren't supported yet.
 
 ### Timing and size
 
-If the subtitles are early or late, press **Aa** next to the Subtitles menu in the web player. You can move them by a tenth or half a second at a time, and the player remembers it for that title on that device. On a keyboard, **G** makes them earlier and **H** later.
+If the subtitles are early or late, press **Aa** next to the Subtitles menu in the web player and move them by a tenth or half a second at a time. On a keyboard, **G** makes them earlier and **H** makes them later. The player remembers this for that title on that device.
 
-Size is in the same place, from 60% to 200%, and stays the same for everything you watch on that device. Both work for text and picture subtitles.
+You can change the size there too, from 60% to 200%. That applies to everything you watch on the device. Both settings work for text and picture subtitles.
 
 ### Where they're kept
 
-Subtitles inside a file get converted once and kept in the config folder (`cache/subs`, 600 MB at most; picture ones take around 5 to 30 MB a movie). Files next to the video are read fresh each time, so a fix in Bazarr shows straight away.
+SignalBox keeps subtitles from inside your files in `cache/subs` in the config folder, up to 600 MB. Picture subtitles take around 5 to 30 MB a movie. It reads the files next to your videos fresh each time, so if Bazarr fixes one, you get the new version right away.
 
 ## Fast-forward previews on the TV
 
-When something plays on the Roku, SignalBox shows a strip of small pictures (one every 10 seconds) so you can see where you are while fast-forwarding or rewinding. They're made from the file's keyframes, which usually takes under a minute for a movie.
+When you fast-forward or rewind on a Roku, you see small pictures of where you are, one for every 10 seconds of video. SignalBox makes them from the file's keyframes, usually in under a minute for a movie.
 
-Normally they're made the first time something plays, so on that first watch fast-forward has no pictures for the first minute or so. If you'd rather have them ready for everything, turn on **Settings → Video playback → Make fast-forward previews ahead of time** (it's off unless you turn it on). SignalBox then works through your whole library in the background: newest first, one file at a time, at the lowest CPU priority, and it waits while anyone is watching something SignalBox converts (anything you actually press play on jumps the line). A file ffmpeg can't read is skipped on later passes until it changes. The first pass starts a few minutes after SignalBox starts and it checks again every six hours for new things. The same setting shows how far it's got.
+It normally does that the first time something plays, so there aren't any pictures for the first minute or so. To have them ready before then, turn on **Settings → Video playback → Make fast-forward previews ahead of time**, which is off by default. SignalBox goes through your library in the background, newest first, and you can see how far it has gotten in the same place.
 
-They're kept in `cache/bif` in the config folder. That's around 5 to 10 MB per movie, capped at 2 GB. When the folder is nearly full, the pass ahead of time stops and keeps what it made, and the rest get made the first time each one plays (the least recently used are cleared to make room for those). If you have a big library and want previews for all of it ahead of time, raise the cap with `SB_BIF_CACHE_MB`.
+It does one file at a time with the lowest CPU priority, and waits while someone is watching something that's being converted. If you play something that doesn't have previews yet, that one goes first. A file ffmpeg can't read is skipped until the file changes. The first pass starts a few minutes after SignalBox does, and it looks for new files every six hours.
+
+The previews are in `cache/bif` in the config folder. They take around 5 to 10 MB per movie, and the folder is limited to 2 GB. When it's nearly full, SignalBox stops making them ahead of time and keeps what's there. The rest are made when you play something, and the ones nobody has used for longest are deleted to make room. If you have a big library and want previews for all of it, raise the limit with `SB_BIF_CACHE_MB`.
 
 ## Skip intro, Skip credits and Up next
 
-While an episode plays, a **Skip intro** button shows during the theme song. When the credits start, an **Up next** card shows the next episode with a short countdown, then plays it. Movies (and the last episode you have of a show) get a **Skip credits** button instead. This works the same on the web, the Roku app and the other TV apps. On a TV, press OK while the button shows.
+You get a **Skip intro** button during an episode's theme song. When the credits start, an **Up next** card counts down and then plays the next episode. Movies, and the last episode you have of a show, have a **Skip credits** button instead. This is the same on the web and in all the TV apps. On a TV, press OK while the button is on screen.
 
-SignalBox finds intros and credits on its own:
+SignalBox works out where intros and credits are. If the file has chapters with names like Intro, Opening, Credits or Ending, it uses those. Otherwise it listens to the start of each episode in a season and looks for music they have in common, and does the same with closing music at the end. For movies, and for episodes without shared closing music, it looks for the last stretch that's mostly black with small white text.
 
-- **Chapters.** If a file has chapters called something like Intro, Opening, Credits or Ending, those are used.
-- **The theme song.** Episodes of the same season share the same stretch of music near the start, so SignalBox listens to the first part of each episode and finds the part they have in common. The same goes for closing music at the end.
-- **Credits on screen.** For movies, and episodes with no closing music in common, it looks for the last stretch that's mostly black with small white text.
+It checks each file once, in the background, when nothing is being converted for anyone. It starts with the newest shows and does movies after that. When you play something, that show moves to the front, so the next episode is usually done by the time you get to it. You can see its progress or turn it off under **Settings → Video playback → Find intros and credits**.
 
-It looks at each file once, in the background: newest shows first, then movies, and only while nothing is being converted for someone. Anything you press play on goes to the front of the line, so the next episode usually has its markers by the time you get to it. You can see how far it's got, or turn it off, under **Settings → Video playback → Find intros and credits**.
+Everyone can set these for themselves, under **Account → Playback** on the web or **Settings → Playback** on a TV:
 
-Everyone picks how they like it under **Account → Playback** on the web, or **Settings → Playback** on a TV:
-
-- **Intros** and **Credits**: show a Skip button, skip by themselves, or don't skip.
-- **Play the next episode by itself**: on by default. Turn it off and Up next waits for you to press Play now.
-- **Ask "Are you still watching?"**: after 3 episodes in a row by default (2, 3, 4, 5 or 8, or never). Only episodes that played one after another without anyone pressing a button count. When it asks, the next episode waits until someone answers.
+- **Intros** and **Credits** can show a Skip button, skip by themselves, or not skip.
+- **Play the next episode by itself** is on by default. If you turn it off, Up next waits until you press Play now.
+- **Ask "Are you still watching?"** pauses before the next episode after 3 in a row, or after 2, 4, 5 or 8, or never. It only counts episodes that played one after another without anyone pressing a button.
 
 ## Downloads for watching offline
 
-Press **Download** on a movie, **Download season** on a season (it takes the episodes you haven't watched), or the small download button next to an episode. Pick a quality, and it's saved on that phone, tablet or computer for watching on a plane or anywhere without a connection. Everything you've downloaded is under **Offline** in the menu, with how much room it takes. With no connection at all, SignalBox opens straight to that page and plays from there.
+You can save movies and episodes on a phone, tablet or computer and watch them on a plane, or anywhere else without a connection. Press **Download** on a movie, the small download button next to an episode, or **Download season**, which gets the episodes you haven't watched. They're all under **Offline** in the menu, with how much space they take. If you open SignalBox without a connection, it goes straight to that page.
 
-- **Quality:** Best (1080p), Good (720p) or Small (480p). The sizes shown are estimates; 720p is about 1.8 GB per hour of video, 480p about half that.
-- **Converting:** a file that a phone can't play as it is (MKV, HEVC, Dolby audio and so on) is converted to a plain MP4 on the server first, one at a time. The copy is kept on the server (up to 20 GB by default, set with `SB_OFFLINE_CACHE_MB`), so downloading it again, or to another phone, starts right away. MP4 files that already play on phones are sent as they are.
-- **Subtitles** that the file has go along, and the phone's own player shows them.
-- **Your place** is kept while you watch offline and sent to SignalBox the next time it's reachable, so Continue watching is right everywhere.
-- **Keep the page open while it downloads.** Phones pause web pages that are in the background, and the download stops with them.
-- Downloads need SignalBox open over **https**, like Chromecast. On a plain `http://192.168.x.x:1111` address the Download buttons don't show. On an iPhone, adding SignalBox to the Home Screen (Share → Add to Home Screen) gives it the most room for downloads.
-- Kids' limits apply: a profile can only download what it can watch.
+You need to have SignalBox open over **https**. On a plain `http://192.168.x.x:1111` address, the Download buttons aren't there. On an iPhone, add SignalBox to your Home Screen (Share → Add to Home Screen) so it gets more room for downloads.
+
+You can pick Best (1080p), Good (720p) or Small (480p). An hour of video is about 1.8 GB at 720p and half that at 480p, but the sizes you see are estimates.
+
+**Keep the page open while something downloads.** Phones pause web pages in the background, and the download stops too.
+
+If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), your server converts it to an MP4 first, one file at a time. It keeps that copy, so the next download of it starts right away, even on another phone. These copies can take up to 20 GB on the server, and `SB_OFFLINE_CACHE_MB` changes that.
+
+If the file has subtitles, they're saved with it, and you turn them on in the phone's own player. SignalBox keeps your place while you're offline and updates Continue watching the next time it can reach your server. Kids' limits still apply, so nobody can download something they aren't allowed to watch.
 
 ## Casting to a TV
 
-You can send whatever's playing on your phone or laptop to a TV, and use the phone as the remote.
+You can start something on your phone or laptop and send it to a TV.
 
-- **Chromecast and Google TV:** in Chrome (on Android, Windows, Mac or Linux), press the cast button in the player and pick your TV. The player turns into a remote with play/pause, skipping, subtitles and **Stop casting**, which picks up on your screen where the TV was. When an episode ends on the TV, the next one plays there too.
-- **AirPlay (Apple TV and AirPlay TVs):** in Safari on an iPhone, iPad or Mac, press the AirPlay button in the player, or use AirPlay from full screen like any video.
-- **Roku:** any Roku with the SignalBox app shows up under the TV button in the player, in any browser. Pick it and the Roku opens SignalBox and plays the movie or episode from where you were. Your own TVs and shared TVs are listed. On a shared TV it plays on whichever profile is open. If the Roku says no, go to **Settings → System → Advanced system settings → Control by mobile apps → Network access** on the Roku and pick **Default**.
+**Chromecast and Google TV** work from Chrome on Android, Windows, Mac or Linux. Press the cast button in the player and pick your TV. The player then becomes a remote with play/pause, skipping and subtitles. When an episode ends, the next one plays on the TV. **Stop casting** brings the video back to your screen at the same spot.
 
-Two things to know:
+The cast button only shows up if you opened SignalBox over https, for example through a reverse proxy like Nginx Proxy Manager, Caddy or Traefik. That's Google's rule, and there's no way around it on a plain `http://192.168.x.x:1111` address.
 
-- **Chromecast needs an https address.** Google only lets websites cast from a secure page, so the cast button only shows when you open SignalBox through https (for example through a reverse proxy like Nginx Proxy Manager, Caddy or Traefik). On a plain `http://192.168.x.x:1111` address it won't appear. AirPlay works either way.
-- The TV fetches the video from SignalBox itself, so it has to be able to reach the same address your phone uses. SignalBox gives it a key that opens just that one video for 12 hours.
+**AirPlay** works from Safari on an iPhone, iPad or Mac, with or without https. Press the AirPlay button in the player, or use AirPlay from full screen like you would with any video. It sends the video and sound, but not subtitles.
 
-Files a Chromecast can't play as they are (MKV, HEVC, Dolby audio and so on) are converted on the way, like they are for an iPhone. Subtitles go along to a Chromecast; with AirPlay, only the video and sound do.
+**Roku** works from any browser, as long as the TV has the SignalBox app. Press the TV button in the player to see your own TVs and any shared ones. The Roku opens SignalBox and plays from where you were. A shared TV uses whichever profile is open on it. If the Roku refuses, go to **Settings → System → Advanced system settings → Control by mobile apps → Network access** on the Roku and pick **Default**.
+
+The TV gets the video from SignalBox directly, not from your phone, so it has to be able to reach the address your phone is using. SignalBox gives it a key that only works for that one video, for 12 hours. If a Chromecast can't play the file, your server converts it, the way it does for an iPhone.
 
 ## Trailers and extras
 
-If you keep trailers, featurettes or deleted scenes next to your movies and shows, SignalBox shows them on the movie or show page in a **Trailers and extras** row, and puts a **Trailer** button next to Play. They play like anything else, on the web and every TV app, and they don't add to Continue watching.
+If you keep trailers, featurettes or deleted scenes with your movies and shows, they show up in a **Trailers and extras** row on the movie or show page. If one is a trailer, there's a **Trailer** button next to Play. They play on the web and in all the TV apps, and don't end up in Continue watching. If a profile isn't allowed to see a movie or show, it can't see the extras either.
 
-Name them the way Plex and Jellyfin expect, so the same folders work for all three:
+SignalBox uses the same names Plex and Jellyfin do, so one set of folders works for all three:
 
 ```
 Movies/Paddington in Peru (2024)/
@@ -136,59 +153,43 @@ Movies/Paddington in Peru (2024)/
   Paddington in Peru (2024)-deleted.mkv
 ```
 
-The folder names it knows are Trailers, Featurettes, Behind The Scenes, Deleted Scenes, Interviews, Scenes, Shorts, Extras and Other. A file next to the movie whose name ends in `-trailer`, `-featurette`, `-behindthescenes`, `-deleted`, `-interview`, `-scene`, `-short` or `-other` counts too. Files called "sample" are left out. For shows, put them in the show's folder or in a season folder (`Season 01/Featurettes/`).
+The folders can be called Trailers, Featurettes, Behind The Scenes, Deleted Scenes, Interviews, Scenes, Shorts, Extras or Other. You can also put a file next to the movie and end its name with `-trailer`, `-featurette`, `-behindthescenes`, `-deleted`, `-interview`, `-scene`, `-short` or `-other`. For shows, use the show's folder or a season folder (`Season 01/Featurettes/`). SignalBox ignores files called "sample".
 
-When there's no trailer on disk, the **Trailer** button plays one from YouTube instead, through YouTube's privacy-enhanced player. Movie trailers come from Radarr. Show trailers come from Seerr if you've connected it. If you don't use Seerr, you can add a free TMDB key under **Settings → Video playback → Trailers** (make an account at themoviedb.org and copy the key from its Settings → API page).
+### Trailers from YouTube
 
-### Trailers for things you don't have yet
+If you don't have a trailer on disk, the **Trailer** button plays one from YouTube, using YouTube's privacy-enhanced player. SignalBox gets movie trailers from Radarr and show trailers from Seerr. If you don't use Seerr, you can add a free TMDB key under **Settings → Video playback → Trailers**. To get one, make an account at themoviedb.org and copy the key from its Settings → API page.
 
-Search results, your Watchlist and Requests all have a **Trailer** button too, so you can check something out before you add it or approve it. On the TV apps, the page of a title you don't have yet has one as well.
+There's also a **Trailer** button in search results, on your Watchlist and on Requests, so you can watch it before you add or approve something. On a TV, it's on the title's page.
 
 ### Previews behind the page
 
-Stay on a movie or show page for a few seconds and its trailer starts playing behind the artwork, the way Plex and Netflix do it. On the web and the TV page it's muted (browsers don't allow sound until you press something); on a Roku it plays with sound, once through, and Home does the same for a highlighted poster. A trailer file next to the movie is used first, then the YouTube one. With [Trailarr](/docs/services/trailarr/) connected, a Roku asks it for a trailer file when a page has none yet, and the preview starts once it's there. Anyone who finds that distracting can turn it off under **Settings → Account → Playback** on the web, or **Settings → Playback** on a TV. It also stays off on devices set to reduce motion.
+If you stay on a movie or show page for a few seconds, its trailer starts playing behind the artwork, like it does in Plex and Netflix. On the web and the TV page it's muted, because browsers don't allow sound until you press something. A Roku plays it once with sound, and also does this on Home when a poster is highlighted.
+
+SignalBox uses a trailer file next to the movie if there is one, and YouTube if there isn't. With [Trailarr](/docs/services/trailarr/) connected, a Roku asks it for a trailer when a page doesn't have one, and the preview starts once it's there.
+
+You can turn previews off under **Settings → Account → Playback** on the web, or **Settings → Playback** on a TV. Devices set to reduce motion don't show them.
 
 ### On a Roku
 
-The easiest way to get trailers on every TV is [Trailarr](/docs/services/trailarr/). It downloads trailers for everything in Radarr and Sonarr and saves them next to the files, so they play straight away like any other trailer file. With Trailarr connected, a Roku asks it for a trailer the first time someone presses **Trailer** on a title that doesn't have one yet.
+The easiest way to have trailers on every TV is [Trailarr](/docs/services/trailarr/). It downloads one for everything in Radarr and Sonarr and saves it next to the movie or show, so it starts right away. If something doesn't have one yet, a Roku asks Trailarr for it when you press **Trailer**.
 
-For titles that aren't in Radarr or Sonarr (things from search, or requests), or if you don't use Trailarr: Roku doesn't let one app open another, so a Roku can't play YouTube itself. Instead, the first time someone presses **Trailer** on a YouTube trailer, your server downloads it once with [yt-dlp](https://github.com/yt-dlp/yt-dlp) and keeps it, and the Roku plays it like any other video. That takes a few seconds the first time and is instant after that. Without Trailarr, and with previews on, the server starts getting it as soon as a movie or show page opens, so it's often ready before anyone presses anything.
+You may not use Trailarr, and it can't help with things that aren't in Radarr or Sonarr, like search results and requests. Those trailers have to come from YouTube, which a Roku can't play. So your server downloads the trailer with [yt-dlp](https://github.com/yt-dlp/yt-dlp) the first time someone presses **Trailer**, and the Roku plays the copy. It takes a few seconds that first time. If you have previews on and don't use Trailarr, your server starts downloading as soon as a movie or show page opens.
 
-A few things to know:
+SignalBox gets yt-dlp from its GitHub page the first time it needs it, and keeps it in your config folder under `bin/`. It also keeps it updated, because YouTube changes often and old versions stop working. You don't have to install anything else, since yt-dlp uses SignalBox's own Node.js to solve the puzzles YouTube sets for every download. The trailers go in `cache/trailers`, up to 2 GB, and the oldest are deleted first. `SB_TRAILER_CACHE_MB` changes that limit.
 
-- SignalBox downloads yt-dlp from its GitHub page the first time it's needed and keeps it up to date, because YouTube changes often and old copies stop working. It lives in your config folder under `bin/`.
-- Kept trailers go in `cache/trailers` in your config folder, up to 2 GB, oldest cleared first. `SB_TRAILER_CACHE_MB` changes the size.
-- If YouTube won't hand a trailer over, the Roku shows a QR code to watch it on your phone instead.
-- yt-dlp uses SignalBox's own Node.js to answer the puzzles YouTube now sets for every download, so nothing else needs installing.
-- To see why a trailer didn't come through, open **Settings → Video playback → Trailers**. It shows the last trailer that worked and the last that failed, with yt-dlp's own message, and **Test YouTube fetching** downloads one straight away (then throws it away). The same message is in `docker logs signalbox`.
-- If YouTube asks the server to "confirm you're not a bot", give it cookies from a browser where you're signed in to YouTube. Export them in the Netscape `cookies.txt` format (browser extensions called "Get cookies.txt" do this), name the file `youtube-cookies.txt`, and put it in SignalBox's config folder. It's used from the next trailer on. Use an account you don't mind, since YouTube can block accounts used this way.
-- Downloading from YouTube this way goes against YouTube's terms. If you'd rather not, turn off **Play YouTube trailers on Roku TVs** under **Settings → Video playback → Trailers** (or set `SB_YTDLP=off`), and the Roku goes back to the QR code. `SB_YTDLP` can also point at your own copy of yt-dlp.
+> Downloading from YouTube like this is against YouTube's terms. If you'd rather not do it, turn off **Play YouTube trailers on Roku TVs** under **Settings → Video playback → Trailers**, or set `SB_YTDLP=off`. The Roku then shows a QR code so you can watch on your phone. `SB_YTDLP` can also be the path to your own copy of yt-dlp.
 
-Kids' limits cover extras too: if a profile can't see a movie or show, it can't see its extras.
+### If a YouTube trailer won't play on a Roku
 
-## Using your graphics chip (Intel Quick Sync, AMD)
+When YouTube won't let your server have a trailer, the TV shows a QR code to watch it on your phone. To find out why, open **Settings → Video playback → Trailers**. It shows the last trailer that worked and the last one that failed, with yt-dlp's own message. **Test YouTube fetching** tries a download and deletes it afterwards. You'll find the same message in `docker logs signalbox`.
 
-If your server has an Intel or AMD graphics chip, converting gets a lot lighter. SignalBox uses it through VA-API.
+If YouTube asks the server to "confirm you're not a bot", you can give it cookies from a browser where you're signed in to YouTube:
 
-For an unprivileged Proxmox LXC, do this on the Proxmox host:
+1. Export the cookies in the Netscape `cookies.txt` format. Browser extensions called "Get cookies.txt" do this.
+2. Name the file `youtube-cookies.txt` and put it in SignalBox's config folder. SignalBox uses it from the next trailer on.
 
-1. Make sure the host can see the chip. `ls -l /dev/dri` should list `renderD128`.
-2. Find the number of the `render` group inside the LXC: `pct exec <CTID> -- getent group render | cut -d: -f3`. You'll get something like `993`.
-3. Pass the device in. In the web UI that's **CT → Resources → Add → Device Passthrough**, with path `/dev/dri/renderD128` and "GID in CT" set to that number. Or run `pct set <CTID> -dev0 /dev/dri/renderD128,gid=<number>`. Restart the LXC afterwards.
-
-Then add the device and that same group number to `docker-compose.yml`:
-
-```yaml
-    devices:
-      - /dev/dri/renderD128:/dev/dri/renderD128
-    group_add:
-      - "993"
-```
-
-Run `docker compose up -d`, go to **Settings → Video playback → Converting**, choose **Intel / AMD graphics (VA-API)** and press **Test this method**. If the test fails, SignalBox just keeps using the CPU, so you can't break anything by trying.
-
-> NVIDIA cards need the NVIDIA Container Toolkit and an ffmpeg built with NVENC. The settings page tells you whether the ffmpeg in the image has it.
+Use an account you wouldn't mind losing, because YouTube can block accounts used this way.
 
 ## Audiobooks
 
-Audiobooks come from [Audiobookshelf](/docs/services/audiobookshelf/) and play in SignalBox with chapters, playback speed, and a mini player that keeps going while you look around. Everyone's progress is saved separately. They play on TVs too, and pick up where you left off on either.
+Audiobooks come from [Audiobookshelf](/docs/services/audiobookshelf/). You can jump between chapters, change the speed, and keep listening while you look around SignalBox. Everyone's progress is saved separately, and a book you start on your phone picks up at the same spot on the TV.

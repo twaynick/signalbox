@@ -1,5 +1,79 @@
 # Changelog
 
+## 0.94.1 · 2026-12-23
+The privacy policy and terms cover every app.
+- **The privacy policy now covers the web app and the TV apps** for Roku, Android TV, Google TV, Fire TV, LG and Samsung. It used to go into detail only for Roku. It says what each one keeps on your device and what it sends to your server.
+- It also lists what comes from other companies, such as posters, YouTube trailers, Chromecast and notifications, and which sites your server contacts by itself.
+- **The terms name all the apps** and mention YouTube, TMDB and the app stores.
+- Fixed: the link to Roku's privacy policy had stopped working.
+- Roku app version 0.94.1 (number only). The apps haven't changed.
+
+## 0.94.0 · 2026-12-23
+The website, docs and README have been rewritten.
+- **Every page at signalbox.site has new text**: the front page, the guides, the page for each service, the privacy policy and the terms. The privacy policy and the terms still say the same things, in plainer words. The compose files haven't changed.
+- Fixed: the docs said that downloading service logos is the only time SignalBox contacts another site. It also checks GitHub for updates and looks up shows on TVmaze, for example. The docs home page now says so, and the settings reference explains how to turn those off.
+- Fixed: the Roku guide said fast-forward previews are always made ahead of time. That's a setting, and it's off by default.
+- Fixed: the compose lines on the Photos page were garbled.
+- Roku app version 0.94.0 (number only). The apps haven't changed.
+
+## 0.93.0 · 2026-12-23
+Docker Compose files in the docs.
+- **A ready-to-paste compose file on 85 service pages,** from Radarr and Sonarr to Immich, Nextcloud and Home Assistant, for when you don't run that service yet. Each one starts from the project's own defaults and says which address it opens at and how you sign in the first time.
+- **A new guide, Docker Compose,** covers what to change in them (passwords, your user, time zone, folders and ports) and what to do when port 53 is taken or a folder can't be written to.
+- The other 7 pages, like Proxmox, Unraid and pfSense, are whole systems, so they say how to get them instead.
+- Roku app version 0.93.0 (number only). Nothing changed on the server.
+
+## 0.92.3 · 2026-12-23
+- **The SignalBox name is next to the logo when the menu is open**, on the Roku and the other TV apps.
+- Fixed: on the Roku, the open menu had faint square corners sticking out past its round ones. The progress bars on posters and album covers had them too.
+- Roku app version 0.92.3.
+
+## 0.92.2 · 2026-12-23
+The glass look, everywhere that didn't have it yet.
+- **The front page, privacy policy and terms** at signalbox.site match the docs and the app.
+- **Web app:** the video player's buttons and pop-ups, the photo viewer, the reader's bars, the terminal's bars, the casting screen, and the small boxes inside cards (Home, Servers, Hosts, Uptime and the delete and download choices).
+- **TVs:** the title and hints over a photo on the Roku, and the "Find your SignalBox" page on Android TV, LG and Samsung. Those three need the new app for it.
+- Fixed: the red "Yes, delete" button went dark and hard to read under the mouse, and so did buttons that were switched on.
+- Fixed: the chapter buttons in the reader were nearly invisible on the light and sepia pages.
+- Fixed: text touched the top edge in boxes with more than one line.
+- Roku app version 0.92.2.
+
+## 0.92.0 · 2026-12-23
+Arm and disarm your alarm from the Home card.
+- **Your alarm panel is at the top of Security** when Home Assistant has one, with **Arm home**, **Arm away** and **Disarm**. It shows arming, the entry delay, armed and going off as the panel reports them. If it goes off, its box turns red and it's named along the top of the card.
+- **It asks for the code** if your panel uses one. The code goes straight to Home Assistant, and SignalBox doesn't save it or log it. Without a code, the buttons ask first, like Unlock does. If the panel doesn't take the code, the card says so.
+- Only admins can use it, the same as the locks and the garage door.
+- Alarm changes are in Recent activity too.
+- Roku app version 0.92.0 (number only).
+
+## 0.91.0 · 2026-12-23
+The menu on more pages, and quicker photos on TVs.
+- **The side menu is on every page you open from it** on the Roku: Search, Watchlist, Library, Music, Books, Photos, Downloads and Settings, with the page you're on lit. Press Left at the edge of the page to open it and go straight to another page. Back still takes you Home. Movie and show pages, albums and the player keep the whole screen.
+- **Photos opens quicker on the Roku.** The first pictures start loading while Photos is lit in the menu, and the next rows load before you scroll to them. SignalBox also gets each page of Immich thumbnails ready at once, so TVs don't wait for Immich one picture at a time.
+- **Full-screen photos show right away.** You see the small copy while the sharp one loads, and the photos on both sides load ahead. The other TV apps do this too.
+- Fixed: in Settings on the Roku, the Cyan theme's dot was drawn in the color of the theme in use.
+- Update the server and the Roku app in any order. Photos are quickest with both. Roku app version 0.91.0.
+
+## 0.90.5 · 2026-12-23
+- **Fixed: opening a movie or show straight from Roku search** could start before SignalBox knew what the TV can play, a mistake from 0.90.3. It could mean converting a video the TV plays as it is.
+- Roku app version 0.90.5. Nothing changed on the server.
+
+## 0.90.4 · 2026-12-23
+- **The docs have the glass look.** Every page at signalbox.site/docs now matches the app: a floating bar at the top, see-through boxes, and the same wash of color, on computers and phones.
+- Fixed: a few service pages were wider than a phone's screen.
+- Nothing changed in the server or the TV apps. Roku app version 0.90.4 (number only).
+
+## 0.90.3 · 2026-12-23
+A smoother start on the Roku.
+- **Fixed: a flash of the background just before the logo was drawn.** The first pictures of the opening are now in place before the Roku's own startup picture goes away.
+- **The logo is there from the start.** The startup picture now has the logo in it, unlit, above the name. When SignalBox opens, the box and the wave light up as they're drawn.
+- **The drawing starts sooner.** It used to wait for all of its pictures to load. Now it begins with the first few and loads the rest as it goes.
+- Roku app version 0.90.3. Nothing changed on the server.
+
+## 0.90.2 · 2026-12-23
+- **The loading logo while a trailer is on its way.** On the Roku, the "Getting the trailer" box shows the SignalBox logo with its wave rolling, the same one you see while pages load.
+- Roku app version 0.90.2.
+
 ## 0.90.1 · 2026-12-23
 - **Fixed: YouTube trailers on the Roku always ended at the QR code.** SignalBox told yt-dlp where ffmpeg was in a way yt-dlp read as "there's no ffmpeg", so it couldn't join a trailer's video and sound and every fetch failed. yt-dlp now finds ffmpeg itself.
 - **yt-dlp uses SignalBox's own Node.js** for the puzzles YouTube now sets, so it gets every version of a trailer, not just some.

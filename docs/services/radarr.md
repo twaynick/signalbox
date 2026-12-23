@@ -1,25 +1,44 @@
 # Radarr
 
-Radarr is the thing that finds and downloads your movies. SignalBox leans on it for a lot: movie requests, the movie library, the video player, and the progress you see on everyone's Watchlist.
+Radarr finds and downloads your movies. SignalBox needs it for movie requests, the movie library, the video player and the progress on everyone's Watchlist, so connect it early.
 
-## Set it up
+## Connect it
 
 1. In Radarr, go to **Settings → General** and copy the **API Key** from the Security section.
 2. In SignalBox, open **Settings → Services → Library → Radarr**.
-3. Put in Radarr's address, like `http://192.168.1.20:7878`, paste the key and press **Test and save**.
-4. Then go to **Settings → Requests** and pick the quality profile and root folder you want new movies to use.
+3. Enter Radarr's address, like `http://192.168.1.20:7878`, paste the key and press **Test and save**. If Radarr has a URL base like `/radarr`, include it: `http://192.168.1.20:7878/radarr`.
+4. Go to **Settings → Requests** and pick the quality profile and root folder for new movies.
 
-## What you get
+To play movies in the browser, SignalBox also has to be able to read the files. [Video playback](/docs/video-playback/) explains how to set that up.
 
-When someone searches for a movie and presses **Add to Watchlist**, it goes straight to Radarr (once you've approved it, if they're a member).
+## Requests and the library
 
-Every movie Radarr has shows up in the library with its poster, cast, a **More like this** row and the video player.
+When someone finds a movie and presses **Add to Watchlist**, SignalBox sends it to Radarr. If they're a member, you have to approve it first.
 
-As an admin you also get a ⋯ menu on each movie. From there you can search again, have Radarr re-read the files, use **Find releases** to look through your indexers and pick a release yourself, delete files, or jump to the movie in Radarr.
+Every movie in Radarr is in SignalBox's library, with its poster, cast, a **More like this** row and the player. **Coming up** and **Recently added** on the dashboard use Radarr as well.
 
-On the dashboard, Radarr feeds **Coming up** and **Recently added**.
+Admins have a ⋯ menu on each movie to search for it again, have Radarr re-read the files, delete the files or open the movie in Radarr. **Find releases** is there too, for looking through your indexers and picking a release yourself.
 
-## Good to know
+## Docker Compose
 
-- To actually play movies in the browser, SignalBox needs to see the files too. That's covered in [video playback](/docs/video-playback/).
-- If Radarr runs under a URL base like `/radarr`, include it in the address: `http://192.168.1.20:7878/radarr`.
+If you don't have Radarr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  radarr:
+    image: lscr.io/linuxserver/radarr:latest
+    container_name: radarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - /mnt/media/movies:/movies
+      - /mnt/media/downloads:/downloads
+    ports:
+      - 7878:7878
+```
+
+Once it's running, open `http://<server-ip>:7878`. Use `/movies` as the root folder.

@@ -1,18 +1,15 @@
 # pfSense
 
-pfSense is a firewall and router. It doesn't come with a REST API, so you add one first.
+pfSense doesn't come with a REST API, so you have to add one before SignalBox can read it.
 
-## Set it up
-
-1. Install the REST API package (pfrest) from its GitHub releases page. Its readme has the one command to run on pfSense.
+1. Install the REST API package (pfrest) from its GitHub releases page. Its readme has the command to run on pfSense.
 2. In pfSense, open **System → REST API → Keys** and add a key.
-3. In SignalBox, open **Settings → Services → Network → pfSense**.
-4. Put in pfSense's address, paste the key and press **Test and save**.
+3. In SignalBox, open **Settings → Services → Network → pfSense**, enter pfSense's address, paste the key and press **Test and save**.
 
-## What you get
+If pfSense has a self-signed certificate, SignalBox trusts it when you first save, and only that one afterwards.
 
-Your gateways (up or down, with delay and loss), traffic per interface, and CPU, memory and uptime on the **Firewall** card. If you run OPNsense somewhere too, they share it.
+The **Firewall** card says whether your gateways are up, with their delay and loss. It also shows the traffic on each interface, and pfSense's CPU, memory and uptime. OPNsense uses the same card if you have both.
 
-## Good to know
+## Docker Compose
 
-Like OPNsense, a self-signed certificate is trusted the first time you save, and only that one after.
+pfSense is a whole operating system for your router, so there's no compose file for it. [Install it](https://www.pfsense.org/download/) on its own machine or in a VM.

@@ -1,25 +1,44 @@
 # Sonarr
 
-Sonarr does for TV shows what Radarr does for movies. In SignalBox it handles show requests, the show library with its seasons and episodes, the player, and the "3 of 8 ready" progress on your Watchlist.
+Sonarr finds and downloads your TV shows. SignalBox needs it for show requests, the show library, playing episodes, and progress like "3 of 8 ready" on your Watchlist.
 
-## Set it up
+## Connect it
 
 1. In Sonarr, go to **Settings → General** and copy the **API Key** from the Security section.
 2. In SignalBox, open **Settings → Services → Library → Sonarr**.
-3. Put in Sonarr's address, like `http://192.168.1.20:8989`, paste the key and press **Test and save**.
-4. Over in **Settings → Requests**, choose the quality profile, the root folder, and which episodes a new show should get (everything, only new episodes, just the first season and so on).
+3. Enter Sonarr's address, like `http://192.168.1.20:8989`, paste the key and press **Test and save**. If Sonarr has a URL base like `/sonarr`, include it in the address.
+4. Go to **Settings → Requests** and choose the quality profile, the root folder and which episodes to get for a new show (everything, only new episodes, just the first season and so on).
 
-## What you get
+## Requests and the library
 
-Show requests work just like movies, and your Watchlist shows progress episode by episode.
+People request shows the same way as movies, and their Watchlist counts the episodes as they come in.
 
-The library gets a page for each show and each season, with episode pictures and the player.
+Each show and season has its own page in the library, with pictures for the episodes. If a season isn't in the season picker, there aren't any files for it yet.
 
-Admins get a ⋯ menu where they can search again, use **Find releases** to pick a season pack or a single episode by hand, or delete the files for one season or the whole show.
+Admins have a ⋯ menu to search again, or to delete the files for one season or the whole show. **Find releases** in that menu lets you pick a season pack or a single episode by hand.
 
-The **Coming up** card on the dashboard lists what's airing over the next 7 days.
+On the dashboard, **Coming up** shows what's airing over the next 7 days.
 
-## Good to know
+## Docker Compose
 
-- If Sonarr runs under a URL base like `/sonarr`, include it in the address.
-- If a season is missing from the season picker, it just means there aren't any files for it yet.
+If you don't have Sonarr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  sonarr:
+    image: lscr.io/linuxserver/sonarr:latest
+    container_name: sonarr
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - /mnt/media/tv:/tv
+      - /mnt/media/downloads:/downloads
+    ports:
+      - 8989:8989
+```
+
+Once it's running, open `http://<server-ip>:8989`. Use `/tv` as the root folder.

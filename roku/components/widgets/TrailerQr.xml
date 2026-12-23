@@ -26,7 +26,8 @@
       <Label id="kicker" text="TRAILER" width="800" horizAlign="center" translation="[0,48]" color="0x00E5FFFF" />
       <Label id="titleLabel" width="700" horizAlign="center" translation="[50,90]" color="0xFFFFFFFF" />
       <Rectangle id="plate" width="420" height="420" translation="[190,170]" color="0xFFFFFFFF" />
-      <Label id="wait" width="700" horizAlign="center" translation="[50,330]" color="0xC8D6E5FF" visible="false" />
+      <!-- Waiting: the rolling logo above "Getting the trailer" (the logo is added in init) -->
+      <Label id="wait" width="700" horizAlign="center" translation="[50,436]" color="0xC8D6E5FF" visible="false" text="Getting the trailer" />
       <!-- Black-on-white, shown at its own pixel size so it stays sharp -->
       <Poster id="qr" translation="[190,170]" opacity="0" />
       <Label id="text" width="700" horizAlign="center" wrap="true" translation="[50,618]" color="0xC8D6E5FF" />

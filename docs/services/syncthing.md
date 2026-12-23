@@ -1,16 +1,37 @@
 # Syncthing
 
-Connect Syncthing to see at a glance whether your folders are in sync.
-
-## Set it up
-
 1. In Syncthing's web GUI, go to **Actions → Settings → General** and copy the **API Key**.
-2. In SignalBox, open **Settings → Services → Files → Syncthing**, put in the GUI address (usually port `8384`), paste the key and press **Test and save**.
+2. In SignalBox, open **Settings → Services → Files → Syncthing**, enter the GUI's address (usually port `8384`), paste the key and press **Test and save**.
 
-> By default Syncthing's GUI often only listens on `127.0.0.1`, and SignalBox can't reach that. Change the GUI listen address to `0.0.0.0:8384` under **Settings → GUI**, and keep a GUI password set.
+> SignalBox may not be able to reach Syncthing at first, because its GUI often only listens on `127.0.0.1`. Change the GUI listen address to `0.0.0.0:8384` under **Settings → GUI**, and keep a GUI password set.
 
-## What you get
+On the **Syncthing** card, each folder is up to date, syncing (with a percentage and how much is left), paused, or in trouble. You can see which devices are connected, and **Rescan all** checks every folder for changes.
 
-A **Syncthing** card that shows each folder as up to date, syncing (with a percentage and how much is left), paused, or in trouble. It also shows which devices are connected, and has a **Rescan all** button.
+Each Syncthing install is separate. SignalBox shows the one you connected and the devices it shares with.
 
-Every Syncthing install is separate, so SignalBox shows the one you connected it to and the devices that one shares with.
+## Docker Compose
+
+If you don't have Syncthing yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  syncthing:
+    image: lscr.io/linuxserver/syncthing:latest
+    container_name: syncthing
+    hostname: syncthing
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Etc/UTC
+    volumes:
+      - ./config:/config
+      - /mnt/sync:/data1    # the folder you want to sync
+    ports:
+      - 8384:8384
+      - 22000:22000/tcp
+      - 22000:22000/udp
+      - 21027:21027/udp
+```
+
+Once it's running, open `http://<server-ip>:8384`. There's no password at first, so set one under **Actions → Settings → GUI**.

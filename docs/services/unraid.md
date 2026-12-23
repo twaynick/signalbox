@@ -1,23 +1,23 @@
 # Unraid
 
-SignalBox can keep an eye on your Unraid server: whether the array is started, how much space is left, any disk that's disabled or throwing errors, parity checks, and what's running.
+SignalBox can show whether your Unraid array is started, how much space is left, and any disk that's disabled or has errors.
 
-## Set it up
+## Connect it
 
-This uses Unraid's built-in API, which comes with Unraid 7.2 and newer. On older versions you can get it by installing the Unraid Connect plugin.
+You need Unraid 7.2 or newer, which has the API built in. On older versions, install the Unraid Connect plugin to get it.
 
 1. In Unraid, go to **Settings → Management Access → API Keys** and create a key. The **Viewer** role is enough.
 2. In SignalBox, open **Settings → Services → Servers → Unraid**.
-3. Use the address you normally open Unraid at and paste the key, then press **Test and save**.
+3. Enter the address you normally open Unraid at, paste the key and press **Test and save**.
 
-If Unraid uses a self-signed certificate, SignalBox trusts it the first time you save. If you get a message about being sent to another address, Unraid is redirecting to its https address. Use that one instead.
+If you get a message about being sent to another address, Unraid is redirecting you to its https address, so use that one. SignalBox trusts a self-signed certificate when you first save.
 
-## What you get
+## On the dashboard
 
-Unraid shows up on the **Storage servers** card (TrueNAS goes there too, if you have one). You'll see the array state, free space on the array and each pool, a running parity check with its progress, any disk that isn't OK, disks running at 50°C or warmer, unread warnings and alerts, and how many containers and VMs are running.
+Unraid is on the **Storage servers** card, with TrueNAS if you have both. It shows the state of the array, the free space on the array and each pool, and the progress of a parity check if one's running. Disks that aren't OK are listed, and so are disks at 50°C or warmer. You'll also see unread warnings and alerts, and how many containers and VMs are running.
 
-The server's name opens Unraid's own web page.
+Click the server's name to open Unraid. SignalBox can't start or stop the array, containers or VMs itself.
 
-## Good to know
+## Docker Compose
 
-SignalBox only reads. It can't start or stop the array, containers or VMs through this.
+There's no compose file for Unraid, because it's the system your server runs. If you want to run other apps from these docs on it, look in its **Apps** tab first, because most of them are there.

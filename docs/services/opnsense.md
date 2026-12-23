@@ -1,18 +1,15 @@
 # OPNsense
 
-OPNsense is a firewall and router. SignalBox shows whether your internet connections are up and whether an update is waiting.
+SignalBox can show whether your internet connections are up and whether your OPNsense firewall has an update waiting.
 
-## Set it up
+1. In OPNsense, open **System → Access → Users** and pick or make a user for SignalBox. It needs the gateway, diagnostics and firmware status privileges.
+2. On that user, press **+** under **API keys**. OPNsense downloads a file with a key and a secret in it.
+3. In SignalBox, open **Settings → Services → Network → OPNsense**, enter OPNsense's address, paste the key and the secret, and press **Test and save**.
 
-1. In OPNsense, open **System → Access → Users** and pick (or make) a user for SignalBox. Give it the gateway, diagnostics and firmware status privileges.
-2. On that user, under **API keys**, press **+**. A file downloads with a key and a secret.
-3. In SignalBox, open **Settings → Services → Network → OPNsense**.
-4. Put in OPNsense's address, paste the key and the secret and press **Test and save**.
+OPNsense normally uses a self-signed certificate. SignalBox trusts the one it sees when you first save, and won't accept a different one after that.
 
-## What you get
+The **Firewall** card says whether each gateway is online, slow, losing packets or down, with its delay and loss. It also has the traffic on each interface since the last boot, and tells you if there's an update.
 
-A **Firewall** card with each gateway (online, slow, losing packets or down, with its delay and loss), traffic per interface since the last boot, and whether an update is out.
+## Docker Compose
 
-## Good to know
-
-Most OPNsense boxes use a self-signed certificate. SignalBox trusts the one it sees the first time you save and then only that one, so nobody can quietly swap it.
+OPNsense is a whole operating system for your router, so there's no compose file for it. [Install it](https://opnsense.org/download/) on its own machine or in a VM.

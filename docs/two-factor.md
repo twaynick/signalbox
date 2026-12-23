@@ -1,56 +1,58 @@
 # Two-factor sign-in
 
-With two-factor sign-in on, your password isn't enough to get into your account. After it, SignalBox asks for a 6-digit code from an app on your phone. If you open SignalBox from outside your home, I'd turn this on, at least for the admins.
+When this is on, SignalBox asks for a 6-digit code from an app on your phone after you type your password. Someone who gets hold of your password can't sign in without the code. If you can open SignalBox from outside your home, I'd turn it on, at least for the admins.
 
-It's off until you turn it on, and everyone decides for their own account.
+It's off by default, and everyone decides for their own account.
 
 ## Turn it on
 
-You need an authenticator app. Any of the usual ones will do: Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden, or the Passwords app that comes with an iPhone.
+You need an authenticator app on your phone. Google Authenticator, Microsoft Authenticator, 1Password and Bitwarden all work, and so does the Passwords app that comes with an iPhone.
 
-1. Go to **Account → Two-factor sign-in** and press **Turn on**. Type your password.
-2. Scan the QR code with the app. If you're on the phone that has the app, press **Open in my app** instead, or copy the key and add it by hand.
+1. Go to **Account → Two-factor sign-in**, press **Turn on** and type your password.
+2. Scan the QR code with the app. If you're doing this on the phone that has the app, press **Open in my app**, or copy the key and add it by hand.
 3. Type the code the app shows.
-4. Save the 10 recovery codes. They're only shown this once.
+4. Save the 10 recovery codes somewhere. SignalBox only shows them this once.
 
-Browsers and TVs where you're signed in already stay signed in. A new one asks for a code when you sign in, and then not again for as long as you keep using it.
+You stay signed in on the browsers and TVs you already use. SignalBox asks for a code when you sign in on a new one, and doesn't ask there again as long as you keep using it.
 
 ## Recovery codes
 
-A recovery code gets you in when you don't have your phone. On the page that asks for the code, press **Use a recovery code**. Each one works once.
+Recovery codes are for when you don't have your phone. When SignalBox asks for the 6-digit code, press **Use a recovery code** and type one. Each code only works once.
 
-Keep them somewhere that isn't your phone, like a password manager you can open on your computer, or on paper. Running low? **Account → Two-factor sign-in → New recovery codes** gives you 10 more, and the old ones stop working.
+Don't keep them only on your phone. Paper is fine, or a password manager you can also open on your computer. If you're running out, go to **Account → Two-factor sign-in → New recovery codes** for 10 more. The old ones stop working.
 
 ## Getting a new phone
 
-If your authenticator app moves its codes to the new phone, there's nothing to do. If it doesn't, turn two-factor sign-in off and on again while you still have the old phone, and scan the new QR code.
+Some authenticator apps move your codes to the new phone, and then you don't have to do anything. If yours doesn't, turn two-factor sign-in off and on again while you still have the old phone, and scan the new QR code with the new one.
 
 ## On a TV
 
-Scanning the TV's QR code, or typing its code into SignalBox, works the same as before. You've already signed in on your phone by then.
+If you link a TV with its QR code, or by typing its code into SignalBox, nothing changes, because you've already signed in on your phone.
 
-**Sign in on the TV** asks for your 6-digit code after the password. On a Roku that needs the 0.88 app or newer. An older one tells you to update it or link with the code instead.
+**Sign in on the TV** asks for the 6-digit code after your password. On a Roku, you need version 0.88 of the app or newer for that. Older versions tell you to update, or to link with the code.
 
 ## Lost your phone and your recovery codes?
 
-An admin can help: **Settings → People → Turn off two-factor**. After that you sign in with just your password, and can turn it on again with the new phone.
+Ask an admin to go to **Settings → People → Turn off two-factor**. You can then sign in with just your password and turn it on again with your new phone.
 
-If you're the only admin, you can do it from the server:
+If you're the only admin, run this on the server with your username:
 
 ```sh
 docker exec signalbox node src/two-factor-off.js yourname
 ```
 
-If you installed SignalBox with the Proxmox script, run it from the Proxmox host, with your container's number:
+If you used the Proxmox script, run it on the Proxmox host, with your container's number in place of 110:
 
 ```sh
 pct exec 110 -- docker exec signalbox node src/two-factor-off.js yourname
 ```
 
-Then sign in with your password within the hour. You still need the password, and nothing changes for anyone else.
+Then sign in with your password within the hour. This only affects your account, and you still need the password.
 
 ## The code doesn't work
 
-- Codes go by the time. If the clock on your server is more than half a minute off, none of them will work. In a Proxmox container, the time comes from the Proxmox host.
-- Each code works once. If you just used it somewhere else, wait for the next one.
-- Five wrong tries lock you out from that address for 15 minutes, the same as wrong passwords.
+The codes depend on the time, so none of them work if your server's clock is off by more than half a minute. A Proxmox container gets its time from the Proxmox host.
+
+You also can't use the same code twice. If you just used it somewhere else, wait for the next one.
+
+After five wrong tries, you're locked out from that address for 15 minutes, the same as with wrong passwords.

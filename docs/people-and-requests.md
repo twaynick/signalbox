@@ -2,127 +2,121 @@
 
 ## Adding people
 
-Go to **Settings → People → Add person**. You set a starting password for them (10 characters or more) and pass it on; they can change it themselves under **Account**.
+Go to **Settings → People → Add person**. Give them a starting password of at least 10 characters. They can change it later under **Account**.
 
-There are two kinds of people:
-
-- **Members** can search, add things to their own Watchlist and watch what's in the library. They never see downloads, settings, anyone else's Watchlist, or any service address or key.
-- **Admins** can do all of that plus approve requests, see downloads and change settings.
+Most people should be **members**. A member can search, add things to their own Watchlist and watch what's in the library. They don't see downloads, settings, other people's Watchlists, or the address or key of any service. **Admins** can do everything a member can, and they also approve requests, see downloads and change settings.
 
 ## Names
 
-Everyone can change the name people see, under **Account → Name** on the web or **Settings** on their own TV. It's what shows on "Who's watching?" and next to their requests. Their username, the one they sign in with, stays the same. Two people can't pick the same name, and names can't be changed from a Shared TV, because anyone in the room could do it.
+Your name is what people see on "Who's watching?" and next to your requests. You can change it under **Account → Name** on the web, or under **Settings** on your own TV. The username you sign in with stays the same. Two people can't have the same name, and you can't change names from a Shared TV, since anyone in the room could do it.
 
-As an admin you can change anyone's name under **Settings → People → Change name**. If somebody keeps picking something you don't want on your server, turn on **Only admins can change this name** there and it stays the way you set it.
+Admins can change anyone's name under **Settings → People → Change name**. If someone keeps picking names you don't want on your server, turn on **Only admins can change this name** there.
 
-A name someone picks for themselves doesn't affect which Plex or Jellyfin account they're matched with. Only their username and a name you gave them count for that. If you rename someone and the match goes away, pick their account by hand on the same page.
+SignalBox also uses names to match people to their Plex and Jellyfin accounts, but only the username and any name an admin gave them. A name someone picks for themselves won't change the match. If you rename someone and they lose their match, pick their account by hand on the same page.
 
 ## Passwords
 
-If you change someone's password, they're signed out on every other device. And if someone gets a password wrong 5 times, that username is locked out from that address for 15 minutes.
+If you change someone's password, they're signed out on all their other devices. After 5 wrong passwords, that username is locked out from that address for 15 minutes.
 
-If you want more than a password, everyone can turn on [two-factor sign-in](/docs/two-factor/) for their own account. People who have it on show a **Two-factor** tag under **Settings → People**, and you can turn it off there for someone who lost their phone.
+Anyone can also turn on [two-factor sign-in](/docs/two-factor/) for their own account. Those people have a **Two-factor** tag under **Settings → People**, and you can turn it off there if someone loses their phone.
 
 ## Kids' limits
 
-You can cap what a member can watch at a rating, under **Settings → People → Can watch**:
+Under **Settings → People → Can watch**, you can set the highest rating a member can watch:
 
 - **Teens**: up to PG-13 and TV-14
 - **Kids**: up to PG and TV-PG
 - **Little kids**: G, TV-Y7 and TV-G
 
-The rating comes from Radarr and Sonarr. Anything above the limit disappears for that person everywhere: the Library, Home, Continue watching, More like this, Recently added, the calendar and search. If they try a link to it anyway, SignalBox won't play the file. Things with no rating are hidden too, because SignalBox can't tell what's in them. Number ratings from other countries (like 12 or FSK 16) work as well.
+Anything above that disappears for them: the Library, Home, Continue watching, More like this, Recently added, the calendar and search. If they open a link to it, SignalBox won't play the file. Ratings come from Radarr and Sonarr, and number ratings from other countries (like 12 or FSK 16) work too. If a title has no rating, SignalBox can't tell whether it's OK, so it hides that one as well.
 
-A limited person can only request titles within their limit, and their requests always wait for an admin, even if automatic approval is on. Admins never have a limit.
+Someone with a limit can only request titles within it. Those requests always wait for an admin, even if automatic approval is on. You can't put a limit on an admin.
 
 ## Profile PINs
 
-On a shared TV anyone can pick anyone's profile from "Who's watching?". To stop a kid from picking yours, give your profile a PIN under **Account → Profile PIN**. Shared TVs then ask for the 4 numbers before they open your profile. Changing or turning off a PIN later needs your password.
+Anyone using a shared TV can pick any profile from "Who's watching?". If you don't want the kids opening yours, set a 4-digit PIN under **Account → Profile PIN**, and shared TVs will ask for it first. You need your password to change or remove the PIN later.
 
-If someone forgets theirs, an admin can clear it under **Settings → People → Clear PIN**. After 5 wrong PINs, the TV has to wait 5 minutes before it can try again.
+If someone forgets theirs, an admin can use **Settings → People → Clear PIN**. After 5 wrong tries, the TV has to wait 5 minutes.
 
 ## Requests
 
-Anyone can search for a movie or show and press **Add to Watchlist**. SignalBox sends it straight to Radarr or Sonarr, so you don't need Seerr or Pulsarr just for requests.
+Search for a movie or show and press **Add to Watchlist**, and SignalBox sends it to Radarr or Sonarr. You don't need Seerr or Pulsarr for this.
 
-To mark something watched or unwatched, use the tick next to an episode, **Mark season watched** on a season, or **Mark watched** on a movie or show. On a TV it's **Mark watched** on a movie and **Watched…** on a show. Everyone's watched list is their own.
+When an admin asks for something, it goes straight through. When a member does, it waits on the **Requests** page for an admin to OK it. If there's someone whose requests you'd always approve, turn on **Approve their requests automatically** for them. **Approve everyone's requests automatically**, in **Settings → Requests**, does it for the whole house. That page also has the quality profile, the folder things are saved to, and which episodes Sonarr gets when someone adds a show.
 
-The magnifying glass at the top of every page (or the **/** key) searches everything at once: movies and shows you have, music, books, and titles you could add. What you already have comes first, and things you don't have yet show up under **Add to your Watchlist**.
+Sometimes the same title gets asked for more than once, by different people, or in Seerr or Pulsarr as well as here. The **Requests** page shows it on one line with everyone's name and a tag for each app, and **Approve** and **Deny** answer all of them. Radarr and Sonarr only keep one entry per title, so it won't download twice. A 4K request in Seerr is on its own line, because that's a separate copy.
 
-What happens next depends on who asked:
+## Search
 
-- An admin's request goes through straight away.
-- A member's request waits on the **Requests** page until an admin OKs it. If you trust someone, turn on **Approve their requests automatically** for them. Or, to skip approvals for everybody, turn on **Approve everyone's requests automatically** in **Settings → Requests**.
-
-If the same title was asked for more than once, by different people or in Seerr or Pulsarr as well as here, the **Requests** page shows it as one line with everyone's name and a tag for each app. **Approve** and **Deny** answer all of them together. It won't download twice either, because Radarr and Sonarr only keep one entry per title. A 4K request in Seerr stays on its own line, since that's a separate copy.
-
-**Settings → Requests** is also where you choose the quality profile, the folder things get saved to, and which episodes Sonarr grabs when a new show is added.
+Click the magnifying glass at the top of any page, or press the **/** key. It searches movies, shows, music and books, along with titles you could add. The things you already have come first. The rest are under **Add to your Watchlist**.
 
 ## Watchlist
 
-Everyone has their own Watchlist. Each item shows where it's up to, in plain words, so nobody has to ask "is it on yet?". Depending on the item you'll see things like:
+Everyone has their own Watchlist, and each title on it says how it's doing:
 
 - Waiting for OK
 - Searching, and when it'll check again
 - Not out yet, with the release date
 - Downloading, with how far along it is and the time left
 - Unpacking or importing
-- "3 of 8 ready" for a show that's partly there
+- "3 of 8 ready", for a show you have some of
 - Needs the admin, when an import got stuck
-- Not approved, with the reason you gave
-- Ready, with a pop-up when it finishes
+- Not approved, with the reason the admin gave
+- Ready
 
-To hear about it with SignalBox closed, turn on [notifications](/docs/notifications/) on your Account page.
+A message pops up in SignalBox when something finishes. To hear about it when SignalBox is closed, turn on [notifications](/docs/notifications/) on your Account page.
 
-It's also the place to remember things for later. Movies and shows that are already in your library have an **Add to Watchlist** button next to **Play** (the bookmark), on the web and on the TV apps. Press it again to take the title off. That only changes your list and never deletes anything.
+You can also put things on your Watchlist that are already in the library, so you remember to watch them. On the web and the TV apps, use the bookmark button next to **Play** (**Add to Watchlist**), and press it again to take the title off. Taking something off your list never deletes it.
+
+## Watched and unwatched
+
+On the web, press the tick next to an episode, **Mark season watched** on a season, or **Mark watched** on a movie or show. On a TV, movies have **Mark watched** and shows have **Watched…**. This only changes your own history, not anyone else's.
 
 ## Cast
 
-Movies, shows and episodes all have a **Cast** row, and an episode's page lists its guest stars as well. Click someone (or press OK on them on a TV) and you get a page for that person. It starts with what you already have with them in it. Below that are other movies and shows they've been in, best known first, and each one opens a page where you can add it to your Watchlist. Profiles with a rating limit only see titles within it.
+Movies, shows and episodes have a **Cast** row, and an episode's page also lists its guest stars. Pick someone to see what you already have with them in it, then other movies and shows they've been in, with the best known first. You can open any of those and add it to your Watchlist. Profiles with a rating limit only see titles within it.
 
-The most complete list comes from TMDB, through Seerr if you've connected it or with a free TMDB key saved under **Settings → Video playback**. Without either, SignalBox asks [Wikidata](https://www.wikidata.org) instead, which needs no account. You still get the well-known titles, but no life story, and smaller parts can be missing.
+You get the most complete list from TMDB. SignalBox uses it through Seerr if you've connected that, or with a free TMDB key saved under **Settings → Video playback**. If you have neither, it asks [Wikidata](https://www.wikidata.org), which doesn't need an account. That has the well-known titles, but smaller parts may be missing and there's no biography.
 
-Radarr knows who's in your movies, but Sonarr doesn't keep a cast for shows. SignalBox gets that from Seerr or TMDB too, and from [TVmaze](https://www.tvmaze.com) if you haven't set up either. A brand new episode may not have its guest stars listed yet.
+For movies, the cast itself comes from Radarr. Sonarr doesn't keep one for shows, so SignalBox gets it from Seerr or TMDB, or from [TVmaze](https://www.tvmaze.com) if you don't use either. A brand new episode may not have its guest stars listed yet.
 
 ## Trending
 
-Home has a **Trending** row on the web and on the TV apps: popular movies and shows, whether you have them or not. The ones in your library say so and open their usual page. The rest open a page with the description, the trailer and **Add to Watchlist**, and adding one works just like adding it from Search, approvals included. Profiles with a rating limit only see titles within it.
+The **Trending** row on Home has popular movies and shows, on the web and in the TV apps. If you already have one, it says so and opens its usual page. The others open a page with a description, the trailer and **Add to Watchlist**, which works the same as adding something from Search, approvals included. Rating limits apply here too.
 
-You don't need to connect anything extra. Movies come from Radarr, which already knows what's trending on TMDB. Sonarr doesn't have a list like that, so shows come from Seerr if you've connected it, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also adds the cast to the pages of movies you don't have.
+This works without connecting anything extra. Movies come from Radarr, which knows what's trending on TMDB. Sonarr has no list like that, so shows come from Seerr, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also gets you the cast on pages for movies you don't have.
 
-If you'd rather not have it, turn off **Show a Trending row on Home** under **Settings → Requests**. That also stops SignalBox looking anything up for it.
+If you don't want the row, turn off **Show a Trending row on Home** under **Settings → Requests**. SignalBox then stops looking any of this up.
 
-## Watchlists
+## Watchlists from Plex and Jellyfin
 
-SignalBox can also pull in each person's Plex and Jellyfin watchlists and show them on their Watchlist here.
+If people already keep a watchlist in Plex or Jellyfin, SignalBox can show it on their Watchlist here. Those titles have a small Plex or Jellyfin tag, on the web and in the Roku app. If one isn't in Radarr or Sonarr yet, there's a **Get it** button next to it.
 
-The **Plex watchlist** comes through [Pulsarr](/docs/services/pulsarr/) if you run it. Without Pulsarr, SignalBox can still read the watchlist for the Plex account whose token you saved in the [Plex settings](/docs/services/plex/).
+For **Plex**, connect [Pulsarr](/docs/services/pulsarr/) to get everyone's watchlist. Without it, SignalBox can only read the one for the account whose token you saved in the [Plex settings](/docs/services/plex/).
 
-The **Jellyfin watchlist** works if you have the Jellyfin Enhanced or KefinTweaks plugin. Those plugins use Jellyfin's "liked" flag as the watchlist, so that's what SignalBox reads.
+For **Jellyfin**, you need the Jellyfin Enhanced or KefinTweaks plugin. They use Jellyfin's "liked" flag as the watchlist, so that's what SignalBox reads.
 
-Watchlist items get a little Plex or Jellyfin tag, on the web and on the Roku app's Watchlist too. If something isn't in Radarr or Sonarr yet, there's a **Get it** button next to it. SignalBox matches people up by name, and if it guesses wrong you can fix who's who under **Settings → People**.
+SignalBox matches people by name. If it gets someone wrong, change it under **Settings → People**.
 
 ## Watch progress from Plex and Jellyfin
 
-If you're halfway through an episode in Plex or a movie in Jellyfin, SignalBox can pick it up from there. It shows in Continue watching with the time you have left, and the bars and watched marks on posters, seasons and pages match too. It goes the other way as well: what you watch or mark in SignalBox is sent back to both.
+If you're halfway through something in Plex or Jellyfin, it shows up in Continue watching here with the time you have left. The bars and watched marks on posters, seasons and pages match too. What you watch or mark in SignalBox also goes back to both of them.
 
-It starts by itself once Plex or Jellyfin is connected. SignalBox checks every couple of minutes, and again when you open Home. If the same title was watched in more than one place, the most recent one wins.
+This starts by itself when you connect Plex or Jellyfin. SignalBox checks every couple of minutes, and again when you open Home. If you've watched the same title in more than one place, it goes with the most recent.
 
-**Jellyfin** works for everyone, matched by name. **Plex** keeps each person's progress behind their own sign-in. The account whose token you saved is covered already, and SignalBox takes that to be the first admin. Everyone else needs their Plex account connected once, which can happen in two ways:
+**Jellyfin** works for everyone, matched by name. **Plex** is harder, because each person's progress is behind their own sign-in. The account whose token you saved already works, and SignalBox assumes that's the first admin. Everyone else has to connect their Plex account once. They can press **Connect Plex** on their Account page, or you can do it for them:
 
-- They do it themselves with **Connect Plex** on their Account page.
-- You do it for them under **Settings → People**: open **Plex and Jellyfin** under their name and press **Connect Plex**. That gives you a link. Open it in a private window and sign in to Plex as that person, because in your normal window Plex may just use your own account.
+1. Go to **Settings → People**, open **Plex and Jellyfin** under their name and press **Connect Plex**. You'll get a link.
+2. Open the link in a private window and sign in to Plex as that person. In a normal window, Plex may just use your own account.
 
-Either way the sign-in happens on Plex's own page, so SignalBox never sees the password. It keeps a key to your Plex server for that person, not one for their whole Plex account. Your server has to be shared with them in Plex first. Managed users in a Plex Home have no sign-in of their own, so they can't be connected.
+The sign-in is on Plex's own page, so SignalBox never sees the password. What it keeps is a key to your Plex server for that person, not to their whole Plex account. You have to share your server with them in Plex first. Managed users in a Plex Home don't have a sign-in of their own, so you can't connect those.
 
-You can change who's who under **Settings → People** (open **Plex and Jellyfin** under someone's name), or turn it off for someone. There's also a switch to stop sending their SignalBox progress back, and a **Sync now** button if you don't want to wait. Turning a server off removes the progress that came from it.
+Under **Plex and Jellyfin** you can also change who's who or turn the syncing off for someone. There's a switch to stop sending their SignalBox progress back, and **Sync now** if you don't want to wait. If you turn a server off, the progress that came from it is removed.
 
-A few things to know:
+SignalBox matches titles by their TMDB, TheTVDB or IMDb id in Radarr and Sonarr, so something that's only in Plex or Jellyfin won't show up here. If you mark something unwatched in Plex or Jellyfin, it can take up to 12 hours to change here unless you press **Sync now**.
 
-- Titles are matched to Radarr and Sonarr by their TMDB, TheTVDB or IMDb id. Something that's only in Plex or Jellyfin won't show up here.
-- Marking something unwatched in Plex or Jellyfin can take up to 12 hours to show here, or press **Sync now**.
-- SignalBox doesn't copy progress between Plex and Jellyfin. If you want those two to match each other, [WatchState](https://github.com/arabcoders/watchstate) does that, and it's fine to run both.
+It doesn't copy progress between Plex and Jellyfin. [WatchState](https://github.com/arabcoders/watchstate) does that, and you can run both.
 
 ## Seerr and Pulsarr
 
-Already using [Seerr](/docs/services/seerr/) (or Overseerr or Jellyseerr) or [Pulsarr](/docs/services/pulsarr/)? Connect them and their requests show up on the Requests page alongside SignalBox's own. Anything waiting for approval can be approved or declined right there, without opening the other app.
+If you already use [Seerr](/docs/services/seerr/) (or Overseerr or Jellyseerr) or [Pulsarr](/docs/services/pulsarr/), connect it and its requests join SignalBox's own on the Requests page. You can approve or decline them there without opening the other app.

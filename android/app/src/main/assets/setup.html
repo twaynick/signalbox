@@ -7,19 +7,21 @@
 <style>
   * { box-sizing: border-box; }
   html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0c10; }
+  /* The same glass look as the app */
+  body { background: radial-gradient(60% 70% at 0% 0%, rgba(0,229,255,.26), transparent 70%), radial-gradient(60% 80% at 100% 35%, rgba(112,82,255,.32), transparent 70%), radial-gradient(70% 60% at 25% 100%, rgba(255,138,48,.16), transparent 70%), #0a0c10; }
   body { color: #c8d6e5; font-family: system-ui, sans-serif; font-size: 30px; }
   #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; padding: 120px 160px; }
   .word { font-family: monospace; font-size: 46px; letter-spacing: .18em; color: #c8d6e5; margin-bottom: 60px; }
   .word b { color: #00e5ff; font-weight: 400; }
   h1 { font-size: 68px; color: #fff; margin: 0 0 20px; }
   p { margin: 0 0 16px; }
-  .muted { color: #8798ad; }
+  .muted { color: #a9b8ca; }
   .msg { color: #ffc230; min-height: 40px; }
   .found { display: flex; flex-direction: column; gap: 16px; margin: 30px 0; min-height: 90px; }
-  .f { display: inline-flex; align-items: center; height: 80px; padding: 0 36px; border-radius: 14px; border: 2px solid #1f2733; background: #161a21; color: #e6edf5; font-family: monospace; font-size: 28px; letter-spacing: .1em; text-transform: uppercase; outline: none; width: fit-content; }
+  .f { display: inline-flex; align-items: center; height: 80px; padding: 0 36px; border-radius: 40px; border: 2px solid transparent; background: linear-gradient(160deg, rgba(255,255,255,.17), rgba(255,255,255,.05) 45%, rgba(255,255,255,.09)), rgba(16,20,28,.35); background-clip: border-box; box-shadow: inset 0 2px 1px rgba(255,255,255,.36), inset 0 -2px 1px rgba(255,255,255,.12), inset 2px 0 1px rgba(255,255,255,.12), inset -2px 0 1px rgba(255,255,255,.12); color: #e6edf5; font-family: monospace; font-size: 28px; letter-spacing: .1em; text-transform: uppercase; outline: none; width: fit-content; }
   .f.on { background: #00e5ff; border-color: #00e5ff; color: #04141a; box-shadow: 0 0 30px rgba(0,229,255,.5); }
-  input.f { width: 900px; text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; font-size: 34px; background: #161a21; color: #fff; }
-  input.f.on { background: #161a21; color: #fff; box-shadow: 0 0 0 3px #00e5ff, 0 0 26px rgba(0,229,255,.45); }
+  input.f { width: 900px; text-transform: none; letter-spacing: 0; font-family: system-ui, sans-serif; font-size: 34px; color: #fff; }
+  input.f.on { background: linear-gradient(160deg, rgba(255,255,255,.17), rgba(255,255,255,.05) 45%, rgba(255,255,255,.09)), rgba(16,20,28,.35); border-color: transparent; color: #fff; box-shadow: 0 0 0 3px #00e5ff, 0 0 26px rgba(0,229,255,.45); }
   .row { display: flex; gap: 20px; align-items: center; margin-top: 20px; }
   .spin { display: inline-block; width: 28px; height: 28px; border-radius: 50%; border: 4px solid rgba(0,229,255,.2); border-top-color: #00e5ff; animation: spin 1s linear infinite; vertical-align: middle; margin-right: 14px; }
   @keyframes spin { to { transform: rotate(360deg); } }

@@ -1,48 +1,55 @@
 # Proxmox VE
 
-## Set it up
+SignalBox can show your nodes, VMs and containers, start and stop them, make new ones and open their terminals.
 
-1. In Proxmox, go to **Datacenter → Permissions → API Tokens → Add**. Pick a user (like `root@pam`), call the token `signalbox`, and copy the secret. You'll only see it once.
-2. Give it permissions under **Datacenter → Permissions → Add → API Token Permission**, on the path `/`:
-   - **PVEAuditor** so it can read nodes, VMs and containers
+## Connect it
+
+1. In Proxmox, go to **Datacenter → Permissions → API Tokens → Add**. Pick a user (like `root@pam`), call the token `signalbox` and copy the secret. Proxmox only shows it once.
+2. Go to **Datacenter → Permissions → Add → API Token Permission** and give the token these on the path `/`, depending on what you want to do:
+   - **PVEAuditor** to see nodes, VMs and containers
    - **VM.PowerMgmt** for Start, Shut down and Reboot
    - **Sys.Console** and **VM.Console** for the built-in terminal
-   - **PVEVMAdmin**, **PVEDatastoreAdmin** and (on Proxmox 8 or newer) **PVESDNUser** if you want to make new containers and VMs from SignalBox. More on that [below](#making-containers-and-vms).
-3. In SignalBox, open **Settings → Services → Servers → Proxmox VE**. Put in `https://<ip>:8006` and paste the token as `user@realm!tokenname=secret`, for example `root@pam!signalbox=1234abcd-…`. Then press **Test and save**.
+   - **PVEVMAdmin**, **PVEDatastoreAdmin** and (on Proxmox 8 or newer) **PVESDNUser** to [make new containers and VMs](#making-containers-and-vms)
+3. In SignalBox, open **Settings → Services → Servers → Proxmox VE** and enter `https://<ip>:8006`. Paste the token as `user@realm!tokenname=secret`, for example `root@pam!signalbox=1234abcd-…`, and press **Test and save**.
 
-If you left "Privilege Separation" ticked on the token, the permissions need to be on the token itself. If you unticked it, the token just gets whatever the user has.
+If you unticked "Privilege Separation" on the token, you can skip step 2, because the token can do whatever its user can.
 
-Proxmox uses its own self-signed certificate. The first time you save, SignalBox trusts the certificate it sees and shows you its SHA-256 fingerprint. From then on it'll only talk to that address if it shows that exact certificate. If you ever replace the certificate, just save again.
+Proxmox uses its own self-signed certificate. SignalBox trusts the one it sees when you first save and shows you its SHA-256 fingerprint. After that it refuses to connect if the certificate is different. If you replace the certificate, save Proxmox again.
 
-## What you get
-
-A **Servers** card. Each node shows its CPU, memory, root disk and uptime, and every VM and container is listed with its CPU, memory and uptime. **Start**, **Shut down** and **Reboot** all ask you to confirm first.
+The **Servers** card then has each node with its CPU, memory, root disk and uptime, and its VMs and containers with their CPU, memory and uptime. **Start**, **Shut down** and **Reboot** ask you to confirm.
 
 ## Making containers and VMs
 
-Press **+ New** at the top of the Servers card. Pick **Container (LXC)** or **Virtual machine**, fill in the form, and SignalBox asks Proxmox to make it. Everything you can pick (the node, templates, ISOs, storage, network bridges) comes straight from your Proxmox, and the ID starts at the next free one.
+Press **+ New** at the top of the Servers card, pick **Container (LXC)** or **Virtual machine** and fill in the form. The nodes, templates, ISOs, storage and network bridges in it come from your Proxmox, and the ID is the next free one. You can close the window while Proxmox works. When it's done, there's an **Open its terminal** button for a container, or **Console** for a VM.
 
-For a container you choose a template, a disk, cores, memory, the network (DHCP or a fixed address, plus an optional VLAN tag) and a root password or SSH key. You need at least one of those two to sign in afterwards. The template list has the ones you've already downloaded, and below them the plain OS templates Proxmox offers (Debian, Ubuntu, Alpine and friends). Pick one of those and SignalBox downloads it first, which takes a minute or two. Containers are made unprivileged, and nesting is on by default so Docker works inside.
+A container needs a template, a disk, cores, memory and a network, which can be DHCP or a fixed address with an optional VLAN tag. Set a root password or an SSH key too, or you won't be able to sign in. The templates you've already downloaded are at the top of the list. Under them are the plain OS ones Proxmox offers, like Debian, Ubuntu and Alpine. If you pick one of those, SignalBox downloads it first, which takes a minute or two. Containers are unprivileged, and nesting is on by default so Docker works in them.
 
-For a VM you either install from an ISO or copy a VM template. ISOs are whatever you've uploaded to Proxmox. If you pick Windows, the VM gets UEFI, a TPM and a SATA disk so Windows 11 installs without hunting for drivers. Linux VMs get VirtIO disks and networking and the QEMU guest agent. Copying a template makes a full copy, so it doesn't depend on the template afterwards.
+You can install a VM from any ISO you've uploaded to Proxmox, or copy a VM template. A copy is always a full one, so it doesn't need the template afterwards. If you pick Windows, the VM gets UEFI, a TPM and a SATA disk, so you can install Windows 11 without looking for drivers. Linux VMs get VirtIO disks and networking and the QEMU guest agent.
 
-While Proxmox works, you see each step tick off. You can close the window and it keeps going. When it's done, a new container gets an **Open its terminal** button and a VM gets **Console**.
+If Proxmox refuses, the message names the permission that's missing, like "VM.Allocate on /vms/120". PVEVMAdmin is for making and configuring guests. PVEDatastoreAdmin is for disks and downloading templates (PVEDatastoreUser is enough if you never download one). PVESDNUser lets new guests use your bridges on Proxmox 8 and newer. If you don't want to give the token all that, everything else on the card still works without it.
 
-If Proxmox says no, the message names the missing permission, like "VM.Allocate on /vms/120". The roles above cover everything: PVEVMAdmin to make and configure guests, PVEDatastoreAdmin for disks and downloading templates (PVEDatastoreUser is enough if you'll never download one), and PVESDNUser so new guests can use your bridges on Proxmox 8 and newer. If you'd rather not give the token that much, read access plus power buttons still work without them.
-
-Older Proxmox versions only let `root@pam` turn on container nesting. If yours does that, SignalBox makes the container without it and tells you, and you can switch it on in Proxmox under the container's **Options → Features**.
+On older Proxmox versions, only `root@pam` can turn on nesting. SignalBox then makes the container without it and tells you. You can turn it on in Proxmox under the container's **Options → Features**.
 
 ## Terminals
 
-Press **Shell** on a node, or **Terminal** on a running container, and you get a proper terminal right inside SignalBox. Colors, arrow keys, tab completion, htop, nano and vim all work. On a phone there's an extra row of keys for Esc, Tab, Ctrl and the arrows. VMs get a **Console** button instead, which opens Proxmox's own console in a new tab.
+Press **Shell** on a node or **Terminal** on a running container to open a terminal in SignalBox. It handles colors, arrow keys, tab completion, htop, nano and vim. On a phone you get an extra row of keys with Esc, Tab, Ctrl and the arrows. VMs have a **Console** button, which opens Proxmox's own console in a new tab.
 
-Copy and paste work both ways. Select text with the mouse (or long-press on a phone) and press **Copy**, or use Ctrl+C or Cmd+C. While text is selected, Ctrl+C copies it instead of stopping whatever's running, just like in Windows Terminal. If nothing is selected, **Copy** takes the whole screen. To paste, press **Paste**, or use Ctrl+V or Cmd+V (Ctrl+Shift+V works too). Browsers only let a page read the clipboard on an https address. If you open SignalBox at a plain http address, or on a phone, **Paste** gives you a small box to paste into first, and then sends what's in it to the terminal.
+To copy, select text with the mouse (or long-press on a phone) and press **Copy**, Ctrl+C or Cmd+C. Ctrl+C only stops the running program when nothing is selected, like in Windows Terminal. If you press **Copy** without selecting anything, you get the whole screen.
 
-If the terminal won't connect, it's usually one of these:
-- **"Proxmox said no"** means the token is missing Sys.Console (for node shells) or VM.Console (for containers).
-- **"This Proxmox doesn't let API tokens open terminals"** means your Proxmox version won't accept tokens for this. Add a **Console sign-in** in SignalBox's Proxmox settings, using a Proxmox user (with its realm, like `root@pam`) and its password. It's only used for terminals, and it gets checked when you save.
+To paste, press **Paste**, Ctrl+V, Cmd+V or Ctrl+Shift+V. Browsers only let a page read the clipboard on an https address. On a plain http address, or on a phone, **Paste** opens a small box for you to paste into, and sends that to the terminal.
 
-If that user has two-factor sign-in (a TOTP app, or a recovery key), that's fine. The first time you open a terminal SignalBox asks for the code. It never keeps the code or your secret, only the signed-in ticket Proxmox hands back, and it renews that ticket every 45 minutes the same way Proxmox's own web page does. So you're asked again only after SignalBox restarts or after a day without opening a terminal.
-- **It works at home but never connects through your domain**, which means your reverse proxy isn't passing WebSockets. [Remote access](/docs/remote-access/) shows how to fix that.
+A terminal closes after 30 minutes without typing, after 12 hours either way, or when you sign out. Each admin can have 4 open at once, and SignalBox logs who opened which.
 
-A terminal closes itself after 30 minutes without any typing, after 12 hours no matter what, or when you sign out. Each admin can have 4 open at a time, and SignalBox logs who opened which.
+### If a terminal won't connect
+
+**"Proxmox said no"** means the token doesn't have Sys.Console (for a node's shell) or VM.Console (for a container).
+
+**"This Proxmox doesn't let API tokens open terminals"** means your version of Proxmox needs a real sign-in. Add a **Console sign-in** in SignalBox's Proxmox settings, with a Proxmox user (including its realm, like `root@pam`) and password. SignalBox checks it when you save, and only uses it for terminals.
+
+That user can have two-factor sign-in, with a TOTP app or a recovery key. SignalBox asks for the code the first time you open a terminal. It doesn't keep the code or your secret, only the ticket Proxmox gives it, and it renews that every 45 minutes like Proxmox's own web page does. You'll have to enter a code again after SignalBox restarts, or after a day without opening a terminal.
+
+**If it works at home but not through your domain**, your reverse proxy isn't passing WebSockets. [Remote access](/docs/remote-access/) shows how to fix that.
+
+## Docker Compose
+
+There's no compose file for Proxmox, because it's the system your server runs. You [install it on the machine itself](https://www.proxmox.com/en/proxmox-virtual-environment/get-started). To run SignalBox on Proxmox, use the [one-line script](/docs/install/).

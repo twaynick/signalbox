@@ -12,19 +12,19 @@
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/SearchScreen.brs" />
   <children>
-    <Label id="title" text="Search" translation="[140,60]" color="0xFFFFFFFF" />
+    <Label id="title" text="Search" translation="[180,60]" color="0xFFFFFFFF" />
     <!-- Keyboard on the left, results on the right (like Plex) -->
     <!-- Our own search field: the keyboard's built-in one is thin and can't be made taller -->
-    <Group id="field" translation="[140,166]">
+    <Group id="field" translation="[180,166]">
       <Poster id="fieldBg" uri="pkg:/images/btn.9.png" width="600" height="96" />
       <Poster id="fieldIcon" uri="pkg:/images/nav_search.png" width="40" height="40" translation="[28,28]" blendColor="0x8798ADFF" />
       <Label id="fieldText" translation="[90,0]" width="490" height="96" vertAlign="center" color="0xFFFFFFFF" />
     </Group>
-    <MiniKeyboard id="keyboard" translation="[140,290]" />
-    <Label id="tip" translation="[140,940]" width="640" wrap="true" color="0x5D6B7EFF" text="Right arrow: go to the results. Left: back to the keyboard." />
-    <MarkupGrid id="grid" translation="[812,160]" itemComponentName="PosterItem" itemSize="[236,436]" itemSpacing="[6,12]" numColumns="4" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
-    <Label id="hint" translation="[820,190]" width="940" wrap="true" lineSpacing="8" color="0x8798ADFF" text="Type a title. You'll see what's already in your library, and new things you can add to your Watchlist." />
-    <Label id="status" translation="[820,190]" width="940" wrap="true" color="0x8798ADFF" />
+    <MiniKeyboard id="keyboard" translation="[180,290]" />
+    <Label id="tip" translation="[180,940]" width="640" wrap="true" color="0x5D6B7EFF" text="Right arrow: go to the results. Left: back to the keyboard." />
+    <MarkupGrid id="grid" translation="[852,160]" itemComponentName="PosterItem" itemSize="[236,436]" itemSpacing="[6,12]" numColumns="4" numRows="2" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
+    <Label id="hint" translation="[860,190]" width="940" wrap="true" lineSpacing="8" color="0x8798ADFF" text="Type a title. You'll see what's already in your library, and new things you can add to your Watchlist." />
+    <Label id="status" translation="[860,190]" width="940" wrap="true" color="0x8798ADFF" />
     <Timer id="wait" duration="0.7" />
   </children>
 </component>

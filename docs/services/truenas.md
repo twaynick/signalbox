@@ -1,19 +1,21 @@
 # TrueNAS
 
-SignalBox can show how your TrueNAS pools are doing, how much space they have, scrubs and resilvers in progress, active alerts, and what's running.
+SignalBox can show whether your TrueNAS pools are healthy, how much space they have, and any alerts.
 
-## Set it up
+## Connect it
 
-1. In TrueNAS, click your user at the top right and go to **My API Keys** (on some versions it's under **Credentials → Users**). Add a key and copy it.
+1. In TrueNAS, click your user at the top right and go to **My API Keys**. On some versions it's under **Credentials → Users**. Add a key and copy it.
 2. In SignalBox, open **Settings → Services → Servers → TrueNAS**.
-3. Put in TrueNAS's address with `https://` and paste the key, then press **Test and save**.
+3. Enter TrueNAS's address with `https://`, paste the key and press **Test and save**.
 
-Please use https here. TrueNAS switches off an API key the moment it's sent over plain http, so SignalBox won't even try. A self-signed certificate is fine: SignalBox trusts it the first time you save and only that one afterwards.
+It has to be https. TrueNAS turns off an API key as soon as it's sent over plain http, so SignalBox won't try that. A self-signed certificate is fine. SignalBox trusts it when you first save, and only that one afterwards.
 
-## What you get
+This works with TrueNAS 25.04 and newer through its current API, and with 24.10 and earlier through the older REST API. SignalBox doesn't change anything on it.
 
-TrueNAS shows up on the **Storage servers** card, next to Unraid if you have both. Each pool gets a bar with its free space, a note if it's degraded or otherwise unhealthy, and the progress of any scrub or resilver. Active warnings and critical alerts show underneath (dismissed ones are left out), along with how many apps and VMs are running.
+## On the dashboard
 
-## Good to know
+TrueNAS is on the **Storage servers** card, with Unraid if you have both. Each pool has a bar for its free space and says if it's degraded or unhealthy. If a scrub or resilver is running, you can see how far along it is. Warnings and critical alerts are below the pools, except the ones you've dismissed, and so is the number of apps and VMs that are running.
 
-SignalBox works with TrueNAS 25.04 and newer through its current API, and falls back to the older REST API on 24.10 and earlier. It only reads.
+## Docker Compose
+
+There's no compose file for TrueNAS, because it's the system your server runs. You can use the compose files for other apps on it, though. Go to **Apps → Discover Apps → ⋮ → Install via YAML** and paste one in.

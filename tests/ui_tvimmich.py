@@ -141,6 +141,21 @@ try:
         wait_js("document.querySelector('.pv-info b').textContent.startsWith('First')")
         check("2 of" in p.inner_text(".pv-info span") and "Tyler" in p.inner_text(".pv-info span"), "a description goes first, then when, where and which one")
         shot("83-tv-immich-photo")
+        # A full picture that takes its time: the small copy is there meanwhile
+        held = []
+        p.route("**/api/immich/thumb/*size=l*", lambda r: held.append(r))
+        k("ArrowRight", 3)
+        p.wait_for_selector(".pv img.small")
+        wait_js("document.querySelector('.pv img.small').naturalWidth > 0")
+        check(p.evaluate("document.querySelector('.pv img.small').clientHeight") >= 500, "the small copy fills the screen while the full one loads")
+        shot("83b-tv-immich-small-copy")
+        for r in held:
+            r.continue_()
+        held.clear()
+        p.unroute("**/api/immich/thumb/*size=l*")
+        wait_js("document.querySelector('.pv img') && document.querySelector('.pv img').src.includes('size=l')")
+        check(p.evaluate("!document.querySelector('.pv img.small')"), "then the full one takes its place")
+        k("ArrowLeft", 3)
         k("ArrowRight")
         p.wait_for_selector(".pv video")
         wait_js("document.querySelector('.pv video').currentTime > 0.2")

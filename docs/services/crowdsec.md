@@ -1,17 +1,32 @@
 # CrowdSec
 
-CrowdSec spots attacks in your logs and blocks the addresses behind them.
+CrowdSec finds attacks in your logs and blocks the addresses they come from.
 
-## Set it up
+On the machine running it, run `cscli bouncers add signalbox` and copy the key it prints. Then open **Settings → Services → Security → CrowdSec** in SignalBox, enter the address of the local API (usually port `8080`), paste the key and press **Test and save**.
 
-1. On the machine running CrowdSec, run `cscli bouncers add signalbox` and copy the key it prints.
-2. In SignalBox, open **Settings → Services → Security → CrowdSec**.
-3. Put in the local API's address (usually port `8080`), paste the key and press **Test and save**.
+The **CrowdSec** card shows how many addresses are blocked and the most common reasons, along with the ones your own machines caught most recently. The key can only read decisions, so you can't add or remove a block from here.
 
-## What you get
+## Docker Compose
 
-A **CrowdSec** card with how many addresses are blocked, which ones your own machines caught most recently, and the most common reasons.
+If you don't have CrowdSec yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-## Good to know
+```yaml
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:latest
+    container_name: crowdsec
+    restart: always
+    environment:
+      - TZ=Etc/UTC
+      - COLLECTIONS=crowdsecurity/linux
+    volumes:
+      - ./config:/etc/crowdsec
+      - ./data:/var/lib/crowdsec/data
+      - /var/log:/var/log:ro    # the logs it reads
+    ports:
+      - 8080:8080
+```
 
-The bouncer key can only read decisions. SignalBox doesn't add or remove blocks.
+Then make SignalBox's key with `docker exec crowdsec cscli bouncers add signalbox`.
+
+This watches the machine's own sign-in logs. If you run a web server, add its collection too, like `COLLECTIONS=crowdsecurity/linux crowdsecurity/nginx`. CrowdSec only finds the attacks. To block them, you also need one of its [bouncers](https://docs.crowdsec.net/u/bouncers/intro). Keep port 8080 inside your network.

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Home: Continue watching, Watchlist, and what's new, with the menu down the left side -->
+<!-- Home: Continue watching, Watchlist, and what's new, with the menu (SideMenu, which MainScene keeps) down the left side -->
 <component name="HomeScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />
@@ -7,6 +7,8 @@
     <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
     <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
     <field id="leaving" type="boolean" onChange="onLeaving" />
+    <!-- The backdrop's address, for the menu's glass -->
+    <field id="fanart" type="string" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
@@ -28,36 +30,6 @@
     </Group>
     <RowList id="rows" translation="[172,470]" itemComponentName="PosterItem" numRows="2" itemSize="[1748,486]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" itemSpacing="[0,24]" showRowLabel="[true]" rowLabelOffset="[[8,6]]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
     <Label id="empty" translation="[180,560]" width="1400" wrap="true" color="0x8798ADFF" />
-    <!-- The menu: icons only; it opens out with names while you're in it -->
-    <Group id="rail">
-      <!-- Glass: a blurred copy of the backdrop (made by SignalBox, cut to this shape), then the tint and bright edge.
-           Open, it covers the posters under it, so there's a dark fill for when there's no copy. -->
-      <Group id="railShut" translation="[12,28]">
-        <MaskGroup maskUri="pkg:/images/rail_closed_mask.png" maskSize="[104,1024]">
-          <Backdrop id="glassShut" delay="0.25" size="[104,1024]" />
-        </MaskGroup>
-        <Poster uri="pkg:/images/rail_closed.png" width="104" height="1024" />
-      </Group>
-      <Group id="railOpen" translation="[12,28]" opacity="0">
-        <MaskGroup maskUri="pkg:/images/rail_open_mask.png" maskSize="[404,1024]">
-          <Rectangle width="404" height="1024" color="0x161B26FF" />
-          <Backdrop id="glassOpen" delay="0.25" size="[404,1024]" />
-        </MaskGroup>
-        <Poster uri="pkg:/images/rail_open.png" width="404" height="1024" />
-      </Group>
-      <Poster uri="pkg:/images/mark_96.png" width="72" height="72" translation="[28,64]" />
-      <Group id="railItems" translation="[20,220]" />
-      <!-- The name; on a shared TV it's also the switch-profile button (the last item in the menu) -->
-      <Group id="whoBox" translation="[20,966]">
-        <Label id="who" width="128" horizAlign="center" translation="[-20,34]" color="0x8798ADFF" />
-        <Label id="whoSub" width="340" translation="[44,50]" color="0x8798ADFF" text="SWITCH PROFILE" visible="false" />
-      </Group>
-    </Group>
     <Timer id="refresh" duration="30" repeat="true" />
-    <!-- The menu fades open and shut -->
-    <Animation id="railAnim" duration="0.16" easeFunction="outQuad">
-      <FloatFieldInterpolator id="railOpenO" key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="railOpen.opacity" />
-      <FloatFieldInterpolator id="railShutO" key="[0.0, 1.0]" keyValue="[1.0, 0.0]" fieldToInterp="railShut.opacity" />
-    </Animation>
   </children>
 </component>

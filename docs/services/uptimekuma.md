@@ -1,14 +1,26 @@
 # Uptime Kuma
 
-## Set it up
-
 1. In Uptime Kuma, go to **Settings → API Keys → Add API Key** and copy the key. It starts with `uk`.
-2. In SignalBox, open **Settings → Services → Monitoring → Uptime Kuma**, put in its address (usually port `3001`), paste the key and press **Test and save**.
+2. In SignalBox, open **Settings → Services → Monitoring → Uptime Kuma**, enter its address (usually port `3001`), paste the key and press **Test and save**.
 
-## What you get
+The **Uptime** card has a status light for every monitor, its response time and its uptime for the last 24 hours. If something's down, it's at the top in red. The card also warns you about certificates that expire in the next 14 days. The header has the short version, like "1 down" or "12/12 up".
 
-An **Uptime** card with every monitor and a status light for each. Anything that's down goes to the top in red. You also get response times, 24-hour uptime, and a heads-up on any certificate expiring in the next 14 days. The card's header sums it up, like "1 down" or "12/12 up".
+SignalBox reads all this from Uptime Kuma's `/metrics` page. You won't see your groups, but the monitors in them are there.
 
-## Good to know
+## Docker Compose
 
-SignalBox reads Uptime Kuma's `/metrics` page using the API key. Groups themselves aren't shown, but the monitors inside them are.
+If you don't have Uptime Kuma yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:2
+    container_name: uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - ./data:/app/data
+    ports:
+      - 3001:3001
+```
+
+Once it's running, open `http://<server-ip>:3001`.

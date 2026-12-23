@@ -3,6 +3,8 @@
      slides the sheet behind a window, so nothing is loaded while it plays. -->
 <component name="Sprite" extends="Group">
   <interface>
+    <!-- loadSync: the picture is there in the very first frame. Set it before uri, and only for small sheets -->
+    <field id="loadSync" type="boolean" alias="sheet.loadSync" />
     <field id="uri" type="string" alias="sheet.uri" />
     <field id="cols" type="integer" value="1" onChange="onSize" />
     <field id="rows" type="integer" value="1" onChange="onSize" />

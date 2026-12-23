@@ -1,60 +1,115 @@
 # Immich
 
-Connect Immich to look through your photo library, and look after it, without leaving SignalBox.
+You can look through your Immich library in SignalBox, and also upload, organize and delete photos. It works with Immich 2, 3 and 4.
 
-## Set it up
+## Connect it
 
-1. Sign in to Immich as an admin and go to **your avatar → Account Settings → API Keys → New API Key**. Give it **All** permissions. A smaller key works for the dashboard card (`server.statistics`, `server.storage`, `queue.read`, `asset.read` and `asset.view`), but SignalBox can only change things the key is allowed to change.
-2. In SignalBox, open **Settings → Services → Photos → Immich**, put in its address (usually port `2283`), paste the key and press **Test and save**.
+1. Sign in to Immich as an admin and go to **your avatar → Account Settings → API Keys → New API Key**. Give it **All** permissions.
+2. In SignalBox, open **Settings → Services → Photos → Immich**, enter its address (usually port `2283`), paste the key and press **Test and save**.
 
-It works with Immich 2, 3 and 4.
+SignalBox can only change what the key allows. If you just want the dashboard card, a key with `server.statistics`, `server.storage`, `queue.read`, `asset.read` and `asset.view` is enough.
 
 ## Who can see your photos
 
-Only you. An Immich key opens one person's library, so SignalBox shows it to the admin who typed the key in and nobody else. Other people don't get the page, and other admins only see the numbers on the dashboard card, not the pictures. The key itself never leaves your server.
+Only you can. An Immich key opens one person's library, so SignalBox only shows it to the admin who typed the key in. Other admins see the numbers on the dashboard card but not the pictures, and everyone else sees nothing. The key stays on your server. To share photos with everyone at home, use [photo folders](/docs/photos/).
 
-If you connected Immich before SignalBox 0.76, the library belongs to the first admin, the one who set SignalBox up. To move it to another admin, have them type a key in again under **Settings → Services**.
-
-Want everyone at home to see some photos? Use [photo folders](/docs/photos/) for that.
-
-## On your TVs
-
-The [Roku app](/docs/roku/) and the [other TV apps](/docs/other-tvs/) can show your library too, but not until you say so, because other people use your TVs.
-
-1. On the web, open **Settings → TVs** and find **Your Immich photos on TVs**.
-2. Turn on the TVs you want. The next time SignalBox opens there, **Photos** in the menu has your timeline, favorites, albums and people.
-
-On a TV that's just yours, anyone holding the remote can open Photos, so think about which room it's in. On a Shared TV you need a [profile PIN](/docs/people-and-requests/) first, and your photos only show on your own profile after the PIN is typed. Nobody else's profile gets them, and that includes other admins.
-
-If another admin changes your PIN, Immich goes off on Shared TVs until you turn it on again. Turning a TV off stops it right away.
-
-TVs can only look. To delete, upload or change anything, use the web. People you haven't named and archived photos are left out, though an album still shows everything that's in it.
+If you connected Immich before SignalBox 0.76, the library belongs to the first admin, the one who set SignalBox up. To give it to another admin, have them type a key in again under **Settings → Services**.
 
 ## The library
 
 Press **Open library** on the dashboard's Photos card, or **Photos** in the menu.
 
-- **Timeline:** everything, newest first, by month. **Jump to** takes you straight to a month.
-- **Favorites, Albums, People, Archive and Trash** are the same ones you have in Immich. Whatever you change here changes there too.
-- **Search** looks for what's in the picture, so "dog in the snow" works. You can switch it to file names or descriptions. Searching by what's in the picture needs Immich's machine learning to be running.
-- **Folders** shows up if you've added photo folders as well.
+The timeline has everything by month, newest first, and **Jump to** takes you to a month. **Favorites**, **Albums**, **People**, **Archive** and **Trash** are the ones from Immich, so if you change something here, it changes there. If you've added photo folders too, they're under **Folders**.
 
-Click a photo to see it big. From there you can favorite it, add it to an album, archive it, download it or delete it. **i** opens the details, where you can write a description or fix the date.
+**Search** looks for what's in the picture, so you can type "dog in the snow". Immich's machine learning has to be running for that. You can also search by file name or description.
 
-## Change several at once
+Click a photo to open it. You can favorite it, add it to an album, archive it, download it or delete it. Press **i** for its details, where you can write a description or fix the date.
 
-Press **Select**, or the circle in a photo's corner, and pick what you want. Hold Shift to pick everything in between, or use **Select all** next to a month. Then favorite them, add them to an album, archive, download (they come as one zip) or delete.
+To change several photos, press **Select** or the circle in a photo's corner and pick the ones you want. Hold Shift to pick everything in between, or use **Select all** next to a month. If you download several, you get a zip.
 
 ## Upload
 
-Press **Upload**, or drag files onto the page. If you're in one of your albums, they go in that album too. You can keep using SignalBox while they upload, just don't close the tab. Files Immich already has are skipped.
+Press **Upload**, or drag files onto the page. If you have one of your albums open, they're added to that album too. You can use the rest of SignalBox while they upload, but don't close the tab. Files Immich already has are skipped.
 
-For backing up your phone by itself, use the Immich app. A web page can't do that in the background.
+To back up your phone automatically, use the Immich app. A web page can't do that in the background.
 
 ## Deleting
 
-Deleted photos go to Immich's trash first, and you can restore them from **Trash** until Immich clears it (30 days, unless you changed that). **Delete for good** and **Empty trash** remove the original files, so SignalBox asks before it does either. If you've turned the trash off in Immich, it says so and asks before deleting anything.
+Photos you delete go to Immich's trash. You can restore them from **Trash** until Immich clears it, which takes 30 days unless you changed that. **Delete for good** and **Empty trash** remove the original files, so SignalBox asks first. If you've turned the trash off in Immich, SignalBox tells you that and asks before it deletes anything.
+
+## On your TVs
+
+The [Roku app](/docs/roku/) and the [other TV apps](/docs/other-tvs/) can show your library. It's off until you turn it on, since other people use your TVs too.
+
+1. On the web, open **Settings → TVs** and find **Your Immich photos on TVs**.
+2. Turn on the TVs you want. The next time SignalBox opens there, **Photos** has your timeline, favorites, albums and people.
+
+If a TV is linked to you, anyone holding the remote can open Photos, so think about which room it's in. On a Shared TV, you need a [profile PIN](/docs/people-and-requests/#profile-pins). Your photos then only show on your own profile, after someone types the PIN. Other people's profiles don't have them, and that includes other admins. If another admin changes your PIN, Immich turns off on Shared TVs until you turn it on again.
+
+You can only look at photos on a TV. To upload, delete or change anything, use the web. TVs leave out archived photos and people you haven't named, but an album still shows everything in it. When you turn a TV off in Settings, it stops right away.
 
 ## The dashboard card
 
-The **Photos** card has your photo and video counts, how big the library is and how much disk it's using, background jobs that are running or waiting, any failed jobs, how much each person is using, and the 8 latest uploads. Click one to open it.
+The **Photos** card counts your photos and videos and shows how much space they use, in total and for each person. You can also see background jobs that are running, waiting or failed, and the 8 latest uploads. Click one of those to open it.
+
+## Docker Compose
+
+If you don't have Immich yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`. The file has four containers, for Immich, its machine learning, Valkey and a Postgres database.
+
+```yaml
+name: immich
+
+services:
+  immich-server:
+    image: ghcr.io/immich-app/immich-server:v4
+    container_name: immich_server
+    restart: always
+    depends_on:
+      - redis
+      - database
+    environment:
+      - TZ=Etc/UTC
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=change-this-password
+      - DB_DATABASE_NAME=immich
+    volumes:
+      - ./library:/data            # your photos and videos end up here
+      - ./cache:/cache
+      - /etc/localtime:/etc/localtime:ro
+    ports:
+      - 2283:2283
+
+  immich-machine-learning:
+    image: ghcr.io/immich-app/immich-machine-learning:v4
+    container_name: immich_machine_learning
+    restart: always
+    volumes:
+      - model-cache:/cache
+
+  redis:
+    image: docker.io/valkey/valkey:9
+    container_name: immich_redis
+    restart: always
+    healthcheck:
+      test: redis-cli ping | grep -q PONG || exit 1
+
+  database:
+    image: ghcr.io/immich-app/postgres:19-vectorchord1.5.0
+    container_name: immich_postgres
+    restart: always
+    shm_size: 128mb
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=change-this-password    # the same as DB_PASSWORD
+      - POSTGRES_DB=immich
+      - POSTGRES_INITDB_ARGS=--data-checksums
+    volumes:
+      - ./postgres:/var/lib/postgresql/data    # keep this on a local disk
+
+volumes:
+  model-cache:
+```
+
+Only use letters and numbers in the database password. Once it's running, open `http://<server-ip>:2283`. The first account you make is the admin.
+
+Immich changes its compose file now and then, so before a big update compare yours with the one in [Immich's install guide](https://docs.immich.app/install/docker-compose).

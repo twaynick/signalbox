@@ -1,20 +1,32 @@
 # Nginx Proxy Manager
 
-If you use Nginx Proxy Manager for your reverse proxy, SignalBox can show every proxy host, flag the broken ones, and warn you before a certificate runs out.
+SignalBox can list your proxy hosts from Nginx Proxy Manager, point out the broken ones and warn you before a certificate expires.
 
-## Set it up
+It needs an email and password that can sign in. Your own admin account works. If you make a separate user, let it see all hosts and not just its own. The account can't have two-factor sign-in, because SignalBox can't type the code.
 
-1. You'll need an email and password that can sign in to Nginx Proxy Manager. Your own admin account works. If you'd rather use a separate user, make sure it's allowed to see all hosts, not just its own.
-2. In SignalBox, open **Settings → Services → Network → Nginx Proxy Manager**, put in its admin address (usually port `81`), the email and password, and press **Test and save**.
+In SignalBox, open **Settings → Services → Network → Nginx Proxy Manager**, enter its admin address (usually port `81`) with the email and password, and press **Test and save**. SignalBox signs in once and keeps that session until it runs out, so it won't run into the sign-in limits.
 
-Accounts with two-factor sign-in turned on can't be used here, because SignalBox has no way to type the code. Make a separate user without it.
+The **Reverse proxy** card has each host's domains and where they go. If a host is offline, it's at the top with the error from nginx. You'll see a warning on certificates that expire in the next 14 days, and hosts you've turned off are grayed out at the bottom. Sites from [Traefik](/docs/services/traefik/) are on the same card if you use both.
 
-## What you get
+## Docker Compose
 
-A **Reverse proxy** card listing your proxy hosts with their domains and where they forward to. Hosts Nginx Proxy Manager marks as offline go to the top with the error nginx gave. Certificates that expire in the next 14 days are flagged, and hosts you've turned off are shown greyed out at the bottom.
+If you don't have Nginx Proxy Manager yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-If you also run [Traefik](/docs/services/traefik/), its sites go on the same card.
+```yaml
+services:
+  nginx-proxy-manager:
+    image: jc21/nginx-proxy-manager:latest
+    container_name: nginx-proxy-manager
+    restart: unless-stopped
+    environment:
+      - TZ=Etc/UTC
+    volumes:
+      - ./data:/data
+      - ./letsencrypt:/etc/letsencrypt
+    ports:
+      - 80:80      # your sites, http
+      - 443:443    # your sites, https
+      - 81:81      # the admin page
+```
 
-## Good to know
-
-SignalBox signs in once and reuses the session until it runs out, so it doesn't hit Nginx Proxy Manager's sign-in limits.
+The admin page opens at `http://<server-ip>:81`. On your router, only forward ports 80 and 443, and never 81.

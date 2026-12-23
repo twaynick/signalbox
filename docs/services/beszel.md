@@ -1,12 +1,27 @@
 # Beszel
 
-Beszel keeps an eye on lots of machines at once, with a small agent running on each. SignalBox reads everything from the Beszel hub.
+Beszel watches several machines at once, with a small agent on each. SignalBox gets everything from the Beszel hub, so you only connect it once.
 
-## Set it up
+It signs in with an email and password. You can use your own, but I'd make a read-only user in Beszel for this and share your systems with it.
 
-1. You can use the email and password you sign in to Beszel with. A better idea is to make a separate read-only user in Beszel and share your systems with it.
-2. In SignalBox, open **Settings → Services → Monitoring → Beszel**, put in the hub's address (usually port `8090`) with the email and password, and press **Test and save**. The test tells you how many systems it can see.
+In SignalBox, open **Settings → Services → Monitoring → Beszel**, enter the hub's address (usually port `8090`) with the email and password, and press **Test and save**. The test says how many systems it can see.
 
-## What you get
+They're all on the **Hosts** card, with any that are down at the top. You can see each one's CPU, memory, disk, load, uptime and temperature. If the agent reports pending package updates or failed services, those are there too. Systems you've paused in Beszel are grayed out.
 
-Every system goes on the **Hosts** card, with any that are down at the top. Each shows CPU, memory, disk, load, uptime and temperature, plus pending package updates and failed services if the agent reports them. Systems you've paused in Beszel are greyed out.
+## Docker Compose
+
+If you don't have Beszel yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`. This is the hub, which has the web page.
+
+```yaml
+services:
+  beszel:
+    image: henrygd/beszel:latest
+    container_name: beszel
+    restart: unless-stopped
+    volumes:
+      - ./beszel_data:/beszel_data
+    ports:
+      - 8090:8090
+```
+
+Once it's running, open `http://<server-ip>:8090`. To watch a machine, press **Add System** there. Beszel gives you a second compose file for that machine's agent, with the key already filled in.

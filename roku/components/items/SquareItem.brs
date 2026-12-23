@@ -29,7 +29,7 @@ sub show()
   if c.pct <> invalid then pct = c.pct
   m.top.FindNode("track").visible = pct > 0 and pct < 100
   m.top.FindNode("fill").visible = pct > 0 and pct < 100
-  m.top.FindNode("fill").width = Int(220 * pct / 100)
+  m.top.FindNode("fill").width = Int(220 * pct / 100) + 1 ' never 0: that means the picture's own size
   badge = m.top.FindNode("badge")
   if c.badge <> invalid and c.badge <> "" then
     badge.visible = true

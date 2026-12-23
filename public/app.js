@@ -763,7 +763,7 @@ const SIZE_COLS = Object.fromEntries(SIZES.map(([k, , , n]) => [k, n]));
    the card's data-off (add new names there too). `all`: the parts are everything on the card, so one has to stay. */
 const LAB_PARTS = { all: true, parts: [['stats', 'Numbers'], ['lists', 'Lists']] };
 const CARD_PARTS = {
-  home: { all: true, parts: [['security', 'Locks & doors'], ['lights', 'Lights & fans'], ['climate', 'Climate'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
+  home: { all: true, parts: [['security', 'Alarm, locks & doors'], ['lights', 'Lights & fans'], ['climate', 'Climate'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
   downloads: { parts: [['numbers', 'Totals'], ['unpacking', 'Unpacking'], ['beside', 'Unpacking on the right'], ['limit', 'Speed buttons']] },
   playing: { parts: [['idle', 'Recently added when idle']] },
   servers: { all: true, parts: [['nodes', 'Nodes'], ['guests', 'VMs & containers'], ['stopped', 'Stopped ones']] },
@@ -2153,7 +2153,33 @@ new MutationObserver((changes) => {
 }).observe(document.documentElement, { childList: true, subtree: true });
 document.addEventListener('scroll', (e) => { if (e.target.nodeType === 1 && e.target.matches(HROWS)) paintRow(e.target); }, { capture: true, passive: true });
 
-/* Home Assistant: lights, locks, garage, thermostat, cameras */
+/** Asks for the alarm's code and sends it. The sheet stays open, with the reason, until the alarm takes it. The code
+ *  is only ever in the box: it's wiped as it's sent, and it isn't a password field, so browsers don't offer to save it. */
+function askAlarmCode({ title, yes, danger, why, format, send }) {
+  const input = h('input', { class: 'input mono alarm-code', type: 'text', inputmode: format === 'number' ? 'numeric' : 'text', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', maxlength: 32, 'aria-label': 'Alarm code', 'data-1p-ignore': '', 'data-lpignore': 'true' });
+  const go = h('button', { class: `btn ${danger ? 'danger' : 'primary'}`, type: 'submit', text: yes });
+  const cancel = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+  const note = h('div');
+  const form = h('form', { class: 'stack' }, h('h2', { text: title }), h('p', { class: 'hint', text: 'SignalBox passes the code to Home Assistant and doesn\'t keep it.' }), input, note, h('div', { class: 'btns' }, go, cancel));
+  const dlg = h('dialog', { class: 'sheet code-sheet', 'aria-label': title }, form);
+  if (why) msg(note, why);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const code = input.value;
+    if (!code || go.disabled) { input.focus(); return; }
+    input.value = '';
+    msg(note, '');
+    busy(go, true, 'Sending…');
+    try { await send(code); dlg.close(); } catch (err) { busy(go, false, yes); msg(note, err.message); input.focus(); }
+  });
+  cancel.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => { input.value = ''; dlg.remove(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  input.focus();
+}
+
+/* Home Assistant: alarm, lights, locks, garage, thermostat, cameras */
 /* Home Assistant, laid out like twaynick-dashboard: Security | Lights & fans | Climate + recent activity, cameras
    underneath, and status chips (doors, alarms, batteries) plus "Open HA" in the card's header. */
 async function paintHome(body) {
@@ -2239,6 +2265,47 @@ async function paintHome(body) {
         h('span', { class: 'ha-line' }, minus, shown, plus)),
       modes.length ? h('div', { class: 'ha-split' }, modes) : null);
   }
+  /* The alarm. It shows what Home Assistant reports, never what was just pressed: after a press it says it's waiting
+     until the panel really changes. The box is kept across redraws, so it can follow a countdown on its own. */
+  const alarmHost = h('div', { class: 'ha-alarms' });
+  const alarmWait = new Map(); // id -> { from, until } after a press
+  const ALARM = { disarmed: ['Disarmed', 'var(--muted)'], armed_home: ['Armed · home', 'var(--green)'], armed_away: ['Armed · away', 'var(--green)'], armed_night: ['Armed · night', 'var(--green)'],
+    armed_vacation: ['Armed · vacation', 'var(--green)'], armed_custom_bypass: ['Armed · some sensors skipped', 'var(--green)'], arming: ['Arming…', 'var(--amber)'],
+    pending: ['Entry delay · disarm now', 'var(--red)'], disarming: ['Disarming…', 'var(--amber)'], triggered: ['ALARM GOING OFF', 'var(--red)'] };
+  let alarmFast = false; // something is counting down or on its way: look every couple of seconds
+  function alarmBox(a, wait) {
+    const known = ALARM[a.state];
+    const label = known ? known[0] : a.state === 'unavailable' || a.state === 'unknown' ? 'Home Assistant can\'t reach it' : a.state.replace(/_/g, ' ');
+    const send = async (action, code) => {
+      await api('/home/action', { method: 'POST', body: { action, entity: a.id, ...(code ? { code } : {}) } });
+      alarmWait.set(a.id, { from: a.state, until: Date.now() + 25000 });
+      loadAlarms();
+    };
+    const button = (text, action, ask, needs, danger) => {
+      const sheet = (why) => askAlarmCode({ title: `${text}: ${a.name}`, yes: text, danger, why, format: a.code, send: (code) => send(action, code) });
+      if (needs) return h('button', { class: `btn small${danger ? ' danger' : ''}`, type: 'button', text, onclick: () => sheet() });
+      return twoStep(text, ask, async () => {
+        try { await send(action); } catch (err) { if (err.data && err.data.needsCode) sheet(err.message); else toast('That didn\'t work', err.message, 'err'); }
+      }, `btn small${danger ? ' danger' : ''}`);
+    };
+    const alert = a.state === 'triggered' || a.state === 'pending';
+    const buttons = a.state === 'disarmed' ? [a.home ? button('Arm home', 'alarm.arm_home', 'Arm home?', a.codeToArm) : null, a.away ? button('Arm away', 'alarm.arm_away', 'Arm away?', a.codeToArm) : null]
+      : known && a.state !== 'disarming' ? [button('Disarm', 'alarm.disarm', 'Disarm it?', !!a.code, alert)] : [];
+    return h('div', { class: `ha-box ha-alarm${alert ? ' alert' : ''}`, 'data-state': a.state },
+      h('span', { role: alert ? 'alert' : null }, h('b', { class: 'ellipsis', style: 'display:block', text: a.name }), sub(label, known ? known[1] : 'var(--amber)')),
+      wait === 'waiting' ? h('small', { class: 'meta', text: 'Sent. Waiting for the panel…' }) : wait === 'nothing' ? h('small', { style: 'color:var(--amber)', text: 'The panel hasn\'t changed. If it needs a code, check it and try again.' }) : null,
+      buttons.some(Boolean) ? h('div', { class: 'ha-split' }, buttons) : null);
+  }
+  function paintAlarms(list) {
+    const rows = list.map((a) => {
+      const w = alarmWait.get(a.id);
+      if (w && (w.from !== a.state || Date.now() > w.until + 20000)) alarmWait.delete(a.id);
+      return [a, !alarmWait.has(a.id) ? null : Date.now() < w.until ? 'waiting' : 'nothing'];
+    });
+    alarmFast = rows.some(([a, w]) => w || ['arming', 'pending', 'disarming', 'triggered'].includes(a.state));
+    refill(alarmHost, rows, rows.map(([a, w]) => alarmBox(a, w)));
+  }
+  function loadAlarms() { api('/home').then((d) => { if (d.alarms) paintAlarms(d.alarms); }).catch(() => {}); }
   const activity = h('div', { class: 'ha-activity' }, h('span', { class: 'meta', text: '…' }));
   let actAt = 0;
   function loadActivity() {
@@ -2322,12 +2389,14 @@ async function paintHome(body) {
     timer = setTimeout(tick, 1000);
   }
   function load() {
-    if (dimming || pendingTemp != null) return;
-    if (body.querySelector('button.warn')) return; // don't redraw under an armed "Unlock?"
+    // Don't redraw under a finger or an armed "Unlock?", but the alarm is always kept up to date
+    if (dimming || pendingTemp != null || body.querySelector('button.warn')) return loadAlarms();
     api('/home').then((d) => {
       if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
       const open = d.links ? pickUrl(d.links.local, d.links.remote) : null;
+      paintAlarms(d.alarms);
       clear(chips,
+        d.alarms.filter((a) => a.state === 'triggered').map((a) => chip(`${a.name} GOING OFF`, 'bad')),
         d.doors.length ? chip(d.doorsOpen ? `${plural(d.doorsOpen, 'door')} open` : 'Doors closed', d.doorsOpen ? 'warn' : 'ok') : null,
         // Like twaynick-dashboard: one chip for the house's health; alarms first, then sensors reporting trouble
         d.safety.length || d.watched ? chip(d.alerts ? plural(d.alerts, 'alarm') : d.issueCount ? plural(d.issueCount, 'issue') : 'All systems normal', d.alerts || d.issueCount ? 'bad' : 'ok') : null,
@@ -2339,6 +2408,7 @@ async function paintHome(body) {
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
       const security = [
+        d.alarms.length ? alarmHost : null,
         ...d.locks.map((l) => {
           const locked = l.state === 'locked';
           const b = locked ? twoStep('Unlock', `Unlock ${l.name}?`, () => doAct({ action: 'lock.unlock', entity: l.id })) : h('button', { class: 'btn small', type: 'button', text: 'Lock' });
@@ -2371,6 +2441,7 @@ async function paintHome(body) {
     }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
   }
   every(10000, load);
+  every(2500, () => { if (alarmFast) loadAlarms(); });
   every(5000, refreshCameras);
 }
 

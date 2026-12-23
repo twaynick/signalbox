@@ -1,17 +1,31 @@
 # Gotify
 
-Gotify is a self-hosted push notification server. SignalBox can send its own alerts there.
+SignalBox can send its alerts to Gotify, if that's what you use for push notifications.
 
-## Set it up
+1. In Gotify, open **Apps**, create an application called SignalBox and copy its token. It has to be an app token, not a client token.
+2. In SignalBox, open **Settings → Services → Everyday → Gotify**, enter Gotify's address, paste the token and press **Test and save**. You'll get a "SignalBox is connected" message in Gotify.
 
-1. In Gotify, open **Apps** and create an application called SignalBox. Copy its token. (It has to be an app token, not a client one.)
-2. In SignalBox, open **Settings → Services → Everyday → Gotify**.
-3. Put in Gotify's address, paste the token and press **Test and save**. A "SignalBox is connected" message shows up in Gotify right away.
+From then on, Gotify tells you when a service stops answering (after two checks in a row) and when it's back. You also hear about new requests waiting for approval, a library disk that's almost full, and new SignalBox versions. Tap an alert about a service that's down to open that service.
 
-## What you get
+If you've set an alert topic in ntfy as well, you'll get every alert in both.
 
-SignalBox's alerts in Gotify: a service that stops answering (after two checks in a row), the same service coming back, new requests waiting for approval, a library disk almost full and a new SignalBox version. Tapping a down alert opens that service.
+## Docker Compose
 
-## Good to know
+If you don't have Gotify yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-If you also set an alert topic in ntfy, alerts go to both.
+```yaml
+services:
+  gotify:
+    image: gotify/server:latest
+    container_name: gotify
+    restart: unless-stopped
+    environment:
+      - TZ=Etc/UTC
+      - GOTIFY_DEFAULTUSER_PASS=change-me
+    volumes:
+      - ./gotify_data:/app/data
+    ports:
+      - 8080:80
+```
+
+Once it's running, open `http://<server-ip>:8080`. Sign in as `admin` with the password from the file. That password only counts the first time it starts, so change it in Gotify after that.

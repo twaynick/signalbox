@@ -1,23 +1,23 @@
 # Synology
 
-SignalBox can keep an eye on your Synology NAS: whether each volume is healthy, how much space is left, the state of every drive, and what's running in Container Manager.
+SignalBox can show the health of your Synology's volumes and drives, how much space is left, and how many containers are running.
 
-## Set it up
+## Connect it
 
-Synology's storage information is only for administrators, so SignalBox needs a DSM admin account. I'd make a separate one just for SignalBox (Control Panel → User & Group → Create, then add it to the administrators group) so you can switch it off any time.
+You need a DSM administrator, because Synology only shows storage information to those. I'd make a separate one for SignalBox (Control Panel → User & Group → Create, then add it to the administrators group), so you can turn it off whenever you want. It can't have two-step sign-in, because SignalBox can't type the code.
 
 1. In SignalBox, open **Settings → Services → Servers → Synology**.
-2. Put in the NAS's address with `https://` and port `5001`, like `https://192.168.1.30:5001`.
-3. Enter that account's username and password and press **Test and save**.
+2. Enter the NAS's address with `https://` and port `5001`, like `https://192.168.1.30:5001`.
+3. Enter that account's username and password, and press **Test and save**.
 
-DSM uses a self-signed certificate unless you've added your own. SignalBox trusts it the first time you save and only that one afterwards.
+Unless you've added your own certificate, DSM uses a self-signed one. SignalBox trusts it when you first save, and only that one afterwards.
 
-Accounts with two-step sign-in can't be used, because SignalBox can't type in the code. That's another reason a separate account is handy.
+SignalBox signs in once and keeps the session for about 15 minutes. It sends the password in the body of the request and never in an address, so it won't end up in logs.
 
-## What you get
+## On the dashboard
 
-Your Synology shows up on the **Storage servers** card, next to Unraid or TrueNAS if you have them. Each volume gets a bar with its free space and a note if it's degraded or crashed. Any drive that isn't healthy (including a SMART warning) shows in red, and drives running at 50°C or more are flagged. You'll also see how many containers are running and how long the NAS has been up.
+Your Synology is on the **Storage servers** card, with Unraid or TrueNAS if you have them. Each volume has a bar for its free space, and says so if it's degraded or crashed. Drives with a problem, including a SMART warning, are red. Drives at 50°C or more are flagged too. The card also shows how long the NAS has been up and how many containers it's running.
 
-## Good to know
+## Docker Compose
 
-SignalBox signs in once and keeps the session for about 15 minutes. The password is only ever sent in the body of the request, never in an address, so it doesn't show up in logs.
+There's no compose file for DSM, because it's the system your NAS runs. You can use the compose files for other apps on it, though. In **Container Manager**, go to **Project → Create** and paste one in.

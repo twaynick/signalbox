@@ -23,7 +23,7 @@ export function makeImmich() {
   assets[31].trashed = true;
   assets.push({ ...assets[12], id: uuid('0', 900), ownerId: MOM, name: 'mom.jpg', type: 'IMAGE', people: [] });
   return {
-    version: [4, 0, 1], assets, writes: [], uploads: [], trashOn: true, smart: true, denied: false,
+    version: [4, 0, 1], assets, writes: [], thumbs: [], uploads: [], trashOn: true, smart: true, denied: false,
     people: [{ id: uuid('c', 1), name: 'Emma', isHidden: false }, { id: uuid('c', 2), name: '', isHidden: false }],
     albums: [
       { id: uuid('d', 1), name: 'Lake weekend', description: 'July, with the dog', owner: ME, ids: assets.slice(10, 22).map((a) => a.id), role: 'owner' },
@@ -140,7 +140,7 @@ export function immichHandler(state, KEY, media) {
     if (as) {
       const a = S.assets.find((x) => x.id === as[1]);
       if (!a) return json(res, 400, { message: 'Not found or no asset.read access' });
-      if (as[2] === '/thumbnail') { const pv = q.get('size') === 'preview'; const png = posterPng(a.id, pv ? 320 : 60, pv ? 240 : 60); res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(png); }
+      if (as[2] === '/thumbnail') { const pv = q.get('size') === 'preview'; S.thumbs.push(`${pv ? 'l' : 's'}:${a.id}`); const png = posterPng(a.id, pv ? 320 : 60, pv ? 240 : 60); res.writeHead(200, { 'Content-Type': 'image/png' }); return res.end(png); }
       if (as[2] === '/original') { res.writeHead(200, { 'Content-Type': 'image/heic', 'Content-Length': 8 }); return res.end('original'); }
       if (as[2] === '/video/playback') {
         const data = media || Buffer.from('0123456789');

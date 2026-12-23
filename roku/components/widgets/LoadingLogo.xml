@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The logo with its wave rolling, next to a label for as long as that label says "Loading…" (see watchLoading in common.brs) -->
+<!-- The logo with its wave rolling, next to a label for as long as that label says "Loading…" (see watchLoading in common.brs),
+     or, with always set, for as long as the label shows -->
 <component name="LoadingLogo" extends="Group">
   <interface>
     <field id="label" type="node" onChange="onLabel" />
     <field id="at" type="float" onChange="onAt" />
+    <!-- always: shows while the label is visible, whatever it says (a waiting panel). size: 0.75 next to page text -->
+    <field id="always" type="boolean" value="false" />
+    <field id="size" type="float" value="0.75" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/widgets/LoadingLogo.brs" />
   <children>

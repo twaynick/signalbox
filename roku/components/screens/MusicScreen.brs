@@ -45,7 +45,7 @@ sub handleApi(id as string, r as object)
   end if
   status.text = ""
   m.rows.content = root
-  m.rows.SetFocus(true)
+  if mayFocus() then m.rows.SetFocus(true)
 end sub
 
 sub onSelect()

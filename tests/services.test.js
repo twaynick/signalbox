@@ -613,6 +613,62 @@ test('Home Assistant: lights, locks, garage, thermostat, cameras, and only those
   assert.notEqual((await fetch(`${base}/api/img/homeassistant?entity=camera.nope`, { headers: { Cookie: cookie } })).status, 200);
 });
 
+test('Home Assistant alarm: arm, disarm, codes, and the code never reaches the log', async () => {
+  const homeassistant = await import('../src/services/homeassistant.js');
+  const set = (b) => fetch(`${mocks.urls.homeassistant}/__set`, { method: 'POST', headers: { Authorization: `Bearer ${KEYS.homeassistant}` }, body: JSON.stringify({ id: 'alarm_control_panel.house', ...b }) });
+  const act = (action, code, who = admin) => who('/api/home/action', { action, entity: 'alarm_control_panel.house', ...(code === undefined ? {} : { code }) });
+  // SignalBox remembers Home Assistant's answers for 3 s
+  const fresh = async () => { homeassistant.clearCaches(); return (await admin('/api/home')).data; };
+  const logged = [];
+  const real = console.error;
+  console.error = (...a) => { logged.push(a.join(' ')); };
+  try {
+    mocks.state.haCalls.length = 0;
+    mocks.state.haArmMs = 60;
+    assert.deepEqual((await fresh()).alarms, [{ id: 'alarm_control_panel.house', name: 'Alarm', state: 'disarmed', home: true, away: true, code: 'number', codeToArm: false }]);
+    assert.equal((await act('alarm.arm_away', undefined, mom)).status, 403, 'admins only, like unlocking the door');
+    assert.equal((await act('alarm.arm_away')).status, 200);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal((await fresh()).alarms[0].state, 'armed_away');
+    const none = await act('alarm.disarm');
+    assert.equal(none.status, 400);
+    assert.equal(none.data.needsCode, true);
+    const wrong = await act('alarm.disarm', '9753');
+    assert.equal(wrong.status, 422);
+    assert.match(wrong.data.error, /Check the code/);
+    assert.equal(wrong.data.needsCode, true);
+    assert.equal((await fresh()).alarms[0].state, 'armed_away');
+    assert.equal((await act('alarm.disarm', 9753)).status, 400, 'a code is text');
+    assert.equal((await act('alarm.disarm', 'x'.repeat(40))).status, 400);
+    assert.equal((await act('alarm.disarm', '1234')).status, 200);
+    assert.equal((await fresh()).alarms[0].state, 'disarmed');
+    assert.equal((await act('alarm.trigger')).status, 400, 'nothing here can set it off');
+    // A panel that wants a code to arm too, and one that can't arm home
+    await set({ attributes: { code_arm_required: true, supported_features: 2 } });
+    assert.deepEqual((({ home, away, codeToArm }) => ({ home, away, codeToArm }))((await fresh()).alarms[0]), { home: false, away: true, codeToArm: true });
+    assert.equal((await act('alarm.arm_home', '1234')).status, 400);
+    assert.equal((await act('alarm.arm_away')).data.needsCode, true);
+    // One that never said it wants a code, but does: the card is told to ask
+    await set({ attributes: { code_format: null, supported_features: 3 } });
+    await fresh();
+    assert.equal((await act('alarm.arm_home')).data.needsCode, true);
+    await set({ state: 'triggered' });
+    assert.equal((await fresh()).alerts, 1, 'not "All systems normal" while it goes off');
+    await set({ state: 'unavailable' });
+    assert.equal((await fresh()).alarms[0].state, 'unavailable', 'still on the card when it can\'t be reached');
+    assert.deepEqual(mocks.state.haCalls, [
+      'alarm_control_panel.alarm_arm_away {"entity_id":"alarm_control_panel.house"}', 'alarm_control_panel.alarm_disarm {"entity_id":"alarm_control_panel.house","code":"9753"}',
+      'alarm_control_panel.alarm_disarm {"entity_id":"alarm_control_panel.house","code":"1234"}', 'alarm_control_panel.alarm_arm_home {"entity_id":"alarm_control_panel.house"}',
+    ]);
+    assert.ok(logged.some((x) => /didn't accept/.test(x)), 'the failure is logged');
+    assert.ok(!logged.some((x) => /9753|1234/.test(x)), 'the code is not');
+  } finally {
+    console.error = real;
+    await set({ state: 'disarmed', attributes: { code_format: 'number', code_arm_required: false, supported_features: 3 } });
+    homeassistant.clearCaches();
+  }
+});
+
 test('Paperless-ngx: totals, inbox and latest with thumbnails', async () => {
   assert.match((await admin('/api/settings/services/paperless/test', { url: mocks.urls.paperless, key: 'nope' })).data.error, /refused that token/);
   assert.equal((await admin('/api/settings/services/paperless/save', { url: mocks.urls.paperless, key: KEYS.paperless })).data.version, '2.20.3');

@@ -7,24 +7,26 @@
     <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
     <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
     <field id="leaving" type="boolean" onChange="onLeaving" />
+    <!-- A pop-up is open -->
+    <field id="asking" type="boolean" value="false" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/SettingsScreen.brs" />
   <children>
-    <Label id="title" text="Settings" translation="[150,60]" color="0xFFFFFFFF" />
-    <Group id="tvCard" translation="[150,190]">
+    <Label id="title" text="Settings" translation="[180,60]" color="0xFFFFFFFF" />
+    <Group id="tvCard" translation="[180,190]">
       <Poster uri="pkg:/images/card.9.png" width="900" height="560" />
       <Label id="tvHead" text="THIS TV" translation="[44,40]" color="0x00E5FFFF" />
       <Group id="rows" translation="[44,104]" />
     </Group>
-    <Group id="themeCard" translation="[1090,190]">
+    <Group id="themeCard" translation="[1120,190]">
       <Poster uri="pkg:/images/card.9.png" width="680" height="560" />
       <Label id="themeHead" text="THEME" translation="[44,40]" color="0x00E5FFFF" />
       <Label id="themeHint" text="Your color, on the TV and the web." translation="[44,90]" width="600" color="0x8798ADFF" />
       <Group id="swatches" translation="[44,170]" />
     </Group>
-    <Group id="actions" translation="[150,800]" />
-    <Label id="foot" translation="[150,960]" width="1620" color="0x5B6B7FFF" text="To remove this TV from SignalBox, use Settings > TVs on the web, or Unlink here. Privacy policy and terms: signalbox.site" />
+    <Group id="actions" translation="[180,800]" />
+    <Label id="foot" translation="[180,960]" width="1620" color="0x5B6B7FFF" text="To remove this TV from SignalBox, use Settings > TVs on the web, or Unlink here. Privacy policy and terms: signalbox.site" />
   </children>
 </component>

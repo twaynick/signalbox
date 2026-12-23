@@ -1,91 +1,105 @@
 # Roku app
 
-SignalBox has its own Roku app. You get a Home screen with Continue watching, your Watchlist and what was just added, plus pages for your Watchlist, Search, the Library, Music, Books, Photos and a player. Search looks through your movies and shows and, when Navidrome is connected, your music too: type an artist and you get their albums. With Audiobookshelf connected, it finds your audiobooks as well. If the TV can play a file as it is, it gets the file as it is. If it can't, your SignalBox server converts it on the fly.
+The Roku app has your Watchlist, your library and a player, along with pages for Search, Music, Books and Photos. Home shows what you're in the middle of watching and what was just added. If the TV can play a file as it is, it gets that file. Otherwise your server converts it while you watch.
 
 ## Get the app
 
-Find SignalBox in Roku's Streaming Store, the same way you'd add Netflix or anything else. Press **Home** on the remote, go to **Streaming Store** (or search for "SignalBox"), pick it and choose **Add app**. It shows up at the end of your home screen.
-
-The app updates by itself like any other Roku app, so there's nothing to do when a new version comes out.
+SignalBox is in Roku's Streaming Store. Press **Home** on the remote, go to **Streaming Store** (or search for "SignalBox"), pick it and choose **Add app**. You'll find it at the end of your home screen. Roku keeps it up to date for you.
 
 ## Link the TV to your server
 
-The first time you open the app it looks around your home network for SignalBox on its own. It takes up to about 20 seconds. If it finds your server, pick **Use** and you're on to the next step. If you run more than one, it lists each of them.
+When you open the app for the first time, it looks for SignalBox on your home network, which takes up to about 20 seconds. Pick **Use** when it finds your server. If you run more than one, they're all listed.
 
-It only looks on port 1111, and only on the same network as the TV (the usual `192.168.1.x` kind of thing). So if SignalBox runs on another port, sits behind a different subnet or VLAN, or only answers through a reverse proxy, it won't turn up. That's fine: pick **Enter the address** and type the one you use in a browser, like `192.168.1.130:1111`. In Docker, publishing port 1111 on the host is enough for the TV to find it.
+It only checks port 1111, on the same network as the TV (the usual `192.168.1.x` kind of thing). If you use Docker, publishing port 1111 on the host is enough. If your server is on another port, subnet or VLAN, or you only reach it through a reverse proxy, the TV won't find it. Pick **Enter the address** and type what you'd use in a browser, like `192.168.1.130:1111`.
 
-The TV then shows a short code and a QR code. Scan the QR code with your phone and confirm, or type the code into **Settings → TVs** in SignalBox. You can also go to `http://<your-server>:1111/link` and enter it there.
+The TV then shows a QR code and a short code. Scan the QR code with your phone and confirm. You can also type the short code into **Settings → TVs** in SignalBox, or at `http://<your-server>:1111/link`.
 
-No phone nearby? Pick **Sign in on the TV** and type your SignalBox username and password with the remote (or say them, if your remote has a mic). The password is hidden as you type. A TV linked this way is always your own, not a Shared TV, and five wrong passwords lock that name out for 15 minutes, same as the sign-in page. If you use [two-factor sign-in](/docs/two-factor/), it asks for your 6-digit code next. This needs SignalBox 0.31 or newer on your server; if the TV says your server is older than the app, update the server and try again.
+> If the QR code opens an address your phone can't reach, set `SB_PUBLIC_URL` to one it can. This happens when the TV uses a LAN IP but you'd rather use your HTTPS name. It's in the [settings reference](/docs/settings-reference/).
 
-Whoever links the TV decides whose TV it is. If a member links it, it opens straight into their profile. An admin can turn any TV into a **Shared TV**, which shows "Who's watching?" when it starts, and everyone keeps their own place and their own list. To switch later, open the side menu, go down past Settings to the name in the bottom corner and press OK.
+### Without a phone
 
-The first time someone uses a TV, it asks them to pick a profile picture, then their color and how they like subtitles. The picture shows on "Who's watching?" and next to their requests. The first choice is just the first letter of their name, and the row of colors under the pictures changes the color behind them. Press Back to skip. To change it later, open **Settings → Picture** on the TV, or **Account** on the web. **Settings → Name** changes your name, on a TV that's your own.
+Pick **Sign in on the TV** and enter your SignalBox username and password with the remote. You can say them if your remote has a mic. The password is hidden as you type. If you use [two-factor sign-in](/docs/two-factor/), it asks for your 6-digit code next. Five wrong passwords lock that name out for 15 minutes, just like on the web.
 
-> If the QR code opens an address your phone can't get to (for example the TV uses a LAN IP and you'd rather use your HTTPS name), set `SB_PUBLIC_URL`. It's in the [settings reference](/docs/settings-reference/).
+A TV you link this way is always your own, not a Shared TV. Your server needs SignalBox 0.31 or newer. If the TV says your server is older than the app, update the server and try again.
+
+### Shared TVs
+
+A TV belongs to whoever links it, and opens in their profile. An admin can make any TV a **Shared TV**. It then asks "Who's watching?" when it starts, and everyone has their own list and their own place in what they're watching. To switch to someone else, open the side menu, go down past Settings to the name in the bottom corner and press OK.
+
+The first time each person uses a TV, it asks them to pick a profile picture, a color and how they like subtitles. Press Back to skip that. The picture appears on "Who's watching?" and next to their requests. If you'd rather not have a picture, the first choice is the first letter of your name, and the colors below change what's behind it. You can change it later under **Settings → Picture** on the TV or **Account** on the web. On your own TV, you can also change your name under **Settings → Name**.
+
+## Getting around
+
+Press Left at the edge of Home, or any page you opened from the menu, to bring up the side menu. Pick another page and you go straight there. Back takes you Home.
+
+Search looks through your movies and shows. If you've connected Navidrome, you can type an artist to get their albums, and with Audiobookshelf it finds your audiobooks too.
+
+The **Library** has tabs for **Collections** (movies from the same series) and **Playlists** (the ones you've made). In a playlist, press **OK** on a title to play from there, or the star button to move it or take it out. [Collections and playlists](/docs/collections-and-playlists/) has more.
 
 ## Captions and previews
 
-Every movie and show page has a **Subtitles** button. It tells you straight away whether there are any (for a show it looks at the first episode you have), and pressing it lets you pick a language, turn them off, or leave it to your TV's own caption setting. Whatever you pick sticks on that TV until you change it. You can still press `*` while something plays to switch between text subtitles on the fly.
+Every movie and show page has a **Subtitles** button that says whether there are any. For a show, it goes by the first episode you have. Press it to pick a language, turn subtitles off, or leave it to your TV's own caption setting. The TV remembers what you pick. While something's playing, you can press `*` to switch between text subtitles.
 
-Some Blu-ray and DVD rips only have picture subtitles. The Roku app shows those too, but only the choice on the movie or show page turns them on or off, not the `*` menu. The [video playback guide](/docs/video-playback/) explains where subtitles come from.
+Some Blu-ray and DVD rips only have picture subtitles. The app shows those too, but you can only turn them on or off from the movie or show page, not with `*`. The [video playback guide](/docs/video-playback/) explains where subtitles come from.
 
-Fast-forward and rewind show little pictures of where you are. Your server makes them for the whole library in the background, newest first, so most things have them before you ever press play.
+You see small pictures of where you are when you fast-forward or rewind. Your server makes them the first time something plays, or [ahead of time for the whole library](/docs/video-playback/#fast-forward-previews-on-the-tv) if you turn that on.
 
 ## Trailers
 
-When there's a trailer, the movie or show page has a **Trailer** button, and it plays right on the TV. If your server uses [Trailarr](/docs/services/trailarr/), a movie or show that doesn't have a trailer yet gets one the first time you press it (give it a minute). Trailers from YouTube take a few seconds the first time, while your server gets them (Roku can't play YouTube itself, so the server keeps a copy). If YouTube won't give one up, you get a QR code to watch it on your phone instead. You can watch trailers from Search too, before you add something. The [video playback guide](/docs/video-playback/) has the details.
+If there's a trailer, the movie or show page has a **Trailer** button. You can also watch trailers from Search before you add something.
 
-After a few seconds on a movie or show page, its trailer plays behind it with sound, once through. The same happens on Home when a poster stays highlighted, for titles whose trailer is already on your server. Turn that off under **Settings → Playback → Trailer previews**.
+Roku can't play YouTube itself, so for a YouTube trailer your server downloads a copy first. That takes a few seconds the first time. If YouTube won't let it, the TV shows a QR code so you can watch on your phone. If you use [Trailarr](/docs/services/trailarr/), pressing the button on something without a trailer asks Trailarr to get one, which can take a minute. The [video playback guide](/docs/video-playback/) has the details.
+
+After a few seconds on a movie or show page, the trailer plays behind it once, with sound. Home does the same when you stay on a poster, if the trailer is already on your server. You can turn this off under **Settings → Playback → Trailer previews**.
 
 ## Your color
 
-In **Settings** on the TV you can pick a color theme: cyan, amber, green, violet or pink. It's yours, not the TV's, so the web app switches to it too (and picking one on the web changes your TVs). You'll find the same choice on the web under **Account → Theme**.
+Under **Settings** on the TV, pick cyan, amber, green, violet or pink. The color goes with you, not with the TV, so the web app and any other TVs you use change too. On the web, it's under **Account → Theme**.
 
 ## Music, books and photos
 
-When you've connected [Navidrome](/docs/services/navidrome/), the menu on the left has **Music**: rows of albums (recently added, played lately, played most and all of them). Open an album and press **Play** or **Shuffle**, or pick a song. The music keeps playing while you look around the rest of the app, and a small card in the corner shows what's on. Press **Play/Pause** to pause it from anywhere, and **>>** or **<<** to skip. Starting a movie or a show stops the music.
+**Music** is in the menu if you've connected [Navidrome](/docs/services/navidrome/). You get rows of albums: recently added, played lately, played most, and all of them. Open an album and press **Play** or **Shuffle**, or pick a song. The music carries on while you look around the app, with a small card in the corner showing what's on. **Play/Pause** works from any page, and **>>** and **<<** skip. Starting a movie or a show stops the music.
 
-When you've connected [Audiobookshelf](/docs/services/audiobookshelf/), **Books** has your audiobooks: the ones you're in the middle of, the newest, and all of them from A to Z. Open one and press **Resume** to carry on where you stopped, on the TV or on the web.
+**Books** is there if you've connected [Audiobookshelf](/docs/services/audiobookshelf/). It lists the audiobooks you're in the middle of, then the newest, then all of them from A to Z. **Resume** picks up where you stopped, whether that was on the TV or on the web.
 
-When you've added [photo folders](/docs/photos/), there's **Photos** too: a timeline of everything, newest first, and your albums. Open a photo to see it on the whole screen, use left and right to move, **OK** for when it was taken, and **Play/Pause** for a slideshow. Press **Play/Pause** on a photo in the grid to start the slideshow right there. Put on an album first and you get a slideshow with music.
+**Photos** shows the [photo folders](/docs/photos/) you've added, as a timeline with the newest first and as albums. Open a photo to fill the screen, press left and right to move between them, and **OK** to see when it was taken. **Play/Pause** starts a slideshow, either there or on a photo in the grid. If you start an album first, the slideshow has music.
 
-If you use [Immich](/docs/services/immich/), you can turn your own library on for the TVs you choose, under **Settings → TVs** on the web. Photos then has tabs for your timeline, favorites, albums and people, and the photo folders get a **Folders** tab.
-
-## Collections and playlists
-
-The **Library** has tabs for **Collections** (movies from the same series, together) and **Playlists** (the ones you make yourself). Open a playlist and press **OK** on a title to play from there, or the star button to move it or take it out. There's more on [the collections and playlists page](/docs/collections-and-playlists/).
-
-## Downloads on the TV
-
-If you're an admin and the TV is linked to you (not a Shared TV), the menu on the left has a **Downloads** item. It shows what's downloading right now across all your download clients, how fast, how long until it's done and how much space is left, then anything being unpacked or imported. It updates every few seconds.
-
-Press the **Play/Pause** button on the remote to pause or resume everything, or use the **Pause all** button at the top.
-
-Press **OK** on a download to pause just that one, move it to the top or remove it. If Radarr or Sonarr asked for it, there's also **Remove and find another**.
-
-Shared TVs never show it, even when you pick your own profile. Anyone in the room can pick any profile on a Shared TV, so I kept it off those.
-
-## Finding releases from the TV
-
-Admins on their own TV also get **Find releases**, the same hand-picked search as the ⋯ menu on the web. Open a movie or show and pick **Find releases** next to the play button. SignalBox asks your indexers through Radarr or Sonarr, which usually takes 10 to 90 seconds, then lists what came back with the size, quality, indexer and age of each one. Season packs also show their size per episode under the total, so a 14 GB pack of ten episodes reads as 1.4 GB an episode and is easy to compare with single episodes.
-
-For a show it starts on the season that's missing the most, and on season packs when there are any. The buttons along the top change the season, search one episode instead of the whole season, switch between season packs, single episodes or everything, sort by size or age, and narrow it to one quality. Releases Radarr or Sonarr turned down are shown in amber with the reason. Press **OK** on a release and confirm to grab it. It goes to your download client through Radarr or Sonarr, just like a grab on the web, and shows up under Downloads a moment later.
-
-On a movie or show page, **\*** opens it too. From your **Watchlist**, highlight a title and press **\*** on the remote to go straight to Find releases. If the title isn't in Radarr or Sonarr yet (say it's only on your Plex watchlist), it's added without searching first. On Android TV, Fire TV and the other TV apps, the remote's menu key does the same, if it has one.
-
-You can also do it from **Search**. If a title isn't in your library yet, pick **Add and pick a release**. SignalBox adds it to Radarr or Sonarr without starting their own search, then opens Find releases for it straight away. A title that's already in your library but hasn't downloaded yet offers Find releases too.
-
-If **\*** does nothing or shows a message instead, the message says why, and **Settings** on the TV shows both the app's and the server's version. Members never get it. On a Shared TV it shows only on an admin's profile that has a PIN (set one under **Account → Profile PIN**), because anyone in the room can pick a profile that has no PIN. If you're fine with that, turn on **Allow on Shared TVs without a PIN** under **Settings → TVs** on the web.
-
-## Renaming or unlinking a TV
-
-Every linked TV is listed in **Settings → TVs**. Pick **Rename** to give it a better name than the one Roku reported, like "Living room". You can rename your own TVs, and admins can rename any of them. The TV shows the new name in its Settings the next time it opens.
-
-Remove one there and it'll ask to be linked again next time it opens.
+You can also have your [Immich](/docs/services/immich/) library on the TVs you choose. Turn it on under **Settings → TVs** on the web. Photos then has tabs for your timeline, favorites, albums and people, and your photo folders move to a **Folders** tab.
 
 ## Watched and unwatched
 
-In a season, press **OK** on an episode to open its page, with the full description, the guest stars and the rest of the season. To start it straight away, press **Play** on the remote instead.
+On a movie, use **Mark watched** or **Mark unwatched**. On a show, **Watched…** marks the next episode, a season or the whole show. Once you've seen all of a show, **Watch again** starts it from the first episode.
 
-On a movie, use **Mark watched** or **Mark unwatched**. On a show, **Watched…** marks the next episode, a season or the whole show. In a season, press **\*** on an episode to mark just that one, or use **Mark watched** on the episode's own page. Once you've seen a whole show, **Watch again** starts it from the first episode.
+In a season, press **OK** on an episode to open its page, which has the full description, the guest stars and the rest of the season. **Play** on the remote starts the episode without opening the page. To mark just one episode, press `*` on it, or use **Mark watched** on its page.
+
+## Downloads on the TV
+
+If you're an admin and the TV is linked to you, the menu has **Downloads**. It shows everything your download clients are getting right now, with the speed, time left and free space, then anything being unpacked or imported. It updates every few seconds.
+
+**Play/Pause** on the remote pauses or resumes everything, and so does the **Pause all** button at the top. Press **OK** on a download to pause just that one, move it to the top or remove it. If Radarr or Sonarr asked for it, you can also choose **Remove and find another**.
+
+Shared TVs never have this page, even when you're using your own profile, because anyone in the room can pick any profile.
+
+## Finding releases from the TV
+
+**Find releases** lets an admin pick a specific release by hand, like the one in the ⋯ menu on the web. It's next to the play button on a movie or show, or you can press `*` on that page. From your **Watchlist**, highlight a title and press `*`. (On Android TV, Fire TV and the other TV apps, use the menu key if the remote has one.)
+
+SignalBox asks your indexers through Radarr or Sonarr, which usually takes 10 to 90 seconds. Each result shows its size, quality, indexer and age. Season packs also show the size per episode, so you can compare them with single episodes: a 14 GB pack of ten episodes says 1.4 GB an episode.
+
+For a show, it starts with the season that's missing the most, and with season packs if there are any. The buttons at the top let you change season, search for one episode, switch between season packs, single episodes and everything, sort by size or age, or stick to one quality. If Radarr or Sonarr turned a release down, it's in amber with the reason.
+
+Press **OK** on a release and confirm to grab it. Radarr or Sonarr sends it to your download client, and it's under Downloads a moment later.
+
+You can use this for titles you don't have yet. In **Search**, pick **Add and pick a release**, and SignalBox adds the title to Radarr or Sonarr without starting their own search, then opens Find releases. It does the same for something that's only on your Plex watchlist. Titles in your library that haven't downloaded yet have Find releases in Search too.
+
+### If you don't see it
+
+If you press `*` and get a message, it says what's wrong. Members never get Find releases. The TV's **Settings** page shows the version of the app and of the server, in case one of them is out of date.
+
+On a Shared TV, it's only on the profile of an admin who has a PIN (**Account → Profile PIN**), since anyone can open a profile without one. If you don't mind that, turn on **Allow on Shared TVs without a PIN** under **Settings → TVs** on the web.
+
+## Renaming or unlinking a TV
+
+All your linked TVs are in **Settings → TVs**. Press **Rename** to call one something like "Living room" instead of the name Roku gave it. You can rename your own TVs, and admins can rename any of them. The TV shows the new name in its Settings the next time it opens.
+
+If you remove a TV there, it asks to be linked again the next time someone opens the app.

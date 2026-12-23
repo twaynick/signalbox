@@ -1,33 +1,49 @@
 # Settings reference
 
-Almost everything is set inside SignalBox under **Settings**. A handful of things are environment variables on the container instead, which go in `docker-compose.yml` under `environment:`.
+You'll find almost everything in SignalBox under **Settings**. A few options are environment variables, which go under `environment:` in `docker-compose.yml`. You may only ever need `TZ`.
 
 ## Environment variables
 
-- `TZ` is your time zone, like `America/Chicago`. Release dates, air times and what counts as "today" on the dashboard all use it.
-- `PORT` is the port SignalBox listens on inside the container. It's `1111` unless you change it.
-- `SB_TRUST_PROXY=1` tells SignalBox it's behind a reverse proxy. It'll take the visitor's address from the proxy and mark cookies `Secure` over HTTPS. Only set this if the port can't be reached without the proxy. [Remote access](/docs/remote-access/) has the details.
-- `SB_LOCKED_USERS` is a comma-separated list of usernames whose password and name can't be changed from the app, and who can't turn on two-factor sign-in. It's meant for a public demo server where many people share one test account.
-- `SB_PUBLIC_URL` is the address phones should open when they scan a TV's QR code, like `https://signalbox.example.com`.
-- `SB_BIF_CACHE_MB=2048` sets how much room the TV's fast-forward previews may use in the config folder, in megabytes. The oldest are cleared past it.
-- `SB_TRAILER_CACHE_MB=2048` sets how much room YouTube trailers kept for Roku TVs may use in the config folder, in megabytes. The oldest are cleared past it.
-- `SB_YTDLP=off` stops SignalBox fetching YouTube trailers for Roku TVs (they show a QR code instead). Set it to a path to use your own copy of yt-dlp rather than the one SignalBox downloads.
-- `SB_PHOTO_CACHE_MB=4096` sets how much room the smaller copies of your [photos](/docs/photos/) may use in the config folder, in megabytes. The oldest are cleared past it.
-- `SB_OFFLINE_CACHE_MB=20480` sets how much room videos converted for phones to save may use in the config folder, in megabytes. The oldest are cleared past it.
-- `SB_HLS_DIR` is where videos being converted for TVs and iPhones are written while they play. It's the container's `/tmp` unless you change it. SignalBox only stays about three minutes ahead of the viewer, and removes the folder when they stop watching.
-- `SB_UPDATE_URL=off` stops SignalBox checking GitHub for a newer version. Normally it looks at the list of releases every 6 hours and shows **SignalBox x.y is out** under the bell when there's one. Nothing about your server is sent.
-- `SB_DISCOVER_COUNTRY=GB` picks whose TV schedule the Trending row uses when its shows come from TVmaze (two letters, `US` if you leave it out).
-- `SB_LOGOS=off` stops SignalBox downloading service logos, and shows the first two letters of each service instead. Normally it fetches each connected service's logo once from the dashboard-icons project and keeps a copy. It also stops the Links card getting icons from the sites you add.
-- `SB_FFMPEG` and `SB_FFPROBE` let you use a different ffmpeg or ffprobe from the one in the image.
-- `SB_DRI_DEVICE` is the graphics device used for converting, if yours isn't `/dev/dri/renderD128`.
+- `TZ` is your time zone, like `America/Chicago`. SignalBox uses it for release dates, air times and what counts as "today" on the dashboard.
+- `PORT` is the port SignalBox listens on inside the container, `1111` by default.
+- `SB_TRUST_PROXY=1` tells SignalBox it's behind a reverse proxy. It then takes the visitor's address from the proxy and marks cookies `Secure` over HTTPS. Only set this if nobody can reach the port without the proxy. See [Remote access](/docs/remote-access/).
+- `SB_PUBLIC_URL` is the address phones open when they scan a TV's QR code, like `https://signalbox.example.com`.
+- `SB_LOCKED_USERS` is a comma-separated list of usernames. Those people can't change their password or name in the app, or turn on two-factor sign-in. It's meant for a public demo server where lots of people share one test account.
+
+These set how much of the config folder each kind of kept file can use, in megabytes. When one goes over, SignalBox deletes its oldest files.
+
+- `SB_BIF_CACHE_MB=2048` is for the fast-forward previews on TVs.
+- `SB_TRAILER_CACHE_MB=2048` is for YouTube trailers kept for Roku TVs.
+- `SB_PHOTO_CACHE_MB=4096` is for the smaller copies of your [photos](/docs/photos/).
+- `SB_OFFLINE_CACHE_MB=20480` is for videos converted so phones can save them.
+
+And these control what SignalBox gets from the internet:
+
+- `SB_UPDATE_URL=off` stops SignalBox checking GitHub for a new version. Normally it looks at the list of releases every 6 hours, without sending anything about your server, and shows **SignalBox x.y is out** under the bell when there's a new one.
+- `SB_LOGOS=off` stops SignalBox downloading service logos. Normally it gets each connected service's logo once from the dashboard-icons project and keeps a copy. With this off, you see the first two letters of the service's name, and the Links card doesn't get icons from the sites you add either.
+- `SB_YTDLP=off` stops SignalBox downloading YouTube trailers for Roku TVs, which then show a QR code instead. You can also set it to a path if you want to use your own copy of yt-dlp.
+- `SB_DISCOVER_COUNTRY=GB` picks which country's TV schedule the Trending row uses when its shows come from TVmaze. It's a two-letter code, and `US` by default. You can turn the row off completely in **Settings → Requests**.
+
+The last few are about converting video:
+
+- `SB_HLS_DIR` is where SignalBox writes video it's converting for TVs and iPhones, normally the container's `/tmp`. It stays about three minutes ahead of the person watching and removes the folder when they stop.
+- `SB_DRI_DEVICE` is the graphics device to use for converting, if yours isn't `/dev/dri/renderD128`.
+- `SB_FFMPEG` and `SB_FFPROBE` point to a different ffmpeg or ffprobe than the ones in the image.
 
 ## Inside SignalBox
 
-- **Settings → Services** is where you connect services, each with an address, a key and an optional remote address. Type in the box at the top to find one by name or by what it's for, or press **Connected** to see just yours.
-- **Settings → People** is for adding people, making them an admin or a member, changing their name, and turning on automatic approval for someone. Open **Plex and Jellyfin** under a person to pick which accounts are theirs.
-- **Settings → Requests** sets the quality profile, root folder and which episodes to get for Radarr and Sonarr, plus the **Approve everyone's requests automatically** switch and the one for the **Trending** row.
-- **Settings → Video playback** is where you map your media folders and choose how to convert (software, VA-API or NVIDIA), with a button to test it.
-- **Settings → TVs** lists your Roku TVs. You can link or remove one here, or make it a shared TV.
-- **Settings → Cached files** shows how much room each kind of kept file uses (trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles and books), with a button to empty each one. You can also pick how long unused files are kept. It's 60 days unless you change it. SignalBox cleans up on its own every 6 hours, so you don't need to visit this page.
-- **Settings → Backup** makes a [backup](/docs/updates-and-backups/) of everything SignalBox remembers, and restores one.
-- **Account** is where you change your name, pick your picture and colors, choose the buttons in your phone's bottom bar, change your password, turn on [two-factor sign-in](/docs/two-factor/) or sign out. Your picture at the top right of every page takes you there. On a phone you can also press and hold that bar, slide to a button and let go to open it.
+**Settings → Services** is where you connect services. Each one has an address, a key and an optional remote address. The box at the top finds a service by its name or by what it's for, and **Connected** narrows the list to the ones you use.
+
+**Settings → People** is where you add people, make them admins or members, change their names and turn on automatic approval for someone. To pick which Plex and Jellyfin accounts are theirs, open **Plex and Jellyfin** under their name.
+
+**Settings → Requests** has the quality profile and root folder for Radarr and Sonarr, and which episodes to get for a new show. The switch called **Approve everyone's requests automatically** is here too, and so is the one for the **Trending** row.
+
+**Settings → Video playback** is where you map your media folders and pick how to convert video (software, VA-API or NVIDIA). There's a button to test whichever you pick.
+
+**Settings → TVs** lists your Roku TVs. You can link one, remove one, or make it a shared TV.
+
+**Settings → Cached files** shows how much space SignalBox is using for trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles and books. SignalBox cleans up every 6 hours by itself, so you may never need this page. If you do want the space back, you can empty each kind here, or change how long unused files stay (60 days by default).
+
+**Settings → Backup** makes a [backup](/docs/updates-and-backups/) of everything SignalBox remembers, and restores one.
+
+**Account** has your own name, picture, colors and password, and it's where you turn on [two-factor sign-in](/docs/two-factor/) or sign out. You can get there from your picture at the top right of any page. If you use SignalBox on a phone, Account is also where you choose the buttons in the bottom bar. You can press and hold that bar, slide to a button and let go to open it.

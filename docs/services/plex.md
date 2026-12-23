@@ -1,20 +1,47 @@
 # Plex
 
-If you watch through Plex, connecting it lets SignalBox show what's streaming and what's new.
+## Connect it
 
-## Set it up
+You need your Plex token first.
 
-1. First you need your Plex token. Open any movie in Plex's web app, choose **⋯ → Get Info → View XML**, and copy whatever comes after `X-Plex-Token=` at the end of the address.
-2. In SignalBox, open **Settings → Services → Watch → Plex**, put in the server address (usually `http://<ip>:32400`), paste the token and press **Test and save**.
+1. Open any movie in Plex's web app and choose **⋯ → Get Info → View XML**. In the address of the page that opens, copy everything after `X-Plex-Token=`.
+2. In SignalBox, open **Settings → Services → Watch → Plex**, enter the server's address (usually `http://<ip>:32400`), paste the token and press **Test and save**.
 
-## What you get
+> Anyone with that token can use your Plex account. SignalBox keeps it on the server and never sends it to a browser or a TV.
 
-**Now playing** shows what people are streaming from Plex, whether it's Direct Play or Transcoding, and the bandwidth. New titles show up in **Recently added**.
+## What SignalBox does with it
 
-You also get the Plex watchlist of whichever account the token belongs to, on that person's Watchlist. That's when [Pulsarr](/docs/services/pulsarr/) isn't connected. If it is, everyone's watchlist shows instead.
+**Now playing** shows what people are streaming from Plex, whether it's Direct Play or Transcoding, and how much bandwidth it takes. New titles are in **Recently added**.
 
-It also syncs watch progress: what you started in Plex shows in Continue watching, and what you watch in SignalBox goes back to Plex. That works for your account right away, and for everyone else once their Plex account is connected. [How that works](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin).
+What you started in Plex is in Continue watching here, and what you watch in SignalBox goes back to Plex. This works for your account right away. Other people have to connect their Plex account first, and [People and requests](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin) explains how.
 
-## Good to know
+You also see your Plex watchlist on your Watchlist in SignalBox. The token only covers one account, so to get everyone's watchlist, connect [Pulsarr](/docs/services/pulsarr/). For play history and stats, connect [Tautulli](/docs/services/tautulli/).
 
-That token is effectively the key to your Plex account. SignalBox keeps it on the server and never sends it to a browser or a TV. If you want play history and stats as well, add [Tautulli](/docs/services/tautulli/).
+## Docker Compose
+
+If you don't have Plex yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
+
+```yaml
+services:
+  plex:
+    image: plexinc/pms-docker:latest
+    container_name: plex
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - TZ=Etc/UTC
+      - PLEX_UID=1000
+      - PLEX_GID=1000
+      - PLEX_CLAIM=claim-paste-yours-here
+    volumes:
+      - ./config:/config
+      - ./transcode:/transcode
+      - /mnt/media:/data:ro
+    # Converting video on an Intel or AMD graphics chip:
+    # devices:
+    #   - /dev/dri:/dev/dri
+```
+
+The claim connects the new server to your Plex account. Get one at [plex.tv/claim](https://www.plex.tv/claim/) right before you start the container, because it only lasts 4 minutes.
+
+Once it's running, open `http://<server-ip>:32400/web`. When it asks for your folders, movies are in `/data/movies` and shows are in `/data/tv`.

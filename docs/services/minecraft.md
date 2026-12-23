@@ -1,16 +1,31 @@
 # Minecraft server
 
-If you host a Minecraft server (Java Edition), SignalBox can show who's on.
+SignalBox can show who's playing on your Minecraft server. It has to be Java Edition, because Bedrock servers aren't supported.
 
-## Set it up
+Open **Settings → Services → Games → Minecraft server**, enter the server's address and game port, like `192.168.1.30:25565`, and press **Test and save**. You don't have to install anything on the server. SignalBox asks it the same way Minecraft's multiplayer screen does.
 
-1. In SignalBox, open **Settings → Services → Games → Minecraft server**.
-2. Put in the server's address and game port, like `192.168.1.30:25565`, and press **Test and save**. There's no key.
+The **Games** card shows how many people are on and how many fit, the version and the message of the day. If the server shares player names, you'll see those too.
 
-## What you get
+## Docker Compose
 
-Players online out of the max, the version and the message of the day on the **Games** card. If the server shares player names, those show too.
+If you don't have a server yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.
 
-## Good to know
+```yaml
+services:
+  minecraft:
+    image: itzg/minecraft-server:latest
+    container_name: minecraft
+    restart: unless-stopped
+    tty: true
+    stdin_open: true
+    environment:
+      - EULA=TRUE    # says you accept Minecraft's EULA
+      - TZ=Etc/UTC
+      - MEMORY=2G
+    volumes:
+      - ./data:/data
+    ports:
+      - 25565:25565
+```
 
-SignalBox asks the server the same way the multiplayer screen does, so nothing needs installing on the server. Bedrock servers aren't supported.
+The first start downloads the newest Minecraft version, so give it a few minutes. Players connect to `<server-ip>`. To type server commands, run `docker exec -i minecraft rcon-cli`.

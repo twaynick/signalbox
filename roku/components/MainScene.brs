@@ -1,19 +1,20 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", caps: "", deviceName: "", toast: {}, alertsSeen: "", launched: false, splash: true, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", toast: {}, alertsSeen: "", launched: false, splash: true, menuOpen: false, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
   m.global.mediaKey = readReg("mediaKey")
   m.global.shared = readReg("shared") = "1"
   if readReg("theme") <> "" then m.global.theme = readReg("theme")
-  di = CreateObject("roDeviceInfo")
-  m.global.deviceName = di.GetFriendlyName()
-  m.global.caps = deviceCaps(di)
   setPalette()
   m.stack = []
   m.screens = m.top.FindNode("screens")
+  m.menu = m.top.FindNode("menu")
+  m.menu.ObserveField("picked", "onMenuPicked")
+  m.menu.ObserveField("lookingAt", "onMenuLooking")
+  m.menu.ObserveField("closed", "closeMenu")
   m.toast = m.top.FindNode("toast")
   m.top.FindNode("toastText").font = fnt("semibold", 30)
   m.top.FindNode("toastSub").font = fnt("regular", 24)
@@ -46,10 +47,11 @@ sub init()
   m.splash.skipDrawing = m.pending <> invalid
   m.splash.CallFunc("begin")
   m.splash.SetFocus(true)
+  m.top.FindNode("grid").uri = "pkg:/images/bg_fhd.jpg"
+  m.top.FindNode("glow").uri = "pkg:/images/glow.png"
   start()
 end sub
 
-' What this TV can play as it is; SignalBox converts the rest
 ' Dark pop-ups and keyboards everywhere, in the app's colors (the focus in the chosen theme)
 sub setPalette()
   pal = CreateObject("roSGNode", "RSGPalette")
@@ -74,26 +76,6 @@ sub useTheme(t as dynamic)
   setPalette()
 end sub
 
-function deviceCaps(di as object) as string
-  mode = di.GetVideoMode()
-  maxH = "1080"
-  if Instr(1, mode, "2160") > 0 then maxH = "2160"
-  if Instr(1, mode, "720") > 0 then maxH = "720"
-  c = "hevc=" + yesNo(di.CanDecodeVideo({ Codec: "hevc" }))
-  c = c + "&hevc10=" + yesNo(di.CanDecodeVideo({ Codec: "hevc", Profile: "main 10" }))
-  c = c + "&vp9=" + yesNo(di.CanDecodeVideo({ Codec: "vp9" }))
-  c = c + "&av1=" + yesNo(di.CanDecodeVideo({ Codec: "av1" }))
-  c = c + "&ac3=" + yesNo(di.CanDecodeAudio({ Codec: "ac3" }))
-  c = c + "&eac3=" + yesNo(di.CanDecodeAudio({ Codec: "eac3" }))
-  c = c + "&dts=" + yesNo(di.CanDecodeAudio({ Codec: "dts" }))
-  return c + "&maxHeight=" + maxH
-end function
-
-function yesNo(r as dynamic) as string
-  if r <> invalid and r.result = true then return "1"
-  return "0"
-end function
-
 function flag(b as boolean) as string
   if b then return "1"
   return "0"
@@ -111,6 +93,8 @@ end sub
 
 ' Where to begin: the address first, then linking, then (on a shared TV) who's watching
 sub start()
+  m.ahead = invalid
+  dropAhead()
   if m.global.token = "" and drawing() then
     m.startLater = true
     return
@@ -127,6 +111,10 @@ sub start()
 end sub
 
 sub handleApi(id as string, r as object)
+  if Left(id, 6) = "ahead:" then
+    onAhead(id, r)
+    return
+  end if
   if id = "who" then
     ' The profile just picked on a shared TV: their colour, and their first-run questions if they haven't had them
     if r.ok then
@@ -195,10 +183,13 @@ sub push(name as string, args as object)
   node.args = args
   paintAccent(node)
   node.ObserveField("nav", "onNav")
+  if node.HasField("fanart") then node.ObserveField("fanart", "paintMenu")
+  if node.HasField("asking") then node.ObserveField("asking", "paintMenu")
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
   m.screens.AppendChild(node)
   m.stack.Push(node)
   if m.book <> invalid then tellBook(true)
+  paintMenu()
   fadeIn(node)
   node.takeFocus = true
   if m.splash <> invalid then
@@ -263,6 +254,7 @@ sub pop()
   m.screens.RemoveChild(node)
   top = m.stack.Peek()
   top.visible = true
+  paintMenu()
   fadeIn(top)
   top.resumed = true
   top.takeFocus = true
@@ -275,6 +267,125 @@ sub clearStack()
     n.leaving = true
     m.screens.RemoveChild(n)
   end while
+  paintMenu()
+end sub
+
+' ---------- The menu down the left side ----------
+
+' The menu's name for the page a screen shows, or "" for a page without the menu (a movie, an album, the player).
+' An album or a person in Photos uses the same screen as Photos itself.
+function sectionOf(node as object) as string
+  s = { HomeScreen: "home", SearchScreen: "search", MyListScreen: "list", LibraryScreen: "library", MusicScreen: "music", BooksScreen: "books", PhotosScreen: "photos", DownloadsScreen: "downloads", SettingsScreen: "settings" }[node.subtype()]
+  if s = invalid then return ""
+  if s = "photos" and (node.args.album <> invalid or node.args.feed <> invalid) then return ""
+  return s
+end function
+
+sub paintMenu()
+  s = ""
+  if m.stack.Count() > 0 then s = sectionOf(m.stack.Peek())
+  if s = "" then
+    m.menu.visible = false
+    return
+  end if
+  node = m.stack.Peek()
+  m.menu.section = s
+  art = ""
+  if node.HasField("fanart") then art = node.fanart
+  m.menu.fanart = art
+  ' A pop-up darkens the page behind it, and the menu with it
+  if node.HasField("asking") and node.asking then m.menu.opacity = 0.2 else m.menu.opacity = 1
+  m.menu.visible = true
+end sub
+
+sub openMenu()
+  if not m.menu.visible or m.menu.HasFocus() then return
+  m.menu.SetFocus(true)
+end sub
+
+' Back to the page, where they were
+sub closeMenu()
+  m.global.menuOpen = false
+  if m.stack.Count() > 0 then m.stack.Peek().takeFocus = true
+end sub
+
+' Home stays underneath; the other pages take each other's place, so Back always goes to Home
+sub onMenuPicked()
+  id = m.menu.picked
+  if m.stack.Count() = 0 then return
+  if id = sectionOf(m.stack.Peek()) then
+    closeMenu()
+    return
+  end if
+  m.global.menuOpen = false
+  if id = "home" then
+    pop()
+    return
+  end if
+  if id = "profiles" then
+    toProfiles()
+    return
+  end if
+  name = { search: "SearchScreen", list: "MyListScreen", library: "LibraryScreen", music: "MusicScreen", books: "BooksScreen", photos: "PhotosScreen", downloads: "DownloadsScreen", settings: "SettingsScreen" }[id]
+  if name = invalid then return
+  args = {}
+  if id = "photos" and aheadFresh() and m.ahead.data <> invalid then args.first = { feed: m.ahead.feed, data: m.ahead.data }
+  if m.stack.Count() > 1 then
+    old = m.stack.Pop()
+    old.leaving = true
+    m.screens.RemoveChild(old)
+  end if
+  push(name, args)
+end sub
+
+' Photos is lit in the menu: ask for the first of them now, and load their pictures. A Roku fetches pictures
+' nearly one at a time, so this is the head start that has them there when the page opens.
+sub onMenuLooking()
+  if m.menu.lookingAt <> "photos" or aheadFresh() or sectionOf(m.stack.Peek()) = "photos" then return
+  feed = photosFeed()
+  if m.aheadCount = invalid then m.aheadCount = 0
+  m.aheadCount = m.aheadCount + 1
+  m.ahead = { id: "ahead:" + m.aheadCount.ToStr(), feed: feed, at: nowSeconds(), who: m.global.profileId, data: invalid }
+  apiCall(m.ahead.id, "GET", feed + "limit=42&offset=0")
+end sub
+
+function nowSeconds() as integer
+  return CreateObject("roDateTime").AsSeconds()
+end function
+
+function aheadFresh() as boolean
+  return m.ahead <> invalid and m.ahead.who = m.global.profileId and m.ahead.feed = photosFeed() and nowSeconds() - m.ahead.at < 60
+end function
+
+sub onAhead(id as string, r as object)
+  if not aheadFresh() or m.ahead.id <> id then return ' someone else is watching now
+  if not r.ok then
+    m.ahead = invalid
+    return
+  end if
+  m.ahead.data = r.data
+  box_ = m.top.FindNode("ahead")
+  n = r.data.items.Count()
+  if n > 21 then n = 21
+  dropAhead()
+  ' Backwards, because a Roku starts with the picture it was asked for last
+  for i = n - 1 to 0 step -1
+    p = box_.CreateChild("Poster")
+    aheadPoster(p)
+    p.uri = mediaUrl(r.data.items[i].thumb)
+  end for
+end sub
+
+sub dropAhead()
+  box_ = m.top.FindNode("ahead")
+  box_.RemoveChildrenIndex(box_.GetChildCount(), 0)
+end sub
+
+' The next person mustn't carry on in this one's book
+sub toProfiles()
+  if m.book <> invalid then stopBook(true)
+  m.global.profileId = ""
+  start()
 end sub
 
 ' Screens ask to move with their "nav" field: { dest, args, replace }
@@ -309,10 +420,9 @@ sub onNav(event as object)
     writeReg("token", "")
     start()
   else if n.dest = "profiles" then
-    ' The next person mustn't carry on in this one's book
-    if m.book <> invalid then stopBook(true)
-    m.global.profileId = ""
-    start()
+    toProfiles()
+  else if n.dest = "menu" then
+    openMenu()
   else if n.dest = "home" then
     showHome()
   else if n.dest = "picked" then
@@ -347,6 +457,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
   end if
   if m.queue.Count() > 0 and (key = "play" or key = "fastforward" or key = "rewind") then
     musicKey(key)
+    return true
+  end if
+  ' Left from the edge of a page that has the menu, or the * button, opens it
+  if (key = "left" or key = "options") and m.menu.visible then
+    openMenu()
     return true
   end if
   if key = "back" and m.stack.Count() > 1 then
@@ -421,6 +536,7 @@ end function
 ' Home, plus whatever a waiting deep link asked for on top of it
 sub showHome()
   clearStack()
+  m.menu.rebuild = true
   push("HomeScreen", {})
   m.homeShown = true
   if m.pending <> invalid then

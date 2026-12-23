@@ -1,22 +1,20 @@
 # Remote access
 
-At home you can just open `http://<server-ip>:1111`. For when you're out, you've got two good options: put SignalBox behind a reverse proxy with HTTPS (Caddy, Nginx Proxy Manager, Traefik and so on), or connect back to your home network with a VPN like WireGuard or Tailscale.
+At home, you open SignalBox at `http://<server-ip>:1111`. To use it when you're out, you can put it behind a reverse proxy with HTTPS (Caddy, Nginx Proxy Manager, Traefik and so on), or connect to your home network with a VPN like WireGuard or Tailscale.
 
 > Please don't forward port 1111 straight to the internet. Without HTTPS, passwords and cookies travel unencrypted.
 
-If people can reach SignalBox from the internet, turn on [two-factor sign-in](/docs/two-factor/) for your account too, so a leaked password isn't enough.
+If SignalBox can be reached from the internet, I'd also turn on [two-factor sign-in](/docs/two-factor/) for your account. Then someone who gets hold of your password still can't get in with it.
 
 ## Behind a reverse proxy
 
-There are three things to get right:
-
 1. Point the proxy at `http://<server-ip>:1111`.
-2. Add `SB_TRUST_PROXY=1` to the SignalBox container's environment. That tells SignalBox to use the real visitor's address from the proxy (it matters for password lockouts) and to mark its cookie `Secure` over HTTPS. Only set it if the port can't be reached without going through the proxy.
-3. Make sure the proxy passes **WebSockets** through and leaves the original **Host** header alone. The built-in Proxmox terminal won't connect without both.
+2. Add `SB_TRUST_PROXY=1` to the SignalBox container's environment. SignalBox then takes the visitor's real address from the proxy, which it needs for password lockouts, and marks its cookie `Secure` over HTTPS. Only set this if nobody can reach the port without going through the proxy.
+3. Make sure the proxy lets **WebSockets** through and doesn't change the **Host** header. The built-in Proxmox terminal needs both to connect.
 
 ### Caddy
 
-Caddy already handles WebSockets and keeps the Host header, so this is all you need:
+Caddy already does both of those things, so you only need this:
 
 ```
 signalbox.example.com {
@@ -24,11 +22,11 @@ signalbox.example.com {
 }
 ```
 
-Don't add a `header_up Host …` line. It'll stop the terminal from connecting.
+Don't add a `header_up Host …` line, because it stops the terminal from connecting.
 
 ### Nginx Proxy Manager
 
-Add a proxy host for `signalbox.example.com` pointing to `http`, `192.168.1.130`, port `1111`. Switch on **Websockets Support** and **Block Common Exploits**, then grab a certificate on the SSL tab.
+Add a proxy host for `signalbox.example.com` that points to `http`, `192.168.1.130`, port `1111`. Turn on **Websockets Support** and **Block Common Exploits**, then get a certificate on the SSL tab.
 
 ### Nginx
 
@@ -47,10 +45,10 @@ location / {
 
 ## Opening your other services while you're out
 
-SignalBox always talks to your services over your home network, so that part keeps working wherever you are. The catch is the **Open** links on the dashboard (and things like **Open in Radarr** in menus). Those open in your browser, so they need an address your phone can actually reach.
+SignalBox itself talks to your services over your home network, so everything inside it works no matter where you are. The **Open** links on the dashboard, and ones like **Open in Radarr** in menus, are different. They open in your browser, so your phone has to be able to reach the address.
 
-For that, give each service a **Remote address** in **Settings → Services**, like `https://sonarr.example.com`. When you open SignalBox from outside your network, the Open links use the remote address. At home they keep using the LAN one.
+To make those work, give each service a **Remote address** in **Settings → Services**, like `https://sonarr.example.com`. SignalBox uses it for the Open links when you're outside your network, and the LAN address when you're at home.
 
 ## TVs and QR codes
 
-When a Roku shows its QR code, the code points at whatever address the TV used to reach SignalBox, which is usually a LAN IP. If you'd rather phones open your HTTPS name, set `SB_PUBLIC_URL=https://signalbox.example.com`.
+A Roku's QR code points to the address the TV uses for SignalBox, which is usually a LAN IP. If you want phones to open your HTTPS name instead, set `SB_PUBLIC_URL=https://signalbox.example.com`.

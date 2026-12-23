@@ -7,6 +7,8 @@
     <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
     <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
     <field id="leaving" type="boolean" onChange="onLeaving" />
+    <!-- A pop-up is open -->
+    <field id="asking" type="boolean" value="false" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />

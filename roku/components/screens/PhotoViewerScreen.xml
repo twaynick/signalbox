@@ -13,18 +13,21 @@
   <script type="text/brightscript" uri="pkg:/components/screens/PhotoViewerScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x000000FF" />
-    <Poster id="pic" width="1920" height="1080" loadWidth="1920" loadHeight="1080" loadDisplayMode="scaleToFit" />
-    <Poster id="next" width="1920" height="1080" loadWidth="1920" loadHeight="1080" loadDisplayMode="scaleToFit" visible="false" />
+    <!-- The small copies from the grid (this photo and two on each side), shown until the full picture is there -->
+    <Group id="smalls" />
+    <!-- The full pictures: this one, the next and the one before -->
+    <Group id="fulls" />
     <Video id="video" width="1920" height="1080" visible="false" enableUI="false" />
     <Label id="wait" text="Loading…" translation="[0,520]" width="1920" horizAlign="center" color="0x8798ADFF" />
     <Group id="chrome" visible="false">
-      <Rectangle width="1920" height="180" color="0x000000A6" />
-      <Rectangle width="1920" height="90" translation="[0,990]" color="0x000000A6" />
-      <Label id="name" translation="[80,50]" width="1500" color="0xFFFFFFFF" />
-      <Label id="when" translation="[80,104]" width="1500" color="0x8798ADFF" />
-      <Label id="hint" translation="[80,990]" width="1760" height="90" vertAlign="center" color="0xC8D6E5FF" />
+      <Poster uri="pkg:/images/panel.9.png" translation="[48,32]" width="1824" height="124" opacity="0.88" />
+      <Poster uri="pkg:/images/panel.9.png" translation="[48,964]" width="1824" height="80" opacity="0.88" />
+      <Label id="name" translation="[84,48]" width="1500" color="0xFFFFFFFF" />
+      <Label id="when" translation="[84,102]" width="1500" color="0x8798ADFF" />
+      <Label id="hint" translation="[84,964]" width="1752" height="80" vertAlign="center" color="0xC8D6E5FF" />
     </Group>
     <Timer id="slide" duration="6" />
+    <Timer id="settle" duration="0.2" />
     <Timer id="hide" duration="4" />
   </children>
 </component>

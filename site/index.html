@@ -3,35 +3,35 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SignalBox · Your homelab, all in one place</title>
-<meta name="description" content="SignalBox is a free, self-hosted control center for your homelab: requests, downloads, a video and audiobook player, and a Roku app.">
+<title>SignalBox · Self-hosted media player and homelab dashboard</title>
+<meta name="description" content="SignalBox is a free app you run on your own server. It plays your movies, shows and audiobooks, takes requests, and shows how the rest of your homelab is doing.">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
 </head>
-<body>
+<body class="home">
 <header>
   <a class="brand" href="/"><img src="/logo.svg" width="30" height="30" alt=""><span>SIGNAL<b>BOX</b></span></a>
-  <nav><a href="/" aria-current="page">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a><a href="/privacy/">Privacy</a><a href="/terms/">Terms</a></nav>
+  <nav><a href="/" aria-current="page">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a></nav>
 </header>
 <main>
-<p class="lbl">// Self-hosted · Free · Open source</p>
-<h1>Your homelab, all in one place.</h1>
-<p>SignalBox is a control center you run on your own server. It brings your services together in one neon dashboard, built for the whole household:</p>
-<ul>
-  <li><b>Requests without the back-and-forth.</b> Everyone adds movies and shows to their own list, and each item shows live progress, with a plain reason when it isn't moving yet.</li>
-  <li><b>Watch and listen.</b> A video player for your Radarr and Sonarr library that converts what a device can't play, and an audiobook player for Audiobookshelf.</li>
-  <li><b>On the TV.</b> A Roku app with your list, your library and the same live progress.</li>
-  <li><b>For the admin.</b> Downloads from SABnzbd and qBittorrent, service health, approvals, and people.</li>
+<p class="lbl">// Free and open source</p>
+<h1>Watch your movies and keep an eye on your server</h1>
+<p>SignalBox runs on your own server and gives everyone at home one place to go for movies, shows, audiobooks and requests. If you're the one who looks after that server, you also get a dashboard for the services running on it.</p>
+<ul class="what">
+  <li><b>Asking for something to watch</b>People search for a movie or show and add it to their own Watchlist. From then on they can see how the download is going. If it's stuck, or just isn't out yet, SignalBox tells them that too.</li>
+  <li><b>Playing it</b>Your Radarr and Sonarr library plays right in the browser. When a phone or laptop can't handle a file, your server converts it while you watch. Audiobooks from Audiobookshelf work as well.</li>
+  <li><b>On the TV</b>There's a Roku app with your Watchlist, your library and a player. Fire TV, Android TV, LG and Samsung have apps too, and most other TVs can open SignalBox in their web browser.</li>
+  <li><b>If you run the server</b>Requests wait for your OK unless you'd rather they didn't. You can pause or remove downloads in SABnzbd, qBittorrent and other clients, see which services are down, and manage everyone's accounts.</li>
 </ul>
 <div class="card">
-  <p class="lbl">Install on Proxmox (run on the host)</p>
+  <p class="lbl">On Proxmox, run this on the host</p>
   <pre>bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"</pre>
-  <p class="lbl gap">Or on any Docker host</p>
+  <p class="lbl gap">On anything else with Docker</p>
   <pre>curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/docker-compose.yml
 docker compose up -d</pre>
 </div>
-<p>Setup guides for SignalBox and every service it connects to are in the <a href="/docs/">docs</a>.</p>
+<p>The <a href="/docs/">docs</a> cover installing it, setting it up, and connecting each service.</p>
 </main>
 <footer><span>SignalBox is free, open-source software (AGPL-3.0).</span><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a><a href="https://github.com/twaynick/signalbox/issues">Report a problem</a></footer>
 </body>
