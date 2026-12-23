@@ -476,6 +476,8 @@ const routes = [
   // A trailer for anything, owned or not (search results, requests): m[2] is the TMDB id (movies) or TVDB id (shows)
   ['GET', /^\/api\/trailer\/(movie|show)\/(\d{1,10})$/, ANY, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
   ['GET', /^\/api\/settings\/trailers$/, ADMIN, () => trailers.settings()],
+  // Runs yt-dlp on one YouTube trailer (without keeping it) and says what happened, in yt-dlp's own words too
+  ['POST', /^\/api\/settings\/trailers\/test$/, ADMIN, (_m, b) => ytfetch.test(/^[\w-]{6,20}$/.test(b.video || '') ? b.video : undefined)],
   ['POST', /^\/api\/settings\/trailers$/, ADMIN, (_m, b) => { const r = trailers.save(b); if (typeof b.tmdbKey === 'string') discover.clearCaches(); return r; }],
   // Admin: ask Trailarr for this title's trailer now (the ⋯ menu on a movie or show page)
   ['POST', /^\/api\/trailarr\/get\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => trailarr.getTrailer(m[1], m[2], String(b.youtube || ''))],

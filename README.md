@@ -2,7 +2,7 @@
 
 A self-hosted control center for your homelab, in the neon card theme. One Docker container.
 
-**v0.90.0.** What's new in each version is in the [changelog](CHANGELOG.md).
+**v0.90.1.** What's new in each version is in the [changelog](CHANGELOG.md).
 
 SignalBox plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs, takes requests for new ones, and shows how the rest of your server is doing. There are no ads, no paid tier and no account anywhere but on your own machine.
 

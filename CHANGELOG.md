@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.90.1 · 2026-12-23
+- **Fixed: YouTube trailers on the Roku always ended at the QR code.** SignalBox told yt-dlp where ffmpeg was in a way yt-dlp read as "there's no ffmpeg", so it couldn't join a trailer's video and sound and every fetch failed. yt-dlp now finds ffmpeg itself.
+- **yt-dlp uses SignalBox's own Node.js** for the puzzles YouTube now sets, so it gets every version of a trailer, not just some.
+- **The real reason, when a trailer can't be fetched.** Settings → Video playback → Trailers shows the last trailer that worked and the last that failed, with yt-dlp's own message, and **Test YouTube fetching** downloads one straight away to check. The TV names more failures plainly too (bot check, too many requests, no playable version), and `docker logs signalbox` has yt-dlp's message.
+- **YouTube cookies, if YouTube asks the server to prove it isn't a bot:** put a `youtube-cookies.txt` file in the config folder. The video playback guide says how.
+- Roku app version 0.90.1 (number only).
+
 ## 0.90.0 · 2026-12-23
 A walk through the whole app, fixing what got crowded or didn't fit together.
 - **Back takes you to where you were.** Open a movie from far down the Library, press Back, and you're at the same poster with the same filter. It used to jump to the top every time. Every page does this now, forward too.

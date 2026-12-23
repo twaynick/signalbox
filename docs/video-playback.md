@@ -159,6 +159,9 @@ A few things to know:
 - SignalBox downloads yt-dlp from its GitHub page the first time it's needed and keeps it up to date, because YouTube changes often and old copies stop working. It lives in your config folder under `bin/`.
 - Kept trailers go in `cache/trailers` in your config folder, up to 2 GB, oldest cleared first. `SB_TRAILER_CACHE_MB` changes the size.
 - If YouTube won't hand a trailer over, the Roku shows a QR code to watch it on your phone instead.
+- yt-dlp uses SignalBox's own Node.js to answer the puzzles YouTube now sets for every download, so nothing else needs installing.
+- To see why a trailer didn't come through, open **Settings → Video playback → Trailers**. It shows the last trailer that worked and the last that failed, with yt-dlp's own message, and **Test YouTube fetching** downloads one straight away (then throws it away). The same message is in `docker logs signalbox`.
+- If YouTube asks the server to "confirm you're not a bot", give it cookies from a browser where you're signed in to YouTube. Export them in the Netscape `cookies.txt` format (browser extensions called "Get cookies.txt" do this), name the file `youtube-cookies.txt`, and put it in SignalBox's config folder. It's used from the next trailer on. Use an account you don't mind, since YouTube can block accounts used this way.
 - Downloading from YouTube this way goes against YouTube's terms. If you'd rather not, turn off **Play YouTube trailers on Roku TVs** under **Settings → Video playback → Trailers** (or set `SB_YTDLP=off`), and the Roku goes back to the QR code. `SB_YTDLP` can also point at your own copy of yt-dlp.
 
 Kids' limits cover extras too: if a profile can't see a movie or show, it can't see its extras.

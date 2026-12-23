@@ -826,8 +826,11 @@ test('trailers for titles you don\'t have yet: Radarr for movies, Seerr for show
   assert.equal(bear.youtube, 'bearTrailer1');
   assert.equal((await mom.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'x'.repeat(32) } })).status, 403);
   assert.equal((await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'bad key!' } })).status, 400);
-  assert.deepEqual((await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'a'.repeat(32) } })).data, { hasKey: true, fetch: true, fetchOff: false });
-  assert.deepEqual((await admin.call('/api/settings/trailers')).data, { hasKey: true, fetch: true, fetchOff: false }, 'the key never comes back');
+  const strip = (d) => ({ hasKey: d.hasKey, fetch: d.fetch, fetchOff: d.fetchOff });
+  assert.deepEqual(strip((await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'a'.repeat(32) } })).data), { hasKey: true, fetch: true, fetchOff: false });
+  const back = (await admin.call('/api/settings/trailers')).data;
+  assert.deepEqual(strip(back), { hasKey: true, fetch: true, fetchOff: false });
+  assert.doesNotMatch(JSON.stringify(back), /aaaaaaaaaaaaaaaa/, 'the key never comes back');
   await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: '' } });
   // The muted preview can be turned off per person
   assert.equal((await mom.call('/api/me')).data.play.previews, true);

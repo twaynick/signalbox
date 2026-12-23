@@ -3,7 +3,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
@@ -48,6 +48,7 @@ before(async () => {
   // A pretend yt-dlp: "downloads" a YouTube trailer by copying a test video
   process.env.SB_YTDLP = fileURLToPath(new URL('./fake-ytdlp.mjs', import.meta.url));
   process.env.SB_FAKE_YT_SRC = join(media.movies, '..', 'outside.mp4');
+  process.env.SB_FAKE_YT_ARGS = join(process.env.SB_CONFIG_DIR, 'yt-args.log');
   mocks = await startMocks({ media });
   process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
   const store = await import('../src/store.js');
@@ -282,6 +283,29 @@ test('YouTube trailers on a Roku: the server fetches one once, then the TV plays
   }
   assert.equal(gone.state, 'failed');
   assert.match(gone.why, /isn't available anymore/);
+  // yt-dlp gets this server's Node as its JavaScript runtime (YouTube needs one), and Settings shows yt-dlp's own words
+  const runs = readFileSync(process.env.SB_FAKE_YT_ARGS, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((a) => a.some((x) => /youtube\.com/.test(x)));
+  assert.ok(runs.length && runs.every((a) => a[a.indexOf('--js-runtimes') + 1] === `node:${process.execPath}`), 'every fetch passes --js-runtimes node');
+  assert.ok(runs.every((a) => !a.includes('--ffmpeg-location')), 'a bare "ffmpeg" is left for yt-dlp to find on PATH (as a location it means "no ffmpeg")');
+  let st2 = (await call('/api/settings/trailers', { cookie: adminCookie })).data.youtube;
+  assert.equal(st2.lastFail.id, 'goneVideo01');
+  assert.match(st2.lastFail.detail, /Video unavailable/);
+  assert.ok(st2.lastOk && st2.lastOk.id === 'trailShrnk22');
+  assert.equal(st2.cookies, false);
+  // Cookies, when the admin adds them, go to yt-dlp; the bot check is named as such
+  writeFileSync(join(process.env.SB_CONFIG_DIR, 'youtube-cookies.txt'), '# Netscape HTTP Cookie File\n');
+  const t1 = (await call('/api/settings/trailers/test', { method: 'POST', body: {}, cookie: adminCookie })).data;
+  assert.deepEqual([t1.ok, t1.version, t1.format], [true, '2026.12.12', '137+140 1080p']);
+  assert.ok(t1.mb >= 0 && !readdirSync(join(process.env.SB_CONFIG_DIR, 'cache', 'trailers')).some((f) => f.startsWith('test.')), 'the test download is thrown away');
+  const last = JSON.parse(readFileSync(process.env.SB_FAKE_YT_ARGS, 'utf8').trim().split('\n').pop());
+  assert.ok(last.includes('--cookies'), 'cookies passed');
+  const t2 = (await call('/api/settings/trailers/test', { method: 'POST', body: { video: 'botCheck001' }, cookie: adminCookie })).data;
+  assert.equal(t2.ok, false);
+  assert.match(t2.why, /prove it isn't a bot/);
+  assert.match(t2.detail, /^ERROR: \[youtube\] botCheck001: Sign in to confirm/);
+  assert.doesNotMatch(t2.detail, /https:/, 'help links left out');
+  assert.equal((await call('/api/settings/trailers/test', { method: 'POST', body: {}, cookie: momCookie })).status, 403);
+  rmSync(join(process.env.SB_CONFIG_DIR, 'youtube-cookies.txt'));
   // The admin can turn fetching off
   assert.equal((await call('/api/settings/trailers', { method: 'POST', body: { fetch: false }, cookie: adminCookie })).data.fetch, false);
   assert.equal((await tvGet('/api/tv/trailer/fetch/another0001', personal.token)).data.state, 'failed');

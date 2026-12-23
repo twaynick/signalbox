@@ -8,6 +8,7 @@ import * as store from './store.js';
 import { svc } from './services/catalog.js';
 import { client } from './services/arr.js';
 import * as seerr from './services/seerr.js';
+import * as ytfetch from './ytfetch.js';
 import { cached, isInt, num, request, UpstreamError } from './util.js';
 
 const YT = /^[\w-]{6,20}$/;
@@ -15,7 +16,7 @@ const tmdbBase = () => process.env.SB_TMDB_URL || 'https://api.themoviedb.org/3'
 
 export const settings = () => {
   const s = store.get().trailers || {};
-  return { hasKey: !!s.tmdbKey, fetch: s.fetch !== false, fetchOff: (process.env.SB_YTDLP || '').toLowerCase() === 'off' };
+  return { hasKey: !!s.tmdbKey, fetch: s.fetch !== false, fetchOff: (process.env.SB_YTDLP || '').toLowerCase() === 'off', youtube: ytfetch.diag() };
 };
 export function save(b) {
   const db = store.get();

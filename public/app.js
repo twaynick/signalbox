@@ -9056,8 +9056,36 @@ async function settingsTrailers(box) {
       h('p', { class: 'hint' }, 'Make a free account at themoviedb.org, then copy the API key from ', h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer', text: 'Settings → API' }), '.')),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play YouTube trailers on Roku TVs' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone.' })), fetchIt),
-    out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, remove));
+    ytBox(d), out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, remove));
   clear(box, form);
+}
+
+/** How the server's YouTube fetching is doing: the last fetch that worked or didn't (in yt-dlp's own words), and a Test button */
+function ytBox(d) {
+  const y = d.youtube || {};
+  const wrap = h('div', { class: 'ytdiag', style: 'margin-top:14px' });
+  if (d.fetchOff || d.fetch === false) return wrap;
+  const line = (ok, head, detail) => h('div', { style: 'margin-top:6px' }, h('b', { style: `color:${ok ? 'var(--green)' : 'var(--amber)'}`, text: head }), detail ? h('p', { class: 'hint mono', style: 'margin:4px 0 0;word-break:break-word', text: detail }) : null);
+  const showLast = () => {
+    const parts = [];
+    const ok = y.lastOk;
+    const bad = y.lastFail;
+    if (bad && (!ok || bad.at > ok.at)) parts.push(line(false, `Last YouTube trailer failed ${ago(bad.at)}: ${bad.why}`, bad.detail ? `yt-dlp said: ${bad.detail}` : ''));
+    else if (ok) parts.push(line(true, `Last YouTube trailer fetched ${ago(ok.at)}`));
+    return parts;
+  };
+  const result = h('div', null, showLast());
+  const test = h('button', { class: 'btn', type: 'button', text: 'Test YouTube fetching' });
+  test.addEventListener('click', async () => {
+    busy(test, true, 'Downloading a trailer…');
+    try {
+      const r = await api('/settings/trailers/test', { method: 'POST', body: {} });
+      clear(result, r.ok ? line(true, `Works. yt-dlp ${r.version} downloaded a ${r.format.split(' ').pop()} trailer (${r.mb} MB in ${r.seconds} s) that a TV plays as it is.`) : line(false, r.why, r.detail ? `yt-dlp${r.version ? ` ${r.version}` : ''} said: ${r.detail}` : ''));
+    } catch (err) { clear(result, line(false, err.message)); }
+    busy(test, false, 'Test YouTube fetching');
+  });
+  wrap.append(result, h('p', { class: 'hint', style: 'margin:8px 0 0', text: y.cookies ? 'Using the YouTube cookies in youtube-cookies.txt in the config folder.' : 'If YouTube asks the server to prove it isn\'t a bot, put a youtube-cookies.txt file in the config folder (the video playback guide says how).' }), h('div', { class: 'btns', style: 'margin-top:8px' }, test));
+  return wrap;
 }
 
 async function settingsConvert(box) {
