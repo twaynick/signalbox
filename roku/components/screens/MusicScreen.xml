@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Music (Navidrome): rows of albums. OK opens the album. -->
+<!-- Music (Navidrome): rows of albums and artists. OK opens the album or the artist. -->
 <component name="MusicScreen" extends="Group">
   <interface>
     <field id="args" type="assocarray" />

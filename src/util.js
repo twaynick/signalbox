@@ -16,7 +16,7 @@ export class UpstreamError extends Error {
 const SECRET_PARAMS = /([?&](apikey|api_key|X-Plex-Token|token|t|s|p)=)[^&]+/gi;
 export const redact = (s) => String(s).replace(SECRET_PARAMS, '$1***');
 
-export async function request(url, { method = 'GET', headers = {}, body, timeout = 10000, service = 'Service', raw = false } = {}) {
+export async function request(url, { method = 'GET', headers = {}, body, timeout = 10000, service = 'Service', raw = false, text: plain = false } = {}) {
   let res;
   try {
     res = await fetch(url, {
@@ -37,7 +37,7 @@ export async function request(url, { method = 'GET', headers = {}, body, timeout
     const hint = res.status === 401 || res.status === 403 ? ' (check its API key)' : '';
     throw new UpstreamError(`${service} answered ${res.status}${hint}`, status, redact(`${method} ${url}: ${text.slice(0, 300)}`));
   }
-  if (!text) return null;
+  if (!text || plain) return text || null;
   try {
     return JSON.parse(text);
   } catch {

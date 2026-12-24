@@ -124,8 +124,8 @@ test('setup', async () => {
 test('nobody gets anything until they turn it on', async () => {
   const s = (await mom('/api/me/push')).data;
   assert.deepEqual(s.devices, []);
-  assert.deepEqual(s.kinds.map((k) => k.id), ['ready', 'episodes', 'answers'], 'members only see what is theirs');
-  assert.deepEqual((await admin('/api/me/push')).data.kinds.map((k) => k.id), ['ready', 'episodes', 'requests', 'alerts']);
+  assert.deepEqual(s.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'answers'], 'members only see what is theirs');
+  assert.deepEqual((await admin('/api/me/push')).data.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'requests', 'alerts']);
   assert.equal(Buffer.from(s.key, 'base64url').length, 65);
   assert.equal((await mom('/api/list', { type: 'movie', extId: 693134 })).data.request.status, 'pending');
   await look();
@@ -243,7 +243,7 @@ test('a show: ready once, then its new episodes, and a season is one notificatio
 
 test('people choose what they hear about, and can\'t choose what isn\'t theirs', async () => {
   const p = (await jake('/api/me/push/prefs', { episodes: false, alerts: true })).data.prefs;
-  assert.deepEqual(p, { ready: true, episodes: false, answers: true });
+  assert.deepEqual(p, { ready: true, episodes: false, together: true, answers: true });
   const req = store.get().requests.find((x) => x.extId === 397424);
   mocks.state.series.find((s) => s.id === req.libraryId).statistics.episodeFileCount = 7;
   await look(Date.now() + 5 * 3600000);

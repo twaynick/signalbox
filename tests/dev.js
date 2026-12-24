@@ -110,5 +110,33 @@ if (!blank) {
   }
 }
 
+// A few weeks of plays for the SignalBox stats card: [days ago, person, what, minutes, screen]
+if (!blank) {
+  const names = { 'movie:6': ['Wicked', 2024], 'movie:2': ['Paddington in Peru', 2024], 'episode:301': ['The Bear', 'S4 · E1 · Groundhog Day', 10], 'episode:302': ['The Bear', 'S4 · E2 · Worms', 10], 'episode:401': ['Severance', 'S2 · E1 · Hello, Ms. Cobel', 11], 'episode:402': ['Severance', 'S2 · E2 · Goodbye, Mrs. Selvig', 11] };
+  const seen = [[0, 1, 'episode:402', 49, 'Living room TV'], [0, 2, 'movie:2', 104, 'iPad'], [1, 2, 'episode:302', 31, 'iPhone'], [1, 1, 'episode:401', 50, 'Living room TV'], [2, 3, 'movie:6', 166, 'Bedroom Roku'],
+    [3, 2, 'episode:301', 32, 'iPhone'], [3, 1, 'episode:301', 32, 'Living room TV'], [3, 3, 'episode:301', 30, 'Windows'], [5, 1, 'movie:6', 160, 'Living room TV'], [6, 2, 'movie:2', 88, 'iPad'],
+    [9, 1, 'movie:2', 106, 'Living room TV'], [12, 2, 'episode:401', 50, 'iPad'], [12, 3, 'episode:401', 48, 'Bedroom Roku'], [20, 1, 'movie:6', 166, 'Living room TV'], [45, 2, 'movie:2', 100, 'iPad'], [80, 1, 'movie:6', 166, 'Mac']];
+  store.get().plays = seen.map(([ago, u, key, min, on]) => {
+    const [title, more, show] = names[key];
+    const end = Date.now() - ago * 86400e3 - 60e3;
+    return { u, key, at: end - 1000, end, sec: min * 60, pos: min * 60, done: true, on, title, ...(show ? { show, sub: more } : { year: more }) };
+  }).reverse();
+  // SB_MOCK_YEAR=1: most of a year of evenings for Tanner, for the year in review
+  if (process.env.SB_MOCK_YEAR === '1') {
+    const more = [];
+    for (let ago = 350; ago > 82; ago -= 1 + (ago % 4)) {
+      const key = ['episode:301', 'episode:401', 'episode:302', 'movie:6', 'episode:402', 'movie:2'][(ago * 7) % 6];
+      const [title, extra, show] = names[key];
+      const min = show ? 50 : 130;
+      const end = Date.now() - ago * 86400e3 - 60e3;
+      more.push({ u: 1, key, at: end - 1000, end, sec: min * 60, pos: min * 60, done: ago % 5 > 0, on: ago % 3 ? 'Living room TV' : 'iPad', title, ...(show ? { show, sub: extra } : { year: extra }) });
+    }
+    store.get().plays.unshift(...more);
+    store.get().added = [105, 402431, 516729].map((extId) => ({ u: 1, type: 'movie', extId, at: Date.now() - 1000 }));
+  }
+  store.get().playsSince = store.get().plays[0].at;
+  store.saveNow();
+}
+
 console.log(JSON.stringify({ base, code, mocks: mocks.urls, media: media && media.root }));
 process.on('SIGTERM', async () => { server.close(); await mocks.stop(); process.exit(0); });

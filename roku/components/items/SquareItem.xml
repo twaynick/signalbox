@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A square tile for album covers and photos: picture, then an optional title and a grey line.
+<!-- A square tile for album covers and photos (round for an artist): picture, then an optional title and a grey line.
      Same 8-pixel margin and hugging ring as PosterItem, so the focus ring stays inside the tile. -->
 <component name="SquareItem" extends="Group">
   <interface>

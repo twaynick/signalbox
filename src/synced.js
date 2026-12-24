@@ -203,6 +203,36 @@ export async function onList(u, kind, libraryId) {
   return { extId: extId || null, id: own ? own.id : null, sources };
 }
 
+/* ---------- Year in review ---------- */
+
+/** How many movies and shows got into Radarr and Sonarr because this person asked for them between two moments: here, on
+ *  their Plex watchlist, or in Seerr, Pulsarr or Ombi. A title they asked for twice counts once, and one that was in the
+ *  library before they asked doesn't count. */
+export async function addedBy(u, from, to) {
+  const errors = [];
+  const got = new Set();
+  const idx = await index();
+  const inTime = (t) => t >= from && t < to;
+  const db = store.get();
+  const add = (type, extId) => got.add(`${type}:${extId}`);
+  for (const r of db.requests) if (r.userId === u.id && r.status === 'approved' && r.note !== requests.SAVED && r.libraryId && inTime(r.decidedAt || r.createdAt)) add(r.type, r.extId);
+  for (const x of db.added || []) if (x.u === u.id && inTime(x.at)) add(x.type, x.extId);
+  const names = matchNames(u);
+  const ps = await plexSource(u).catch(() => null);
+  const mine = async (src, fn) => { try { return await fn(); } catch (err) { errors.push(SOURCE[src]); return []; } };
+  const lists = await Promise.all([
+    svc('seerr') ? mine('seerr', async () => (await seerr.requestsSince(from)).filter((x) => x.names.some((n) => names.includes(low(n))))) : [],
+    svc('ombi') ? mine('ombi', async () => (await ombi.everything()).filter((x) => x.status === 'approved' && names.includes(low(x.who.name)))) : [],
+    ps ? mine(ps.kind === 'owner' ? 'plex' : 'pulsarr', async () => (ps.kind === 'owner' ? await plexwatch.watchlist() : (await pulsarr.watchlist(ps.id)).filter((x) => x.status === 'approved'))) : [],
+  ]);
+  for (const it of lists.flat()) {
+    const lib = inTime(it.createdAt) && libraryHit(idx, it);
+    if (lib && lib.since >= it.createdAt - 24 * 3600e3) add(it.type, it.type === 'movie' ? lib.tmdbId : lib.tvdbId);
+  }
+  const count = (type) => [...got].filter((k) => k.startsWith(`${type}:`)).length;
+  return { movies: count('movie'), shows: count('show'), errors };
+}
+
 /* ---------- Requests page (admins) ---------- */
 
 /** Seerr and Pulsarr people, matched to SignalBox people by name or by their Plex link. */

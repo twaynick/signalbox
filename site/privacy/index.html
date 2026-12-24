@@ -15,7 +15,7 @@
   <nav><a href="/">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a></nav>
 </header>
 <main>
-<p class="lbl">// Effective December 23, 2026</p>
+<p class="lbl">// Effective December 24, 2026</p>
 <h1>Privacy policy</h1>
 <p>This policy covers the SignalBox web app, the TV apps for Roku, Android TV, Google TV, Fire TV, LG and Samsung, the SignalBox server software, and this website. <b>SignalBox runs on a server that you, or someone in your household, control. What you do in the apps goes to that server, and the SignalBox project doesn't collect, receive or store any of it.</b></p>
 <p>Some things do come from other companies, like posters and YouTube trailers. This page lists those, along with what each app keeps on your device.</p>
@@ -35,7 +35,7 @@
 
 <h2>What the web app keeps in your browser</h2>
 <p>When you sign in on a computer, phone or tablet, your server sets one cookie to keep you signed in. It runs out after 30 days, and it isn't used for tracking or advertising.</p>
-<p>The browser also remembers choices such as your theme, video quality, subtitle settings and reader settings, along with a copy of the app itself so it opens faster. If you save videos to watch offline, they stay on that device with a list of what you saved and where you stopped. Signing out doesn't delete them. You can remove them on the Offline page, or clear the browser's data for your server's address to remove everything.</p>
+<p>The browser also remembers choices such as your theme, video quality, subtitle settings, audiobook speed and reader settings, along with a copy of the app itself so it opens faster. If you save videos to watch offline, they stay on that device with a list of what you saved and where you stopped. Signing out doesn't delete them. You can remove them on the Offline page, or clear the browser's data for your server's address to remove everything.</p>
 <p>The web app doesn't ask for your location, microphone or camera.</p>
 
 <h2>Things your device loads from other companies</h2>
@@ -62,8 +62,8 @@
 <p>An admin can turn several of these off. The <a href="/docs/settings-reference/">settings reference</a> explains how.</p>
 
 <h2>What your server stores</h2>
-<p>Your SignalBox server stores the people in your household and their sign-in details (passwords are stored only as secure hashes). It also stores their watchlists, playlists, requests, watch progress and settings, the TVs and browsers that are signed in, and the connection details for the services the admin connects. All of that stays on the server, unless the admin downloads a backup. If the admin connects services that keep watch progress or requests of their own, like Plex, Jellyfin or Seerr, your server shares those with them.</p>
-<p>It keeps this until someone deletes it. If you want to see, change or delete your information, ask your SignalBox admin. Admins can remove people and TVs in Settings. That ends the person's account and unlinks their TVs, but some of their old watch progress and requests may stay in SignalBox's files. Deleting SignalBox's config volume removes everything it stores.</p>
+<p>Your SignalBox server stores the people in your household and their sign-in details (passwords are stored only as secure hashes). It also stores their watchlists, playlists, requests, watch progress, audiobook progress and bookmarks, and settings, who they've watched together with, the TVs and browsers that are signed in, and the connection details for the services the admin connects. For admins, it keeps a history of what each person played in SignalBox, when, for how long and on which device, for a little over a year. After that it keeps a shorter version, which only that person sees, in their year in review. That page also shows what they watched in Plex and Jellyfin and what they added to the library. Your server looks up the Plex and Jellyfin part when they open the page or the dashboard, and doesn't save it. All of that stays on the server, unless the admin downloads a backup. If the admin connects services that keep watch progress or requests of their own, like Plex, Jellyfin, Audiobookshelf or Seerr, your server shares those with them.</p>
+<p>It keeps this until someone deletes it. If you want to see, change or delete your information, ask your SignalBox admin. Admins can remove people and TVs in Settings. Removing a person deletes their account and everything the server keeps about them, including their watch progress, history, requests, watchlist and playlists, and unlinks the TVs they linked. It doesn't change what other apps like Plex, Jellyfin or Seerr have stored, or backups made before then. Deleting SignalBox's config volume removes everything it stores.</p>
 
 <h2>What we don't do</h2>
 <p>SignalBox has no analytics, tracking, advertising or crash reporting. You don't have an account with the SignalBox project, and the apps send it nothing. We don't sell or share your information, because we never receive any.</p>

@@ -50,6 +50,17 @@ export async function artist(id) {
   return { id: String(a.id), name: a.name || '', cover: cover(a.coverArt), albums: albumsOf };
 }
 
+/** Every song by an artist, in the order their page shows the albums. A TV holds the whole queue, so it stops at `max`. */
+export async function artistSongs(id, max = 500) {
+  const { albums: list } = await artist(id);
+  const songs = [];
+  for (let i = 0; i < list.length && songs.length < max; i += 6) {
+    const some = await Promise.all(list.slice(i, i + 6).map((a) => album(a.id).then((x) => x.songs, () => [])));
+    songs.push(...some.flat());
+  }
+  return songs.slice(0, max);
+}
+
 export async function album(id) {
   const a = (await subsonic('getAlbum', { id: check(id) })).album;
   if (!a) throw new UpstreamError('No album with that id', 404);

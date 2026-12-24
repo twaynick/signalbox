@@ -10,6 +10,7 @@
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/together.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x000000FF" />
@@ -36,6 +37,22 @@
       <Label id="upTitle" translation="[360,86]" width="450" height="90" wrap="true" maxLines="2" color="0xFFFFFFFF" />
       <Label id="upCount" translation="[360,178]" width="450" color="0x8798ADFF" />
     </Group>
+    <!-- Watching together: who's here and the code until it starts, then short notes at the top -->
+    <Group id="tgPanel" visible="false" translation="[1220,150]">
+      <Poster id="tgBg" uri="pkg:/images/panel.9.png" width="620" height="400" />
+      <Label id="tgTitle" translation="[44,36]" text="Watching together" color="0xFFFFFFFF" />
+      <Label id="tgPeople" translation="[44,106]" width="540" wrap="true" lineSpacing="10" color="0xC8D6E5FF" />
+      <Group id="tgFoot">
+        <Label id="tgCodeWord" translation="[44,22]" text="Code" color="0x8798ADFF" />
+        <Label id="tgCode" translation="[140,6]" color="0xFFFFFFFF" />
+        <Label id="tgHelp" translation="[44,96]" width="540" wrap="true" lineSpacing="6" text="OK starts it for everyone. Press down to ask someone. Others can type the code under Watch together on the web." color="0x8798ADFF" />
+      </Group>
+    </Group>
+    <Group id="tgNote" visible="false">
+      <Poster id="tgNoteBg" uri="pkg:/images/panel.9.png" width="600" height="76" />
+      <Label id="tgNoteText" translation="[40,0]" height="76" vertAlign="center" color="0xFFFFFFFF" />
+    </Group>
+    <Timer id="tgTimer" duration="0.2" repeat="true" />
     <Timer id="upTimer" duration="1" repeat="true" />
     <Timer id="picTimer" duration="0.15" repeat="true" />
   </children>

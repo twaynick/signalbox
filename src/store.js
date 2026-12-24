@@ -25,6 +25,12 @@ const blank = () => ({
   playback: { mappings: {} },
   // Each person's place in movies, episodes and books: { [userId]: { 'movie:12': { pos, dur, at, done } } }
   progress: {},
+  // What was watched in SignalBox, one entry per play, for the stats card (src/stats.js)
+  plays: [],
+  // Older plays, packed small per person and year, for the year in review (src/year.js)
+  years: {},
+  // Titles people had added to the library and later took off their Watchlist (src/requests.js)
+  added: [],
   nextId: 1,
   setupCode: null,
 });
@@ -85,6 +91,14 @@ export function replaceFile(d) {
   frozen = true;
 }
 export const isFrozen = () => frozen;
+
+/** Someone's place in everything they watch and read, to change. If they were removed in the meantime (a sync or a
+ *  slow request can still be running), it's an empty one that isn't kept, so nothing of theirs comes back. */
+export function progressFor(uid) {
+  const { progress, users } = get();
+  if (!progress[uid] && !users.some((u) => u.id === uid)) return {};
+  return (progress[uid] ||= {});
+}
 
 /** Batches quick successive changes into one write. */
 export function save() {

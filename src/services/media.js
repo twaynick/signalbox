@@ -255,7 +255,7 @@ export async function image(kind, query) {
   if (kind === 'navidrome') return navidrome.image(query);
   if (kind === 'audiobookshelf' && svc('audiobookshelf') && ABS_ID.test(query.get('id') || '')) {
     const s = svc('audiobookshelf');
-    return request(`${s.url}/api/items/${query.get('id')}/cover?width=300`, { raw: true, service: 'Audiobookshelf', headers: { Authorization: `Bearer ${s.key}`, Accept: 'image/*' } });
+    return request(`${s.url}/api/items/${query.get('id')}/cover?width=${query.get('size') === 'l' ? 900 : 300}`, { raw: true, service: 'Audiobookshelf', headers: { Authorization: `Bearer ${s.key}`, Accept: 'image/*' } });
   }
   throw new UpstreamError('Unknown image', 404);
 }

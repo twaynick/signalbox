@@ -247,3 +247,48 @@ const jellyfin = {
 };
 
 export const SERVERS = { plex, jellyfin };
+
+/* ---------- What was watched when, for the year in review (src/history.js) ----------
+   One entry per viewing: { type, ids, title, year, season, number, at, dur, ref }, `at` in ms. */
+
+/** Everyone Plex has seen: { id, name }. The owner of the server is always number 1. */
+export const plexAccounts = remember(10 * 60000, async () => ((((await plexCall('/accounts', null, { timeout: 8000 })) || {}).MediaContainer || {}).Account || [])
+  .map((a) => ({ id: num(a.id), name: String(a.name || '') })).filter((a) => a.id > 0));
+
+/** What Plex and Tautulli call a title, turned into its ids. rows: [{ type, ref, show, title, season, number, … }] */
+export async function plexDetails(rows) {
+  const [movies, shows] = await Promise.all([1, 2].map(async (t) => new Map((rows.some((r) => (r.type === 'movie') === (t === 1)) ? await plexTitles(null, t) : []).map((x) => [x.ref, x]))));
+  const refs = [...new Set(rows.map((r) => r.ref))].filter((r) => /^\d+$/.test(r));
+  const durs = new Map();
+  for (let i = 0; i < refs.length; i += 100) {
+    const list = plexList(await plexCall(`/library/metadata/${refs.slice(i, i + 100).join(',')}?${LEAN}`, null, { timeout: 20000 }).catch((err) => { if (err.status === 404) return null; throw err; }));
+    for (const m of list) durs.set(String(m.ratingKey), num(m.duration) / 1000);
+  }
+  return rows.map(({ show, ...r }) => {
+    const t = r.type === 'movie' ? movies.get(r.ref) : shows.get(show); // not there any more: only the name is left
+    return { ...r, ids: t ? t.ids : {}, title: (t && t.title) || r.title, year: (t && t.year) || r.year || null, dur: durs.get(r.ref) || 0 };
+  });
+}
+
+/** One account's own watch history. It holds the moment each title counted as watched, not how long that took. */
+export async function plexHistory(account, from, to) {
+  const rows = [];
+  for (let start = 0; start < 50000; start += 1000) {
+    const list = plexList(await plexCall(`/status/sessions/history/all?accountID=${account}&viewedAt%3E=${Math.floor(from / 1000)}&viewedAt%3C=${Math.ceil(to / 1000)}&sort=viewedAt:desc&X-Plex-Container-Start=${start}&X-Plex-Container-Size=1000`, null, { timeout: 30000 }));
+    for (const m of list) {
+      const at = num(m.viewedAt) * 1000;
+      if (num(m.accountID) !== account || at < from || at >= to || (m.type !== 'movie' && m.type !== 'episode')) continue; // never anyone else's
+      const last = (k) => String(k || '').split('/').pop();
+      rows.push({ type: m.type, ref: String(m.ratingKey || last(m.key)), show: String(m.grandparentRatingKey || last(m.grandparentKey)), title: String((m.type === 'movie' ? m.title : m.grandparentTitle) || ''),
+        year: m.type === 'movie' ? num(String(m.originallyAvailableAt || '').slice(0, 4)) || null : null, season: num(m.parentIndex), number: num(m.index), at });
+    }
+    if (list.length < 1000) break;
+  }
+  return plexDetails(rows);
+}
+
+/** Jellystat names things by their Jellyfin id */
+export async function jellyfinDetails(userId, rows) {
+  const [movies, shows] = await Promise.all(['Movie', 'Series'].map(async (k) => new Map((await jfTitles(userId, k)).map((x) => [x.ref, x]))));
+  return rows.map((r) => { const t = (r.type === 'movie' ? movies : shows).get(r.ref); return { ...r, ids: t ? t.ids : {}, title: (t && t.title) || r.title, year: t ? t.year : null }; });
+}

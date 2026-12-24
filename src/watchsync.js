@@ -21,9 +21,10 @@ export const MAX_ENTRIES = 10000;
 
 const low = (s) => String(s || '').trim().toLowerCase();
 const firstAdmin = () => store.get().users.filter((u) => u.role === 'admin').sort((a, b) => a.id - b.id)[0] || null;
-const progressFor = (uid) => (store.get().progress[uid] = store.get().progress[uid] || {});
+const { progressFor } = store;
 function stateOf(uid) {
   const all = (store.get().watch = store.get().watch || {});
+  if (!all[uid] && !store.get().users.some((u) => u.id === uid)) return { hidden: {} }; // removed in the middle of a sync: not kept
   return (all[uid] = all[uid] || { hidden: {} });
 }
 
@@ -33,8 +34,8 @@ const linkOf = (u, k) => (u.links && u.links[k]) || 'auto';
 const sends = (u) => !(u.links && u.links.watchSend === false);
 
 /** [{ server, who, as, name }]: where this person's progress is kept, besides here. `as` is what the server's
- *  calls need to act as them; it can be a key, so it never leaves this file. */
-async function sources(u) {
+ *  calls need to act as them; it can be a key, so it never leaves the server. */
+export async function sources(u) {
   const out = [];
   const p = linkOf(u, 'watchPlex');
   const own = u.plexAuth; // they signed in with Plex themselves
@@ -99,7 +100,7 @@ export async function relinked(who) {
 /* ---------- Matching to the library ---------- */
 
 /** Finds SignalBox's own item(s) for something in Plex or Jellyfin. */
-async function matcher() {
+export async function matcher() {
   const [movies, shows] = await Promise.all([svc('radarr') ? library.allMovies() : [], svc('sonarr') ? library.allShows() : []]);
   const index = (list) => {
     const m = new Map();
@@ -248,9 +249,10 @@ export async function syncNow(id) {
   return { now: await status(u) };
 }
 
+/** Someone was removed: nothing of theirs is sent to Plex or Jellyfin any more. What those already have stays there. */
 export function forget(uid) {
-  if (store.get().watch) delete store.get().watch[uid];
-  store.save();
+  for (const map of [queue, pushed, playing]) for (const k of map.keys()) if (k.startsWith(`${uid}|`)) map.delete(k);
+  lastRun.delete(uid);
 }
 
 export function start() {
@@ -346,6 +348,8 @@ async function send({ uid, key }) {
       if (!echo && there.at > at + 60000) continue; // they've watched it there since: that comes in with the next check
       if (p ? !(alike(p, there) && (there.done || there.pos > 0)) : there.done || there.pos > 0) {
         await server.write(src.as, ref, p && { ...p, dur: p.dur || there.dur });
+        // The server now has a viewing of its own for this, which the year in review mustn't count again
+        if (p) { const log = (stateOf(uid).sent = stateOf(uid).sent || []); log.push(`${key}|${Math.round(Date.now() / 1000)}|${Math.round(p.at / 1000)}`); if (log.length > 6000) log.shift(); }
         pushed.set(`${uid}|${src.server}|${key}`, { pos: p ? p.pos : 0, done: !!(p && p.done), sentAt: Date.now() });
         if (pushed.size > 2000) pushed.delete(pushed.keys().next().value);
       }

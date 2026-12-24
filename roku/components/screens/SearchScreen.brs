@@ -102,7 +102,12 @@ sub handleApi(id as string, r as object)
       if x.tmdbId <> invalid then tmdb = x.tmdbId.ToStr()
       item(root, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, mkind: x.type, ext: x.extId.ToStr(), lib: lib, have: have, badge: badge, badgeColor: badgeColor, pct: 0, square: false, trailer: orEmpty(x.trailer), tmdb: tmdb })
     end for
-    ' Music after the titles: albums (and the albums of an artist that matches) open the album
+    ' Music after the titles: the artists that match, then albums (theirs too)
+    if r.data.music <> invalid and r.data.music.artists <> invalid then
+      for each a in r.data.music.artists
+        item(root, { title: a.name, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: countText(a.albums, "album", "albums"), mkind: "artist", ext: "", lib: a.id, have: true, badge: "Artist", badgeColor: theme().violet, pct: 0, square: true })
+      end for
+    end if
     if r.data.music <> invalid and r.data.music.albums <> invalid then
       for each a in r.data.music.albums
         sub_ = orEmpty(a.artist)
@@ -128,6 +133,10 @@ sub onSelect()
   x = m.grid.content.GetChild(m.grid.itemSelected)
   if x.mkind = "book" then
     go("BookScreen", { id: x.lib })
+    return
+  end if
+  if x.mkind = "artist" then
+    go("ArtistScreen", { id: x.lib })
     return
   end if
   if x.mkind = "album" then

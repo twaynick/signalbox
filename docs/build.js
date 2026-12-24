@@ -28,6 +28,7 @@ export const GUIDES = [
   ['notifications', 'Notifications'],
   ['video-playback', 'Video playback'],
   ['collections-and-playlists', 'Collections and playlists'],
+  ['watch-together', 'Watch together'],
   ['photos', 'Photos'],
   ['roku', 'Roku app'],
   ['other-tvs', 'Android TV and other TVs'],

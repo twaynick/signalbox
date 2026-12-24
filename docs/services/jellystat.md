@@ -6,6 +6,8 @@ Add a key in Jellystat under **Settings → API Keys**. Then open **Settings →
 
 On the **Jellyfin stats** card you'll see the most watched movies and shows of the last seven days, what people watched most recently and on which device, and the size of each library.
 
+Everyone's [year in review](/docs/people-and-requests/#year-in-review) uses Jellystat too. Jellyfin alone only knows the last time you played something.
+
 ## Docker Compose
 
 If you don't have Jellystat yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`. The file includes the Postgres database it needs.

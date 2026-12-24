@@ -4,6 +4,7 @@ sub init()
   m.video = m.top.FindNode("video")
   m.video.notificationInterval = 1
   m.lastTick = -1
+  m.tg = invalid ' watching together: together.brs
   m.video.ObserveField("state", "onState")
   m.video.ObserveField("position", "onPosition")
   m.top.FindNode("msgTitle").font = fnt("bold", 44)
@@ -26,14 +27,18 @@ sub init()
 end sub
 
 sub onTakeFocus()
-  if m.plan = invalid then requestPlan()
-  m.video.SetFocus(true)
+  if m.plan = invalid and m.tg = invalid then
+    tgBegin()
+    if m.tg = invalid then requestPlan()
+  end if
+  if m.top.FindNode("tgPanel").visible then m.top.SetFocus(true) else m.video.SetFocus(true)
 end sub
 sub onResumed()
 end sub
 
 sub onLeaving()
   sendProgress(true)
+  tgLeave()
   m.upTimer.control = "stop"
   m.picTimer.control = "stop"
   m.video.control = "stop"
@@ -51,6 +56,7 @@ sub requestPlan()
 end sub
 
 sub handleApi(id as string, r as object)
+  if tgApi(id, r) then return
   if id = "pics" then
     gotPics(r)
     return
@@ -62,7 +68,9 @@ sub handleApi(id as string, r as object)
     end if
     m.plan = r.data
     start = 0
-    if m.restartAt <> invalid then
+    if m.tg <> invalid then
+      start = tgTarget() ' the others say where
+    else if m.restartAt <> invalid then
       start = m.restartAt
     else if m.top.args.from = invalid or m.top.args.from < 0 then
       start = m.plan.resume
@@ -100,6 +108,10 @@ sub handleApi(id as string, r as object)
       c.SDBifUrl = bifUrl
     end if
     if m.pics <> invalid then m.video.notificationInterval = 0.2 else m.video.notificationInterval = 1
+    if m.tg <> invalid then
+      m.video.notificationInterval = 0.2
+      m.video.seekMode = "accurate" ' to the picture itself, not the nearest place that's quick to find
+    end if
     m.video.content = c
     ' The choice from the movie or show page; with none, the TV's own caption setting decides
     if m.subPick <> "" then
@@ -108,8 +120,9 @@ sub handleApi(id as string, r as object)
     else if pref = "off" then
       m.video.globalCaptionMode = "Off"
     end if
+    if m.tg <> invalid then tgLand(start)
     m.video.control = "play"
-    m.video.SetFocus(true)
+    if not m.top.FindNode("tgPanel").visible then m.video.SetFocus(true)
   end if
 end sub
 
@@ -266,8 +279,12 @@ sub sendProgress(force = false as boolean)
 end sub
 
 sub onPosition()
-  ' With picture subtitles on, the position comes several times a second; once a second is enough for the rest
-  if m.pics <> invalid and Int(m.video.position) = m.lastTick then return
+  if m.tg <> invalid then
+    tgOnPosition()
+    if m.tg.landing or m.tg.room = invalid or not tgDue() then return
+  end if
+  ' With picture subtitles on, or watching together, the position comes several times a second; once a second is enough for the rest
+  if m.video.notificationInterval < 1 and Int(m.video.position) = m.lastTick then return
   m.lastTick = Int(m.video.position)
   sendProgress(false)
   checkMarkers()
@@ -299,7 +316,7 @@ sub checkMarkers()
   end if
   if intro <> invalid and pf.skipIntro = "auto" and not m.autoSkipped then
     m.autoSkipped = true
-    m.video.seek = intro.end
+    seekVideo(intro.end)
     showToast("Skipped the intro", "")
     return
   end if
@@ -347,12 +364,13 @@ sub doSkip()
   if m.plan.next = invalid and dest >= duration() - 1 then
     endIt()
   else
-    m.video.seek = dest
+    seekVideo(dest)
   end if
 end sub
 
 ' Finished (or the credits skipped): mark it watched, then Up next or back
 sub endIt()
+  if m.tg <> invalid then m.tg.want = "pause"
   m.video.control = "pause"
   key = m.top.args.kind + ":" + m.top.args.id
   if m.top.args.kind <> "extra" and m.top.args.kind <> "yt" then apiCall("done", "POST", "/api/tv/progress", { key: key, pos: duration(), dur: duration() })
@@ -370,7 +388,8 @@ sub onState()
     m.global.launched = true
     if m.global.splash <> true then m.top.signalBeacon("AppLaunchComplete")
   end if
-  if s = "paused" then sendProgress(true)
+  if s = "paused" and (m.tg = invalid or m.tg.want <> "pause") then sendProgress(true)
+  tgOnState(s)
   if s = "finished" then
     endIt()
   else if s = "error" then
@@ -458,6 +477,12 @@ sub playNext(auto = false as boolean)
   m.upTimer.control = "stop"
   if auto then m.global.autoChain = m.global.autoChain + 1 else m.global.autoChain = 0
   n = m.plan.next
+  if m.tg <> invalid then ' it opens for everyone
+    kind = "episode"
+    if n.kind <> invalid then kind = n.kind
+    tgAct({ act: "next", from: tgKey(), kind: kind, id: n.id })
+    return
+  end if
   args = { kind: "episode", id: n.id.ToStr(), from: -1 }
   if n.kind <> invalid then args.kind = n.kind
   if m.plan.from <> invalid then
@@ -480,6 +505,7 @@ end sub
 function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   m.global.autoChain = 0 ' someone's there
+  if tgKeyPress(key) then return true
   if m.top.FindNode("upNext").visible then
     if key = "OK" or key = "play" then
       playNext(false)
@@ -505,7 +531,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if msg.visible and key = "OK" then
     msg.visible = false
     m.plan = invalid
-    requestPlan()
+    if m.tg <> invalid and m.tg.room = invalid then tgJoin() else requestPlan()
     m.video.SetFocus(true)
     return true
   end if

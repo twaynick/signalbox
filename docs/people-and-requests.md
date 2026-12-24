@@ -20,6 +20,14 @@ If you change someone's password, they're signed out on all their other devices.
 
 Anyone can also turn on [two-factor sign-in](/docs/two-factor/) for their own account. Those people have a **Two-factor** tag under **Settings → People**, and you can turn it off there if someone loses their phone.
 
+## Removing someone
+
+**Settings → People → Remove** deletes the account and everything SignalBox kept for it: watch progress and history, requests, the Watchlist, playlists and settings. TVs that person linked have to be linked again, including a Shared TV if they're the one who set it up. There's no undo, so [make a backup](/docs/updates-and-backups/) first if you might want any of it back.
+
+The movies and shows they asked for stay in Radarr and Sonarr, and in your library. Plex, Jellyfin, Seerr and Pulsarr also keep what they have about that person. If you want that gone too, delete it there.
+
+Before 0.96, removing someone left their old progress and requests behind. SignalBox deletes those leftovers the first time it starts after the update.
+
 ## Kids' limits
 
 Under **Settings → People → Can watch**, you can set the highest rating a member can watch:
@@ -106,7 +114,7 @@ This starts by itself when you connect Plex or Jellyfin. SignalBox checks every 
 
 **Jellyfin** works for everyone, matched by name. **Plex** is harder, because each person's progress is behind their own sign-in. The account whose token you saved already works, and SignalBox assumes that's the first admin. Everyone else has to connect their Plex account once. They can press **Connect Plex** on their Account page, or you can do it for them:
 
-1. Go to **Settings → People**, open **Plex and Jellyfin** under their name and press **Connect Plex**. You'll get a link.
+1. Go to **Settings → People**, open **Plex and Jellyfin** under their name (it says Audiobookshelf too if you've connected that) and press **Connect Plex**. You'll get a link.
 2. Open the link in a private window and sign in to Plex as that person. In a normal window, Plex may just use your own account.
 
 The sign-in is on Plex's own page, so SignalBox never sees the password. What it keeps is a key to your Plex server for that person, not to their whole Plex account. You have to share your server with them in Plex first. Managed users in a Plex Home don't have a sign-in of their own, so you can't connect those.
@@ -115,7 +123,29 @@ Under **Plex and Jellyfin** you can also change who's who or turn the syncing of
 
 SignalBox matches titles by their TMDB, TheTVDB or IMDb id in Radarr and Sonarr, so something that's only in Plex or Jellyfin won't show up here. If you mark something unwatched in Plex or Jellyfin, it can take up to 12 hours to change here unless you press **Sync now**.
 
-It doesn't copy progress between Plex and Jellyfin. [WatchState](https://github.com/arabcoders/watchstate) does that, and you can run both.
+Audiobooks work the same way with [Audiobookshelf](/docs/services/audiobookshelf/), but for one person.
+
+SignalBox doesn't copy progress between Plex and Jellyfin. [WatchState](https://github.com/arabcoders/watchstate) does that, and you can run both.
+
+## Year in review
+
+Everyone has a page with their own year: hours watched, top shows and movies, the biggest day, and how many movies and shows they added to the library. It's on the **Account** page under **See your year**, and on a TV it's **Your year** in Settings. From December 10 to the end of January there's also a line about it on the dashboard, which you can hide. Nobody can open someone else's page, not even an admin.
+
+It covers what that person watched in SignalBox, Plex and Jellyfin. Often two of them saw the same thing, because SignalBox passes on what you finish, so it compares the times and counts it once.
+
+How exact the hours are depends on what you've connected:
+
+- Plex only remembers when you finished something, not how long you watched. SignalBox uses the length of the title. If [Tautulli](/docs/services/tautulli/) is connected, it knows the real time, and that's used instead.
+- Jellyfin only remembers the last time you played each title, so if you've watched a movie there three times, it counts once. Connect [Jellystat](/docs/services/jellystat/) and all three count, with real times.
+- SignalBox started counting its own plays in 0.95. Anything older comes from the other two.
+
+Marking a whole season as watched in Plex doesn't add hours. If you mark a single movie there, Plex records it like any other viewing, so it does count.
+
+Jellyfin uses the same account as watch progress. For Plex, SignalBox reads the history with your saved token, so people don't have to press **Connect Plex** first, as long as their Plex username is the same as their SignalBox username or the name you gave them. A name they picked themselves doesn't count, so nobody can get to someone else's year by renaming themselves. Anyone who connected Plex before 0.98.1 under a different name has to connect it once more, and their page says so. Turning a server off under **Settings → People → Plex and Jellyfin** leaves it out of their year too.
+
+A title counts as added when it went into Radarr or Sonarr because they asked for it, on their Watchlist, their Plex watchlist, or in Seerr, Pulsarr or Ombi. If it was already in the library, it doesn't count.
+
+The first time you open it, a long Plex history can take a little while. You'll see SignalBox's part first and the rest fills in.
 
 ## Seerr and Pulsarr
 

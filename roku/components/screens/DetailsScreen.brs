@@ -313,6 +313,7 @@ sub setButtons(given as object)
     list.Push({ text: "Trailer", icon: "trailer", action: { yt: true } })
   end if
   if given.Count() > 0 and m.data <> invalid then list.Push({ text: "Add to playlist", icon: "playlist", action: { playlist: true } })
+  if m.top.args.kind <> "show" and m.data <> invalid and m.data.file <> invalid then list.Push({ text: "Watch together", icon: "together", action: { together: true } })
   if given.Count() > 0 then list.Push({ text: subsText(), icon: "cc", action: { subs: true } })
   ' Admins on their own TV: search the indexers and grab a release, like Find releases on the web
   if m.global.canReleases = true and m.data <> invalid then list.Push({ text: "Find releases", icon: "search", action: { releases: true } })
@@ -354,6 +355,14 @@ end sub
 
 sub handleApi(id as string, r as object)
   if listsApi(id, r) then return
+  if id = "tgWho" then
+    askTogether(r)
+    return
+  end if
+  if id = "tgMake" then
+    openTogether(r)
+    return
+  end if
   if id = "series" then
     showSeries(r)
     return
@@ -830,6 +839,8 @@ sub runAction(a as object)
     watchedMenu()
   else if a.playlist = true then
     playlistButton()
+  else if a.together = true then
+    apiCall("tgWho", "GET", "/api/tv/together")
   else if a.subs = true then
     pickSubs()
   else if a.releases = true then
@@ -841,6 +852,54 @@ sub runAction(a as object)
   else
     go("PlayerScreen", { kind: a.kind, id: a.id, from: a.from })
   end if
+end sub
+
+' ---------- Watch together: who to ask, where to start, then the player, which waits for them ----------
+
+sub askTogether(r as object)
+  if not r.ok then
+    showToast("Couldn't open that", errorText(r))
+    return
+  end if
+  m.tgFriends = r.data.friends
+  names = []
+  for each f in m.tgFriends
+    names.Push(f.name)
+  end for
+  if names.Count() > 0 then names.Push("Just show me a code") else names.Push("Show me a code")
+  openPicker("WATCH TOGETHER", "Who do you want to ask?", names, "onTogetherWho")
+end sub
+
+sub onTogetherWho()
+  i = m.picker.selected
+  closePicker()
+  m.tgInvite = []
+  if i < m.tgFriends.Count() then m.tgInvite.Push(m.tgFriends[i].id)
+  p = m.data.progress
+  if p <> invalid and p.done <> true and p.pos > 30 then
+    openPicker("WATCH TOGETHER", "Where do you want to start?", ["From " + clockText(p.pos), "From the start"], "onTogetherFrom")
+  else
+    makeTogether(0)
+  end if
+end sub
+
+sub onTogetherFrom()
+  i = m.picker.selected
+  closePicker()
+  if i = 0 then makeTogether(m.data.progress.pos) else makeTogether(0)
+end sub
+
+sub makeTogether(at as dynamic)
+  apiCall("tgMake", "POST", "/api/tv/together", { kind: m.top.args.kind, id: m.top.args.id, pos: at, invite: m.tgInvite })
+end sub
+
+sub openTogether(r as object)
+  if not r.ok then
+    showToast("Couldn't start that", errorText(r))
+    return
+  end if
+  if r.data.failed.Count() > 0 then showToast(r.data.failed[0])
+  go("PlayerScreen", { kind: m.top.args.kind, id: m.top.args.id, from: -1, together: r.data.code })
 end sub
 
 ' Find releases for this title, or for just this episode

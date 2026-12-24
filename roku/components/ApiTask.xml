@@ -5,5 +5,6 @@
     <field id="request" type="assocarray" />
     <field id="response" type="assocarray" />
   </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="ApiTask.brs" />
 </component>

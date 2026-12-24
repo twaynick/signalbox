@@ -28,11 +28,11 @@ const POSTER = (p) => (p && /^\/[\w.-]+$/.test(p) ? `https://image.tmdb.org/t/p/
 const state = (r) => (r.denied ? 'denied' : r.approved || r.available ? 'approved' : 'pending');
 const who = (u) => ({ name: str((u && (u.alias || u.userName)) || '', 60) });
 
-/** Up to 100 of each, newest first, in the shape synced.js expects. */
-export const requests = remember(30000, async () => {
+/** All of them, in the shape synced.js expects. */
+export const everything = remember(30000, async () => {
   const [movies, tv] = await Promise.all([call('/Request/movie'), call('/Request/tvlite').catch(() => call('/Request/tv'))]);
   const out = [];
-  for (const r of (Array.isArray(movies) ? movies : []).slice(-100)) {
+  for (const r of (Array.isArray(movies) ? movies : [])) {
     out.push({
       source: 'ombi', sourceId: `m${num(r.id)}`, ombiId: num(r.id), ombiKind: 'movie',
       type: 'movie', title: str(r.title || `TMDB ${r.theMovieDbId}`), year: num(String(r.releaseDate || '').slice(0, 4)) || null, poster: POSTER(r.posterPath),
@@ -41,7 +41,7 @@ export const requests = remember(30000, async () => {
     });
   }
   // A TV request holds one child request per person; each child is approved or denied on its own
-  for (const t of (Array.isArray(tv) ? tv : []).slice(-100)) {
+  for (const t of (Array.isArray(tv) ? tv : [])) {
     for (const c of t.childRequests || []) {
       out.push({
         source: 'ombi', sourceId: `t${num(c.id)}`, ombiId: num(c.id), ombiKind: 'tv',
@@ -52,8 +52,10 @@ export const requests = remember(30000, async () => {
       });
     }
   }
-  return out.sort((a, b) => b.createdAt - a.createdAt).slice(0, 150);
+  return out.sort((a, b) => b.createdAt - a.createdAt);
 });
+/** The newest ones, for the Requests page */
+export const requests = async () => (await everything()).slice(0, 150);
 
 /** kind is movie or tv; id is the movie request id or the TV child request id. */
 export async function decide(kind, id, what, note) {

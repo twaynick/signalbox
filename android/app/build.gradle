@@ -2,10 +2,10 @@ plugins {
     id 'com.android.application'
 }
 
-// The version comes from the release tag (v0.38.0 → 0.38.0, version code 3800), so it always matches SignalBox's
+// The version comes from the release tag (v0.38.0 → 0.38.0, version code 38000), so it always matches SignalBox's
 def tag = (System.getenv('SB_VERSION') ?: '0.0.1').replaceFirst('^v', '')
 def parts = (tag.tokenize('.') + ['0', '0', '0']).take(3).collect { it.isInteger() ? it.toInteger() : 0 }
-def code = Math.max(1, parts[0] * 10000 + parts[1] * 100 + parts[2])
+def code = Math.max(1, parts[0] * 1000000 + parts[1] * 1000 + parts[2])
 def keystore = System.getenv('SB_KEYSTORE')
 
 android {

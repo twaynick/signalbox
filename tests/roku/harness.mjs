@@ -41,7 +41,10 @@ const server = http.createServer(async (req, res) => {
       let js = await readFile(libFile(lib[1]));
       // The simulator picks a sound's format from its file name; SignalBox's audio addresses have none (the test audio is MP3)
       if (lib[1] === 'brs.api.js') js = js.toString().replace('format:n,preload:t', 'format:n||"mp3",preload:t')
-        .replace(/(\w+\[n\]\?\.seek\()e\)/, '$1e/1e3)'); // and it hands milliseconds to a player that counts in seconds
+        .replace(/(\w+\[n\]\?\.seek\()e\)/, '$1e/1e3)') // and it hands milliseconds to a player that counts in seconds
+        // A Roku says where a video is to the millisecond; the simulator rounds to whole seconds. So it hands over milliseconds instead.
+        .replace(/(,Math\.round\(\w+\.currentTime)\)/, '$1*1e3)');
+      if (lib[1] === 'brs-sg.js') js = js.toString().replace(/(this\._video\.setPosition\()(\w+)\)/, '$1$2<0?$2:$2/1e3)');
       return res.end(js);
     }
     // Everything else goes to SignalBox

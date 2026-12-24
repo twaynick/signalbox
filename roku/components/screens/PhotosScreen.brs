@@ -179,11 +179,6 @@ sub addEverything()
   if m.mode = "folders" then addFeed("Everything", "All folders", "", "/api/tv/photos/timeline?")
 end sub
 
-function countText(n as integer, one as string, many as string) as string
-  if n = 1 then return "1 " + one
-  return n.ToStr() + " " + many
-end function
-
 sub addAlbum(a as object, id as string, path as string)
   add({ title: a.name, HDPosterUrl: mediaUrl(a.coverUrl), ShortDescriptionLine1: countText(a.count, "item", "items"), album: id, path: path, pic: -1 })
 end sub

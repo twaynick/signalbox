@@ -2,7 +2,7 @@
 
 SignalBox is a free app you run on your own server, in one Docker container. It plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs. People at home can ask for new things to watch, and you can see how the rest of your homelab is doing. It has no ads and no paid tier, and the only accounts are the ones on your own server.
 
-**v0.94.2.** The [changelog](CHANGELOG.md) says what's new in each version.
+**v0.100.0.** The [changelog](CHANGELOG.md) says what's new in each version.
 
 If you're setting it up for the first time, the docs start with [installing it](https://signalbox.site/docs/install/) and the [first setup](https://signalbox.site/docs/first-setup/).
 
@@ -17,7 +17,9 @@ SignalBox plays the movies and shows in Radarr and Sonarr straight from your med
 - Text and picture subtitles work, whether they're inside the file or saved next to it by Bazarr. In the browser you can move them earlier or later and change their size.
 - You can cast to a Chromecast, AirPlay or a linked Roku, and save things to your phone to watch offline.
 - Movies in a series are grouped into collections, and people can [make their own playlists](docs/collections-and-playlists.md).
+- You and a friend can [watch the same thing together](docs/watch-together.md) from different houses, in a browser, on a phone or on a TV.
 - What you watch in Plex and Jellyfin syncs both ways with SignalBox.
+- Everyone gets a [year in review](docs/people-and-requests.md#year-in-review), with their hours and favorites from SignalBox, Plex and Jellyfin.
 
 On TVs, there's a [Roku app](roku/README.md) and [apps for Android TV, Google TV, Fire TV, LG and Samsung](docs/other-tvs.md). Other TVs with a browser can open `/tv`. The code for those apps is in `android/` and `tvapps/`.
 
@@ -44,6 +46,7 @@ For photos, point SignalBox at folders on your server, or connect Immich. The ad
 Each service you connect adds something here, and everyone can choose their own cards, sizes and order, and add their own links. For example:
 
 - Now playing shows who's watching or listening on SignalBox, Plex, Jellyfin, Emby and Navidrome.
+- SignalBox stats shows admins who's been watching what in SignalBox over the last week, month or year.
 - Downloads shows every client together. You can pause, move up or remove a single download.
 - On the Proxmox card you can start, shut down and reboot VMs and containers, make new ones, and open a terminal.
 - Docker containers and Compose stacks have Start, Stop and Restart.
@@ -204,6 +207,7 @@ python3 tests/ui_tvimmich.py tests/out # browser check: Immich on the TV page
 python3 tests/ui_push.py tests/out     # browser check: notifications
 python3 tests/ui_subs.py tests/out     # browser check: picture subtitles, timing and size (web, phone, TV page)
 python3 tests/ui_lists.py tests/out    # browser check: collections and playlists, web and TV page
+python3 tests/ui_together.py tests/out # browser check: watching together, two people at once (tests/roku/together.py: with a Roku)
 python3 tests/ui_tv.py tests/out       # browser check: the TV page (ui_tvapps.py: the LG and Samsung apps)
 python3 tests/ui_polish.py tests/out   # browser check: going back keeps your place, finding a service, folded settings
 node tests/dev.js                  # run against pretend services with sample people and requests

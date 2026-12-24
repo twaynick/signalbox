@@ -18,7 +18,13 @@ const PASS = 'correct-horse-battery';
 const running = [];
 after(() => { for (const p of running) p.kill('SIGKILL'); });
 
-const freePort = () => new Promise((r) => { const s = createServer(); s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
+// Below the range the system hands out by itself, or another test file could get the same one before SignalBox opens it
+const freePort = () => new Promise((r) => {
+  const port = 20000 + Math.floor(Math.random() * 12000);
+  const s = createServer();
+  s.once('error', () => r(freePort()));
+  s.listen(port, '0.0.0.0', () => s.close(() => r(port)));
+});
 
 /** SignalBox in its own process, with its own config folder */
 async function box({ dir = mkdtempSync(join(tmpdir(), 'sb-bak-')), env = {} } = {}) {

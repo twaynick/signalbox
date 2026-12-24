@@ -203,6 +203,12 @@ function item(parent as object, fields as object) as object
   return n
 end function
 
+' "1 album", "4 albums"
+function countText(n as integer, one as string, many as string) as string
+  if n = 1 then return "1 " + one
+  return n.ToStr() + " " + many
+end function
+
 function orEmpty(v as dynamic) as string
   if v = invalid then return ""
   return v.ToStr()
@@ -393,4 +399,10 @@ function whenText(x as object) as string
   h12 = h Mod 12
   if h12 = 0 then h12 = 12
   return monthName(dt) + " " + dt.GetDayOfMonth().ToStr() + ", " + dt.GetYear().ToStr() + " at " + h12.ToStr() + ":" + pad2(dt.GetMinutes()) + " " + ampm
+end function
+
+' The time in milliseconds, the same for screens and the tasks behind them
+function nowMs() as longinteger
+  d = CreateObject("roDateTime")
+  return d.AsSeconds() * 1000& + d.GetMilliseconds()
 end function

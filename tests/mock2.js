@@ -82,7 +82,7 @@ function kodiHandler(st) {
 }
 
 /* ---------- Jellystat ---------- */
-function jellystatHandler() {
+function jellystatHandler(st) {
   return async (req, res, url) => {
     if (req.headers['x-api-token'] !== KEYS2.jellystat) return json(res, 401, { error: 'Unauthorized' });
     const p = url.pathname;
@@ -91,6 +91,10 @@ function jellystatHandler() {
       { NowPlayingItemName: 'Hello, Ms. Cobel', SeriesName: 'Severance', SeasonNumber: 2, EpisodeNumber: 1, UserName: 'Mom', Client: 'Roku', ActivityDateInserted: iso(30) },
       { NowPlayingItemName: 'Dune: Part Two', UserName: 'Tanner', DeviceName: 'iPhone', ActivityDateInserted: iso(240) },
     ] });
+    if (p === '/api/getUserHistory' && req.method === 'POST') {
+      const { userid } = JSON.parse(await body(req));
+      return json(res, 200, { pages: 1, results: (st.jellystatHistory || []).filter((x) => x.UserId === userid) });
+    }
     if (p === '/stats/getMostViewedByType' && req.method === 'POST') {
       const b = JSON.parse(await body(req));
       return json(res, 200, b.type === 'Movie' ? [{ Name: 'Dune: Part Two', Plays: 4 }, { Name: 'Paddington', Plays: 1 }] : [{ Name: 'Severance', Plays: 9 }]);
@@ -481,7 +485,7 @@ const scryptedHandler = () => (req, res, url) => (url.pathname === '/login' && r
 
 export function handlers2(st) {
   return {
-    kodi: kodiHandler(st), jellystat: jellystatHandler(), maintainerr: maintainerrHandler(), storyteller: storytellerHandler(), romm: rommHandler(),
+    kodi: kodiHandler(st), jellystat: jellystatHandler(st), maintainerr: maintainerrHandler(), storyteller: storytellerHandler(), romm: rommHandler(),
     lazylibrarian: lazylibrarianHandler(st), autobrr: autobrrHandler(), ombi: ombiHandler(st), jdownloader: jdHandler(st),
     photoprism: photoprismHandler(), filebrowser: filebrowserHandler(st), seafile: seafileHandler(), technitium: technitiumHandler(st),
     opnsense: opnsenseHandler(), pfsense: pfsenseHandler(), wgeasy: wgeasyHandler(), caddy: caddyHandler(st), cloudflared: cloudflareHandler(), pangolin: pangolinHandler(),

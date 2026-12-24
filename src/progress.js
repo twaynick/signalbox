@@ -4,6 +4,9 @@ import * as store from './store.js';
 import * as library from './library.js';
 import * as books from './books.js';
 import * as watchsync from './watchsync.js';
+import * as booksync from './booksync.js';
+import * as stats from './stats.js';
+import { userById } from './auth.js';
 import { svc } from './services/catalog.js';
 import { num, UpstreamError } from './util.js';
 
@@ -11,8 +14,11 @@ const KEY = /^(movie|episode):(\d{1,10})$|^book:([a-zA-Z0-9_-]{1,64})$/;
 const MAX_PER_PERSON = watchsync.MAX_ENTRIES;
 const OLD = 16 * 7 * 24 * 3600e3; // Continue watching leaves out Plex and Jellyfin history older than this, like Plex does
 
+const heard = new Map(); // 'uid|key' → the last place in a book that a player here reported
+const HEARD_MAX = 2000;
+
 /** Saves a position. Finished = near the end (credits count as finished for video). */
-export function save(user, body) {
+export function save(user, body, tvName = '') {
   const key = String(body.key || '');
   const m = KEY.exec(key);
   if (!m) throw new UpstreamError('Bad item', 400);
@@ -21,8 +27,19 @@ export function save(user, body) {
   if (!Number.isFinite(pos) || !Number.isFinite(dur) || dur > 400 * 3600) throw new UpstreamError('Bad position', 400);
   const isBook = key.startsWith('book:');
   const done = body.done === true || (dur > 0 && (isBook ? dur - pos < Math.min(30, dur * 0.02) : pos >= dur * 0.93 || dur - pos < Math.min(90, dur * 0.05)));
-  const all = store.get().progress;
-  const mine = (all[user.id] = all[user.id] || {});
+  if (!userById(user.id)) throw new UpstreamError('Sign in again', 401); // removed while this was on its way
+  const mine = store.progressFor(user.id);
+  const before = mine[key];
+  if (isBook) {
+    // A player that's paused can say the same place again much later, when it's closed. That isn't listening, and
+    // the book may have moved on in Audiobookshelf or on another screen since.
+    const id = `${user.id}|${key}`;
+    const again = before && !done && heard.has(id) && Math.abs(heard.get(id) - pos) < 0.5;
+    heard.delete(id);
+    heard.set(id, pos);
+    if (heard.size > HEARD_MAX) heard.delete(heard.keys().next().value);
+    if (again) return { ok: true, done: false };
+  }
   mine[key] = { pos: done ? 0 : Math.round(pos * 10) / 10, dur: Math.round(dur), at: Date.now(), done };
   // Keep the file small: forget the oldest finished items past the limit
   const keys = Object.keys(mine);
@@ -30,13 +47,19 @@ export function save(user, body) {
     keys.sort((a, b) => mine[a].at - mine[b].at).slice(0, keys.length - MAX_PER_PERSON).forEach((k) => delete mine[k]);
   }
   store.save();
-  watchsync.changed(user, [key], { now: done });
+  if (isBook) booksync.changed(user, key, { now: done || body.now === true }); else watchsync.changed(user, [key], { now: done });
+  if (!isBook) {
+    const on = tvName || (stats.SCREENS.includes(body.on) ? body.on : '');
+    if (body.offline === true) { stats.seenOffline(user, { key, pos, dur, done, on, before, at: num(body.at) }); return { ok: true, done }; }
+    stats.seen(user, { key, pos, dur, done, on });
+  }
   if (!isBook) live.set(user.id, { userId: user.id, name: user.displayName, key, pos, dur, at: Date.now(), mode: ['direct', 'audio', 'full', 'hls'].includes(body.mode) ? body.mode : 'direct', paused: !!body.paused });
   return { ok: true, done };
 }
 
 /* Who's watching in SignalBox right now (from the player's regular check-ins) */
 const live = new Map();
+export const forget = (uid) => live.delete(uid);
 export async function watchingNow() {
   const cutoff = Date.now() - 45000;
   const out = [];
@@ -65,8 +88,10 @@ export async function watchingNow() {
 export function clearOne(user, key) {
   if (!KEY.test(String(key || ''))) throw new UpstreamError('Bad item', 400);
   const mine = store.get().progress[user.id];
+  const was = mine && mine[key];
   if (mine) { delete mine[key]; store.save(); }
-  watchsync.changed(user, [String(key)], { now: true, gone: true });
+  if (String(key).startsWith('book:')) booksync.changed(user, String(key), { now: true, gone: true, ref: was?.refs?.audiobookshelf });
+  else watchsync.changed(user, [String(key)], { now: true, gone: true });
   return { ok: true };
 }
 
@@ -91,8 +116,7 @@ export async function mark(user, body) {
     if (kind === 'season' && !s.seasons.includes(season)) throw new UpstreamError('No episodes in that season yet', 404);
     items = s.episodes.filter((e) => kind === 'show' || e.season === season).map((e) => ({ key: `episode:${e.id}`, dur: (e.runtime || 0) * 60 }));
   } else throw new UpstreamError('Pick a movie, episode, season or show', 400);
-  const all = store.get().progress;
-  const mine = (all[user.id] = all[user.id] || {});
+  const mine = store.progressFor(user.id);
   const now = Date.now();
   // Oldest first, so the last episode is the newest: Continue watching then offers the one after it
   items.forEach((x, i) => {
@@ -152,12 +176,15 @@ export async function continueWatching(user) {
 export async function continueListening(user) {
   if (!svc('audiobookshelf')) return { configured: false, items: [] };
   const mine = store.get().progress[user.id] || {};
-  const entries = Object.entries(mine).filter(([k, p]) => k.startsWith('book:') && !p.done).sort((a, b) => b[1].at - a[1].at).slice(0, 8);
+  const entries = Object.entries(mine).filter(([k, p]) => k.startsWith('book:') && !p.done && !p.hide && p.pos >= 1).sort((a, b) => b[1].at - a[1].at).slice(0, 24);
   const items = [];
   for (const [key, p] of entries) {
+    if (items.length >= 12) break;
     try {
       const b = await books.item(key.slice(5));
-      items.push({ id: b.id, title: b.title, author: b.author, narrator: b.narrator, cover: b.cover, pct: p.dur ? Math.round((p.pos / p.dur) * 100) : 0, left: Math.max(0, p.dur - p.pos), at: p.at });
+      if (b.hasEbookOnly) continue;
+      const dur = p.dur || b.durationSec;
+      items.push({ id: b.id, title: b.title, author: b.author, narrator: b.narrator, cover: b.cover, pct: dur ? Math.round((p.pos / dur) * 100) : 0, left: Math.max(0, dur - p.pos), at: p.at });
     } catch { /* removed from Audiobookshelf */ }
   }
   return { configured: true, items };

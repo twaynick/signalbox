@@ -837,6 +837,15 @@ test('music and photos on the TV: albums with play addresses, and photo lists wi
   const found = (await tvGet('/api/tv/search?term=radiohead', personal.token)).data;
   assert.deepEqual(found.music.albums.map((a) => a.title), ['In Rainbows', 'OK Computer']);
   assert.ok(Array.isArray(found.results));
+  assert.deepEqual(found.music.artists.map((a) => [a.id, a.name, a.albums]), [['ar-1', 'Radiohead', 2]]);
+  // An artist's page, and everything of theirs to play, album by album
+  assert.deepEqual(home.data.artists.map((a) => a.name), ['Phoebe Bridgers', 'Radiohead']);
+  const rh = await tvGet('/api/tv/music/artist/ar-1', personal.token);
+  assert.deepEqual(rh.data.albums.map((a) => a.title), ['In Rainbows', 'OK Computer'], 'newest first');
+  const every = (await tvGet('/api/tv/music/artist/ar-1/songs', personal.token)).data.songs;
+  assert.deepEqual(every.map((x) => x.id), ['so-al-0-1', 'so-al-0-2', 'so-al-0-3', 'so-al-2-1', 'so-al-2-2', 'so-al-2-3']);
+  assert.ok(every.every((x) => x.stream && x.format && x.albumId && x.cover));
+  assert.equal((await call('/api/tv/music/artist/ar-1/songs')).status, 401, 'linked TVs only');
   const al = await tvGet(`/api/tv/music/album/${home.data.newest[0].id}`, personal.token);
   assert.equal(al.status, 200);
   const [mp3, , opus] = al.data.songs;

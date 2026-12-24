@@ -33,12 +33,14 @@ You choose what you want on the same card, and your choices apply to all your de
 - **New episodes** is for shows on your Watchlist. If a whole season arrives at once, you get one notification for it.
 - **Answers to your requests** tells you when an admin approves or declines something you asked for.
 
-Admins don't need that last one, so they have two others:
+- **Watch together** is for when someone asks you to [watch something with them](/docs/watch-together/).
+
+Admins don't need the one about answers, so they have two others:
 
 - **Requests waiting for you** is for requests made in SignalBox that need your OK. Seerr, Pulsarr and Ombi have their own notifications, so requests made there don't count.
 - **Server problems** covers a service that stops answering or comes back, a disk that's almost full, and new SignalBox versions.
 
-These are only about your own Watchlist, including anything SignalBox shows there from Plex or Jellyfin. You won't hear about titles that were ready before you turned notifications on. SignalBox checks every two minutes, so they can be slightly late.
+The first two are only about your own Watchlist, including anything SignalBox shows there from Plex or Jellyfin. You won't hear about titles that were ready before you turned notifications on. SignalBox checks every two minutes, so they can be slightly late.
 
 Tap a notification to open the page it's about.
 

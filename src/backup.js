@@ -1,7 +1,7 @@
 // Backup and restore (Settings → Backup, and "Restore from a backup" on a new server's first page).
 //
 // A backup is everything in signalbox.json except who's signed in where: people, services with their keys,
-// settings, requests, watch progress, playlists and linked TVs. The rest of the config folder is made again by itself.
+// settings, requests, watch progress, watch stats, playlists and linked TVs. The rest of the config folder is made again by itself.
 //
 // The file is one line of JSON saying what it is, then the data: gzipped and encrypted (AES-256-GCM) with a key made
 // from the admin's own password. They've just typed it to get this far, so it can't have a typo in it.
@@ -132,8 +132,8 @@ export async function open(file, password, app) {
   return { data: checked(data), at: Number(head.at) || null, app: from || null, by: String(head.by || '') || null };
 }
 
-const OBJECTS = ['services', 'requestSettings', 'playback', 'progress', 'trailers', 'watch', 'push', 'photos', 'cache', 'backup'];
-const LISTS = ['requests', 'tvs'];
+const OBJECTS = ['services', 'requestSettings', 'playback', 'progress', 'trailers', 'watch', 'push', 'photos', 'cache', 'backup', 'years'];
+const LISTS = ['requests', 'tvs', 'plays', 'added'];
 
 /** Data SignalBox can start with and someone can sign in to, or an error. What an older version didn't have yet is fine:
  *  it's filled in the same way as after an update. */

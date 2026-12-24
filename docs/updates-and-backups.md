@@ -20,7 +20,7 @@ You don't need to do anything on your Roku TVs. Roku updates the app for you.
 
 ## Backing up
 
-Go to **Settings → Backup**, type your password and press **Download backup**. You get one file with your people, services and their keys, settings, requests, playlists, linked TVs, and how far everyone is in what they're watching.
+Go to **Settings → Backup**, type your password and press **Download backup**. You get one file with your people, services and their keys, settings, requests, playlists, linked TVs, how far everyone is in what they're watching, and the history behind the SignalBox stats card and everyone's year in review.
 
 Because your service keys are in there, the file is locked with your SignalBox password, and you can't open it without that password. An older backup keeps the password you had when you made it. If you change your password, I'd make a new backup so you don't have to remember the old one.
 

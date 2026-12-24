@@ -18,7 +18,7 @@ OUT.mkdir(parents=True, exist_ok=True)
 failures = []
 
 PAGES = ["/", "/library", "/movie/2", "/show/10", "/episode/301", "/list", "/requests", "/downloads", "/books", "/music", "/photos", "/immich",
-         "/offline", "/search", "/account", "/settings/services", "/settings/people", "/settings/requests", "/settings/playback", "/settings/photos", "/settings/tvs", "/settings/cache",
+         "/offline", "/search", "/account", "/year", "/settings/services", "/settings/people", "/settings/requests", "/settings/playback", "/settings/photos", "/settings/tvs", "/settings/cache",
          "/library?tab=collections", "/collection/7001", "/library?tab=playlists"]
 WIDE = [(1440, 900), (820, 1100)]  # a laptop, and a tablet held upright
 FLOATING = {"tabbar", "more-sheet", "brand", "find", "bell", "menu", "alert-panel", "player", "imbar", "imup", "toast"}
@@ -118,6 +118,15 @@ def wide_floating(base):
         check(box["y"] >= bar["y"] + bar["height"] and box["x"] + box["width"] <= 1440 - 20, "alerts open under the bar")
         check(page.evaluate("getComputedStyle(document.querySelector('.top')).backdropFilter") == "none", "the bar's blur isn't on the bar itself (alerts inside it couldn't blur the page)")
         page.screenshot(path=str(OUT / "glass-wide-alerts.png"))
+        # A tablet on its side: the name shows whenever the whole menu fits beside it
+        fits = "() => { const n = document.querySelector('.top .nav'); return n.scrollWidth <= n.clientWidth + 1; }"
+        for links, wide, shown in ((10, 1080, False), (10, 1250, True), (8, 1180, True)):
+            page.set_viewport_size({"width": wide, "height": 820})
+            page.evaluate("(n) => document.querySelectorAll('.top .nav .nl').forEach((e) => { e.style.display = n < 10 && /Music|Books/.test(e.textContent) ? 'none' : ''; })", links)
+            page.wait_for_timeout(300)
+            check(page.locator(".top .word").is_visible() == shown, f"{wide} wide, {links} in the menu: the name is {'shown' if shown else 'out of the way'}")
+            check(not shown or page.evaluate(fits), f"{wide} wide, {links} in the menu: the whole menu fits beside it")
+        page.set_viewport_size({"width": WIDE[0][0], "height": WIDE[0][1]})
         page.goto(f"{base}/#/movie/2")
         page.locator(".btn.ib.more").first.click()
         page.locator(".menu [role=menuitem]", has_text="Find releases").click()

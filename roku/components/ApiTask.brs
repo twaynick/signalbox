@@ -4,7 +4,8 @@ end sub
 
 sub doRequest()
   req = m.top.request
-  result = { id: req.id, ok: false, status: 0, data: invalid, error: "" }
+  result = { id: req.id, ok: false, status: 0, data: invalid, error: "", ms: 0, at: 0 }
+  clock = CreateObject("roTimespan") ' how long it took, for watching together
   server = m.global.server
   if req.server <> invalid then server = req.server
   xfer = CreateObject("roUrlTransfer")
@@ -36,6 +37,8 @@ sub doRequest()
     return
   end if
   msg = Wait(20000, port)
+  result.ms = clock.TotalMilliseconds()
+  result.at = nowMs()
   if type(msg) = "roUrlEvent" then
     result.status = msg.GetResponseCode()
     text = msg.GetString()

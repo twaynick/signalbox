@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Year in review: what this person watched in a year. The numbers on top, then their top shows and movies -->
+<component name="YearScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/YearScreen.brs" />
+  <children>
+    <Label id="kicker" text="YEAR IN REVIEW" translation="[140,56]" color="0x00E5FFFF" visible="false" />
+    <Label id="name" translation="[140,88]" width="1300" color="0xFFFFFFFF" />
+    <Label id="big" translation="[140,176]" color="0x00E5FFFF" />
+    <Label id="unit" color="0xE6EDF5FF" />
+    <Label id="counts" translation="[140,302]" width="1640" color="0xC8D6E5FF" />
+    <Label id="more" translation="[140,342]" width="1640" color="0x8798ADFF" />
+    <Label id="note" translation="[140,382]" width="1640" wrap="true" color="0x8798ADFF" />
+    <Group id="years" translation="[140,430]" />
+    <RowList id="rows" translation="[132,450]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,486]" rowItemSize="[[236,436]]" rowItemSpacing="[[12,0]]" itemSpacing="[0,24]" showRowLabel="[true]" rowLabelOffset="[[8,6]]" rowLabelColor="0x00E5FFFF" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
+    <Label id="status" translation="[140,430]" width="1400" wrap="true" color="0x8798ADFF" />
+  </children>
+</component>

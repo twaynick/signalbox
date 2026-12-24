@@ -32,9 +32,11 @@ The first time each person uses a TV, it asks them to pick a profile picture, a 
 
 Press Left at the edge of Home, or any page you opened from the menu, to bring up the side menu. Pick another page and you go straight there. Back takes you Home.
 
-Search looks through your movies and shows. If you've connected Navidrome, you can type an artist to get their albums, and with Audiobookshelf it finds your audiobooks too.
+Search looks through your movies and shows. If you've connected Navidrome, you can type an artist to get their page and their albums, and with Audiobookshelf it finds your audiobooks too.
 
 The **Library** has tabs for **Collections** (movies from the same series) and **Playlists** (the ones you've made). In a playlist, press **OK** on a title to play from there, or the star button to move it or take it out. [Collections and playlists](/docs/collections-and-playlists/) has more.
+
+To watch something at the same time as a friend, press **Watch together** on its page. If someone asks you, it's the first row on Home. [Watch together](/docs/watch-together/) explains how it works, and what a Roku can't do.
 
 ## Captions and previews
 
@@ -58,7 +60,7 @@ Under **Settings** on the TV, pick cyan, amber, green, violet or pink. The color
 
 ## Music, books and photos
 
-**Music** is in the menu if you've connected [Navidrome](/docs/services/navidrome/). You get rows of albums: recently added, played lately, played most, and all of them. Open an album and press **Play** or **Shuffle**, or pick a song. The music carries on while you look around the app, with a small card in the corner showing what's on. **Play/Pause** works from any page, and **>>** and **<<** skip. Starting a movie or a show stops the music.
+**Music** is in the menu if you've connected [Navidrome](/docs/services/navidrome/). You get rows of albums: recently added, played lately, played most, and all of them, plus a row of artists (the first 200, A to Z; search finds the rest). Open an album and press **Play** or **Shuffle**, or pick a song. **Go to artist** opens the artist's page, which has all their albums and can play or shuffle everything of theirs. The music carries on while you look around the app, with a small card in the corner showing what's on. **Play/Pause** works from any page, and **>>** and **<<** skip. Starting a movie or a show stops the music.
 
 **Books** is there if you've connected [Audiobookshelf](/docs/services/audiobookshelf/). It lists the audiobooks you're in the middle of, then the newest, then all of them from A to Z. **Resume** picks up where you stopped, whether that was on the TV or on the web.
 
@@ -71,6 +73,10 @@ You can also have your [Immich](/docs/services/immich/) library on the TVs you c
 On a movie, use **Mark watched** or **Mark unwatched**. On a show, **Watched…** marks the next episode, a season or the whole show. Once you've seen all of a show, **Watch again** starts it from the first episode.
 
 In a season, press **OK** on an episode to open its page, which has the full description, the guest stars and the rest of the season. **Play** on the remote starts the episode without opening the page. To mark just one episode, press `*` on it, or use **Mark watched** on its page.
+
+## Your year
+
+**Settings → Your year** shows how many hours you watched this year, with your top shows and movies. Up from the posters are buttons for other years. It's always about the profile you're using. [What's counted](/docs/people-and-requests/#year-in-review) is in the guide for people.
 
 ## Downloads on the TV
 

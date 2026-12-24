@@ -1,5 +1,72 @@
 # Changelog
 
+## 0.100.0 · 2026-12-24
+A real player for audiobooks, and your place in them is the same in Audiobookshelf and SignalBox.
+- **Books you started in Audiobookshelf are in Continue listening**, at the right spot, and what you listen to in SignalBox shows up in Audiobookshelf. SignalBox never looked at Audiobookshelf's progress before. The newest one counts, and books you've finished or reset carry over too.
+- The Audiobookshelf key belongs to one account, so this is for one person: the first admin, unless you pick someone else under **Settings → People**. Nobody else sees that account's progress.
+- **Tap the cover in the small player to open the whole page for the book**, with a big cover, the chapters, previous and next chapter, and a bar for how far you are in the book.
+- **The progress bar covers the chapter you're in**, with the time left in the book next to it. That's the same in the small player, on the lock screen, on the Roku and on the other TV apps. Books without chapters keep a bar for the whole book.
+- New on that page: bookmarks (shared with Audiobookshelf), a sleep timer that stops after some minutes or at the end of a chapter, speeds from 0.5× to 3×, and a choice of how far the skip buttons go.
+- After a break, a book starts a few seconds earlier. If you listened somewhere else in the meantime, it moves to that spot. If you jump by accident, a button takes you back.
+- Fixed: the speed went back to normal when a book moved on to its next file. It's also remembered now.
+- Fixed: closing a player that had been paused for a while could overwrite a newer spot from another screen.
+- The Android TV and Fire TV app has a new numbering behind the scenes, so app stores keep accepting updates after version 0.99.
+- Roku app version 0.100.0, with the chapter bar. The Android TV, Fire TV, LG and Samsung apps get this from your server, so you don't have to update them.
+
+## 0.99.0 · 2026-12-24
+You and a friend can watch the same thing at the same time from different houses.
+- **Watch together** is a new button on every movie and episode, in the browser, on phones and in all of the TV apps. Pick who to ask, or send them a link or a code. It starts for everyone at once, and pausing or skipping does it for everyone.
+- If someone's video has to load, the others wait for them. The next episode opens for everyone too.
+- People you ask see it at the top of Home and can get a notification.
+- **On a Roku, expect half a second to a second of difference**, and a short pause now and then. A Roku can't speed up or slow down a little to catch up, so the others follow it.
+- Everyone needs their own account. Members only see the admins and people they've watched with before, not everyone on your server.
+- Fixed: when only the sound was being converted, a video resumed a few seconds earlier than it should have, and the time and subtitles were off by as much. Skipping back a few seconds in Chrome could also jump too far. Both now go to the right place.
+- There's a new guide, and the privacy policy mentions that your server remembers who you've watched with.
+- Roku app version 0.99.0. The Android TV, Fire TV, LG and Samsung apps get this from your server, so you don't have to update them.
+
+## 0.98.1 · 2026-12-24
+- **Year in review is stricter about whose Plex history is whose.** If you've connected your Plex account, it goes by the account's number and never by its name, which people can change in Plex. Changing your name in SignalBox never affected it.
+- If you connected Plex before this version and your Plex name isn't your name here, connect it once more on the Account page. Your year in review tells you if you need to.
+- Roku app version 0.98.1 (number only). The TV apps haven't changed.
+
+## 0.98.0 · 2026-12-24
+Everyone gets a year in review.
+- **Your year in one page**: hours watched, movies and episodes finished, your top shows and movies, a chart by month, your biggest day and your longest streak. It's on the Account page, and under Settings on every TV app. In December and January the dashboard points to it.
+- **It counts SignalBox, Plex and Jellyfin together.** If two of them saw the same viewing, it counts once. With Tautulli or Jellystat connected, the hours are the real ones. Without them, Plex and Jellyfin hours go by the length of the title, and the page says so.
+- **It shows how many movies and shows you added to the library**, from your Watchlist, your Plex watchlist, Seerr, Pulsarr or Ombi.
+- Nobody sees anyone else's, not even admins. If part of a year is missing, the page says why.
+- Plays older than about 13 months used to be thrown away. Now a short version stays for the year in review. It's in backups, and removing a person removes theirs. The privacy policy covers this.
+- Roku app version 0.98.0, with the new page.
+
+## 0.97.0 · 2026-12-24
+Artist pages for music on TVs, on the Roku and every other TV app.
+- **An artist has their own page**, with all their albums, newest first. **Play** and **Shuffle** there play everything of theirs, up to 500 songs.
+- **Three ways to get there:** the new Artists row in Music, **Go to artist** on an album, and search, which now shows the artist as well as their albums. The row has the first 200 artists from A to Z, and search finds the rest.
+- The Roku guide covers the new page. It needs Navidrome, like the rest of Music.
+- Roku app version 0.97.0.
+
+## 0.96.0 · 2026-12-24
+Removing someone now deletes everything SignalBox kept about them.
+- **Their watch progress, requests and Watchlist go with the account**, along with their history, playlists and settings, which already did. Movies and shows they asked for stay in the library, and Plex, Jellyfin, Seerr and Pulsarr keep what they have.
+- **Remove asks first**, and says what gets deleted. There's no undo.
+- **Leftovers from people you removed before are deleted too**, the first time SignalBox starts after this update. Their old requests, shown as "Removed person", disappear from the Requests page. If you want to keep any of that, make a backup before you update.
+- The privacy policy and the docs say how this works now.
+- Roku app version 0.96.0 (number only). The TV apps haven't changed.
+
+## 0.95.0 · 2026-12-24
+Stats for what people watch in SignalBox, like the Plex ones from Tautulli.
+- **A SignalBox stats card on the dashboard**, for admins. It has plays, hours and people for the last 7 days, 30 days or year, with a chart, who watched, the top shows and movies, and the last few things played and on which screen.
+- It counts the web app and every TV app, and videos watched offline once the phone is back. Something counts after two minutes, and skipped or paused time doesn't add up. What's watched in Plex or Jellyfin stays out of it.
+- Counting starts with this version, so the card is empty at first. Plays are kept for a bit over a year, they're in backups, and removing a person removes theirs.
+- The privacy policy mentions the new history.
+- Fixed: the backup tests could fail by chance when two of them picked the same port.
+- Roku app version 0.95.0 (number only). The TV apps haven't changed.
+
+## 0.94.3 · 2026-12-23
+- **The SignalBox name shows on an iPad held sideways.** It used to be hidden at that size even with plenty of room. Now it only steps aside when the menu needs the space.
+- The services count in the menu is there right away when you change pages, instead of popping in.
+- Roku app version 0.94.3 (number only). The apps haven't changed.
+
 ## 0.94.2 · 2026-12-23
 - **Your profile picture at the top is as big as the search and bell buttons beside it**, on phones, tablets and computers. It was meant to be, but an older, smaller size won.
 - Roku app version 0.94.2 (number only). The apps haven't changed.

@@ -155,11 +155,6 @@ export function rename(user, id, body) {
   return { ok: true, tv: shape(tv) };
 }
 
-/** Forget TVs that belonged to someone who was removed. */
-export function forgetUser(userId) {
-  store.get().tvs = tvs().filter((t) => t.userId !== userId);
-}
-
 /* ---------- Recognizing a TV ---------- */
 
 function touch(tv) {

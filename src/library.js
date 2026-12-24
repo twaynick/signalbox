@@ -78,7 +78,7 @@ const allMovies = remember(60000, async () => {
   return list.map((m) => ({
     id: m.id, title: m.title, sortTitle: m.sortTitle || m.title.toLowerCase(), year: num(m.year) || null, runtime: num(m.runtime),
     overview: blurb(m.overview), genres: (m.genres || []).slice(0, 3), poster: poster(m), fanart: fanart(m),
-    added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0,
+    added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0, since: Date.parse(m.added) || 0,
     hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
     size: num(m.sizeOnDisk) || num(m.movieFile && m.movieFile.size), monitored: m.monitored !== false,
     allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null, studio: m.studio || '',
@@ -189,7 +189,7 @@ const allShows = remember(60000, async () => {
       id: s.id, title: s.title, sortTitle: s.sortTitle || s.title.toLowerCase(), year: num(s.year) || null, network: s.network || '',
       overview: blurb(s.overview), genres: (s.genres || []).slice(0, 3), poster: poster(s), fanart: fanart(s),
       allGenres: s.genres || [],
-      episodesOnDisk: num(st.episodeFileCount), episodesWanted: num(st.episodeCount), size: num(st.sizeOnDisk), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0,
+      episodesOnDisk: num(st.episodeFileCount), episodesWanted: num(st.episodeCount), size: num(st.sizeOnDisk), added: Date.parse(st.lastAired) || Date.parse(s.added) || 0, since: Date.parse(s.added) || 0,
       seasons: (s.seasons || []).filter((x) => x.seasonNumber > 0 && num(x.statistics && x.statistics.episodeFileCount) > 0).map((x) => x.seasonNumber),
       // Every season Sonarr knows (not just the ones with files), for the admin's "Find releases"
       allSeasons: (s.seasons || []).filter((x) => x.seasonNumber > 0).map((x) => ({

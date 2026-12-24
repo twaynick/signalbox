@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One artist: photo, Play and Shuffle for everything of theirs, and their albums, newest first -->
+<component name="ArtistScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/ArtistScreen.brs" />
+  <children>
+    <Group id="who" visible="false">
+      <MaskGroup maskUri="pkg:/images/round_mask.png" maskSize="[320,320]" translation="[140,70]">
+        <Poster id="photo" width="320" height="320" loadWidth="320" loadHeight="320" loadDisplayMode="scaleToZoom" loadingBitmapUri="pkg:/images/poster_blank.png" failedBitmapUri="pkg:/images/poster_blank.png" />
+      </MaskGroup>
+      <Label id="initials" width="320" height="320" translation="[140,70]" horizAlign="center" vertAlign="center" color="0x8798ADFF" />
+      <Label id="kicker" text="ARTIST" translation="[510,86]" color="0x00E5FFFF" />
+      <Label id="name" translation="[510,126]" width="1270" color="0xFFFFFFFF" />
+      <Label id="facts" translation="[510,226]" width="1270" color="0x8798ADFF" />
+      <Group id="buttons" translation="[510,300]" />
+      <Label id="heading" text="ALBUMS" translation="[140,426]" color="0x00E5FFFF" />
+    </Group>
+    <RowList id="rows" translation="[132,474]" itemComponentName="SquareItem" numRows="2" itemSize="[1760,326]" rowItemSize="[[236,316]]" rowItemSpacing="[[6,0]]" itemSpacing="[0,10]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="floatingFocus" />
+    <Label id="status" translation="[140,490]" width="1500" wrap="true" color="0x8798ADFF" />
+  </children>
+</component>

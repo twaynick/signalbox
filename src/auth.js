@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { qrPng } from './qr.js';
 import * as store from './store.js';
+import { clear as clearGone } from './gone.js';
 import * as totp from './totp.js';
 import { safeEqual, UpstreamError } from './util.js';
 
@@ -265,6 +266,7 @@ export function removeUser(actor, id) {
   if (u.role === 'admin' && db.users.filter((x) => x.role === 'admin').length === 1) throw new UpstreamError('SignalBox needs at least one admin', 400);
   db.users = db.users.filter((x) => x.id !== id);
   endSessionsFor(id);
+  clearGone(); // their progress, requests, history and TVs
   store.saveNow();
 }
 

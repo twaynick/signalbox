@@ -26,6 +26,8 @@ You can also fill in a **Remote address**, which is what you'd type to reach tha
 
 Cards appear as you connect services: Now playing, Downloads, Requests waiting on you, Recently added, Coming up, Servers, Uptime and more. People who aren't admins get a simpler dashboard with their list and what's new.
 
+Once people start watching, the **SignalBox stats** card shows admins how much. You can look at the last 7 days, 30 days or year, and see who watched, the top shows and movies, and what was played lately and on which screen. It only counts what's played in SignalBox itself, on the web or a TV app, and only after two minutes. For Plex, connect [Tautulli](/docs/services/tautulli/) and you get a card for that too.
+
 The **Services** card at the bottom has a status light for each service you've connected. Tap a name to open that service, or the gear to change its settings in SignalBox.
 
 While you're setting up, there's also a **Getting started** list at the top. It ticks off Radarr and Sonarr, a download client, people, a TV and so on as you add them. Press **Hide the guide** when you don't need it any more. You can get it back from Edit layout.

@@ -20,6 +20,7 @@ const DAY = 86400;
 export const KINDS = [
   { id: 'ready', name: 'Something is ready to watch', hint: 'A movie or a new show on your Watchlist finished downloading.' },
   { id: 'episodes', name: 'New episodes', hint: 'For shows on your Watchlist.' },
+  { id: 'together', name: 'Watch together', hint: 'Someone wants to watch something with you right now.' },
   { id: 'answers', name: 'Answers to your requests', hint: 'An admin approved or declined something you asked for.', member: true },
   { id: 'requests', name: 'Requests waiting for you', hint: 'Someone asked for something that needs your OK.', admin: true },
   { id: 'alerts', name: 'Server problems', hint: 'A service stops answering or comes back, a disk is almost full, or there\'s a new SignalBox version.', admin: true },

@@ -82,6 +82,17 @@ sub handleApi(id as string, r as object)
   m.lastSig = sig
   root = CreateObject("roSGNode", "ContentNode")
   m.rowKinds = []
+  ' Someone's waiting to watch with them: first on the page (servers before 0.99 don't send it)
+  together = d.together <> invalid and d.together.Count() > 0
+  if together then
+    row = root.CreateChild("ContentNode")
+    row.title = "WATCH TOGETHER"
+    for each x in d.together
+      sub_ = x.who + " asked you"
+      if x.people.Count() > 0 then sub_ = "With " + x.who
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "together", playKind: x.kind, sid: x.id.ToStr(), code: x.code, pct: 0, fanart: orEmpty(x.fanart), text: "Play it at the same time, each on your own TV. When one of you pauses, it pauses for everyone.", kicker: "WATCH TOGETHER" })
+    end for
+  end if
   if d.continue.Count() > 0 then
     row = root.CreateChild("ContentNode")
     row.title = "CONTINUE WATCHING"
@@ -156,6 +167,11 @@ sub handleApi(id as string, r as object)
   end if
   ' Keep the focus where it was when only the numbers changed
   focus = m.rows.rowItemFocused
+  ' The Watch together row came or went, so everything under it moved
+  if focus <> invalid and focus.Count() = 2 and m.hadTogether <> invalid and m.hadTogether <> together then
+    if together then focus = [focus[0] + 1, focus[1]] else if focus[0] > 0 then focus = [focus[0] - 1, focus[1]]
+  end if
+  m.hadTogether = together
   m.rows.content = root
   if focus <> invalid and focus.Count() = 2 and focus[0] < root.GetChildCount() then m.rows.jumpToRowItem = focus
   empty = m.top.FindNode("empty")
@@ -320,6 +336,8 @@ sub onItemSelected()
   if x = invalid then return
   if x.kind = "play" then
     go("DetailsScreen", { kind: x.playKind, id: x.sid })
+  else if x.kind = "together" then
+    go("PlayerScreen", { kind: x.playKind, id: x.sid, from: -1, together: x.code })
   else if x.kind = "list" then
     go("MyListScreen", {})
   else if x.kind = "book" then

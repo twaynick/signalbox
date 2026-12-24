@@ -85,6 +85,24 @@ export const tvdbOf = cached(24 * 3600e3, async (tmdbId) => {
   return id;
 });
 
+/** Approved requests since `from`, without looking up titles: { type, ids, names, createdAt } */
+export const requestsSince = remember(5 * 60000, async (from) => {
+  const out = [];
+  for (let skip = 0; skip < 5000; skip += 100) {
+    const list = ((await call(`/request?take=100&skip=${skip}&filter=all&sort=added`, null, { timeout: 8000 })) || {}).results || [];
+    for (const r of list) {
+      const media = r.media || {};
+      const by = r.requestedBy || {};
+      const createdAt = Date.parse(r.createdAt) || 0;
+      if (createdAt < from || r.status === 1 || r.status === 3) continue;
+      out.push({ type: r.type === 'tv' || media.mediaType === 'tv' ? 'show' : 'movie', ids: { tmdb: num(media.tmdbId) || undefined, tvdb: num(media.tvdbId) || undefined, imdb: media.imdbId || undefined },
+        names: [by.displayName, by.username, by.plexUsername, by.jellyfinUsername].filter(Boolean), createdAt });
+    }
+    if (list.length < 100 || (Date.parse(list.at(-1).createdAt) || 0) < from) break;
+  }
+  return out;
+});
+
 /** Up to 100 requests, newest first, with titles. */
 export const requests = remember(30000, async () => {
   const d = await call('/request?take=100&skip=0&filter=all&sort=added', null, { timeout: 8000 });

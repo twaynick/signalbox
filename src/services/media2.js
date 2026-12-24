@@ -106,6 +106,29 @@ export function testJellystat(conn) {
   }, { name: 'Jellystat', refused: 'Jellystat refused that API key' });
 }
 
+/** One Jellyfin user's sessions between two moments. Jellystat dates a session by when it ended. */
+export async function jellystatHistory(userid, from, to) {
+  const out = [];
+  for (let page = 1; page <= 100; page++) {
+    const d = await js(`/api/getUserHistory?size=500&page=${page}&sort=ActivityDateInserted&desc=true`, { method: 'POST', body: { userid } });
+    const list = (d && d.results) || [];
+    let older = false;
+    for (const x of list) {
+      const end = Date.parse(x.ActivityDateInserted) || 0;
+      if (end < from) older = true;
+      if (x.UserId !== undefined && String(x.UserId) !== String(userid)) continue; // never anyone else's
+      if (end < from || end >= to) continue;
+      const sec = num(x.PlaybackDuration);
+      const ep = !!x.SeriesName;
+      if (ep && x.EpisodeNumber == null) continue;
+      out.push({ type: ep ? 'episode' : 'movie', ref: String(x.NowPlayingItemId || ''), title: str(ep ? x.SeriesName : x.NowPlayingItemName), season: num(x.SeasonNumber), number: num(x.EpisodeNumber),
+        start: end - sec * 1000, end, sec, done: null, on: str(x.DeviceName || x.Client, 60) });
+    }
+    if (list.length < 500 || older) break;
+  }
+  return out;
+}
+
 export const jellystatCard = remember(60000, async () => {
   const [libs, hist, movies, shows] = await Promise.all([
     js('/stats/getLibraryOverview').catch(() => []),

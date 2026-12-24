@@ -73,7 +73,7 @@ export async function check(u, by = null) {
   }
   const me = userOf(u.id);
   if (!me) throw new UpstreamError('No one with that id', 404);
-  me.plexAuth = { id, name, key: here.accessToken, at: Date.now() };
+  me.plexAuth = { id, name, key: here.accessToken, at: Date.now(), ...(Number(who && who.id) > 0 ? { num: Number(who.id) } : {}), ...(here.owned ? { owner: true } : {}) };
   // They chose their own account, so that wins over the saved token's. "Off" is the admin's call and stays.
   if (me.links && me.links.watchPlex === 'owner') me.links.watchPlex = 'auto';
   store.saveNow();

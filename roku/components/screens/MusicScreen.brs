@@ -27,15 +27,19 @@ sub handleApi(id as string, r as object)
     return
   end if
   root = CreateObject("roSGNode", "ContentNode")
-  for each def in [["newest", "Recently added"], ["recent", "Played lately"], ["frequent", "Played most"], ["all", "All albums"], ["random", "Something different"]]
+  for each def in [["newest", "Recently added"], ["recent", "Played lately"], ["frequent", "Played most"], ["artists", "Artists"], ["all", "All albums"], ["random", "Something different"]]
     list = r.data[def[0]]
     if list <> invalid and list.Count() > 0 then
       rowNode = root.CreateChild("ContentNode")
       rowNode.title = UCase(def[1])
       for each a in list
-        sub_ = a.artist
-        if a.year <> invalid then sub_ = sub_ + " · " + a.year.ToStr()
-        item(rowNode, { title: a.title, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: sub_, sid: a.id })
+        if def[0] = "artists" then
+          item(rowNode, { title: a.name, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: countText(a.albums, "album", "albums"), sid: a.id, round: true })
+        else
+          sub_ = a.artist
+          if a.year <> invalid then sub_ = sub_ + " · " + a.year.ToStr()
+          item(rowNode, { title: a.title, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: sub_, sid: a.id, round: false })
+        end if
       end for
     end if
   end for
@@ -51,7 +55,7 @@ end sub
 sub onSelect()
   f = m.rows.rowItemSelected
   x = m.rows.content.GetChild(f[0]).GetChild(f[1])
-  go("AlbumScreen", { id: x.sid })
+  if x.round then go("ArtistScreen", { id: x.sid }) else go("AlbumScreen", { id: x.sid })
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean

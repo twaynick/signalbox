@@ -208,6 +208,20 @@ function buildArgs({ file, p, mode, start, audio, height, method, tl }) {
   ];
 }
 
+/** The picture an `audio` conversion can start on: the last whole one (keyframe) at or before `at` seconds. The video is
+ *  copied as it is there, so ffmpeg starts at that picture whatever time it's asked for, and the player has to know where. */
+export async function startPoint(file, at) {
+  if (!(at > 0)) return 0;
+  const r = await run(FFPROBE, ['-v', 'error', '-print_format', 'json', '-select_streams', 'v:0', '-read_intervals', `${at.toFixed(3)}%+#1`, '-show_entries', 'packet=pts_time,flags:format=start_time', file.path], 15000);
+  let k = NaN;
+  try {
+    const j = JSON.parse(r.stdout);
+    const p = (j.packets || [])[0];
+    if (p && /K/.test(p.flags)) k = Number(p.pts_time) - num(j.format && j.format.start_time);
+  } catch { /* unreadable: say so below */ }
+  return k >= 0 && k <= at + 0.5 ? Math.min(k, at) : null;
+}
+
 /** Streams a converted file. A failed hardware encoder falls back to software before anything is sent. */
 export async function stream(req, res, user, file, p, { mode, start, audio, height, title }) {
   const s = settings();

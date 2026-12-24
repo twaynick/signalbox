@@ -62,6 +62,7 @@ export async function create(user, body) {
 
   const lib = await inLibrary(type, extId);
   const info = lib ? { title: lib.title, year: lib.year, poster: lib.poster, rating: lib.rating, libraryId: lib.id } : await arr.lookupOne(type, extId);
+  if (!userById(user.id)) throw new UpstreamError('Sign in again', 401); // removed while Radarr or Sonarr was looking it up
   // A profile with a rating limit can only ask for what it could watch, and an admin always says yes first
   const limited = limitAge(user) != null;
   if (limited && !ratingOk(user, info.rating)) throw new UpstreamError(`${info.title || 'That one'} is rated ${info.rating || 'nothing'}, above what this profile can watch`, 403);
@@ -148,6 +149,8 @@ export function remove(user, id) {
   if (r.userId !== user.id && user.role !== 'admin') throw new UpstreamError('That isn\'t on your Watchlist', 403);
   const db = store.get();
   db.requests = db.requests.filter((x) => x !== r);
+  // Off the Watchlist, but they did add it to the library: their year in review still counts it
+  if (r.status === 'approved' && r.note !== SAVED && r.libraryId) (db.added = db.added || []).push({ u: r.userId, type: r.type, extId: r.extId, at: r.decidedAt || r.createdAt });
   store.saveNow();
   return { ok: true };
 }

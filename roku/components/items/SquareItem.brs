@@ -7,6 +7,7 @@ sub init()
   m.top.FindNode("initials").font = fnt("mono", 48)
   m.top.FindNode("badgeText").font = fnt("mono", 20)
   m.ring = m.top.FindNode("ring")
+  m.shape = "square"
 end sub
 
 sub show()
@@ -15,6 +16,18 @@ sub show()
   art = m.top.FindNode("art")
   initials = m.top.FindNode("initials")
   initials.text = ""
+  ' An artist is a round picture, everything else a square one
+  shape = "square"
+  if c.round <> invalid and c.round = true then shape = "round"
+  if m.shape <> shape then
+    m.shape = shape
+    m.top.FindNode("clip").maskUri = "pkg:/images/" + shape + "_mask.png"
+    if shape = "round" then m.ring.uri = "pkg:/images/round_ring.png" else m.ring.uri = "pkg:/images/tile_ring.9.png"
+    align = "left"
+    if shape = "round" then align = "center"
+    m.title.horizAlign = align
+    m.sub.horizAlign = align
+  end if
   if c.HDPosterUrl = invalid or c.HDPosterUrl = "" then
     art.uri = "pkg:/images/poster_blank.png"
     initials.text = UCase(Left(c.title, 2))

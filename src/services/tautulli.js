@@ -38,6 +38,30 @@ export async function test(conn) {
   return { version: String(info.tautulli_version).replace(/^v/, '') };
 }
 
+/** One Plex account's sessions between two moments, with how long each really played (pauses left out).
+ *  who: { id, name }; Plex calls the server's owner 1, Tautulli knows them by their plex.tv id, so that one goes by name. */
+export async function history(who, from, to) {
+  const day = (t) => new Date(t).toISOString().slice(0, 10);
+  const own = who.id === 1;
+  if (own && !who.name) return [];
+  const out = [];
+  for (let start = 0; start < 50000; start += 1000) {
+    const d = await cmd('get_history', { ...(own ? { user: who.name } : { user_id: String(who.id) }), grouping: '0', include_activity: '0', after: day(from - 24 * 3600e3), before: day(to + 24 * 3600e3),
+      order_column: 'date', order_dir: 'desc', start: String(start), length: '1000' });
+    const list = (d && d.data) || [];
+    for (const h of list) {
+      const at = num(h.started || h.date) * 1000;
+      if (own ? String(h.user || '').toLowerCase() !== who.name.toLowerCase() : num(h.user_id) !== who.id) continue; // never anyone else's
+      if (at < from || at >= to || num(h.live) || !['movie', 'episode'].includes(h.media_type)) continue;
+      out.push({ type: h.media_type, ref: String(h.rating_key || ''), show: String(h.grandparent_rating_key || ''), title: String((h.media_type === 'movie' ? h.title : h.grandparent_title) || ''),
+        year: h.media_type === 'movie' ? num(h.year) || null : null, season: num(h.parent_media_index), number: num(h.media_index),
+        start: at, end: num(h.stopped) * 1000 || at + num(h.play_duration) * 1000, sec: num(h.play_duration ?? h.duration), done: num(h.watched_status) >= 1, on: String(h.player || '').slice(0, 60) });
+    }
+    if (list.length < 1000) break;
+  }
+  return out;
+}
+
 const rows = (stats, id) => ((stats || []).find((x) => x.stat_id === id) || {}).rows || [];
 
 /** The dashboard card: the last 7 days. */

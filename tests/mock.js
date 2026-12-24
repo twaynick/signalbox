@@ -150,7 +150,8 @@ export function makeState({ hostile = false } = {}) {
       ...[1, 2, 3].map((n) => ({ ...file(3000 + n, EPISODE_FILES(n), { videoCodec: 'h264', audioCodec: 'AAC' }), seriesId: 10 })),
       ...[1, 2, 3, 4].map((n) => ({ ...file(4000 + n, SEV_FILES(n), { videoCodec: 'x264', audioCodec: 'AAC' }), seriesId: 11 })),
     ],
-    watch: { plexMom: [], plexTvPins: new Map(), plex: [], jellyfin: [], writes: [] },
+    tautulliHistory: null,
+    watch: { accounts: [{ id: 0, name: '' }, { id: 1, name: 'tannerplex' }, { id: 5550002, name: 'momflix' }], history: [], plexMom: [], plexTvPins: new Map(), plex: [], jellyfin: [], writes: [] },
     sabPaused: false, sabHeld: new Set(), sabGone: new Set(), sabTop: null, qbGone: new Set(), qbQueueing: true, nzbGone: new Set(), rtGone: new Set(), dlActs: [], autoRedownload: true,
     qbStopped: false,
     releaseDelay: 300,
@@ -650,6 +651,14 @@ function plexHandler(state) {
     const friend = req.headers['x-plex-token'] === MOM_PLEX.server && !state.watch.momSignedOut;
     if (req.headers['x-plex-token'] !== KEYS.plex && !friend) return json(res, 401, {});
     if (url.pathname === '/') return json(res, 200, { MediaContainer: { version: '1.43.6.11212-fa660d0cd', machineIdentifier: 'mock' } });
+    // The owner's key reads everyone's history; a friend's only sees their own account
+    if (url.pathname === '/accounts' && !friend) return state.watch.historyDown ? json(res, 500, {}) : json(res, 200, { MediaContainer: { Account: state.watch.accounts } });
+    if (url.pathname === '/status/sessions/history/all' && !friend) {
+      const q = url.searchParams;
+      const from = Number(q.get('X-Plex-Container-Start') || 0);
+      const list = state.watch.history.filter((x) => (state.watch.plexIgnoresAccount || String(x.accountID) === q.get('accountID')) && x.viewedAt >= Number(q.get('viewedAt>') || 0)).sort((a, b) => b.viewedAt - a.viewedAt);
+      return setTimeout(() => json(res, 200, { MediaContainer: { totalSize: list.length, Metadata: list.slice(from, from + Number(q.get('X-Plex-Container-Size') || 100)) } }), state.watch.historySlow || 0);
+    }
     if (url.pathname === '/status/sessions') {
       return json(res, 200, { MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Session: { bandwidth: 20000 }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }] } });
     }
@@ -847,7 +856,7 @@ function embyHandler() {
   };
 }
 
-function tautulliHandler() {
+function tautulliHandler(state) {
   return (req, res, url) => {
     if (url.pathname !== '/api/v2') return json(res, 404, {});
     const ok = (data) => json(res, 200, { response: { result: 'success', message: null, data } });
@@ -862,7 +871,12 @@ function tautulliHandler() {
         { stat_id: 'last_watched', rows: [] },
       ]);
       case 'get_plays_by_date': return ok({ categories: ['2026-12-10', '2026-12-11', '2026-12-12', '2026-12-13', '2026-12-14', '2026-12-15', '2026-12-16'], series: [{ name: 'TV', data: [1, 2, 0, 3, 1, 2, 0] }, { name: 'Movies', data: [0, 1, 1, 0, 2, 0, 1] }, { name: 'Music', data: [0, 0, 0, 0, 0, 0, 0] }] });
-      case 'get_history': return ok({ recordsFiltered: 2, data: [
+      case 'get_history': if (state.tautulliHistory && url.searchParams.get('grouping') === '0') {
+        const q = url.searchParams;
+        const day = (t) => new Date(t * 1000).toISOString().slice(0, 10);
+        const list = state.tautulliHistory.filter((x) => (q.get('user') ? x.user === q.get('user') : String(x.user_id) === q.get('user_id')) && (!q.get('after') || day(x.date) >= q.get('after')) && (!q.get('before') || day(x.date) <= q.get('before')));
+        return ok({ recordsFiltered: list.length, data: list.slice(Number(q.get('start') || 0), Number(q.get('start') || 0) + Number(q.get('length') || 25)) });
+      } return ok({ recordsFiltered: 2, data: [
         { date: now - 1800, friendly_name: 'Mom', media_type: 'movie', title: 'Paddington in Peru', year: 2024, percent_complete: 100 },
         { date: now - 7200, friendly_name: 'Tanner', media_type: 'episode', grandparent_title: 'Severance', title: 'Woe\'s Hollow', percent_complete: 64 },
       ] });
@@ -1501,7 +1515,43 @@ function absHandler(state, media) {
     if (req.headers.authorization !== `Bearer ${KEYS.audiobookshelf}`) return json(res, 401, {});
     const cover = /^\/api\/items\/([\w-]+)\/cover$/.exec(url.pathname);
     if (cover) return png(res, cover[1], true);
-    if (url.pathname === '/api/me') return json(res, 200, { username: 'tanner', mediaProgress: [{ libraryItemId: 'li_1', progress: 0.42 }, { libraryItemId: 'li_2', progress: 0.08 }] });
+    // Whose key it is, and where they are in their books (what 3.0.1 does, checked against the real one)
+    const abs = state.abs ||= { id: 'abs-root', username: 'root', progress: [{ libraryItemId: 'li_1', progress: 0.42 }, { libraryItemId: 'li_2', progress: 0.08 }], bookmarks: [], sent: [] };
+    if (url.pathname === '/api/me') return json(res, 200, { id: abs.id, username: abs.username, mediaProgress: abs.progress, bookmarks: abs.bookmarks });
+    const prog = /^\/api\/me\/progress\/([\w-]+)$/.exec(url.pathname);
+    if (prog && req.method === 'DELETE') {
+      const n = abs.progress.length;
+      abs.progress = abs.progress.filter((p) => p.id !== prog[1]);
+      res.writeHead(abs.progress.length < n ? 200 : 404).end('OK');
+      return undefined;
+    }
+    const mark = /^\/api\/me\/item\/([\w-]+)\/bookmark(?:\/(\d+))?$/.exec(url.pathname);
+    if ((prog && req.method === 'PATCH') || mark) {
+      let raw = '';
+      req.on('data', (d) => { raw += d; });
+      req.on('end', () => {
+        const b = raw ? JSON.parse(raw) : {};
+        const id = (prog || mark)[1];
+        if (!/^li_\d$/.test(id)) return res.writeHead(404).end('Not Found');
+        if (mark) {
+          const at = abs.bookmarks.findIndex((x) => x.libraryItemId === id && x.time === (mark[2] ? Number(mark[2]) : b.time));
+          if (req.method === 'POST') abs.bookmarks.push({ libraryItemId: id, time: b.time, title: b.title, createdAt: Date.now() });
+          else if (at < 0) return res.writeHead(404).end('Not Found');
+          else if (req.method === 'DELETE') abs.bookmarks.splice(at, 1);
+          else abs.bookmarks[at].title = b.title;
+          return res.writeHead(200).end('OK');
+        }
+        abs.sent.push({ id, ...b });
+        let p = abs.progress.find((x) => x.libraryItemId === id);
+        const fresh = !p;
+        if (!p) abs.progress.push(p = { id: `p-${id}-${Date.now()}`, libraryItemId: id, episodeId: null, currentTime: 0, isFinished: false, hideFromContinueListening: false });
+        if (b.isFinished === false && p.isFinished) { b.currentTime = 0; b.progress = 0; } // started over, as Audiobookshelf does
+        Object.assign(p, b.isFinished ? { isFinished: true, progress: 1 } : { isFinished: false, currentTime: b.currentTime, progress: b.progress, hideFromContinueListening: false }, b.duration ? { duration: b.duration } : {});
+        p.lastUpdate = fresh || !b.lastUpdate ? Date.now() : b.lastUpdate;
+        return res.writeHead(200).end('OK');
+      });
+      return undefined;
+    }
     if (url.pathname === '/api/libraries') return json(res, 200, { libraries: [{ id: 'lib_books', name: 'Audiobooks', mediaType: 'book' }] });
     const item = (id, title, author, narrator, duration, ago) => ({ id, addedAt: Date.now() - ago * DAY, media: { duration, metadata: { title, authorName: author, narratorName: narrator } } });
     if (url.pathname === '/api/me/items-in-progress') return json(res, 200, { libraryItems: [item('li_1', 'Project Hail Mary', 'Andy Weir', 'Ray Porter', 58000, 30), item('li_2', 'Dungeon Crawler Carl', 'Matt Dinniman', 'Jeff Hays', 49000, 12)] });

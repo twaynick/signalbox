@@ -191,7 +191,7 @@ export async function open(u, svcName, id) {
 
 export function saveProgress(u, key, b) {
   const d = docOf(key);
-  const all = (store.get().progress[u.id] ||= {});
+  const all = store.progressFor(u.id);
   const at = Date.now();
   if (d.kind === 'pages') {
     const page = Math.floor(num(b.page, -1));

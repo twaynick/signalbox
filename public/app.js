@@ -2,6 +2,7 @@
 // Every bit of text from a service goes in with textContent, never as HTML.
 
 import { Terminal } from './term.js';
+import { watchTogether } from './together.js';
 
 /* ================= Helpers ================= */
 
@@ -46,11 +47,11 @@ function refill(el, data, ...kids) {
   return el;
 }
 
-async function api(path, { method = 'GET', body } = {}) {
+async function api(path, { method = 'GET', body, keepalive = false } = {}) {
   const headers = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (method !== 'GET') headers['X-SignalBox'] = '1';
-  const res = await fetch(`/api${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
+  const res = await fetch(`/api${path}`, { method, headers, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: 'same-origin', keepalive });
   let data = {};
   try { data = await res.json(); } catch { /* empty */ }
   if (res.status === 401 && !['/login', '/setup', '/state'].includes(path)) {
@@ -59,7 +60,7 @@ async function api(path, { method = 'GET', body } = {}) {
     renderLogin('You were signed out. Please sign in again.');
     throw new Error('Signed out');
   }
-  if (!res.ok) throw Object.assign(new Error(data.error || `Something went wrong (${res.status})`), { data });
+  if (!res.ok) throw Object.assign(new Error(data.error || `Something went wrong (${res.status})`), { data, status: res.status });
   return data;
 }
 
@@ -277,6 +278,7 @@ function openPage() {
   if ((mm = /^\/show\/(\d+)$/.exec(path))) return renderShow(mm[1]);
   if ((mm = /^\/show\/(\d+)\/season\/(\d{1,3})$/.exec(path))) return renderSeason(mm[1], mm[2]);
   if ((mm = /^\/watch\/(movie|episode|extra)\/(\d+|[ms]\d+-[0-9a-f]{12})$/.exec(path))) return renderWatch(mm[1], mm[2], new URLSearchParams(query || ''));
+  if ((mm = /^\/together(?:\/([A-Za-z0-9]{3}-?[A-Za-z0-9]{3}))?$/.exec(path))) return renderTogether(mm[1]);
   if (path === '/music') return renderMusic();
   if (path === '/music/albums') return renderMusicAlbums(new URLSearchParams(query || ''));
   if (path === '/music/artists') return renderMusicArtists();
@@ -296,9 +298,11 @@ function openPage() {
   }
   if (path === '/offline') return renderOffline();
   if ((mm = /^\/offline\/(movie|episode)\/(\d+)$/.exec(path))) return renderOfflineWatch(mm[1], mm[2]);
+  if (path === '/playing') return renderPlaying();
   if (path === '/books') return renderBooks(new URLSearchParams(query || ''));
   if ((mm = /^\/book\/([\w-]{1,64})$/.exec(path))) return renderBook(mm[1]);
   if (admin && (mm = /^\/read\/(kavita|komga|calibreweb)\/([\w-]{1,44})$/.exec(path))) return renderRead(mm[1], mm[2]);
+  if (path === '/year') return renderYear(new URLSearchParams(query || ''));
   if (path === '/account') return renderSettings('account');
   if (path === '/tvs') return renderSettings('tvs');
   if (admin && path === '/requests') return renderRequests();
@@ -442,6 +446,12 @@ function shell(active, ...content) {
     : [['/', 'Dashboard'], ...watchable, ['/list', 'Watchlist'], ...saved, ['/account', 'Account']];
   const pendingBadge = h('span', { class: 'count', hidden: true });
   const healthPill = h('a', { class: 'pill', href: '#/settings/services', hidden: true, 'aria-label': 'Services' });
+  const paintHealth = () => {
+    const { up, total } = S.health;
+    healthPill.hidden = !total;
+    clear(healthPill, h('span', { class: `dot${total - up ? ' down' : ''}` }), `${up} / ${total} up`);
+  };
+  if (admin && S.health) paintHealth(); // what the last page knew, so the menu doesn't move when the answer comes
   const nav = h('nav', { class: 'nav', 'aria-label': 'Main' },
     links.map(([href, label]) => h('a', { class: `nl${active === href ? ' on' : ''}`, href: `#${href}`, 'aria-current': active === href ? 'page' : null }, label, href === '/requests' ? pendingBadge : null)),
     admin ? healthPill : null);
@@ -455,6 +465,11 @@ function shell(active, ...content) {
   clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/', 'aria-label': 'SignalBox home' }, logo(), wordmark()), find, nav, bell ? bell.el : null, me),
     h('main', { class: 'page', id: 'main' }, content),
     tabs);
+  // The name stays beside the logo as long as the whole menu fits next to it
+  const top = nav.parentElement;
+  const fitName = () => { top.classList.remove('tight'); top.classList.toggle('tight', nav.scrollWidth > nav.clientWidth + 1); };
+  fitName();
+  if ('ResizeObserver' in window) { const ro = new ResizeObserver(fitName); for (const e of [top, nav, healthPill]) ro.observe(e); }
   // On a tablet the pages (and the sections of Settings) are one line that slides: start with the open one in view
   for (const line of app.querySelectorAll('.top .nav, .side')) {
     const on = line.querySelector('.on');
@@ -473,11 +488,8 @@ function shell(active, ...content) {
     });
     every(30000, async () => {
       try {
-        const hlt = await api('/health');
-        S.health = hlt;
-        healthPill.hidden = !hlt.total;
-        const down = hlt.total - hlt.up;
-        clear(healthPill, h('span', { class: `dot${down ? ' down' : ''}` }), `${hlt.up} / ${hlt.total} up`);
+        S.health = await api('/health');
+        paintHealth();
       } catch { /* ignore */ }
     });
     every(30000, bell.refresh);
@@ -769,6 +781,7 @@ const CARD_PARTS = {
   servers: { all: true, parts: [['nodes', 'Nodes'], ['guests', 'VMs & containers'], ['stopped', 'Stopped ones']] },
   uptime: { parts: [['healthy', 'Monitors that are up']] },
   adblock: { parts: [['servers', 'Blockers'], ['top', 'Most blocked']] },
+  'signalbox-stats': { parts: [['chart', 'Chart'], ['who', 'Who watched'], ['most', 'Most watched'], ['lately', 'Lately']] },
   'plex-week': { parts: [['chart', 'Chart'], ['who', 'Who watched'], ['most', 'Most watched']] },
   music: { parts: [['soon', 'Coming out'], ['missing', 'Missing'], ['newest', 'Newest albums']] },
   photos: { parts: [['disk', 'Disk & jobs'], ['who', 'By person'], ['newest', 'Latest uploads']] },
@@ -1042,6 +1055,7 @@ function renderDashboard() {
 
   const main = shell('/', hero);
   main.classList.add('dash');
+  togetherStrip(main);
 
   if (admin && !anyService) {
     clear(heroTitle, 'Let\'s get ', h('span', { class: 'glow', text: 'connected.' }));
@@ -1069,6 +1083,7 @@ function renderDashboard() {
     add(main, tiles);
   }
   add(main, grid);
+  yearBanner(grid);
 
   // Continue watching (everyone)
   if (c.radarr || c.sonarr) {
@@ -1206,6 +1221,18 @@ function renderDashboard() {
     grid.append(sec);
   }
 
+  // SignalBox stats: what people watch in SignalBox itself, admin
+  let statsBody;
+  let statsTabs;
+  if (admin && (c.radarr || c.sonarr)) {
+    statsBody = h('div');
+    statsTabs = segTabs([['7', '7 days'], ['30', '30 days'], ['365', '1 year']], S.statsDays || '7', (v) => { S.statsDays = v; statsBody.load(); });
+    const sec = card('SignalBox stats', statsTabs.el, statsBody);
+    sec.id = 'signalbox-stats';
+    sec.classList.add('s12');
+    grid.append(sec);
+  }
+
   // Plex this week (Tautulli), admin
   let weekBody;
   if (admin && c.tautulli) {
@@ -1340,6 +1367,7 @@ function renderDashboard() {
   if (shown(linksSec)) linksSec.load();
   if (shown(idxBody)) paintIndexers(idxBody);
   if (shown(subBody)) paintSubtitles(subBody);
+  if (shown(statsBody)) paintStats(statsBody, statsTabs.value);
   if (shown(weekBody)) paintWeek(weekBody);
   if (shown(musicBody)) paintMusic(musicBody);
   if (shown(lab.servers)) paintServers(lab.servers);
@@ -1485,6 +1513,43 @@ async function paintIndexers(body) {
   }
   load();
   every(60000, load);
+}
+
+/* What people watch in SignalBox itself (src/stats.js), over a week, a month or a year */
+function paintStats(body, days) {
+  const time = (x) => `${x.hours} h`;
+  const row = (x, sub, right) => maybeLink(x.link, { class: 'li st-row' }, poster(x.poster, x.title, 'sm'),
+    h('span', { class: 'grow' }, h('b', { class: 'ellipsis', text: x.title }), h('span', { class: 'meta ellipsis', text: sub })), right ? h('span', { class: 'meta', text: right }) : null);
+  const top = (label, list) => (list.length ? [h('p', { class: 'lbl', text: label }), h('div', { class: 'divided' }, list.map((x) => row(x, [x.year, plural(x.plays, 'play'), time(x)].filter(Boolean).join(' · '))))] : null);
+  const barName = (b, n) => new Date(`${b.day}T12:00:00`).toLocaleDateString(undefined, n === 12 ? { month: 'long', year: 'numeric' } : { weekday: 'short', month: 'short', day: 'numeric' });
+  // Every bar has a name under it for a week or a year; 30 days only have room for a date now and then
+  const barLabel = (b, i, n) => (n === 7 ? weekday(b.day) : n === 12 ? new Date(`${b.day}T12:00:00`).toLocaleDateString(undefined, { month: 'short' }).slice(0, 3) : (n - 1 - i) % 7 === 0 ? String(Number(b.day.slice(-2))) : '\u00a0');
+  body.load = async () => {
+    const want = days();
+    let d;
+    try { d = await api(`/stats/signalbox?days=${want}`); } catch (err) { d = { error: err.message }; }
+    if (want !== days()) return; // another tab was picked while this one was loading
+    if (d.error) return refill(body, d, h('p', { class: 'err-line', text: d.error }));
+    if (!d.ever) return refill(body, d, h('div', { class: 'empty' }, h('b', { text: 'Nothing watched yet' }), 'Movies and episodes people play in SignalBox get counted here, starting now.'));
+    const most = Math.max(1, ...d.bars.map((x) => x.plays));
+    const n = d.bars.length;
+    refill(body, d,
+      h('div', { class: 'stats' },
+        statBox(d.plays, d.plays === 1 ? 'play' : 'plays'),
+        statBox(d.hours, 'Hours'),
+        statBox(d.people.length, d.people.length === 1 ? 'person' : 'people')),
+      h('div', { class: `week-bars${n === 30 ? ' many' : ''}`, 'data-part': 'chart', role: 'img', 'aria-label': `Plays: ${d.bars.filter((x) => x.plays).map((x) => `${barName(x, n)}, ${x.plays}`).join('; ') || 'none'}` },
+        d.bars.map((x, i) => h('div', { class: 'wb', title: `${barName(x, n)}: ${plural(x.plays, 'play')} · ${time(x)}` },
+          h('i', { style: `height:${Math.round((x.plays / most) * 100)}%` }), h('span', { text: barLabel(x, i, n) })))),
+      !d.plays ? h('p', { class: 'meta', style: 'margin-top:12px', text: `Nobody watched anything in the last ${want === '365' ? 'year' : `${want} days`}.` })
+        : h('div', { class: 'week-cols' },
+          h('div', { 'data-part': 'who' }, h('p', { class: 'lbl', text: 'Who watched' }),
+            h('div', { class: 'divided' }, d.people.slice(0, 8).map((u) => h('div', { class: 'li st-row' }, avatar(u.name, u.color, 30, u.avatar, u.avatarBg), h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'meta', text: `${plural(u.plays, 'play')} · ${time(u)}` }))))),
+          h('div', { class: 'st-most', 'data-part': 'most' }, top('Top shows', d.shows), top('Top movies', d.movies)),
+          h('div', { 'data-part': 'lately' }, h('p', { class: 'lbl', text: 'Lately' }),
+            h('div', { class: 'divided' }, d.recent.map((r) => row(r, [r.user, r.on, r.sub].filter(Boolean).join(' · '), ago(r.at)))))));
+  };
+  every(60000, body.load);
 }
 
 /* Tautulli: who watched what on Plex in the last 7 days */
@@ -4552,14 +4617,14 @@ function watchlistPickers(p, links, out) {
 /** Which Plex and Jellyfin account this person's watch progress is kept in sync with, and how that's going. */
 function watchPickers(p, links, out, reload) {
   const w = links && links.watch;
-  if (!w || (!w.plex && !w.jellyfin)) return null;
+  if (!w || (!w.plex && !w.jellyfin && !w.audiobookshelf)) return null;
   const mine = w.people.find((x) => x.id === p.id);
   if (!mine) return null;
-  const NAME = { plex: 'Plex', jellyfin: 'Jellyfin' };
+  const NAME = { plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf' };
   const state = h('div', { class: 'hint', role: 'status', style: 'margin:0' });
   const show = (now) => clear(state, now.length ? now.map((s) => h('div', { class: s.error || s.sendError ? 'err-line' : null, text: s.error ? `${NAME[s.server]}: ${s.error}`
     : s.sendError ? `Couldn't send progress to ${NAME[s.server]}: ${s.sendError}`
-      : s.at ? `${NAME[s.server]}: ${s.count} ${s.count === 1 ? 'title' : 'titles'} matched, checked ${ago(s.at)}` : `${NAME[s.server]}: not checked yet` }))
+      : s.at && s.server === 'audiobookshelf' ? `Audiobookshelf (${s.name}): ${plural(s.count, 'book')} with progress, checked ${ago(s.at)}` : s.at ? `${NAME[s.server]}: ${s.count} ${s.count === 1 ? 'title' : 'titles'} matched, checked ${ago(s.at)}` : `${NAME[s.server]}: not checked yet` }))
     : 'Not synced with an account yet.');
   const syncBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Sync now', 'aria-label': `Sync ${p.displayName}'s watch progress now`, hidden: !mine.now.length });
   const sync = async () => {
@@ -4572,7 +4637,7 @@ function watchPickers(p, links, out, reload) {
     try { await api(`/people/${p.id}`, { method: 'POST', body: { links: link } }); toast(`Saved ${p.displayName}'s watch progress`); if (link.watchSend === undefined) await sync(); } catch (err) { msg(out, err.message); }
   };
   const pick = (server, key, choices) => {
-    const sel = h('select', { class: 'input', 'aria-label': `${p.displayName}'s ${NAME[server]} watch progress` }, choices.map(([v, t]) => h('option', { value: v, text: t, selected: mine[server] === v })));
+    const sel = h('select', { class: 'input', 'aria-label': `${p.displayName}'s ${NAME[server]} ${server === 'audiobookshelf' ? 'progress' : 'watch progress'}` }, choices.map(([v, t]) => h('option', { value: v, text: t, selected: mine[server] === v })));
     sel.addEventListener('change', () => save({ [key]: sel.value }));
     return h('label', { class: 'row', style: 'gap:8px' }, svcLogo(server, NAME[server], 18), h('span', { class: 'muted', text: `${NAME[server]} progress` }), sel);
   };
@@ -4615,18 +4680,43 @@ function watchPickers(p, links, out, reload) {
   };
   // Whoever has the saved token's account is covered already
   if (w.plex && (mine.plexName || !mine.now.some((s) => s.server === 'plex'))) idle();
-  const auto = (server) => { const s = mine[server] === 'auto' && mine.now.find((x) => x.server === server); return s ? `Automatic (${s.name})` : mine[server] === 'auto' ? server === 'plex' ? 'Automatic (not connected)' : 'Automatic (no match)' : 'Automatic'; };
-  const send = h('input', { type: 'checkbox', checked: mine.send, 'aria-label': `Send ${p.displayName}'s SignalBox progress to Plex and Jellyfin` });
+  const auto = (server) => { const s = mine[server] === 'auto' && mine.now.find((x) => x.server === server); return s ? `Automatic (${s.name})` : mine[server] === 'auto' ? server === 'jellyfin' ? 'Automatic (no match)' : 'Automatic (not connected)' : 'Automatic'; };
+  const send = h('input', { type: 'checkbox', checked: mine.send, 'aria-label': `Send ${p.displayName}'s SignalBox progress back` });
   send.addEventListener('change', () => save({ watchSend: send.checked }));
-  const to = [w.plex ? 'Plex' : '', w.jellyfin ? 'Jellyfin' : ''].filter(Boolean).join(' and ');
+  const to = andList([w.plex ? 'Plex' : '', w.jellyfin ? 'Jellyfin' : '', w.audiobookshelf ? 'Audiobookshelf' : ''].filter(Boolean));
   show(mine.now);
   return h('div', { class: 'watch-sync' },
     h('div', { class: 'links-row' },
       w.plex ? pick('plex', 'watchPlex', [['auto', auto('plex')], ['off', 'Off'], ['owner', 'Plex account of the saved token']]) : null,
-      w.jellyfin ? pick('jellyfin', 'watchJellyfin', [['auto', auto('jellyfin')], ['off', 'Off'], ...w.users.map((x) => [x.id, x.name])]) : null),
+      w.jellyfin ? pick('jellyfin', 'watchJellyfin', [['auto', auto('jellyfin')], ['off', 'Off'], ...w.users.map((x) => [x.id, x.name])]) : null,
+      w.audiobookshelf ? pick('audiobookshelf', 'books', [['auto', auto('audiobookshelf')], ['off', 'Off'], ['owner', 'Audiobookshelf account of the saved key']]) : null),
     w.plex ? conn : null,
-    h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, send), `Send what they watch in SignalBox back to ${to}`),
+    h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, send), `Send ${w.audiobookshelf ? w.plex || w.jellyfin ? 'what they watch and listen to' : 'what they listen to' : 'what they watch'} in SignalBox back to ${to}`),
     h('div', { class: 'row wrap', style: 'margin-top:8px;gap:12px' }, state, syncBtn));
+}
+
+/** Asks before removing someone, because everything of theirs goes too and there's no way back. */
+function removePerson(p, done) {
+  const out = h('div');
+  const go = h('button', { class: 'btn danger', type: 'submit', text: 'Remove for good' });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const f = h('form', { class: 'stack', novalidate: true },
+    h('p', { text: `This deletes ${p.displayName}'s account with their watch progress and history, requests, Watchlist, playlists and settings. Any TVs they linked are unlinked. You can't undo it.` }),
+    h('p', { class: 'hint', text: 'Movies and shows they asked for stay in your library. Other apps, like Plex or Seerr, keep what they have.' }),
+    out, h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close })));
+  const dlg = h('dialog', { class: 'sheet del', 'aria-label': `Remove ${p.displayName}` },
+    h('div', { class: 'sheet-head' }, h('h2', { class: 'grow', text: `Remove ${p.displayName}?` }),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })), f);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(go, true, 'Removing…');
+    try { await api(`/people/${p.id}/remove`, { method: 'POST' }); close(); toast(`${p.displayName} was removed`); done(); } catch (err) { busy(go, false, 'Remove for good'); msg(out, err.message); }
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
 }
 
 function personRow(p, reload, links) {
@@ -4693,11 +4783,7 @@ function personRow(p, reload, links) {
     if (tfaBtn.dataset.sure !== '1') { tfaBtn.dataset.sure = '1'; tfaBtn.textContent = 'Click again to turn it off'; return; }
     try { await api(`/people/${p.id}`, { method: 'POST', body: { twoFactor: false } }); toast(`${p.displayName} signs in with just a password now`); reload(); } catch (err) { msg(out, err.message); }
   });
-  const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove', hidden: self });
-  rm.addEventListener('click', async () => {
-    if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Click again to remove'; return; }
-    try { await api(`/people/${p.id}/remove`, { method: 'POST' }); reload(); } catch (err) { msg(out, err.message); }
-  });
+  const rm = h('button', { class: 'btn small warn ghost', type: 'button', text: 'Remove', 'aria-label': `Remove ${p.displayName}`, hidden: self, onclick: () => removePerson(p, reload) });
   // Which Plex and Jellyfin accounts are theirs: set once and rarely looked at, so it's folded away unless something's wrong
   function accounts() {
     const lists = watchlistPickers(p, links, out);
@@ -4708,7 +4794,7 @@ function personRow(p, reload, links) {
     const say = wrong ? 'Needs a look' : now.length ? 'Synced' : 'Not synced';
     S.openPeople = S.openPeople || new Set();
     const det = h('details', { class: 'fold', open: wrong || S.openPeople.has(p.id) },
-      h('summary', null, logoRow(['plex', 'jellyfin'].filter((x) => S.connected[x])), h('span', { class: 'grow', text: 'Plex and Jellyfin' }), h('span', { class: `lbl${wrong ? ' bad' : ''}`, text: say })), lists, watch);
+      h('summary', null, logoRow(['plex', 'jellyfin', 'audiobookshelf'].filter((x) => S.connected[x])), h('span', { class: 'grow', text: S.connected.audiobookshelf ? andList([S.connected.plex ? 'Plex' : '', S.connected.jellyfin ? 'Jellyfin' : '', 'Audiobookshelf'].filter(Boolean)) : 'Plex and Jellyfin' }), h('span', { class: `lbl${wrong ? ' bad' : ''}`, text: say })), lists, watch);
     det.addEventListener('toggle', () => { if (det.open) S.openPeople.add(p.id); else S.openPeople.delete(p.id); });
     return det;
   }
@@ -4800,7 +4886,7 @@ function settingsAccount(body) {
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
     part('You'), nameCard(), at('picture', avatarCard()),
     part('How it looks'), themeCard(), barCard(),
-    part('Watching'), playCard(), at('notifications', pushCard()), plexCard(),
+    part('Watching'), yearCard(), playCard(), at('notifications', pushCard()), plexCard(),
     part('Signing in'), h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form),
     twoFactorCard(), pinCard());
   // Links from the getting-started guide land on the card they're about
@@ -5181,6 +5267,81 @@ function showMe() {
   if (top) { top.querySelector('.avatar').replaceWith(avatar(S.me.displayName, S.me.color, 46, S.me.avatar, S.me.avatarBg)); top.querySelector('b').textContent = S.me.displayName; }
 }
 
+/* ---------- Year in review: what this person watched in SignalBox in a year (src/year.js) ---------- */
+
+function yearCard() {
+  return h('section', { class: 'card', id: 'my-year', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Year in review' })),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Your hours, top shows and top movies, from SignalBox, Plex and Jellyfin. Nobody else can see this page.' }),
+    h('a', { class: 'btn', href: '#/year', text: 'See your year' }));
+}
+
+/** A line at the top of the dashboard around New Year. The server says when, and whether there's enough to look at. */
+async function yearBanner(before) {
+  if (![0, 11].includes(new Date().getMonth())) return;
+  let d;
+  try { d = await api('/me/year/banner'); } catch { return; }
+  if (!d.show || !before.isConnected) return;
+  const el = h('section', { class: 'card yr-banner', id: 'year-banner', 'aria-label': 'Year in review' },
+    h('div', { class: 'grow' }, h('b', { text: `Your ${d.year} in review` }), h('span', { class: 'muted', text: `You watched ${plural(d.hours, 'hour')} of movies and shows. See what you spent them on.` })),
+    h('a', { class: 'btn primary small', href: `#/year?year=${d.year}`, text: 'Take a look' }),
+    h('button', { class: 'btn small ghost', type: 'button', text: 'Hide', onclick: async () => {
+      el.remove();
+      try { await api('/me/year/hide', { method: 'POST', body: { year: d.year } }); toast('Hidden', 'Your year is still under Account.'); } catch (err) { toast('Couldn\'t hide it', err.message, 'err'); }
+    } }));
+  before.before(el);
+}
+
+async function renderYear(q) {
+  const main = loadingPage('/account');
+  document.title = 'Year in review · SignalBox';
+  const get = (year) => api(`/me/year${/^\d{4}$/.test(year || '') ? `?year=${year}` : ''}`);
+  let d;
+  try { d = await get(q.get('year')); } catch (err) { if (main.isConnected) failedPage(main, err, '#/account', 'Back to your account'); return; }
+  if (!main.isConnected) return;
+  paintYear(main, d);
+  // A long history in Plex or Jellyfin takes a while to read. Each of these waits on the server for a few seconds.
+  for (let i = 0; d.pending && i < 60; i++) {
+    try { d = await get(String(d.year)); } catch { return; }
+    if (!main.isConnected) return;
+    if (!d.pending) paintYear(main, d);
+  }
+}
+function paintYear(main, d) {
+  const tabs = d.years.length > 1 ? h('nav', { class: 'seg small yr-years', 'aria-label': 'Year' }, d.years.map((y) => h('a', { href: `#/year?year=${y}`, 'aria-current': y === d.year ? 'page' : null, text: String(y) }))) : null;
+  const month = (m, style) => new Date(d.year, m - 1, 15).toLocaleDateString(undefined, { month: style });
+  const time = (sec) => (sec < 36000 ? hoursMin(sec) : `${Math.round(sec / 3600)} h`);
+  const howMany = (x) => (x.kind === 'show' ? (x.count ? plural(x.count, 'episode') : null) : x.count > 1 ? `Watched ${x.count} times` : x.count ? null : 'Not finished');
+  const top = (title, list) => (list.length ? h('section', { class: 'card', 'aria-label': title }, h('div', { class: 'card-head' }, h('h2', { text: title })),
+    h('ol', { class: 'yr-top' }, list.map((x, i) => h('li', null, maybeLink(x.id ? `#/${x.kind}/${x.id}` : null, { class: 'yr-row' },
+      h('span', { class: 'yr-n', 'aria-hidden': 'true', text: String(i + 1) }), poster(x.poster, x.title, 'sm'),
+      h('span', { class: 'grow' }, h('b', { text: x.title }), h('span', { class: 'meta', text: [x.year, howMany(x), time(x.sec)].filter(Boolean).join(' · ') }))))))) : null);
+  const most = Math.max(1, ...d.months.map((x) => x.sec));
+  const best = d.months.find((x) => x.sec === most);
+  const fact = (label, value, sub) => h('div', { class: 'yr-fact' }, h('span', { class: 'lbl', text: label }), h('b', { text: value }), sub ? h('span', { class: 'meta', text: sub }) : null);
+  const added = [d.added.movies ? plural(d.added.movies, 'movie') : '', d.added.shows ? plural(d.added.shows, 'show') : ''].filter(Boolean);
+  const bits = [added.length ? fact('Added to the library', added[0], added[1] ? `and ${added[1]}` : '') : null, d.day ? fact('Biggest day', d.day.date, time(d.day.sec)) : null, d.streak ? fact('Longest streak', `${d.streak} days`, 'in a row') : null, d.screen ? fact('Mostly on', d.screen) : null].filter(Boolean);
+  const [big, unit] = d.sec < 3600 ? [Math.round(d.sec / 60), 'minute'] : [d.sec < 36000 ? d.hours : Math.round(d.sec / 3600), 'hour'];
+  clear(main,
+    h('a', { class: 'lbl back', href: '#/account', text: '← Account' }),
+    h('section', { class: 'yr-hero' },
+      h('p', { class: 'lbl', text: '// Year in review' }),
+      h('h1', null, 'Your ', h('span', { class: 'glow', text: String(d.year) }), d.final ? null : ' so far'), tabs),
+    d.pending ? h('p', { class: 'muted yr-wait', role: 'status' }, 'Still reading your history from Plex and Jellyfin. This page fills in by itself.') : null,
+    !d.plays ? h('section', { class: 'card empty' }, h('b', { text: d.final ? `Nothing counted in ${d.year}` : 'Nothing here yet' }),
+      `${d.note ? `${d.note} ` : ''}${d.final ? '' : 'Play a movie or an episode and it\'ll show up here.'}`)
+      : [h('section', { class: 'card yr-sum' },
+        h('p', { class: 'yr-big' }, h('b', { text: big.toLocaleString() }), h('span', { text: `${unit}${big === 1 ? '' : 's'} watched` })),
+        h('div', { class: 'stats' }, statBox(d.movies, d.movies === 1 ? 'movie finished' : 'movies finished'), statBox(d.episodes, d.episodes === 1 ? 'episode finished' : 'episodes finished'), statBox(d.shows, d.shows === 1 ? 'show' : 'shows')),
+        d.note ? h('p', { class: 'muted yr-note', text: d.note }) : null),
+      h('div', { class: 'yr-cols' }, top('Top shows', d.topShows), top('Top movies', d.topMovies)),
+      d.months.length ? h('section', { class: 'card', 'aria-label': 'Month by month' }, h('div', { class: 'card-head' }, h('h2', { text: 'Month by month' }), best ? h('span', { class: 'lbl', text: `Most in ${month(best.month, 'long')}` }) : null),
+        h('div', { class: 'week-bars yr-bars', role: 'img', 'aria-label': d.months.map((x) => `${month(x.month, 'long')}: ${time(x.sec)}`).join(', ') },
+          d.months.map((x) => h('div', { class: 'wb', title: `${month(x.month, 'long')}: ${time(x.sec)}` }, h('i', { style: `height:${Math.round((x.sec / most) * 100)}%` }), h('span', { text: month(x.month, 'short').slice(0, 3) }))))) : null,
+      null],
+    bits.length ? h('div', { class: 'yr-facts' }, bits) : null,
+    h('p', { class: 'meta yr-foot', text: d.about }));
+}
+
 /** Their name, as everyone here sees it. The username they sign in with stays the same. */
 function nameCard() {
   const card = (...rest) => h('section', { class: 'card', id: 'my-name', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Name' })), ...rest);
@@ -5264,6 +5425,7 @@ const ICON = {
   full: 'M4 4h6v2H6v4H4zM14 4h6v6h-2V6h-4zM4 14h2v4h4v2H4zM18 14h2v6h-6v-2h4z',
   vol: 'M4 9h4l5-4v14l-5-4H4zM16 8.5a5 5 0 0 1 0 7l-1.4-1.4a3 3 0 0 0 0-4.2zM18.5 6a8.5 8.5 0 0 1 0 12l-1.4-1.4a6.5 6.5 0 0 0 0-9.2z',
   mute: 'M4 9h4l5-4v14l-5-4H4zM16 9.4l1.4-1.4 2.1 2.1 2.1-2.1 1.4 1.4-2.1 2.1 2.1 2.1-1.4 1.4-2.1-2.1-2.1 2.1L16 14l2.1-2.1z',
+  prevch: 'M6 5h2.5v14H6zM19 5.5v13L9.5 12z', nextch: 'M15.5 5H18v14h-2.5zM5 5.5v13l9.5-6.5z',
   back: 'M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z', fwd: 'M8.6 5.4 10 4l8 8-8 8-1.4-1.4 6.6-6.6z',
   home: 'M12 3 2 11.5h3V20h5.5v-5.5h3V20H19v-8.5h3z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   book: 'M6 2h13v16H7.5a1.5 1.5 0 0 0 0 3H19v1H7.5A3.5 3.5 0 0 1 4 18.5V4a2 2 0 0 1 2-2z',
@@ -5289,6 +5451,7 @@ const ICON = {
   trash: 'M9 3h6l1 1.5h4V7H4V4.5h4zM5.5 8.5h13L17.6 21H6.4zM9.25 11v7.5h1.5V11zM13.25 11v7.5h1.5V11z', top: 'M4 3h16v2.5H4zM12 7l6.65 6.6-1.8 1.8-3.6-3.6V21h-2.5v-9.2l-3.6 3.6-1.8-1.8z',
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
   playlist: 'M3 5h12v2.3H3zM3 10h12v2.3H3zM3 15h7.5v2.3H3zM16.85 12.5h2.3v3.35h3.35v2.3h-3.35v3.35h-2.3v-3.35H13.5v-2.3h3.35z',
+  together: 'M8.5 4.5a3.5 3.5 0 1 1 0 7 3.5 3.5 0 0 1 0-7zM16 6a3 3 0 1 1 0 6 3 3 0 0 1 0-6zM2 19.5a6.5 6.5 0 0 1 13 0zM16.7 19.5a8 8 0 0 0-2.1-5.6A5.5 5.5 0 0 1 22 19.5z',
   shuffle: 'M16 4.4 20.6 8 16 11.6V9.15h-1.5L8.3 17.2H3v-2.3h4.2L13.4 6.85H16zM3 6.85h5.3l1.9 2.5-1.45 1.85L7.2 9.15H3zM13.4 17.2l-2.1-2.75 1.45-1.85 1.75 2.3H16v-2.45L20.6 16 16 19.65V17.2z',
   restart: 'M12 4a8 8 0 1 1-7.9 9.3h2.05A6 6 0 1 0 7.76 7.76L10.5 10.5H3.5v-7l2.85 2.85A7.96 7.96 0 0 1 12 4z',
   trailer: 'M4 10h16v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM3.4 8.6 2.9 6.7a1.5 1.5 0 0 1 1.05-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.5 1.9zM6.6 4.7l3.2 2.9 2.4-.65-3.2-2.9zM12.4 3.15l3.2 2.9 2.4-.65-3.2-2.9z',
@@ -5324,9 +5487,16 @@ function setRange(r, pct, buffered) {
   r.style.setProperty('--p', `${Math.max(0, Math.min(100, pct || 0))}%`);
   if (buffered != null) r.style.setProperty('--b', `${Math.max(0, Math.min(100, buffered))}%`);
 }
+/** What the stats card calls this device (SCREENS in src/stats.js) */
+function thisScreen() {
+  const ua = navigator.userAgent;
+  if (/iPhone|iPod/.test(ua)) return 'iPhone';
+  if (isIos()) return 'iPad'; // an iPad says it's a Mac
+  return (/Android|Windows|Macintosh|Linux/.exec(ua) || [''])[0].replace('intosh', '');
+}
 function saveProgress(key, pos, dur, keepalive = false, extra = {}) {
   if (!S.me || !dur) return Promise.resolve();
-  return fetch('/api/progress', { method: 'POST', keepalive, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ key, pos, dur, ...extra }) }).catch(() => {});
+  return fetch('/api/progress', { method: 'POST', keepalive, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ key, pos, dur, on: thisScreen(), ...extra }) }).catch(() => {});
 }
 S.cleanup = [];
 function onLeave(fn) { S.cleanup.push(fn); }
@@ -5352,6 +5522,7 @@ function renderLibrary(q) {
   const LISTS = ['collections', 'playlists']; // these two are lists of lists: no sorting, and nothing missing
   let tab = tabs.some(([k]) => k === q.get('tab')) ? q.get('tab') : (tabs[0] || [])[0];
   const main = shell('/library', h('div', { class: 'title-row' }, h('h1', { text: 'Library' }), h('span', { class: 'lbl', id: 'lib-count' })));
+  togetherStrip(main);
   if (!tabs.length) {
     add(main, h('section', { class: 'card empty' }, h('b', { text: 'Nothing to show yet' }), S.me.role === 'admin' ? h('span', null, 'Connect Radarr or Sonarr in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.') : 'Ask your admin to connect Radarr and Sonarr.'));
     return;
@@ -5664,6 +5835,7 @@ async function renderMovie(id) {
         watchlistButton('movie', m),
         resume ? ibtn('a', 'restart', 'Start over', { href: `#/watch/movie/${m.id}?from=0` }) : null,
         ibtn('button', p && p.done ? 'checked' : 'check', p && p.done ? 'Mark unwatched' : 'Mark watched', { class: p && p.done ? 'seen' : '', onclick: toggleWatched }),
+        blocked ? null : togetherButton({ kind: 'movie', id: m.id, title: m.title, at: resume ? p.pos : 0 }),
         m.file ? playlistButton({ kind: 'movie', id: m.id }, m.title) : null,
         m.file ? offlineButton(() => [{ kind: 'movie', id: m.id, title: m.title, sub: m.year ? String(m.year) : '', duration: (m.runtime || 0) * 60, back: `#/movie/${m.id}` }]) : null,
         adminMenu([
@@ -6104,6 +6276,7 @@ async function renderEpisode(id) {
             b.addEventListener('click', () => markWatched({ kind: 'episode', id: e.id, watched: !done }, b, () => { const y = window.scrollY; return renderEpisode(id).then(() => window.scrollTo(0, y)); }));
             return b;
           })(),
+          blocked ? null : togetherButton({ kind: 'episode', id: e.id, title: `${e.show}, ${epLabel(e)}`, at: resume ? p.pos : 0 }),
           playlistButton({ kind: 'episode', id: e.id }, `${e.show}, ${epLabel(e)}`),
           offlineButton(() => [epMeta({ id: e.seriesId, title: e.show }, e)]),
           adminMenu([
@@ -6592,6 +6765,9 @@ async function renderWatch(kind, id, q) {
   document.title = `${title} · SignalBox`;
   const backHref = from ? `#/${from.kind}/${from.id}` : isEp ? `#/episode/${info.id}` : isExtra ? `#/${info.parent.kind}/${info.parent.id}` : `#/movie/${info.id}`;
   const key = `${kind}:${info.id}`;
+  const tgCode = isExtra ? null : q.get('together'); // watching together: src/together.js has the clock
+  let tg = null;
+  let priming = false;
   const caps = browserCaps();
   let remote = null; // while this video plays on a Chromecast: { player, ctl, at(), seek(), detach() }
 
@@ -6625,11 +6801,11 @@ async function renderWatch(kind, id, q) {
       h('div', { class: 'vrow' }, playBtn,
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds', text: '−10', onclick: () => seekTo(now() - 10) }),
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekTo(now() + 30) }),
-        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, capWrap, qualSel, speed, nextBtn, castBtn, airBtn, tvWrap, fullBtn)),
+        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, capWrap, qualSel, tgCode ? null : speed, nextBtn, tgCode ? null : castBtn, airBtn, tgCode ? null : tvWrap, fullBtn)),
     capBox, capNoteBox, overlay);
   clear(app, root);
 
-  const retry = h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => renderWatch(kind, id, q) });
+  const retry = h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => { if (tg) tg.stop(); renderWatch(kind, id, q); } });
   const showMsg = (heading, text, reasons = [], canRetry = false) => clear(overlay, h('div', { class: 'vmsg' }, h('div', { class: 'card' },
     h('h2', { text: heading }), h('p', { class: 'muted', style: 'margin:10px 0', text }), reasons.length ? h('ul', { class: 'muted', style: 'margin:0 0 14px;padding-left:18px' }, reasons.map((r) => h('li', { text: r }))) : null,
     h('div', { class: 'btns' }, canRetry ? retry : null, h('a', { class: `btn${canRetry ? '' : ' primary'}`, href: backHref, text: 'Go back' })))));
@@ -6658,18 +6834,21 @@ async function renderWatch(kind, id, q) {
   let height = savedQ && plan.mode !== 'direct' && plan.video && savedQ < plan.video.height - 8 ? savedQ : null;
   let offset = 0; // converted streams start at `offset` seconds into the file
   let pendingSeek = 0;
+  const spinner = h('div', { class: 'vwait', hidden: true }, rolling(40), h('span', { text: mode === 'direct' ? 'Loading…' : 'Converting… this takes a few seconds' }));
   let started = false;
   const total = () => plan.duration || (Number.isFinite(video.duration) ? video.duration : 0);
   // Direct play and HLS run on the file's own clock; a converted MP4 stream starts at `offset`
   const native = () => mode === 'direct' || mode === 'hls';
-  const now = () => (native() ? 0 : offset) + (video.currentTime || 0);
+  let moving = null; // on the way to this place: the video isn't there yet
+  let loads = 0;
+  const now = () => (moving != null ? moving : (native() ? 0 : offset) + (video.currentTime || 0));
   const bufferedEnd = () => (video.buffered.length ? video.buffered.end(video.buffered.length - 1) : 0);
   const hlsHeight = () => height || Math.min(720, plan.height || 720); // Auto starts at 720p
   const src = (start) => withKey(mode === 'direct'
     ? `/api/stream/${kind}/${info.id}`
     : mode === 'hls'
       ? (height ? `/api/play/${kind}/${info.id}/hls/index.m3u8?${new URLSearchParams({ audio: String(audioN), height: String(height) })}` : `/api/play/${kind}/${info.id}/hls/master.m3u8?${new URLSearchParams({ audio: String(audioN) })}`)
-      : `/api/play/${kind}/${info.id}/stream?${new URLSearchParams({ ...caps, start: String(Math.floor(start)), audio: String(audioN), mode, ...(height ? { height: String(height) } : {}) })}`);
+      : `/api/play/${kind}/${info.id}/stream?${new URLSearchParams({ ...caps, start: String(Math.round(start * 1000) / 1000), audio: String(audioN), mode, ...(height ? { height: String(height) } : {}) })}`);
   function paintMode() {
     const label = mode === 'direct' ? 'Direct play' : mode === 'audio' ? 'Converting audio' : mode === 'hls' ? `Converting · ${height ? `${height}p` : 'Auto'}` : `Converting · ${plan.height || height || plan.maxHeight}p`;
     modeChip.textContent = label;
@@ -6678,16 +6857,81 @@ async function renderWatch(kind, id, q) {
   }
   function load(start, autoplay = true) {
     clear(overlay);
-    if (native()) { pendingSeek = start; if (!video.src.endsWith(src(0))) video.src = src(0); else video.currentTime = start; }
-    else { offset = Math.max(0, start); pendingSeek = 0; video.src = src(offset); }
+    const n = ++loads;
+    stopRun();
     paintMode();
+    if (native()) { pendingSeek = start; if (!video.src.endsWith(src(0))) video.src = src(0); else video.currentTime = start; }
+    else if (mode === 'audio' && start > 0) { loadCopied(start, autoplay, n); return; }
+    else { offset = Math.max(0, start); pendingSeek = 0; video.src = src(offset); }
     if (autoplay) video.play().catch(() => {});
+  }
+  /** With the video copied as it is, a stream can only start on a whole picture (a keyframe), which can be many seconds
+   *  before the place asked for. So: ask where that is, start there, and run up to the place itself. */
+  async function loadCopied(start, autoplay, n) {
+    moving = start;
+    pendingSeek = 0;
+    spinner.hidden = false;
+    video.pause();
+    let at = null;
+    try { at = (await api(`/play/${kind}/${info.id}/start?t=${start.toFixed(3)}`)).at; } catch { /* carry on without it */ }
+    if (n !== loads) return;
+    offset = at != null ? at : start;
+    video.preload = 'auto';
+    video.src = src(at > 0 ? at + 0.02 : offset); // just past it, so rounding can't land on the one before
+    runUp(start, autoplay);
+  }
+  let run = null; // running up to a place: { muted, timer }
+  let pace = 1; // the speed to go back to afterwards
+  /** Browsers can't skip inside a stream that's still being made, only play it. So this plays it out of sight, silent
+   *  and fast, up to the place asked for: a second or so. */
+  function runUp(t, autoplay) {
+    stopRun();
+    moving = t;
+    const t0 = Date.now();
+    run = { muted: video.muted, timer: setInterval(() => {
+      if (video.readyState < 2 && !video.error && Date.now() - t0 < 60000) return;
+      const left = t - offset - video.currentTime;
+      if (left > 0.05 && !video.ended && !video.error && Date.now() - t0 < 20000) {
+        spinner.hidden = false;
+        video.playbackRate = left > 1.5 ? 8 : left > 0.4 ? 3 : 1;
+        if (video.paused) { video.muted = true; root.classList.add('running'); video.play().catch(() => {}); }
+        return;
+      }
+      if (video.error) autoplay = false;
+      video.pause();
+      stopRun();
+      spinner.hidden = true;
+      if (autoplay) video.play().catch(() => {});
+    }, 30) };
+    S.timers.push(run.timer);
+  }
+  function stopRun() {
+    moving = null;
+    if (!run) return;
+    clearInterval(run.timer);
+    video.muted = run.muted;
+    video.playbackRate = pace;
+    root.classList.remove('running');
+    const r = run;
+    setTimeout(() => { if (run === r) { run = null; if (!video.paused) started = true; paintPlay(); } }, 60); // its own play and pause events come in just after this
   }
   function seekTo(t) {
     t = Math.max(0, Math.min(t, (total() || 1) - 1));
+    if (tg) { tg.seek(t); return; } // everyone goes there
+    jumpTo(t);
+  }
+  const canSkip = (to) => { for (let i = 0; i < video.seekable.length; i++) if (to >= video.seekable.start(i) && to <= video.seekable.end(i)) return true; return false; };
+  function jumpTo(t) {
     if (native()) { video.currentTime = t; return; }
-    if (t >= offset && t - offset <= bufferedEnd() - 0.5) video.currentTime = t - offset; // already have it
-    else load(t, !video.paused || !started);
+    const to = t - offset;
+    const go = !tg && (moving != null || !video.paused || !started);
+    if (moving == null && to >= 0 && to <= bufferedEnd() - 0.5 && canSkip(to)) video.currentTime = to; // already have it
+    else if (moving == null && video.readyState >= 2 && to > video.currentTime && to < video.currentTime + 12) runUp(t, go);
+    else load(t, go);
+  }
+  const reload = (at) => load(at, !tg && !video.paused); // another track or quality
+  function togglePlay() {
+    if (tg) tg.toggle(); else if (video.paused) video.play(); else video.pause();
   }
 
   // Audio tracks and quality
@@ -6698,7 +6942,7 @@ async function renderWatch(kind, id, q) {
       const at = now();
       try { plan = await askPlan({ audio: audioSel.value, ...(height ? { height } : {}) }); } catch (err) { toast('Couldn\'t switch tracks', err.message, 'err'); return; }
       mode = plan.mode; audioN = plan.audio;
-      load(at, !video.paused);
+      reload(at);
     });
   }
   // Converted for an Apple device, the file's own height is a choice too (the first option is Auto)
@@ -6712,7 +6956,7 @@ async function renderWatch(kind, id, q) {
       if (height) localStorage.setItem('sb.quality', String(height)); else localStorage.removeItem('sb.quality');
       try { plan = await askPlan({ audio: String(audioN), ...(height ? { height } : {}) }); } catch (err) { toast('Couldn\'t change quality', err.message, 'err'); return; }
       mode = plan.mode === 'hls' ? 'hls' : height ? 'full' : plan.mode;
-      load(at, !video.paused);
+      reload(at);
     });
   }
 
@@ -6881,10 +7125,10 @@ async function renderWatch(kind, id, q) {
   const startAt = q.get('from') != null ? Number(q.get('from')) : (p && !p.done && p.pos > 30 ? p.pos : 0);
   video.addEventListener('loadedmetadata', () => {
     if (native() && pendingSeek > 0 && pendingSeek < video.duration - 5) { video.currentTime = pendingSeek; pendingSeek = 0; }
-    video.play().catch(() => {}); // autoplay may need a tap
+    if (!tgCode && moving == null) video.play().catch(() => {}); // autoplay may need a tap
   }, { once: false });
-  load(startAt, true);
-  if (startAt > 30) {
+  if (!tgCode) load(startAt, true); // together, the room says where
+  if (!tgCode && startAt > 30) {
     const chip = h('div', { class: 'resume-chip' }, h('span', { text: `Resumed at ${clock(startAt)}` }), h('button', { class: 'btn small', type: 'button', text: 'Start over', onclick: () => { seekTo(0); chip.remove(); } }));
     root.append(chip);
     setTimeout(() => chip.remove(), 7000);
@@ -6897,17 +7141,17 @@ async function renderWatch(kind, id, q) {
       mode = caps.hls === '1' ? 'hls' : 'audio';
       plan.why = ['Your browser stopped on this file, so SignalBox is converting it'];
       toast('Switching to converted playback', 'Your browser couldn\'t play the file as it is.');
-      load(now(), true);
+      load(now(), !tg);
       return;
     }
     showMsg('This video didn\'t play', mode === 'direct' ? 'Your browser couldn\'t play this file, and converting is turned off.' : 'Converting stopped. The server may be busy, or ffmpeg hit a problem with this file.', plan.why);
   });
   const paintPlay = () => { clear(playBtn, icon(video.paused ? 'play' : 'pause')); playBtn.setAttribute('aria-label', video.paused ? 'Play' : 'Pause'); };
   const checkIn = (keepalive = false) => { if (started && total() && !isExtra) saveProgress(key, now(), total(), keepalive, { mode, paused: video.paused }); };
-  video.addEventListener('play', () => { started = true; paintPlay(); poke(); });
-  video.addEventListener('pause', () => { paintPlay(); root.classList.remove('idle'); checkIn(); });
-  playBtn.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
-  video.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+  video.addEventListener('play', () => { if (run) return; started = true; if (tg && !priming) tg.happened('play'); paintPlay(); poke(); });
+  video.addEventListener('pause', () => { if (run) return; if (tg && !priming) tg.happened('pause'); paintPlay(); root.classList.remove('idle'); checkIn(); });
+  playBtn.addEventListener('click', togglePlay);
+  video.addEventListener('click', togglePlay);
   video.addEventListener('dblclick', () => toggleFull());
   let dragging = false;
   // Preview pictures above the seek bar while dragging (or hovering with a mouse)
@@ -6945,10 +7189,9 @@ async function renderWatch(kind, id, q) {
   seek.addEventListener('touchend', () => setTimeout(hidePreview, 300));
 
   // Never a black screen forever: a spinner while it loads, and after 40 seconds with nothing playing, say what the server said
-  const spinner = h('div', { class: 'vwait', hidden: true }, rolling(40), h('span', { text: mode === 'direct' ? 'Loading…' : 'Converting… this takes a few seconds' }));
   root.append(spinner);
   video.addEventListener('waiting', () => { spinner.hidden = false; });
-  video.addEventListener('playing', () => { spinner.hidden = true; });
+  for (const e of ['playing', 'canplay']) video.addEventListener(e, () => { if (moving == null) spinner.hidden = true; });
   let lastT = -1;
   let stuckSince = Date.now();
   every(5000, async () => {
@@ -6980,8 +7223,8 @@ async function renderWatch(kind, id, q) {
   vol.addEventListener('input', () => { video.volume = vol.value / 100; video.muted = vol.value === '0'; setRange(vol, Number(vol.value)); });
   setRange(vol, 100);
   muteBtn.addEventListener('click', () => { video.muted = !video.muted; });
-  video.addEventListener('volumechange', () => { clear(muteBtn, icon(video.muted ? 'mute' : 'vol')); muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute'); });
-  speed.addEventListener('change', () => { video.playbackRate = Number(speed.value); });
+  video.addEventListener('volumechange', () => { if (run) return; clear(muteBtn, icon(video.muted ? 'mute' : 'vol')); muteBtn.setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute'); });
+  speed.addEventListener('change', () => { pace = Number(speed.value); if (!run) video.playbackRate = pace; });
   const toggleFull = () => (document.fullscreenElement ? document.exitFullscreen() : root.requestFullscreen && root.requestFullscreen().catch(() => {}));
   fullBtn.addEventListener('click', toggleFull);
 
@@ -6998,7 +7241,7 @@ async function renderWatch(kind, id, q) {
       else if (e.key === 'ArrowRight') remote.seek(10);
       return;
     }
-    if (e.key === ' ' || e.key === 'k') { e.preventDefault(); video.paused ? video.play() : video.pause(); }
+    if (e.key === ' ' || e.key === 'k') { e.preventDefault(); togglePlay(); }
     else if (e.key === 'ArrowLeft') seekTo(now() - 10);
     else if (e.key === 'ArrowRight') seekTo(now() + 10);
     else if (e.key === 'f') toggleFull();
@@ -7020,7 +7263,7 @@ async function renderWatch(kind, id, q) {
   let autoSkipped = false;
   let upShown = false;
   skipBtn.addEventListener('click', () => {
-    if (skipTo === 'end') { video.pause(); endOfVideo(); }
+    if (skipTo === 'end') endEarly();
     else if (skipTo != null) seekTo(skipTo);
     skipBtn.hidden = true;
   });
@@ -7036,7 +7279,7 @@ async function renderWatch(kind, id, q) {
     }
     // Credits of a movie, or the last episode there is: a button that ends it
     const credits = !info.next && creditsAt != null && prefs.skipCredits !== 'off' && t >= creditsAt && t < d - 3;
-    if (credits && prefs.skipCredits === 'auto' && !autoSkipped) { autoSkipped = true; video.pause(); endOfVideo(); return; }
+    if (credits && prefs.skipCredits === 'auto' && !autoSkipped) { autoSkipped = true; endEarly(); return; }
     skipTo = intro ? intro.end : credits ? 'end' : null;
     if (skipTo != null) {
       const label = intro ? 'Skip intro' : 'Skip credits';
@@ -7054,6 +7297,7 @@ async function renderWatch(kind, id, q) {
   const stillAsk = () => prefs.askAfter > 0 && chain() >= prefs.askAfter;
   function goNext(auto) {
     sessionStorage.setItem('sb.chain', String(auto ? chain() + 1 : 0));
+    if (tg) { tg.next(info.next.kind || 'episode', info.next.id); return; } // everyone goes along
     location.hash = nextHref();
   }
   function upNext(ended) {
@@ -7091,6 +7335,7 @@ async function renderWatch(kind, id, q) {
       S.timers.push(tick);
     }
   }
+  function endEarly() { if (tg) tg.leave(); video.pause(); endOfVideo(); } // without stopping it for the others
   function endOfVideo() {
     if (isExtra) { location.hash = backHref; return; }
     saveProgress(key, total(), total());
@@ -7100,6 +7345,8 @@ async function renderWatch(kind, id, q) {
     if (mode !== 'direct' && total() - now() > 5) return; // a converted stream that stopped early isn't the end
     endOfVideo();
   });
+
+  if (tgCode) togetherPlayer();
 
   // ---------- AirPlay (Safari) ----------
   if (canAir) {
@@ -7257,7 +7504,7 @@ async function renderWatch(kind, id, q) {
     onLeave(() => {
       ctx.removeEventListener(T.CastContextEventType.CAST_STATE_CHANGED, paintBtn);
       ctx.removeEventListener(T.CastContextEventType.SESSION_STATE_CHANGED, onSession);
-      if (remote) { saveProgress(key, remote.at(), total(), true); remote.detach(); remote = null; }
+      if (remote) { saveProgress(key, remote.at(), total(), true, { on: 'Chromecast' }); remote.detach(); remote = null; }
     });
   });
 
@@ -7291,13 +7538,14 @@ async function renderWatch(kind, id, q) {
   }
 
   every(10000, () => {
-    if (remote) { if (!remote.player.isPaused && remote.at() > 0) saveProgress(key, remote.at(), total(), false, { mode: 'direct', paused: false }); return; }
+    if (remote) { if (!remote.player.isPaused && remote.at() > 0) saveProgress(key, remote.at(), total(), false, { mode: 'direct', paused: false, on: 'Chromecast' }); return; }
     if (!video.paused) checkIn();
   });
   onLeave(() => {
     if (!video.ended && !remote) checkIn(true);
     document.removeEventListener('keydown', keys);
     clearTimeout(idleT);
+    if (tg) { if (location.hash.includes(`together=${tgCode}`)) tg.stop(); else tg.leave(); } // the next episode keeps the same room
     video.pause();
     video.removeAttribute('src');
     video.load();
@@ -7305,6 +7553,156 @@ async function renderWatch(kind, id, q) {
   });
   window.addEventListener('pagehide', () => checkIn(true), { once: true });
   playBtn.focus();
+
+  // ---------- Watching together: the room's clock runs this video (together.js), and the panel shows who's here ----------
+  function togetherPlayer() {
+    let loaded = false;
+    let friends = [];
+    let home = '';
+    let open = false;
+    let waitText = '';
+    const faces = h('span', { class: 'tgfaces' });
+    const count = h('span', { class: 'tgcount' });
+    const btn = h('button', { class: 'vbtn tgbtn', type: 'button', 'aria-label': 'Watching together', 'aria-expanded': 'false', 'aria-controls': 'tgpanel' }, icon('together'), faces, count);
+    const panel = h('aside', { class: 'tgpanel', id: 'tgpanel', 'aria-label': 'Watching together', hidden: true });
+    const status = h('div', { class: 'tgwait', role: 'status', hidden: true });
+    const tapBox = h('div', { class: 'vmsg tgtap', hidden: true }, h('button', { class: 'btn primary big', type: 'button', text: 'Tap to join in', onclick: () => tg.tapped() }));
+    modeChip.before(btn);
+    btn.style.marginLeft = 'auto';
+    modeChip.style.marginLeft = '0';
+    root.append(status, panel, tapBox);
+    if (nextBtn) nextBtn.addEventListener('click', (e) => { e.preventDefault(); goNext(false); });
+    const setOpen = (on) => { open = on; panel.hidden = !on; btn.setAttribute('aria-expanded', String(on)); if (on) paintPanel(); };
+    btn.addEventListener('click', () => setOpen(!open));
+    // The first touch anywhere lets a phone play this video with sound when the others press play
+    let primed = false;
+    root.addEventListener('pointerup', () => { if (primed || !loaded || !video.paused) return; primed = true; priming = true; setTimeout(() => { priming = false; }, 400); const p = video.play(); video.pause(); if (p) p.catch(() => {}); }, true);
+
+    const link = () => `${home || location.origin}/#/together/${tgCode}`;
+    async function shareLink() {
+      const text = `Watch ${title} with me`;
+      if (navigator.share && matchMedia('(pointer: coarse)').matches) { try { await navigator.share({ title: 'SignalBox', text, url: link() }); } catch { /* closed it again */ } return; }
+      if (await copyText(link())) toast('Link copied', 'Send it to whoever you want to watch with.'); else showCopyBox(link());
+    }
+    let flash = ''; // who just did what, for a few seconds: "Mom paused"
+    let flashT = null;
+    const paintStatus = () => { status.textContent = [flash, waitText].filter(Boolean).join(' · '); status.hidden = !status.textContent; };
+    const stateWord = (p) => (p.state === 'loading' ? 'Loading' : p.state === 'away' ? 'Put the phone away' : p.state === 'ended' ? 'Finished' : 'Ready');
+    function paintPanel() {
+      const v = tg.view();
+      if (!v || !open) return;
+      const here = new Set(v.people.map((p) => p.uid));
+      const asked = new Set(v.invited.map((x) => x.uid));
+      const rest = friends.filter((f) => !here.has(f.id));
+      refill(panel, [v.people, v.invited, v.started, v.paused, friends, home],
+        h('div', { class: 'tghead' }, h('h2', { text: 'Watching together' }), h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Close', onclick: () => setOpen(false) }, icon('close'))),
+        !v.started ? h('div', { class: 'tgstart' },
+          h('p', { class: 'muted', text: v.people.length > 1 ? 'Everyone\'s here? It starts for all of you at the same time.' : 'Ask someone below, or send them the link. It starts for everyone when one of you presses play.' }),
+          h('button', { class: 'btn primary', type: 'button', text: 'Start', onclick: () => { setOpen(false); tg.toggle(); } })) : null,
+        h('ul', { class: 'tgpeople' }, v.people.map((p) => h('li', null, avatar(p.name, p.color, 34, p.avatar, p.avatarBg), h('span', { class: 'grow' }, h('b', { text: p.me ? `${p.name} (you)` : p.name }), h('span', { class: 'muted', text: [p.on, stateWord(p)].filter(Boolean).join(' · ') }))))),
+        rest.length ? h('div', null, h('p', { class: 'lbl', text: 'Ask someone' }), h('ul', { class: 'tgpeople' }, rest.map((f) => h('li', null, avatar(f.name, f.color, 34, f.avatar, f.avatarBg), h('b', { class: 'grow', text: f.name }),
+          h('button', { class: 'btn small', type: 'button', text: asked.has(f.id) ? 'Asked' : 'Ask', disabled: asked.has(f.id), 'aria-label': `Ask ${f.name}`, onclick: async (e) => { e.currentTarget.disabled = true; try { await tg.invite(f.id); paintPanel(); } catch (err) { toast(`Couldn't ask ${f.name}`, err.message, 'err'); } } }))))) : null,
+        h('div', { class: 'tgcode' }, h('p', { class: 'lbl', text: 'Code' }), h('b', { class: 'mono', text: tgCode }), h('button', { class: 'btn small', type: 'button', text: 'Share the link', onclick: shareLink })),
+        h('p', { class: 'hint', text: 'They need an account on this SignalBox. Pausing or skipping does it for everyone.' }));
+    }
+    function paintRoom(v) {
+      clear(faces, v.people.slice(0, 4).map((p) => avatar(p.name, p.color, 26, p.avatar, p.avatarBg)));
+      count.textContent = v.people.length > 4 ? `+${v.people.length - 4}` : '';
+      btn.title = v.people.map((p) => p.name).join(', ');
+      waitText = v.waiting.length ? `Waiting for ${v.waiting.length > 2 ? `${v.waiting.length} people` : v.waiting.join(' and ')}…` : v.paused && !v.started && !open ? 'Press play when everyone\'s here' : '';
+      paintStatus();
+      if (!started && total()) time.textContent = `${clock(v.pos)} / ${clock(total())}`;
+      paintPanel();
+    }
+    tg = watchTogether({
+      call: (p, body, keepalive) => api(p, body ? { method: 'POST', body, keepalive } : {}),
+      code: tgCode, me: sessionStorage.getItem(`sb.tg.${tgCode}`) || '', screen: thisScreen(),
+      video: {
+        key, dur: total, now, loaded: () => loaded,
+        ready: () => loaded && moving == null && !(pendingSeek > 0 && video.readyState < 1) && !video.seeking && video.readyState >= 3,
+        paused: () => moving != null || video.paused, ended: () => video.ended,
+        play: () => (moving != null ? null : video.play()), pause: () => { if (moving == null) video.pause(); }, rate: (x) => { pace = x; if (!run) video.playbackRate = x; },
+        jump: (t) => { if (loaded) jumpTo(t); else { loaded = true; load(t, false); } },
+      },
+      on: {
+        room: (v) => { sessionStorage.setItem(`sb.tg.${tgCode}`, v.me); paintRoom(v); },
+        note: (text) => { flash = text; clearTimeout(flashT); flashT = setTimeout(() => { flash = ''; paintStatus(); }, 3500); paintStatus(); },
+        item: (v) => { location.hash = `#/watch/${v.kind}/${v.id}?together=${tgCode}`; },
+        tap: (on) => { tapBox.hidden = !on; },
+        over: (text) => { toast('Watching together ended', text); tg = null; panel.hidden = true; status.hidden = true; btn.hidden = true; if (!loaded) load(startAt, true); },
+      },
+    });
+    tg.begin().then((v) => { if (!v.started && v.people.length < 2) setOpen(true); }, (err) => { tg = null; showMsg('You can\'t join this one', err.message); });
+    api('/together').then((d) => { friends = d.friends; home = d.home; paintPanel(); }).catch(() => {});
+  }
+}
+
+/* ================= Watch together ================= */
+
+/** Starting one: who to ask, and from where. Or typing the code somebody else gave you. */
+function togetherButton(what) {
+  return ibtn('button', 'together', 'Watch together', { 'aria-haspopup': 'dialog', onclick: () => togetherSheet(what) });
+}
+async function togetherSheet({ kind, id, title, at }) {
+  let friends = [];
+  try { friends = (await api('/together')).friends; } catch (err) { toast('Couldn\'t open that', err.message, 'err'); return; }
+  const pick = new Set();
+  const row = (f) => {
+    const b = h('button', { type: 'button', 'aria-pressed': 'false' }, avatar(f.name, f.color, 40, f.avatar, f.avatarBg), h('b', { class: 'grow ellipsis', text: f.name }), h('span', { class: 'tick' }, icon('check')));
+    b.addEventListener('click', () => { if (pick.has(f.id)) pick.delete(f.id); else pick.add(f.id); b.setAttribute('aria-pressed', String(pick.has(f.id))); });
+    return b;
+  };
+  const from = at > 0 ? [[at, `From ${clock(at)}`], [0, 'From the start']].map(([v, t], i) => h('label', null, h('input', { type: 'radio', name: 'tgfrom', value: v, checked: i === 0 }), h('span', { text: t }))) : null;
+  const box = from ? h('div', { class: 'offq' }, from) : null;
+  const ok = await imAsk({ title: `Watch ${title} together`, label: '// Watch together', yes: 'Next', value: () => true,
+    body: () => [h('p', { class: 'muted', text: 'You and a friend, each on your own screen, in step. When one of you pauses, it pauses for both.' }),
+      friends.length ? h('div', { class: 'impick plpick' }, friends.map(row)) : null,
+      h('p', { class: 'hint', text: friends.length ? 'They get a notification if they turned those on, and it shows at the top of their SignalBox. You can also send a link in a moment.' : 'You get a link to send them in a moment.' }),
+      box, h('p', { class: 'hint' }, 'Did someone give you a code? ', h('a', { href: '#/together', text: 'Join with a code' }))] });
+  if (!ok) return;
+  const picked = box && box.querySelector('input:checked');
+  try {
+    const r = await api('/together', { method: 'POST', body: { kind, id, pos: picked ? Number(picked.value) : 0, invite: [...pick] } });
+    r.failed.forEach((m) => toast(m, '', 'err'));
+    location.hash = `#/watch/${kind}/${id}?together=${r.code}`;
+  } catch (err) { toast('Couldn\'t start that', err.message, 'err'); }
+}
+
+/** The page a shared link opens, or a box for the code */
+async function renderTogether(code) {
+  document.title = 'Watch together · SignalBox';
+  const main = shell('', h('h1', { text: 'Watch together' }));
+  const codeBox = (why) => {
+    const input = h('input', { class: 'input mono', maxlength: 7, placeholder: 'ABC-DEF', 'aria-label': 'Code', autocomplete: 'off', autocapitalize: 'characters', spellcheck: 'false' });
+    add(main, why ? h('p', { class: 'err-line', text: why }) : null, h('form', { class: 'card tgenter', onsubmit: (e) => {
+      e.preventDefault();
+      const c = input.value.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (c.length === 6) location.hash = `#/together/${c.slice(0, 3)}-${c.slice(3)}`; else input.focus();
+    } }, h('p', { class: 'muted', text: 'Type the code from the other screen.' }), h('div', { class: 'btns' }, input, h('button', { class: 'btn primary', type: 'submit', text: 'Find it' }))));
+  };
+  if (!code) { codeBox(); return; }
+  let x;
+  try { x = await api(`/together/${code}`); } catch (err) { if (main.isConnected) codeBox(err.message); return; }
+  if (!main.isConnected) return;
+  add(main, backdrop(x.fanart, x.poster), h('section', { class: 'card tgjoin' }, poster(x.poster, x.title, 'lg'), h('div', { class: 'grow' },
+    h('p', { class: 'lbl', text: x.people.length ? `${x.people.join(', ')} ${x.people.length > 1 ? 'are' : 'is'} here` : `Started by ${x.by}` }),
+    h('h2', { text: x.title }), x.detail ? h('p', { class: 'muted', text: x.detail }) : null,
+    h('div', { class: 'btns', style: 'margin:16px 0' }, h('a', { class: 'btn primary big', href: `#/watch/${x.kind}/${x.id}?together=${x.code}`, text: 'Join' })),
+    h('p', { class: 'hint', text: 'Rather watch on your TV? Open SignalBox there: it\'s the first thing on Home.' }))));
+}
+
+/** "Mom wants to watch Heat with you", at the top of the Dashboard and the Library */
+function togetherStrip(main) {
+  const box = h('div', { class: 'tgstrip', role: 'status' });
+  main.prepend(box);
+  every(15000, async () => {
+    try {
+      const { rooms } = await api('/together');
+      refill(box, rooms, rooms.map((r) => h('a', { class: 'card', href: `#/together/${r.code}` }, icon('together'),
+        h('span', { class: 'grow' }, h('b', { text: r.title }), h('span', { class: 'muted', text: [r.kind === 'episode' ? r.detail : '', r.joined ? 'You\'re watching this together' : `${r.who} wants to watch with you`].filter(Boolean).join(' · ') })),
+        h('span', { class: 'btn small primary', text: 'Join' }))));
+    } catch { /* next time */ }
+  });
 }
 
 /* ================= Offline: downloads kept on this device ================= */
@@ -7475,7 +7873,7 @@ async function offlineSync() {
   let q = {};
   try { q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; } catch { return; }
   for (const [key, v] of Object.entries(q)) {
-    try { await api('/progress', { method: 'POST', body: { key, pos: v.pos, dur: v.dur } }); delete q[key]; } catch { break; }
+    try { await api('/progress', { method: 'POST', body: { key, pos: v.pos, dur: v.dur, at: v.at, offline: true, on: thisScreen() } }); delete q[key]; } catch { break; }
   }
   try { localStorage.setItem('sb.offlinePos', JSON.stringify(q)); } catch { /* full */ }
 }
@@ -7855,7 +8253,7 @@ async function renderBook(id) {
     h('span', { class: 'ellipsis', text: c.title }), h('span', { class: 'mono', text: clock(c.start) }))));
   const markChapter = () => {
     const t = A.book && A.book.id === b.id ? A.pos() : at;
-    const i = b.chapters.findIndex((c) => t >= c.start && t < c.end);
+    const { i } = bookPart(b, t);
     chapList.querySelectorAll('.chap').forEach((el) => el.classList.toggle('on', Number(el.dataset.i) === i));
   };
   clear(main,
@@ -7867,7 +8265,7 @@ async function renderBook(id) {
         h('div', { class: 'meta-line' }, [b.author, b.narrator ? `Read by ${b.narrator}` : '', hoursMin(b.durationSec), b.publishedYear].filter(Boolean).map((x) => h('span', { text: x }))),
         b.series ? h('div', { class: 'chips' }, h('span', { class: 'chip', text: b.series })) : null,
         b.hasEbookOnly ? h('div', { class: 'notice' }, h('b', { text: 'This one has no audio' }), h('span', { class: 'muted', text: 'It\'s an ebook. Reading in SignalBox comes later.' })) : h('div', { class: 'btns' },
-          h('button', { class: 'btn primary big', type: 'button', style: 'border-color:var(--amber);color:var(--amber)', text: playing ? 'Playing below' : at > 10 ? `▶ Resume at ${clock(at)}` : '▶ Play', onclick: (e) => { playBook(b, at); e.currentTarget.textContent = 'Playing below'; } }),
+          h('button', { class: 'btn primary big', type: 'button', style: 'border-color:var(--amber);color:var(--amber)', text: playing ? 'Open player' : at > 10 ? `▶ Resume at ${clock(at)}` : '▶ Play', onclick: (e) => { if (A.book && A.book.id === b.id) { location.hash = '#/playing'; return; } playBook(b, at); e.currentTarget.textContent = 'Open player'; } }),
           at > 10 ? h('button', { class: 'btn big', type: 'button', text: 'Start over', onclick: () => playBook(b, 0) }) : null),
         p && !p.done && p.pos > 0 ? h('div', { style: 'max-width:420px;margin-top:16px' }, bar(p.pct, 'var(--amber)'), h('p', { class: 'hint', text: `${p.pct}% · ${hoursMin(p.dur - p.pos)} left` })) : null,
         b.description ? h('p', { class: 'overview', text: b.description }) : null,
@@ -7878,8 +8276,29 @@ async function renderBook(id) {
 
 /* ---------- The audio player itself: one <audio>, kept across pages ---------- */
 
-const A = { el: null, book: null, track: 0, saveT: null, pos: () => 0 };
-const SPEEDS = [1, 1.25, 1.5, 1.75, 2, 0.8];
+const A = { el: null, book: null, track: 0, saveT: null, want: null, pausedAt: 0, sleep: null, undo: null, pos: () => 0 };
+const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.4, 1.5, 1.75, 2, 2.5, 3];
+const SKIPS = [10, 15, 30, 45, 60];
+const bookSkip = () => { try { const v = Number(localStorage.getItem('sb.bookSkip')); return SKIPS.includes(v) ? v : 30; } catch { return 30; } };
+const bookSpeed = () => { try { const v = Number(localStorage.getItem('sb.bookSpeed')); return SPEEDS.includes(v) ? v : 1; } catch { return 1; } };
+function setBookSpeed(v) {
+  try { localStorage.setItem('sb.bookSpeed', String(v)); } catch { /* private mode */ }
+  if (A.el) { A.el.defaultPlaybackRate = v; A.el.playbackRate = v; } // the default too: the next file would start at 1× otherwise
+  tellPosition();
+  paintBook();
+}
+
+/** The stretch the progress bar covers: the chapter you're in, or the whole book if it has no chapters. */
+function bookPart(book, pos) {
+  const i = book.chapters.findLastIndex((c) => pos >= c.start);
+  const c = book.chapters[i];
+  if (!c) return { i: -1, title: '', start: 0, end: book.durationSec || 1 };
+  const next = book.chapters[i + 1];
+  return { i, title: c.title, start: c.start, end: Math.max(c.start + 1, next ? next.start : Math.max(c.end, book.durationSec || 0)) };
+}
+/** What's left of the book, at the speed you listen. */
+const bookLeft = (book, pos) => { const v = bookSpeed(); const s = Math.max(0, book.durationSec - pos) / v; return `${s < 60 ? 'under a minute' : hoursMin(s)} left${v === 1 ? '' : ` at ${v}×`}`; };
+const saveBook = (extra = {}, keepalive = false) => saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec, keepalive, extra);
 
 function playBook(book, startSec = 0) {
   if (!book.tracks.length) return;
@@ -7888,29 +8307,59 @@ function playBook(book, startSec = 0) {
     A.el = new Audio();
     A.el.preload = 'auto';
     A.el.addEventListener('ended', () => {
-      if (A.track < A.book.tracks.length - 1) loadTrack(A.track + 1, 0, true);
-      else { saveProgress(`book:${A.book.id}`, A.book.durationSec, A.book.durationSec); paintMini(); }
+      if (!A.book) return;
+      if (A.track < A.book.tracks.length - 1) {
+        const next = A.book.tracks[A.track + 1].start;
+        const stop = A.sleep && A.sleep.end && A.sleep.end <= next + 1; // the chapter to stop after was this file
+        if (stop) A.sleep = null;
+        loadTrack(A.track + 1, 0, !stop);
+        if (stop) saveBook({ now: true });
+      } else { A.sleep = null; saveProgress(`book:${A.book.id}`, A.book.durationSec, A.book.durationSec); paintBook(); }
     });
-    A.el.addEventListener('timeupdate', paintMini);
-    A.el.addEventListener('play', paintMini);
-    A.el.addEventListener('pause', () => { paintMini(); if (A.book) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec); });
-    A.el.addEventListener('error', () => toast('That book didn\'t play', 'Audiobookshelf didn\'t send the audio. Check that it\'s running.', 'err'));
-    A.pos = () => (A.book ? A.book.tracks[A.track].start + (A.el.currentTime || 0) : 0);
-    window.addEventListener('pagehide', () => { if (A.book && !A.el.paused) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec, true); });
+    A.el.addEventListener('timeupdate', () => { sleepCheck(); paintBook(); });
+    A.el.addEventListener('play', () => { tellPosition(); paintBook(); });
+    A.el.addEventListener('pause', () => { A.pausedAt = Date.now(); paintBook(); if (A.book && !A.el.ended) saveBook({ now: true }); });
+    A.el.addEventListener('error', () => { if (A.book) toast('That book didn\'t play', 'Audiobookshelf didn\'t send the audio. Check that it\'s running.', 'err'); });
+    A.pos = () => (!A.book ? 0 : A.want !== null ? A.want : A.book.tracks[A.track].start + (A.el.currentTime || 0));
+    window.addEventListener('pagehide', () => { if (A.book && !A.el.paused) saveBook({ now: true }, true); });
   }
-  if (A.book && A.book.id !== book.id) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec);
+  if (A.book && A.book.id !== book.id) { saveBook({ now: true }); A.sleep = null; }
   A.book = book;
+  A.el.defaultPlaybackRate = bookSpeed();
   const i = Math.max(0, book.tracks.findLastIndex((t) => startSec >= t.start));
   loadTrack(i, startSec - book.tracks[i].start, true);
+  if (A.sleep && A.sleep.end) A.sleep.end = bookPart(book, startSec).end;
   buildMini();
   clearInterval(A.saveT);
-  A.saveT = setInterval(() => { if (A.book && !A.el.paused) saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec); }, 15000);
+  A.saveT = setInterval(() => { if (A.book && !A.el.paused) saveBook(); }, 15000);
   if ('mediaSession' in navigator) {
-    navigator.mediaSession.metadata = new MediaMetadata({ title: book.title, artist: book.author, album: book.narrator ? `Read by ${book.narrator}` : '', artwork: [{ src: book.cover, sizes: '300x300' }] });
-    navigator.mediaSession.setActionHandler('play', () => A.el.play());
-    navigator.mediaSession.setActionHandler('pause', () => A.el.pause());
-    navigator.mediaSession.setActionHandler('seekbackward', () => seekBook(A.pos() - 30));
-    navigator.mediaSession.setActionHandler('seekforward', () => seekBook(A.pos() + 30));
+    const on = (what, fn) => { try { navigator.mediaSession.setActionHandler(what, fn); } catch { /* this browser doesn't have it */ } };
+    on('play', toggleBook);
+    on('pause', () => A.el.pause());
+    on('seekbackward', () => seekBook(A.pos() - bookSkip()));
+    on('seekforward', () => seekBook(A.pos() + bookSkip()));
+    on('previoustrack', null);
+    on('nexttrack', null);
+    on('seekto', (d) => { if (A.book && d.seekTime != null) seekBook(bookPart(A.book, A.pos()).start + d.seekTime); });
+  }
+}
+
+function toggleBook() {
+  if (!A.book) return;
+  if (!A.el.paused) { A.el.pause(); return; }
+  const away = A.pausedAt ? (Date.now() - A.pausedAt) / 1000 : 0;
+  // A few seconds back after a break, to pick up the thread, but not into the chapter before
+  const back = away > 3600 ? 20 : away > 300 ? 10 : away > 30 ? 5 : 0;
+  if (back && A.want === null && !A.el.ended) A.el.currentTime = Math.max(0, bookPart(A.book, A.pos()).start - A.book.tracks[A.track].start, A.el.currentTime - back);
+  A.el.play().catch(() => {});
+  // Paused for a while? You may have listened somewhere else since, so carry on from there
+  if (Date.now() - A.pausedAt > 60000) {
+    const { book, pausedAt } = A;
+    api(`/books/item/${encodeURIComponent(book.id)}`).then(({ progress: p }) => {
+      if (A.book !== book || A.pausedAt !== pausedAt || !p || p.done || p.at <= pausedAt + 5000 || Math.abs(p.pos - A.pos()) < 30) return;
+      seekBook(p.pos);
+      toast('Moved to where you last listened', clock(p.pos));
+    }).catch(() => {});
   }
 }
 
@@ -7918,55 +8367,253 @@ function loadTrack(i, offset, autoplay) {
   A.track = i;
   const t = A.book.tracks[i];
   const src = `/api/stream/book/${encodeURIComponent(A.book.id)}/${encodeURIComponent(t.ino)}`;
+  const want = A.want = t.start + Math.max(0, offset); // where it is until the file has loaded
   if (!A.el.src.endsWith(src)) A.el.src = src;
-  const go = () => { A.el.currentTime = Math.max(0, offset); if (autoplay) A.el.play().catch(() => {}); };
+  const go = () => {
+    if (A.want !== want) return; // another skip came in meanwhile
+    A.el.currentTime = Math.max(0, offset);
+    A.want = null;
+    A.el.playbackRate = bookSpeed();
+    if (autoplay) A.el.play().catch(() => {});
+    tellPosition();
+    paintBook();
+  };
   if (A.el.readyState >= 1 && A.el.src.endsWith(src)) go(); else A.el.addEventListener('loadedmetadata', go, { once: true });
 }
 
 function seekBook(sec) {
   if (!A.book) return;
   sec = Math.max(0, Math.min(A.book.durationSec - 1, sec));
+  const was = A.pos();
+  if (Math.abs(was - sec) > 90) A.undo = { book: A.book.id, pos: was, until: Date.now() + 20000 }; // the page offers the way back
+  if (A.sleep && A.sleep.end) A.sleep.end = bookPart(A.book, sec).end;
   const i = Math.max(0, A.book.tracks.findLastIndex((t) => sec >= t.start));
-  if (i === A.track) A.el.currentTime = sec - A.book.tracks[i].start;
-  else loadTrack(i, sec - A.book.tracks[i].start, !A.el.paused);
+  if (i === A.track && A.want === null) A.el.currentTime = sec - A.book.tracks[i].start;
+  else loadTrack(i, sec - A.book.tracks[i].start, !A.el.paused || A.want !== null);
+  tellPosition();
+  paintBook();
+}
+function skipChapter(by) {
+  const at = A.pos();
+  const { i, start } = bookPart(A.book, at);
+  const to = A.book.chapters[by < 0 && at - start > 4 ? i : i + by];
+  if (to) seekBook(to.start); else if (by < 0) seekBook(0);
+}
+
+/** Lock screen and headphones: which chapter it is, and a bar for that chapter. */
+let told = '';
+function tellPosition() {
+  if (!A.book || !('mediaSession' in navigator)) return;
+  const pos = A.pos();
+  const part = bookPart(A.book, pos);
+  const sig = `${A.book.id}|${part.i}`;
+  if (told !== sig) {
+    told = sig;
+    navigator.mediaSession.metadata = new MediaMetadata({ title: A.book.title, artist: part.title || A.book.author, album: A.book.author, artwork: [{ src: `${A.book.cover}&size=l`, sizes: '900x900' }] });
+  }
+  try { navigator.mediaSession.setPositionState({ duration: part.end - part.start, position: Math.max(0, Math.min(part.end - part.start, pos - part.start)), playbackRate: A.el.playbackRate || 1 }); } catch { /* older browsers */ }
+}
+
+/* Sleep timer: { at } = a time of day to stop, { end } = the end of a chapter */
+function setSleep(v) {
+  A.el.volume = 1;
+  A.sleep = v === 'chapter' ? { v, end: bookPart(A.book, A.pos()).end } : Number(v) ? { v, at: Date.now() + Number(v) * 60000 } : null;
+  paintBook();
+}
+function sleepCheck() {
+  const s = A.sleep;
+  if (!s || !A.book || A.want !== null || A.el.paused) return;
+  const leftSec = s.at ? (s.at - Date.now()) / 1000 : (s.end - 0.3 - A.pos()) / (A.el.playbackRate || 1);
+  if (leftSec > 0) { A.el.volume = Math.max(0.05, Math.min(1, leftSec / 8)); return; } // fades out (iPhones and iPads don't let a page do that)
+  A.sleep = null;
+  A.el.pause();
+  A.el.volume = 1;
+}
+
+/** A progress bar for the part of the book that's playing. Returns paint(), to call as it plays. */
+function bookSeek(time, left) {
+  const seek = h('input', { class: 'range amber', type: 'range', min: 0, max: 1, step: 'any', value: 0 });
+  let held = null; // the chapter being dragged in stays put, even if the next one starts meanwhile
+  const show = (part, pos) => {
+    const len = part.end - part.start;
+    const at = Math.max(0, Math.min(len, pos - part.start));
+    if (!held) { seek.max = String(Math.max(1, Math.round(len))); seek.value = String(at); }
+    setRange(seek, (at / len) * 100);
+    seek.setAttribute('aria-label', part.i < 0 ? 'Position in book' : 'Position in chapter');
+    seek.setAttribute('aria-valuetext', `${clock(at)} of ${clock(len)}`);
+    time.textContent = clock(at);
+    left.textContent = `−${clock(len - at)}`;
+  };
+  seek.addEventListener('input', () => { if (!A.book) return; held ||= bookPart(A.book, A.pos()); show(held, held.start + Number(seek.value)); });
+  seek.addEventListener('change', () => {
+    const part = held || (A.book && bookPart(A.book, A.pos()));
+    held = null;
+    if (part) seekBook(Math.min(part.end - 1, part.start + Number(seek.value)));
+  });
+  return { el: seek, paint: (part, pos) => { if (!held) show(part, pos); } };
 }
 
 const M = {};
+let nowp = null; // the full page, while it's open
 function buildMini() {
   const box = document.getElementById('player');
   const b = A.book;
-  M.play = h('button', { class: 'vbtn main', type: 'button', 'aria-label': 'Pause', onclick: () => (A.el.paused ? A.el.play() : A.el.pause()) }, icon('pause'));
-  M.seek = h('input', { class: 'range amber', type: 'range', min: 0, max: 1000, value: 0, 'aria-label': 'Position in book' });
-  M.time = h('span', { class: 'vtime', style: 'font-size:13px' });
-  M.left = h('span', { class: 'vtime extra', style: 'font-size:13px;color:var(--muted)' });
+  M.play = h('button', { class: 'vbtn main', type: 'button', 'aria-label': 'Pause', onclick: toggleBook }, icon('pause'));
+  const time = h('span', { class: 'vtime', style: 'font-size:13px' });
+  const left = h('span', { class: 'vtime extra', style: 'font-size:13px;color:var(--muted)' });
+  M.seek = bookSeek(time, left);
   M.ch = h('div', { class: 'ch ellipsis' });
-  M.speed = h('button', { class: 'vbtn extra', type: 'button', 'aria-label': 'Speed', text: `${A.el.playbackRate}×`, onclick: () => { const i = (SPEEDS.indexOf(A.el.playbackRate) + 1) % SPEEDS.length; A.el.playbackRate = SPEEDS[i]; M.speed.textContent = `${SPEEDS[i]}×`; } });
-  M.dragging = false;
-  M.seek.addEventListener('input', () => { M.dragging = true; setRange(M.seek, M.seek.value / 10); M.time.textContent = clock((M.seek.value / 1000) * b.durationSec); });
-  M.seek.addEventListener('change', () => { seekBook((M.seek.value / 1000) * b.durationSec); M.dragging = false; });
+  M.whole = h('div', { class: 'whole ellipsis' });
+  M.speed = h('button', { class: 'vbtn extra', type: 'button', 'aria-label': 'Speed', onclick: () => setBookSpeed(SPEEDS[(SPEEDS.indexOf(bookSpeed()) + 1) % SPEEDS.length]) });
   clear(box, h('div', { class: 'mini', role: 'region', 'aria-label': 'Audiobook player' },
-    h('a', { class: 'who', href: `#/book/${b.id}` }, poster(b.cover, b.title, 'book'), h('div', { style: 'min-width:0' }, h('div', { class: 'tt ellipsis', text: b.title }), M.ch)),
+    h('a', { class: 'who', href: '#/playing', 'aria-label': `Open the player for ${b.title}` }, poster(b.cover, b.title, 'book'), h('div', { style: 'min-width:0' }, h('div', { class: 'tt ellipsis', text: b.title }), M.ch, M.whole)),
     h('div', { class: 'ctl' },
-      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': 'Back 30 seconds', text: '−30', onclick: () => seekBook(A.pos() - 30) }),
+      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': `Back ${bookSkip()} seconds`, text: `−${bookSkip()}`, onclick: () => seekBook(A.pos() - bookSkip()) }),
       M.play,
-      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekBook(A.pos() + 30) })),
-    h('div', { class: 'seekw' }, M.time, M.seek, M.left),
+      h('button', { class: 'vbtn skip', type: 'button', 'aria-label': `Forward ${bookSkip()} seconds`, text: `+${bookSkip()}`, onclick: () => seekBook(A.pos() + bookSkip()) })),
+    h('div', { class: 'seekw' }, time, M.seek.el, left),
     h('div', { class: 'ctl' }, M.speed, h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Close player', onclick: () => stopAudio(false) }, icon('close')))));
   box.hidden = false;
   document.body.classList.add('has-player');
-  paintMini();
+  paintBook();
 }
 
-function paintMini() {
+const setPlayIcon = (btn) => {
+  const what = A.el.paused ? 'play' : 'pause';
+  if (btn.dataset.now === what) return;
+  btn.dataset.now = what;
+  clear(btn, icon(what));
+  btn.setAttribute('aria-label', what === 'play' ? 'Play' : 'Pause');
+};
+function paintBook() {
   if (!A.book || !M.seek) return;
   const pos = A.pos();
-  const d = A.book.durationSec || 1;
-  clear(M.play, icon(A.el.paused ? 'play' : 'pause'));
-  M.play.setAttribute('aria-label', A.el.paused ? 'Play' : 'Pause');
-  if (!M.dragging) { M.seek.value = String(Math.round((pos / d) * 1000)); setRange(M.seek, (pos / d) * 100); M.time.textContent = clock(pos); }
-  M.left.textContent = `−${clock(d - pos)}`;
-  const ch = A.book.chapters.find((c) => pos >= c.start && pos < c.end);
-  M.ch.textContent = ch ? ch.title : (A.book.author || '');
+  const part = bookPart(A.book, pos);
+  if ('mediaSession' in navigator && told !== `${A.book.id}|${part.i}`) tellPosition();
+  setPlayIcon(M.play);
+  M.seek.paint(part, pos);
+  M.ch.textContent = part.title || A.book.author || '';
+  M.whole.textContent = bookLeft(A.book, pos);
+  M.speed.textContent = `${bookSpeed()}×`;
+  if (nowp) nowp(part, pos);
+}
+
+/** The whole page for the book that's playing. Opened from the small player. */
+function renderPlaying() {
+  if (!A.book) { location.replace('#/books'); return; }
+  const b = A.book;
+  document.title = `${b.title} · SignalBox`;
+  const round = (cls, label, what, fn) => h('button', { class: `vbtn ${cls}`, type: 'button', 'aria-label': label, title: label, onclick: fn }, what);
+  const play = round('main', 'Pause', null, toggleBook);
+  const time = h('span', { class: 'vtime' });
+  const left = h('span', { class: 'vtime' });
+  const seek = bookSeek(time, left);
+  const chName = h('div', { class: 'np-ch' });
+  const whole = h('div', { class: 'np-whole' });
+  const track = h('i');
+  const many = b.chapters.length > 1;
+  const prev = many ? round('step', 'Previous chapter', icon('prevch'), () => skipChapter(-1)) : null;
+  const next = many ? round('step', 'Next chapter', icon('nextch'), () => skipChapter(1)) : null;
+  const speed = h('select', { class: 'input', 'aria-label': 'Speed', onchange: () => setBookSpeed(Number(speed.value)) }, SPEEDS.map((v) => h('option', { value: String(v), text: `${v}×` })));
+  const sleep = h('select', { class: 'input', 'aria-label': 'Sleep timer', onchange: () => setSleep(sleep.value) },
+    h('option', { value: '', text: 'Off' }), many ? h('option', { value: 'chapter', text: 'End of chapter' }) : null, [15, 30, 45, 60].map((n) => h('option', { value: String(n), text: `${n} min` })));
+  const sleepLbl = h('span', { class: 'lbl', text: 'Sleep timer' });
+  const more = h('button', { class: 'btn small', type: 'button', hidden: true, text: '+15 min', 'aria-label': 'Sleep 15 minutes later', onclick: () => { if (A.sleep && A.sleep.at) { A.sleep.at += 15 * 60000; A.el.volume = 1; paintBook(); } } });
+  const back = round('skip', '', '', () => seekBook(A.pos() - bookSkip()));
+  const fwd = round('skip', '', '', () => seekBook(A.pos() + bookSkip()));
+  const skip = h('select', { class: 'input', 'aria-label': 'Skip buttons', onchange: () => { try { localStorage.setItem('sb.bookSkip', skip.value); } catch { /* private mode */ } setSkip(); buildMini(); } }, SKIPS.map((n) => h('option', { value: String(n), text: `${n} s` })));
+  const setSkip = () => {
+    const n = bookSkip();
+    skip.value = String(n);
+    for (const [btn, sign, word] of [[back, '−', 'Back'], [fwd, '+', 'Forward']]) { btn.textContent = `${sign}${n}`; btn.title = `${word} ${n} seconds`; btn.setAttribute('aria-label', btn.title); }
+  };
+  setSkip();
+  const undo = h('button', { class: 'btn small', type: 'button', onclick: () => { const u = A.undo; if (u) { seekBook(u.pos); A.undo = null; paintBook(); } } });
+  const undoRow = h('div', { class: 'np-undo', hidden: true }, undo);
+  const rows = b.chapters.map((c) => h('button', { class: 'chap', type: 'button', onclick: () => { seekBook(c.start); if (A.el.paused) toggleBook(); } },
+    h('span', { class: 'ellipsis', text: c.title }), h('span', { class: 'mono', text: clock(c.start) })));
+  const list = h('div', { class: 'chapters', role: 'tabpanel', 'aria-label': 'Chapters' }, rows);
+  // Bookmarks: a name is filled in, and can be changed
+  const marks = h('div', { class: 'chapters np-marks', role: 'tabpanel', 'aria-label': 'Bookmarks', hidden: true });
+  const markUrl = `/books/item/${encodeURIComponent(b.id)}/bookmarks`;
+  const showMarks = ({ items }) => clear(marks, items.map((x) => h('div', { class: 'np-mark' },
+    h('button', { class: 'chap', type: 'button', onclick: () => { seekBook(x.time); if (A.el.paused) toggleBook(); } }, h('span', { class: 'ellipsis', text: x.title }), h('span', { class: 'mono', text: clock(x.time) })),
+    h('button', { class: 'vbtn', type: 'button', 'aria-label': `Rename ${x.title}`, title: 'Rename', onclick: (e) => renameMark(e.currentTarget.parentNode, x) }, icon('pencil')),
+    h('button', { class: 'vbtn', type: 'button', 'aria-label': `Delete ${x.title}`, title: 'Delete', onclick: async () => {
+      try { showMarks(await api(`${markUrl}/${Math.floor(x.time)}/remove`, { method: 'POST', body: {} })); } catch (err) { toast('The bookmark is still there', err.message, 'err'); }
+    } }, icon('close')))),
+  items.length ? null : h('p', { class: 'muted', style: 'padding:10px 12px', text: 'No bookmarks in this book yet. The Bookmark button saves the spot you\'re at.' }));
+  const saveMark = async (time, title) => showMarks(await api(markUrl, { method: 'POST', body: { time, title } }));
+  const renameMark = (row, x) => {
+    const name = h('input', { class: 'input', type: 'text', maxlength: 120, value: x.title, 'aria-label': 'Bookmark name' });
+    const f = h('form', { class: 'np-mark' }, name, h('button', { class: 'btn small', type: 'submit', text: 'Save' }));
+    f.addEventListener('submit', async (e) => { e.preventDefault(); if (!name.value.trim()) return; try { await saveMark(x.time, name.value); } catch (err) { toast('The name wasn\'t saved', err.message, 'err'); } });
+    row.replaceWith(f);
+    name.focus();
+    name.select();
+  };
+  const mark = async () => {
+    const at = A.pos();
+    try { await saveMark(at, `${bookPart(b, at).title || b.title} at ${clock(at)}`); toast('Bookmark added', clock(at)); } catch (err) { toast('The bookmark wasn\'t saved', err.message, 'err'); }
+  };
+  const loadMarks = () => api(markUrl).then(showMarks).catch((err) => clear(marks, h('p', { class: 'err-line', text: err.message })));
+  const tab = (text, el) => h('button', { type: 'button', role: 'tab', text, onclick: () => pickTab(el) });
+  const tabs = [rows.length ? [tab('Chapters', list), list] : null, [tab('Bookmarks', marks), marks]].filter(Boolean);
+  const pickTab = (el) => {
+    for (const [t, x] of tabs) { x.hidden = x !== el; t.classList.toggle('on', x === el); t.setAttribute('aria-selected', String(x === el)); }
+    if (el === marks) loadMarks(); else { on = -2; paintBook(); }
+  };
+  const main = shell('/books', h('div', { class: 'np', role: 'region', 'aria-label': 'Now playing' },
+    b.cover ? h('img', { class: 'np-wash', src: b.cover, alt: '', 'aria-hidden': 'true' }) : null,
+    h('button', { class: 'btn ghost small np-back', type: 'button', onclick: () => history.back() }, icon('back'), 'Back'),
+    h('div', { class: 'np-grid' },
+      h('div', { class: 'np-main' },
+        h('a', { class: 'np-cover', href: `#/book/${b.id}`, 'aria-label': `About ${b.title}` }, poster(b.cover ? `${b.cover}&size=l` : '', b.title, 'lg book')),
+        h('h1', { text: b.title }),
+        h('p', { class: 'np-by', text: [b.author, b.narrator ? `Read by ${b.narrator}` : ''].filter(Boolean).join(' · ') }),
+        chName,
+        h('div', { class: 'np-seek' }, seek.el, h('div', { class: 'np-times' }, time, left)),
+        h('div', { class: 'np-ctl' }, prev, back, play, fwd, next),
+        undoRow,
+        h('div', { class: 'np-opts' }, h('label', null, h('span', { class: 'lbl', text: 'Speed' }), speed), h('label', null, sleepLbl, sleep), h('label', null, h('span', { class: 'lbl', text: 'Skip' }), skip)),
+        h('div', { class: 'btns np-more' }, h('button', { class: 'btn small', type: 'button', onclick: mark }, icon('bookmark'), 'Bookmark'), more),
+        h('div', { class: 'np-book' }, h('div', { class: 'np-track' }, track), whole)),
+      h('section', { class: 'card np-list' }, h('div', { class: 'np-tabs', role: 'tablist' }, tabs.map(([t]) => t)), list, marks))));
+  document.body.classList.add('np-open'); // the small player would only say the same again
+  let on = -2;
+  nowp = (part, pos) => {
+    if (!main.isConnected) return;
+    if (A.book !== b && A.book.id !== b.id) return;
+    setPlayIcon(play);
+    seek.paint(part, pos);
+    chName.textContent = part.title;
+    chName.hidden = !part.title;
+    const pct = b.durationSec ? Math.min(100, (pos / b.durationSec) * 100) : 0;
+    track.style.width = `${pct}%`;
+    whole.textContent = `${Math.floor(pct)}% of the book · ${bookLeft(b, pos)}`;
+    if (document.activeElement !== speed) speed.value = String(bookSpeed());
+    if (document.activeElement !== sleep || !A.sleep) sleep.value = A.sleep ? A.sleep.v : '';
+    sleepLbl.textContent = A.sleep && A.sleep.at ? `Sleep in ${Math.max(1, Math.ceil((A.sleep.at - Date.now()) / 60000))} min` : 'Sleep timer';
+    more.hidden = !(A.sleep && A.sleep.at);
+    const u = A.undo && A.undo.book === b.id && Date.now() < A.undo.until ? A.undo : null;
+    undoRow.hidden = !u;
+    if (u) undo.textContent = `Go back to ${clock(u.pos)}`;
+    if (next) next.disabled = part.i >= b.chapters.length - 1;
+    if (part.i === on) return;
+    on = part.i;
+    rows.forEach((r, i) => { r.classList.toggle('on', i === on); if (i === on) r.setAttribute('aria-current', 'true'); else r.removeAttribute('aria-current'); });
+    // Only the list moves, never the page
+    if (rows[on]) list.scrollTop = rows[on].offsetTop - list.offsetTop - list.clientHeight / 2 + rows[on].offsetHeight / 2;
+  };
+  const keys = (e) => {
+    if (e.target.closest('input, select, textarea, button, a') || e.metaKey || e.ctrlKey || e.altKey || !A.book) return;
+    if (e.key === ' ') toggleBook(); else if (e.key === 'ArrowLeft') seekBook(A.pos() - bookSkip()); else if (e.key === 'ArrowRight') seekBook(A.pos() + bookSkip()); else if (e.key === 'b') mark(); else return;
+    e.preventDefault();
+  };
+  document.addEventListener('keydown', keys);
+  pickTab(tabs[0][1]);
+  onLeave(() => { nowp = null; document.body.classList.remove('np-open'); document.removeEventListener('keydown', keys); });
+  paintBook();
 }
 
 function stopAudio(keepBar) {
@@ -7974,11 +8621,13 @@ function stopAudio(keepBar) {
   if (!A.el || !A.book) return;
   if (!A.el.paused) A.el.pause();
   if (keepBar) return;
-  saveProgress(`book:${A.book.id}`, A.pos(), A.book.durationSec);
+  saveBook({ now: true });
   clearInterval(A.saveT);
+  A.sleep = null;
+  A.want = null;
+  A.book = null;
   A.el.removeAttribute('src');
   A.el.load();
-  A.book = null;
   const box = document.getElementById('player');
   box.hidden = true;
   clear(box);

@@ -131,25 +131,30 @@ sub paint()
     m.btnIndex = 0
     if m.zone = "buttons" then paintButtons()
   end if
-  share = 0
-  if b.durationSec > 0 then share = m.at / b.durationSec
-  if share > 1 then share = 1
-  m.top.FindNode("fill").width = Int(1640 * share)
-  m.top.FindNode("now").text = clockText(m.at)
-  m.top.FindNode("left").text = "-" + clockText(b.durationSec - m.at)
   on = -1
   for i = 0 to b.chapters.Count() - 1
     if m.at >= b.chapters[i].start and m.at < b.chapters[i].end then on = i
   end for
+  ' The bar is the chapter you're in, or the whole book if it has none
+  from_ = 0
+  length = b.durationSec
+  name = ""
+  if on >= 0 then
+    from_ = b.chapters[on].start
+    length = b.chapters[on].end - from_
+    name = b.chapters[on].title + "  ·  " + clockText(b.durationSec - m.at) + " left in the book"
+  end if
+  share = 0
+  if length > 0 then share = (m.at - from_) / length
+  if share > 1 then share = 1
+  m.top.FindNode("fill").width = Int(1640 * share)
+  m.top.FindNode("now").text = clockText(m.at - from_)
+  m.top.FindNode("left").text = "-" + clockText(from_ + length - m.at)
+  m.top.FindNode("chapter").text = name
   if on <> m.chapterOn then
     if m.chapterOn >= 0 then m.list.content.GetChild(m.chapterOn).now = false
     m.chapterOn = on
-    name = ""
-    if on >= 0 then
-      m.list.content.GetChild(on).now = true
-      name = b.chapters[on].title
-    end if
-    m.top.FindNode("chapter").text = name
+    if on >= 0 then m.list.content.GetChild(on).now = true
     ' Down from the buttons lands on the chapter you're in
     if m.zone = "buttons" and on >= 0 then m.list.jumpToItem = on
   end if

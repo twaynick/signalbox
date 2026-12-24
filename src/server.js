@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import * as store from './store.js';
 import * as backup from './backup.js';
 import * as auth from './auth.js';
+import * as gone from './gone.js';
 import * as services from './services/index.js';
 import * as catalog from './services/catalog.js';
 import * as arr from './services/arr.js';
@@ -18,6 +19,7 @@ import * as media from './services/media.js';
 import * as requests from './requests.js';
 import * as synced from './synced.js';
 import * as watchsync from './watchsync.js';
+import * as booksync from './booksync.js';
 import * as plexlink from './plexlink.js';
 import * as prowlarr from './services/prowlarr.js';
 import * as bazarr from './services/bazarr.js';
@@ -66,6 +68,9 @@ import * as books from './books.js';
 import * as collections from './collections.js';
 import * as playlists from './playlists.js';
 import * as progress from './progress.js';
+import * as together from './together.js';
+import * as stats from './stats.js';
+import * as year from './year.js';
 import { createReadStream, statSync } from 'node:fs';
 import * as transcode from './transcode.js';
 import * as glass from './glass.js';
@@ -160,10 +165,15 @@ const clientIp = (req) => {
   if (TRUST_PROXY && req.headers['x-forwarded-for']) return String(req.headers['x-forwarded-for']).split(',').pop().trim();
   return req.socket.remoteAddress || '';
 };
+/** SB_PUBLIC_URL, when it's set to something usable */
+function homeAddress() {
+  const env = String(process.env.SB_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  return /^https?:\/\/[^/?#\s]+$/i.test(env) ? env : '';
+}
 /** The address phones should open: SB_PUBLIC_URL if set, else the address the TV itself used to reach SignalBox. */
 function publicBase(req) {
-  const env = String(process.env.SB_PUBLIC_URL || '').trim().replace(/\/+$/, '');
-  if (/^https?:\/\/[^/?#\s]+$/i.test(env)) return env;
+  const env = homeAddress();
+  if (env) return env;
   const host = String(req.headers.host || '').trim();
   const ok = /^[a-z0-9.-]+(:\d{1,5})?$/i.test(host) || /^\[[0-9a-f:.]+\](:\d{1,5})?$/i.test(host);
   return `${isHttps(req) ? 'https' : 'http'}://${ok ? host : 'localhost'}`;
@@ -207,9 +217,30 @@ async function fromList(u, q, kind, info) {
   return f ? { ...info, ...f } : info;
 }
 
+/** Watch together, the same for the web app and TVs. `home` is the address to send friends to. */
+function togetherRoutes(base) {
+  const at = (path) => new RegExp(`^${base}/together${path}$`);
+  const code = '/([A-Za-z0-9]{3}-?[A-Za-z0-9]{3})';
+  const on = (t) => (t ? t.name : '');
+  return [
+    ['GET', at(''), async (_m, _b, _q, u) => ({ ...(await together.list(u)), home: homeAddress() })],
+    ['POST', at(''), (_m, b, _q, u) => together.create(u, b)],
+    ['GET', at(code), (m, _b, _q, u) => together.look(u, m[1])],
+    ['POST', at(`${code}/join`), (m, b, _q, u, t) => together.join(u, m[1], b, on(t))],
+    ['POST', at(`${code}/sync`), (m, b, _q, u) => together.sync(u, m[1], b)],
+    ['GET', at(`${code}/wait`), (m, _b, q, u) => together.wait(u, m[1], q)],
+    ['POST', at(`${code}/invite`), (m, b, _q, u) => together.invite(u, m[1], b)],
+    ['POST', at(`${code}/leave`), (m, b, _q, u) => together.goodbye(u, m[1], b)],
+  ];
+}
+
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
   ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), bar: auth.barOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), discover: discover.enabled(), photos: photos.enabled(u), immich: immichlib.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  // Year in review: always their own
+  ['GET', /^\/api\/me\/year$/, ANY, (_m, _b, q, u) => year.review(u, q.get('year'))],
+  ['GET', /^\/api\/me\/year\/banner$/, ANY, (_m, _b, _q, u) => year.banner(u)],
+  ['POST', /^\/api\/me\/year\/hide$/, ANY, (_m, b, _q, u) => year.hideBanner(u, b.year)],
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
@@ -317,6 +348,8 @@ const routes = [
 
   // Plex stats (Tautulli), admin: who watched what is private to the household's admins
   ['GET', /^\/api\/stats\/week$/, ADMIN, () => section(tautulli.week)],
+  // What people watch in SignalBox itself, admins only for the same reason
+  ['GET', /^\/api\/stats\/signalbox$/, ADMIN, (_m, _b, q) => stats.summary(q.get('days'))],
   // Music card: Lidarr (what's missing, coming out, downloading) and Navidrome (newest albums)
   ['GET', /^\/api\/music$/, ADMIN, async () => {
     const [lid, nd] = await Promise.all([catalog.svc('lidarr') ? section(lidarr.overview) : null, catalog.svc('navidrome') ? section(async () => ({ albums: await navidrome.newest() })) : null]);
@@ -459,6 +492,7 @@ const routes = [
   ['GET', /^\/api\/collections$/, ANY, (_m, _b, _q, u) => collections.list(u)],
   ['GET', /^\/api\/collection\/(\d{1,10})$/, ANY, (m, _b, _q, u) => collectionPage(u, m[1])],
   ['GET', /^\/api\/library\/movie\/(\d{1,10})\/collection$/, ANY, async (m, _b, _q, u) => ({ collection: await collections.ofMovie(u, m[1]) })],
+  ...togetherRoutes('/api').map(([method, path, fn]) => [method, path, ANY, (m, b, q, u) => fn(m, b, q, u)]),
   ...playlistRoutes('/api').map(([method, path, fn]) => [method, path, ANY, fn]),
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/delete$/, ADMIN, (m, b) => library.removeFiles(m[1], m[2], b)],
@@ -507,7 +541,7 @@ const routes = [
   }],
   ['GET', /^\/api\/library\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, ANY, (m, _b, _q, u) => extraInfo(u, m[1])],
   ['GET', /^\/api\/continue$/, ANY, async (_m, _b, _q, u) => {
-    await watchsync.fresh(u);
+    await Promise.all([watchsync.fresh(u), booksync.fresh(u)]);
     const [watching, listening] = await Promise.all([section(() => progress.continueWatching(u)), section(() => progress.continueListening(u))]);
     return { watching, listening };
   }],
@@ -517,11 +551,15 @@ const routes = [
 
   // Books (everyone)
   ['GET', /^\/api\/books\/list$/, ANY, async (_m, _b, q, u) => {
-    const d = await books.list(q);
+    const [d] = await Promise.all([books.list(q), booksync.fresh(u)]);
     const map = library.progressMap(u);
     return { ...d, items: d.items.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) })) };
   }],
-  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => ({ ...(await books.item(m[1])), progress: library.progressOf(library.progressMap(u), `book:${m[1]}`) })],
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => bookFor(u, books.item, m[1])],
+
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks$/, ANY, (m, _b, _q, u) => booksync.bookmarks(u, m[1])],
+  ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks$/, ANY, async (m, b, _q, u) => { await books.item(m[1]); return booksync.addBookmark(u, m[1], b); }],
+  ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks\/(\d{1,7})\/remove$/, ANY, (m, _b, _q, u) => booksync.removeBookmark(u, m[1], m[2])],
 
   // What to do with a file: play it as it is, or convert audio or video while it plays
   ['GET', /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, ANY, async (m, _b, q, u) => {
@@ -569,19 +607,21 @@ const routes = [
   // Settings → People
   ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers() })],
   ['POST', /^\/api\/people$/, ADMIN, async (_m, b) => ({ person: await auth.addMember(b) })],
-  ['GET', /^\/api\/people\/links$/, ADMIN, async () => { const [l, watch] = await Promise.all([synced.linkOptions(), watchsync.options()]); return { ...l, watch }; }],
-  ['POST', /^\/api\/people\/(\d+)\/sync$/, ADMIN, (m) => watchsync.syncNow(id(m))],
+  ['GET', /^\/api\/people\/links$/, ADMIN, async () => { const [l, watch] = await Promise.all([synced.linkOptions(), watchsync.options()]); return { ...l, watch: withBooks(watch) }; }],
+  ['POST', /^\/api\/people\/(\d+)\/sync$/, ADMIN, async (m) => { const r = await watchsync.syncNow(id(m)); if ((booksync.owner() || {}).id === id(m)) await booksync.syncNow(); return { now: [...r.now, ...booksync.status(id(m))] }; }],
   ['POST', /^\/api\/people\/(\d+)$/, ADMIN, async (m, b, _q, u) => {
     const watch = b.links ? watchsync.cleanLinks(b.links) : {};
-    const person = await auth.updateUser(u, id(m), { ...b, links: b.links ? { ...synced.cleanLinks(b.links), ...watch } : undefined });
+    const listen = b.links ? booksync.cleanLinks(b.links) : {};
+    const person = await auth.updateUser(u, id(m), { ...b, links: b.links ? { ...synced.cleanLinks(b.links), ...watch, ...listen } : undefined });
     if (Object.keys(watch).length) {
       const who = auth.userById(id(m));
       await watchsync.relinked(who).catch(() => {});
       watchsync.sync(who);
     }
+    if (listen.books) await booksync.relinked(id(m));
     return { person };
   }],
-  ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); tv.forgetUser(id(m)); watchsync.forget(id(m)); store.saveNow(); return { ok: true }; }],
+  ['POST', /^\/api\/people\/(\d+)\/remove$/, ADMIN, (m, _b, _q, u) => { auth.removeUser(u, id(m)); progress.forget(id(m)); watchsync.forget(id(m)); booksync.forget(id(m)); return { ok: true }; }],
 
   // An admin connecting someone's Plex for them
   ['POST', /^\/api\/people\/(\d+)\/plex\/(start|check|cancel|disconnect)$/, ADMIN, async (m, _b, _q, u) => {
@@ -753,6 +793,8 @@ const tvRoutes = [
   }],
   ['POST', /^\/api\/tv\/avatar$/, true, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
   // "Unlink this TV" on the TV itself: forget it on the server too, so its token and media key stop working
+  // Year in review
+  ['GET', /^\/api\/tv\/year$/, true, (_m, _b, q, u) => year.review(u, q.get('year'))],
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
@@ -764,9 +806,11 @@ const tvRoutes = [
       c.navidrome ? music.albums(0, 20, 'newest').then((d) => d.items).catch(() => []) : [],
       // Not ready yet (just after a restart)? Home doesn't wait for it: the TV asks again soon
       discover.forUser(u, { wait: 1500, limit: 30 }).then((d) => d.items).catch(() => []),
-      c.audiobookshelf ? progress.continueListening(u).then((d) => d.items).catch(() => []) : [],
+      c.audiobookshelf ? booksync.fresh(u).then(() => progress.continueListening(u)).then((d) => d.items).catch(() => []) : [],
     ]);
     return {
+      // People to watch together with right now
+      together: (await together.list(u, false).catch(() => ({ rooms: [] }))).rooms,
       // Audiobooks they started, on the web or on a TV
       listening: listening.map((x) => tvBook(x)),
       continue: (cont.items || []).map((x) => ({ ...x, poster: x.poster || null })),
@@ -783,28 +827,29 @@ const tvRoutes = [
   }],
   // Music: albums from Navidrome, each song with the address to play it from
   ['GET', /^\/api\/tv\/music\/home$/, true, async () => {
-    const d = await music.home();
-    const a = await music.albums(0, 60, 'alphabeticalByName').catch(() => ({ items: [] }));
-    return { ...d, all: a.items };
+    const [d, all, people] = await Promise.all([music.home(), music.albums(0, 60, 'alphabeticalByName').catch(() => ({ items: [] })), music.artists().catch(() => ({ items: [] }))]);
+    return { ...d, all: all.items, artists: people.items.slice(0, 200) };
   }],
   ['GET', /^\/api\/tv\/music\/album\/([a-zA-Z0-9_-]{1,80})$/, true, async (m) => {
     const a = await music.album(m[1]);
-    return { ...a, songs: a.songs.map((x) => ({ ...x, stream: `/api/music/stream/${encodeURIComponent(x.id)}${TV_AUDIO[x.suffix] ? '' : '?f=mp3'}`, format: TV_AUDIO[x.suffix] || 'mp3' })) };
+    return { ...a, songs: a.songs.map(tvSong) };
   }],
   ['GET', /^\/api\/tv\/music\/artist\/([a-zA-Z0-9_-]{1,80})$/, true, (m) => music.artist(m[1])],
+  // Everything by an artist, for Play and Shuffle on their page
+  ['GET', /^\/api\/tv\/music\/artist\/([a-zA-Z0-9_-]{1,80})\/songs$/, true, async (m) => ({ songs: (await music.artistSongs(m[1])).map(tvSong) })],
   ['POST', /^\/api\/tv\/music\/played\/([a-zA-Z0-9_-]{1,80})$/, true, (m, b) => music.scrobble(m[1], b.done !== false)],
   // Audiobooks from Audiobookshelf. Their place in each book is the same one the web app uses
   ['GET', /^\/api\/tv\/books\/home$/, true, async (_m, _b, _q, u) => {
-    const [d, reading] = await Promise.all([books.tvHome(), progress.continueListening(u)]);
+    const [d, reading] = await Promise.all([books.tvHome(), booksync.fresh(u).then(() => progress.continueListening(u))]);
     const map = library.progressMap(u);
     return { ...d, reading: reading.items.map((x) => tvBook(x)), recent: d.recent.map((x) => tvBook(x, map)) };
   }],
   ['GET', /^\/api\/tv\/books\/list$/, true, async (_m, _b, q, u) => {
-    const d = await books.list(q);
+    const [d] = await Promise.all([books.list(q), booksync.fresh(u)]);
     const map = library.progressMap(u);
     return { library: d.library, total: d.total, offset: d.offset, items: d.items.map((x) => tvBook(x, map)) };
   }],
-  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, true, async (m, _b, _q, u) => ({ ...(await books.tvItem(m[1])), progress: library.progressOf(library.progressMap(u), `book:${m[1]}`) })],
+  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, true, async (m, _b, _q, u) => bookFor(u, books.tvItem, m[1])],
   // Photos: the same timeline and albums as the web, with the picture addresses filled in
   ['GET', /^\/api\/tv\/photos\/home$/, true, async (_m, _b, _q, u) => tvPhotos(await photos.home(u))],
   ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
@@ -819,6 +864,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/collections$/, true, (_m, _b, _q, u) => collections.list(u)],
   ['GET', /^\/api\/tv\/collection\/(\d{1,10})$/, true, (m, _b, _q, u) => collectionPage(u, m[1])],
   ['GET', /^\/api\/tv\/movie\/(\d{1,10})\/collection$/, true, async (m, _b, _q, u) => ({ collection: await collections.ofMovie(u, m[1]) })],
+  ...togetherRoutes('/api/tv').map(([method, path, fn]) => [method, path, true, fn]),
   ...playlistRoutes('/api/tv').map(([method, path, fn]) => [method, path, true, fn]),
   ['GET', /^\/api\/tv\/movie\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'movie', await library.movie(u, m[1]))],
   ['GET', /^\/api\/tv\/show\/(\d+)$/, true, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
@@ -878,7 +924,7 @@ const tvRoutes = [
     const map = bk ? library.progressMap(u) : null;
     return { ...r, ...(mu ? { music: mu } : {}), ...(bk ? { books: bk.map((x) => tvBook(x, map)) } : {}) };
   }],
-  ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u) => progress.save(u, b)],
+  ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u, t) => progress.save(u, b, t.name)],
   ['POST', /^\/api\/tv\/progress\/mark$/, true, (_m, b, _q, u) => progress.mark(u, b)],
   // How the TV should play something: the file as it is, or converted HLS. URLs are relative; the TV adds its media key.
   // A YouTube trailer on a TV that can't play YouTube (Roku): the server fetches it once, then the TV plays the file.
@@ -1032,8 +1078,10 @@ async function extraInfo(u, token) {
   return { ...extras.shape(x), parent: { kind: x.parent.kind, id: x.parent.id, title: p.title || '' }, poster: p.poster || null, fanart: p.fanart || null, progress: null, next: null };
 }
 
-/** Music for a TV search: TVs have no artist page, so an artist that matches brings its albums along
- *  (the best two artists), then albums whose own title matches. */
+/** A song with the address a TV plays it from (converted to MP3 when TVs can't play the file) */
+const tvSong = (x) => ({ ...x, stream: `/api/music/stream/${encodeURIComponent(x.id)}${TV_AUDIO[x.suffix] ? '' : '?f=mp3'}`, format: TV_AUDIO[x.suffix] || 'mp3' });
+
+/** Music for a TV search: the artists that match, then albums: the best two artists' own, and those whose title matches. */
 async function tvMusicSearch(term) {
   const r = await music.search(term);
   const seen = new Set();
@@ -1042,7 +1090,7 @@ async function tvMusicSearch(term) {
   const byArtist = await Promise.all(r.artists.slice(0, 2).map((a) => music.artist(a.id).then((x) => x.albums).catch(() => [])));
   byArtist.flat().forEach(take);
   r.albums.forEach(take);
-  return { albums };
+  return { artists: r.artists, albums };
 }
 
 /* ---------- Kids' limits on lists that come from elsewhere ---------- */
@@ -1121,6 +1169,17 @@ export function startPreviewsAhead(delay = 180000) {
 const TV_AUDIO = { mp3: 'mp3', m4a: 'mp4', flac: 'flac' };
 
 /** A book's tile on a TV. `map` is the person's progress; without it the book brings its own percentage. */
+/** One book, and where this person is in it right now, also when they last listened in Audiobookshelf. */
+async function bookFor(u, get, id) {
+  const [b] = await Promise.all([get(id), booksync.fresh(u, { within: 3000, wait: 2000 })]);
+  return { ...b, progress: library.progressOf(library.progressMap(u), `book:${id}`) };
+}
+/** For Settings → People: books next to Plex and Jellyfin. */
+function withBooks(watch) {
+  const b = booksync.options();
+  return { ...watch, audiobookshelf: b.on, people: watch.people.map((p) => ({ ...p, audiobookshelf: b.links[p.id], now: [...p.now, ...booksync.status(p.id)] })) };
+}
+
 function tvBook(x, map) {
   const p = map ? library.progressOf(map, `book:${x.id}`) : null;
   return { id: x.id, title: x.title, author: x.author, cover: x.cover, durationSec: x.durationSec || 0, pct: p ? (p.done ? 0 : p.pct) : x.pct || 0, done: !!(p && p.done), left: x.left || null };
@@ -1432,6 +1491,12 @@ async function api(req, res, url) {
     if (req.method === 'HEAD') return res.end();
     return pump(createReadStream(done), res);
   }
+  // Where a conversion that keeps the video as it is really starts, when it's asked to start at `t`
+  const kf = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/start$/.exec(p);
+  if (kf && req.method === 'GET') {
+    await library.guard(user, kf[1], kf[2]);
+    return send(res, 200, { at: await transcode.startPoint(await library.fileFor(kf[1], kf[2]), Math.min(Number(url.searchParams.get('t')) || 0, 400 * 3600)) });
+  }
   const conv = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/stream$/.exec(p);
   if (conv && req.method === 'GET') {
     const q = url.searchParams;
@@ -1610,6 +1675,7 @@ async function staticFile(req, res, url) {
 }
 
 export function createServer() {
+  year.begin();
   const server = http.createServer(async (req, res) => {
     let url;
     try {
@@ -1645,6 +1711,7 @@ export function createServer() {
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   backup.settle();
   store.load();
+  gone.tidy();
   const server = createServer();
   server.requestTimeout = 120000;
   server.listen(PORT, () => {
@@ -1652,6 +1719,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     alerts.start();
     notify.start();
     watchsync.start();
+    booksync.start();
     startPreviewsAhead();
     startMarkersAhead();
     photos.start();

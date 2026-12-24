@@ -82,6 +82,15 @@ sub handleApi(id as string, r as object)
     item(root, { title: s.title, num: num.ToStr(), artist: artist, len: clockText(s.duration), sid: s.id, now: false })
   end for
   m.songs.content = root
+  ' Not when they came from the artist's page: Back goes there
+  if orEmpty(a.artistId) <> "" and a.artistId <> orEmpty(m.top.args.artist) and m.btns.Count() = 2 then
+    last = m.btns[1]
+    n = m.top.FindNode("buttons").CreateChild("SbButton")
+    n.icon = "profile"
+    n.text = "Go to artist"
+    n.translation = [last.translation[0] + last.width + 16, 0]
+    m.btns.Push(n)
+  end if
   markPlaying()
   focusZone(m.zone)
 end sub
@@ -140,7 +149,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       focusZone("buttons")
       return true
     else if key = "OK" then
-      playFrom(0, m.btnIndex = 1)
+      if m.btnIndex = 2 then go("ArtistScreen", { id: m.data.artistId }) else playFrom(0, m.btnIndex = 1)
       return true
     else if key = "down" then
       focusZone("songs")
