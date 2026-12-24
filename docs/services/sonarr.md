@@ -15,7 +15,7 @@ People request shows the same way as movies, and their Watchlist counts the epis
 
 Each show and season has its own page in the library, with pictures for the episodes. If a season isn't in the season picker, there aren't any files for it yet.
 
-Admins have a ⋯ menu to search again, or to delete the files for one season or the whole show. **Find releases** in that menu lets you pick a season pack or a single episode by hand.
+Admins have a ⋯ menu to search again, or to delete files: the episodes you tick, a whole season or the whole show. An episode's own page can delete just that one. **Find releases** in that menu lets you pick a season pack or a single episode by hand.
 
 On the dashboard, **Coming up** shows what's airing over the next 7 days.
 

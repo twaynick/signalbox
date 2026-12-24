@@ -46,6 +46,20 @@ TIGHT = r"""() => {
   }
   return [...out];
 }"""
+# Dropdowns that Safari would draw itself (it ignores min-height), or that aren't as tall as the button or box beside them
+UNEVEN = r"""() => {
+  const out = [];
+  for (const s of document.querySelectorAll('select')) {
+    const r = s.getBoundingClientRect(), name = s.getAttribute('aria-label') || s.className;
+    if (!r.width) continue;
+    if (getComputedStyle(s).appearance !== 'none') out.push(`${name}: drawn by the browser`);
+    for (const e of s.parentElement.children) {
+      const q = e.getBoundingClientRect();
+      if (e !== s && e.matches('.btn, .input') && q.width && q.top < r.bottom && q.bottom > r.top && Math.abs(q.height - r.height) > .5) out.push(`${name}: ${r.height} next to ${q.height}`);
+    }
+  }
+  return out;
+}"""
 BLURRED = "() => [...document.querySelectorAll('body *')].filter((e) => { const f = getComputedStyle(e).backdropFilter; return f && f !== 'none' && e.getBoundingClientRect().width; }).map((e) => e.id || e.classList[0])"
 
 
@@ -93,6 +107,8 @@ def pages(args):
             page.wait_for_timeout(5000 if path == "/" else 2300)
             tight = page.evaluate(TIGHT)
             check(not tight, f"{name}: text stays inside its bubbles {tight or ''}")
+            uneven = page.evaluate(UNEVEN)
+            check(not uneven, f"{name}: dropdowns are as tall as what's beside them {uneven or ''}")
             extra = [x for x in page.evaluate(BLURRED) if x not in FLOATING]
             check(not extra, f"{name}: only floating things blur {extra or ''}")
             check(page.evaluate("document.scrollingElement.scrollWidth <= innerWidth + 1"), f"{name}: no sideways scroll")

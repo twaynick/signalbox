@@ -495,6 +495,7 @@ const routes = [
   ...togetherRoutes('/api').map(([method, path, fn]) => [method, path, ANY, (m, b, q, u) => fn(m, b, q, u)]),
   ...playlistRoutes('/api').map(([method, path, fn]) => [method, path, ANY, fn]),
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/(search|refresh)$/, ADMIN, (m) => library.command(m[1], m[2], m[3])],
+  ['GET', /^\/api\/library\/show\/(\d+)\/files$/, ADMIN, (m) => library.showFiles(m[1])],
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/delete$/, ADMIN, (m, b) => library.removeFiles(m[1], m[2], b)],
   ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
   // Manual release search (admin): start a search, check on it, grab one
@@ -557,6 +558,12 @@ const routes = [
   }],
   ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => bookFor(u, books.item, m[1])],
 
+  // The other books in its series, and the one to play when this one ends (null when they turned that off)
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/series$/, ANY, async (m, _b, _q, u) => {
+    const map = library.progressMap(u);
+    return { series: (await books.seriesOf(m[1])).map((s) => ({ ...s, items: s.items.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) })) })) };
+  }],
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/next$/, ANY, (m, _b, _q, u) => nextBook(u, books.item, m[1])],
   ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks$/, ANY, (m, _b, _q, u) => booksync.bookmarks(u, m[1])],
   ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks$/, ANY, async (m, b, _q, u) => { await books.item(m[1]); return booksync.addBookmark(u, m[1], b); }],
   ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks\/(\d{1,7})\/remove$/, ANY, (m, _b, _q, u) => booksync.removeBookmark(u, m[1], m[2])],
@@ -850,6 +857,7 @@ const tvRoutes = [
     return { library: d.library, total: d.total, offset: d.offset, items: d.items.map((x) => tvBook(x, map)) };
   }],
   ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, true, async (m, _b, _q, u) => bookFor(u, books.tvItem, m[1])],
+  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})\/next$/, true, (m, _b, _q, u) => nextBook(u, books.tvItem, m[1])],
   // Photos: the same timeline and albums as the web, with the picture addresses filled in
   ['GET', /^\/api\/tv\/photos\/home$/, true, async (_m, _b, _q, u) => tvPhotos(await photos.home(u))],
   ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
@@ -1173,6 +1181,12 @@ const TV_AUDIO = { mp3: 'mp3', m4a: 'mp4', flac: 'flac' };
 async function bookFor(u, get, id) {
   const [b] = await Promise.all([get(id), booksync.fresh(u, { within: 3000, wait: 2000 })]);
   return { ...b, progress: library.progressOf(library.progressMap(u), `book:${id}`) };
+}
+async function nextBook(u, get, id) {
+  if (!auth.playPrefsOf(u.id).nextBook) return { next: null };
+  const map = library.progressMap(u);
+  const next = await books.nextOf(id, (x) => !!(map[`book:${x}`] || {}).done);
+  return { next: next ? await bookFor(u, get, next) : null };
 }
 /** For Settings → People: books next to Plex and Jellyfin. */
 function withBooks(watch) {

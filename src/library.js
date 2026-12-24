@@ -492,9 +492,29 @@ export async function command(kind, id, action, season = null) {
 /**
  * movie: { what: 'file' } deletes the file but keeps the movie (grab a smaller copy with Find releases), or
  *        { what: 'all' } removes the movie from Radarr with its files.
- * show:  { what: 'season', season } deletes that season's files, or { what: 'all' } removes the show with its files.
- * { unmonitor: true } (file/season) stops Radarr/Sonarr downloading it again by themselves.
+ * show:  { what: 'files', files: [ids from showFiles] } deletes just those, { what: 'season', season } deletes that
+ *        season's files, or { what: 'all' } removes the show with its files.
+ * { unmonitor: true } (file/files/season) stops Radarr/Sonarr downloading it again by themselves.
  */
+const filesOf = (eps) => {
+  const out = new Map();
+  for (const e of eps) {
+    if (!e.file) continue;
+    if (!out.has(e.file.id)) out.set(e.file.id, { id: e.file.id, size: num(e.file.size), quality: (e.file.quality && e.file.quality.quality && e.file.quality.quality.name) || '', episodes: [] });
+    out.get(e.file.id).episodes.push({ id: e.id, season: e.season, number: e.number, title: e.title });
+  }
+  return [...out.values()];
+};
+
+/** Every episode file a show has right now, specials too, each with the episodes in it (one file can hold several). */
+export async function showFiles(id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const s = (await allShows()).find((x) => x.id === Number(id));
+  if (!s) throw new UpstreamError('That show isn\'t in Sonarr', 404);
+  episodesOf.clear(); // about to be deleted from, so never from memory
+  return { files: filesOf(await episodesOf(s.id)) };
+}
+
 export async function removeFiles(kind, id, b) {
   if (!isInt(id) || !['movie', 'show'].includes(kind)) throw new UpstreamError('Bad request', 400);
   if (b.confirm !== true) throw new UpstreamError('Confirm first', 400);
@@ -525,6 +545,24 @@ export async function removeFiles(kind, id, b) {
       freed = s.size || 0;
       await call(`/series/${nid}`, { method: 'DELETE', params: { deleteFiles: 'true', addImportListExclusion: 'false' }, timeout: 60000 });
       message = `Removed ${s.title} from Sonarr and deleted its files`;
+    } else if (b.what === 'files') {
+      const ids = Array.isArray(b.files) ? [...new Set(b.files)] : [];
+      if (!ids.length || ids.length > 5000 || !ids.every((x) => Number.isSafeInteger(x) && x > 0)) throw new UpstreamError('Pick at least one episode', 400);
+      episodesOf.clear();
+      const have = new Map(filesOf(await episodesOf(nid)).map((f) => [f.id, f]));
+      // A file that was replaced or removed since the list was drawn has another id: delete nothing, and let them look again
+      if (!ids.every((x) => have.has(x))) throw new UpstreamError('Those files have changed in Sonarr since you opened this. Nothing was deleted. Close this and open it again to see what\'s there now.', 409);
+      const files = ids.map((x) => have.get(x));
+      const eps = files.flatMap((f) => f.episodes);
+      freed = files.reduce((a, f) => a + f.size, 0);
+      await call('/episodefile/bulk', { method: 'DELETE', body: { episodeFileIds: ids }, timeout: 60000 });
+      let after = '';
+      if (b.unmonitor) {
+        // The files are gone by now, so a hiccup here is worth telling, but it isn't a failed delete
+        after = await call('/episode/monitor', { method: 'PUT', body: { episodeIds: eps.map((e) => e.id), monitored: false } })
+          .then(() => `. Sonarr won't download ${eps.length === 1 ? 'it' : 'them'} again by itself`, () => `. Sonarr didn't answer when told not to download ${eps.length === 1 ? 'it' : 'them'} again, so check that in Sonarr`);
+      }
+      message = `Deleted ${eps.length === 1 ? `S${eps[0].season}E${eps[0].number}` : `${eps.length} episodes`} of ${s.title}${after}`;
     } else if (b.what === 'season' && /^\d{1,3}$/.test(String(b.season))) {
       const n = Number(b.season);
       episodesOf.clear();

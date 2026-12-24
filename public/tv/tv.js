@@ -1807,9 +1807,17 @@ function bkEl() {
     if (!BK.book) return;
     if (BK.track < BK.book.tracks.length - 1) { bkGo(BK.book.tracks[BK.track + 1].start); return; }
     bkSave({ done: true });
-    const title = BK.book.title;
-    bkStop(false);
-    toast('That\'s the end', title);
+    const { id, title } = BK.book;
+    // The next one in the series, if there is one and they haven't turned that off
+    api(`/api/tv/books/item/${encodeURIComponent(id)}/next`).catch(() => ({})).then(({ next }) => {
+      if (!BK.book || BK.book.id !== id || !BK.el.ended) return; // they went on to something else
+      if (next && next.tracks.length) {
+        const page = BK.page === id && !layers.length;
+        bkPlay(next, next.progress && !next.progress.done ? next.progress.pos : 0, true);
+        toast('Next in the series', next.title);
+        if (page) replace(bookScreen, next.id);
+      } else { bkStop(false); toast('That\'s the end', title); }
+    });
   });
   el.addEventListener('timeupdate', () => { if (BK.book) bkBar(); });
   el.addEventListener('play', () => { if (BK.book) bkBar(); });
@@ -1858,11 +1866,11 @@ function bkGo(at, play = true) {
   if (play) el.play().catch(() => {});
   bkBar();
 }
-function bkPlay(book, at = 0) {
+function bkPlay(book, at = 0, after = false) {
   if (!book.tracks.length) return;
   muStop();
   bkEl();
-  if (BK.book && BK.book.id !== book.id) { bkSave(); BK.el.pause(); BK.el.removeAttribute('src'); }
+  if (BK.book && BK.book.id !== book.id) { if (!after) bkSave(); BK.el.pause(); BK.el.removeAttribute('src'); }
   if (!BK.book || BK.book.id !== book.id) { BK.book = book; BK.track = 0; BK.converted = false; BK.convert = false; BK.el.removeAttribute('src'); }
   clearInterval(BK.saveTimer);
   BK.saveTimer = setInterval(() => { if (BK.book && !BK.el.paused) bkSave(); }, 15000);
@@ -2265,6 +2273,7 @@ function settingsSection(main) {
     ['Next episode', () => (pf.autoplay ? 'Plays by itself' : 'Waits for me'), () => ({ autoplay: !pf.autoplay })],
     ['Still watching?', () => (pf.askAfter ? `Ask after ${pf.askAfter}` : 'Never ask'), () => ({ askAfter: nextOf([3, 4, 5, 8, 0, 2], pf.askAfter) })],
     ['Trailer previews', () => (pf.previews !== false ? 'On' : 'Off'), () => ({ previews: pf.previews === false })],
+    ...(me.books ? [['Next book in a series', () => (pf.nextBook !== false ? 'Plays by itself' : 'Waits for me'), () => ({ nextBook: pf.nextBook === false })]] : []),
   ];
   const playBtns = lines.map(([name, val, change]) => {
     const v = h('b', { text: val() });

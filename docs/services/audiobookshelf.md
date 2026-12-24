@@ -13,6 +13,10 @@ The **Books** page has your whole library, with covers, authors, narrators and c
 
 The progress bar covers the chapter you're in, and the time left in the book is next to it. If a book has no chapters, the bar covers all of it. The big page also has the chapter list, bookmarks, the speed (from 0.5× to 3×), how far the skip buttons go, and a sleep timer that stops after some minutes or at the end of the chapter. If you jump somewhere by accident, a button takes you back. After a break, the book starts a few seconds earlier so you can pick up the thread.
 
+If a book is part of a series, the other books are at the bottom of its page. When you get to the end of one, the next one you haven't finished starts by itself after ten seconds, unless you press **Not now**. If your phone is locked, it starts right away, because a phone doesn't let a page wait in the background. SignalBox goes by the numbers in the series, so a book without a number isn't picked. A sleep timer set to the end of the chapter stops there, also when it's the last chapter. You can turn this off under **Account → Playback**, for the web and your TVs at once.
+
+**Mark as finished** on the book's page is for books you've already read somewhere else.
+
 On a computer, the space bar plays and pauses, the left and right arrows skip, and **B** adds a bookmark.
 
 ## Your progress in both places
@@ -25,7 +29,7 @@ This is for one person, because the key you connected belongs to one Audiobooksh
 
 **Books** is in the menu of the Roku app and the [other TV apps](/docs/other-tvs/) too, and you can find books through their search. If you start one on your phone, it's under **Continue listening** on the TV at the same spot. It works the other way around as well.
 
-The book keeps playing while you look around. **Play/Pause** on the remote pauses it, and rewind and fast forward skip 30 seconds. The bar on the book's page is for the chapter you're in there too. If your remote doesn't have those buttons, use the ones on the book's page. You can pick a chapter or change the speed there too.
+The book keeps playing while you look around. **Play/Pause** on the remote pauses it, and rewind and fast forward skip 30 seconds. The bar on the book's page is for the chapter you're in there too. If your remote doesn't have those buttons, use the ones on the book's page. You can pick a chapter or change the speed there too. At the end, the TV goes straight on to the next book in the series.
 
 A Roku can't speed up audio by itself. At any speed other than normal, your server converts the book while you listen, and it does the same for files a TV can't play, like Opus. It's very little work for the server.
 

@@ -91,7 +91,7 @@ button, input, select { font: inherit; color: inherit; }
 
 .btn {
   font-family: var(--mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase;
-  min-height: 40px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line); background: #181c24; color: var(--text);
+  min-height: 42px; padding: 0 14px; border-radius: 6px; border: 1px solid var(--line); background: #181c24; color: var(--text);
   cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;
 }
 .btn:hover { border-color: var(--cyan); color: var(--white); }
@@ -922,6 +922,17 @@ h2.with-logos { display: inline-flex; align-items: center; gap: 10px; }
 .del-opt input { margin-top: 3px; accent-color: var(--red); width: 18px; height: 18px; flex: none; }
 .del-opt b { display: block; color: var(--white); }
 .del-opt .hint { display: block; margin: 2px 0 0; }
+.del-files { max-height: min(34vh, 420px); overflow-y: auto; overscroll-behavior: contain; border-radius: 18px; background: var(--g-fill); box-shadow: var(--g-thin); }
+.del-files > .hint, .del-files > .err-line { margin: 0; padding: 14px; }
+.del-files label { display: flex; gap: 12px; align-items: flex-start; padding: 10px 14px; min-height: 44px; cursor: pointer; }
+.del-files input { margin: 2px 0 0; accent-color: var(--red); width: 18px; height: 18px; flex: none; }
+.del-files .del-all { align-items: center; font-weight: 600; color: var(--white); border-bottom: 1px solid var(--line); }
+.del-files .del-all input, .del-files .del-all .hint { margin: 0; }
+.del-file b { display: block; font-weight: 500; color: var(--white); overflow-wrap: anywhere; }
+.del-file b .mono { color: var(--muted); margin-right: 4px; }
+.del-file .hint { display: block; margin: 2px 0 0; }
+.del-file .hint.del-both { color: var(--amber); }
+.del-file:has(input:checked) { background: rgba(255,84,112,.1); }
 .del-size { color: var(--muted); white-space: nowrap; font-size: 13px; }
 .btn.danger { border-color: rgba(255,84,112,.6); color: var(--red); }
 .btn.danger.sure { background: var(--red); color: #10060a; border-color: var(--red); }
@@ -1288,7 +1299,7 @@ a.meal-name:hover { color: var(--cyan); }
 .rd-where { color: var(--cyan); font-size: 14px; white-space: nowrap; }
 .rd-tools { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .rd-tools .vbtn { min-width: 44px; }
-.rd-toc { width: auto; max-width: 220px; min-height: 40px; }
+.rd-toc { width: auto; max-width: 220px; min-height: 44px; }
 @media (max-width: 640px) { .rd-tools { flex-wrap: wrap; flex: 1 1 100%; } .rd-toc { max-width: 160px; } }
 .rd-body { flex: 1; overflow: auto; outline: none; -webkit-overflow-scrolling: touch; }
 .rd-msg { max-width: 520px; margin: 60px auto; padding: 0 20px; display: grid; gap: 16px; justify-items: start; }
@@ -1829,6 +1840,13 @@ body::before {
 .mi.stuck { box-shadow: var(--g-thin), 0 0 0 1px rgba(255,84,112,.45); }
 .btn, .seg, .input, select.input, .theme-pick, .ha-tile { border-color: transparent; background-color: transparent; background-image: var(--g-fill); box-shadow: var(--g-thin); }
 .btn, .seg, .input, select.input { border-radius: 23px; }
+/* Dropdowns are drawn here, arrows and all. Left to Safari on iPads, iPhones and Macs, a dropdown ignores its min-height and comes out shorter than the buttons next to it. */
+select.input {
+  -webkit-appearance: none; appearance: none; padding: 0 34px 0 14px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16' fill='none' stroke='%23c8d6e5' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 5.5 5 2l3.5 3.5M1.5 10.5 5 14l3.5-3.5'/%3E%3C/svg%3E"), var(--g-fill);
+  background-repeat: no-repeat; background-position: right 14px center, 0 0; background-size: 9px 14px, auto;
+}
+select.input:disabled { opacity: .5; cursor: default; }
 textarea.input { border-radius: 18px; padding: 11px 16px; }
 .input:focus { border-color: transparent; box-shadow: 0 0 0 2px var(--cyan); }
 .theme-pick[aria-pressed="true"] { box-shadow: 0 0 0 1.5px var(--cyan) inset; }
@@ -2251,3 +2269,7 @@ form.np-mark { padding: 4px 0; }
   .np-ctl .vbtn.main { width: 70px; height: 70px; }
 }
 details.fold > summary > .svc-logo { width: 28px; height: 28px; }
+.overview.clamp { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.np-next { display: flex; align-items: center; gap: 10px; width: 100%; margin-top: 16px; padding: 12px 16px; text-align: left; }
+.np-next .grow { min-width: 0; display: grid; gap: 2px; }
+.np-next b { color: var(--white); }

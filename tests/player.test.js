@@ -533,10 +533,10 @@ test('fast-forward previews can be made ahead for the whole library, one file at
 test('each person picks how intros, credits and the next episode work; the player gets it with the plan', { skip }, async () => {
   const before = await kid.call('/api/play/episode/301');
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3, previews: true });
+  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3, previews: true, nextBook: true });
   assert.ok('markers' in before.data, 'markers are part of the plan (null until the season has been looked at)');
   const saved = await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'auto', autoplay: false, askAfter: 0 } });
-  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0, previews: true });
+  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0, previews: true, nextBook: true });
   assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'sometimes' } })).status, 400);
   assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { askAfter: 7 } })).status, 400);
   assert.equal((await kid.call('/api/me')).data.play.skipIntro, 'auto');

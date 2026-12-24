@@ -22,6 +22,11 @@ if (media && !process.env.SB_YTDLP) {
   process.env.SB_FAKE_YT_SRC = join(media.root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''), 'Trailers', 'Official Trailer.mp4');
 }
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
+// Severance S2 E3 and E4 in one file, for deleting files
+if (process.env.SB_MOCK_DOUBLE === '1') {
+  mocks.state.episodes.find((e) => e.id === 404).episodeFileId = 4003;
+  mocks.state.episodeFiles = mocks.state.episodeFiles.filter((f) => f.id !== 4004);
+}
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
 if (process.env.SB_MOCK_WATCH === '1') addWatch(mocks.state); // progress in Plex and Jellyfin, for pictures

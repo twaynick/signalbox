@@ -361,6 +361,17 @@ try:
         p.wait_for_timeout(500)
         web = p.evaluate("(async () => { const t = JSON.parse(localStorage.getItem('sbtv')).token; const r = await fetch('/api/tv/books/item/li_1', { headers: { Authorization: 'Bearer ' + t } }); return (await r.json()).progress; })()")
         check(0 < web["pos"] < 15 and not web["done"], f"pausing saves the place ({web['pos']})")
+        # Back to its page. The last seconds of the book: the next one in the series takes over, on its own page
+        p.evaluate("[...document.querySelectorAll('.allbooks .card')].find((x) => x.textContent.includes('Project Hail Mary')).click()")
+        wait_js(p, "!!document.querySelector('.book .btn.on') && document.querySelector('.book h1').textContent === 'Project Hail Mary'", 8000)
+        p.evaluate("[...document.querySelectorAll('.book .song')][3].click()")
+        wait_js(p, "document.querySelector('.chname').textContent.startsWith('Chapter 4 ') && document.querySelector('.times span').textContent > '0:00'", 8000)
+        wait_js(p, "document.querySelector('.book h1').textContent === 'Dungeon Crawler Carl' && document.querySelector('.book .btn.primary').textContent === 'Pause'", 25000)
+        check(p.evaluate("document.querySelector('.np').hidden"), "the next book in the series plays by itself, and its page takes over")
+        shot("69c-tv-book-next")
+        p.keyboard.press("MediaPlayPause")
+        k("Escape")
+        wait_js(p, "!document.querySelector('.np').hidden", 6000)
         k("ArrowLeft", 4)
         wait_js(p, "!!document.querySelector('.rail .on')")
         k("ArrowDown")  # Books → Photos

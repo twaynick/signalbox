@@ -115,6 +115,10 @@ sub handleApi(id as string, r as object)
     onAhead(id, r)
     return
   end if
+  if Left(id, 9) = "booknext:" then
+    onBookNext(id, r)
+    return
+  end if
   if id = "who" then
     ' The profile just picked on a shared TV: their colour, and their first-run questions if they haven't had them
     if r.ok then

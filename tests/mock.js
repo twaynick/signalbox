@@ -406,6 +406,12 @@ function arrHandler(state, kind) {
         x.seasons = b.seasons;
         return json(res, 202, x);
       }
+      if (p === '/episode/monitor' && req.method === 'PUT') {
+        const b = JSON.parse(await body(req));
+        if (state.monitorFails) return json(res, 500, { message: 'database is locked' });
+        for (const e of state.episodes) if (b.episodeIds.includes(e.id)) e.monitored = b.monitored;
+        return json(res, 202, {});
+      }
       if (p === '/episodefile/bulk' && req.method === 'DELETE') {
         const b = JSON.parse(await body(req));
         state.deletes.push({ kind, what: 'episodefiles', ids: b.episodeFileIds });
@@ -1485,11 +1491,12 @@ function plexDiscoverHandler() {
   };
 }
 
+const SHELF = { li_1: '1', li_2: '2', li_3: '10' }; // their numbers in the series, which aren't in order as text
 const BOOK = (id) => ({
-  id, mediaType: 'book', addedAt: Date.now() - 86400000,
+  id, libraryId: 'lib_books', mediaType: 'book', addedAt: Date.now() - 86400000,
   media: {
     duration: 60,
-    metadata: { title: { li_1: 'Project Hail Mary', li_2: 'Dungeon Crawler Carl', li_3: 'The Hobbit' }[id], authorName: { li_1: 'Andy Weir', li_2: 'Matt Dinniman', li_3: 'J.R.R. Tolkien' }[id], narratorName: 'Ray Porter', description: '<p>A lone astronaut must save the earth &amp; himself.</p>', publishedYear: '2021', genres: ['Science Fiction'] },
+    metadata: { title: { li_1: 'Project Hail Mary', li_2: 'Dungeon Crawler Carl', li_3: 'The Hobbit' }[id], authorName: { li_1: 'Andy Weir', li_2: 'Matt Dinniman', li_3: 'J.R.R. Tolkien' }[id], narratorName: 'Ray Porter', description: '<p>A lone astronaut must save the earth &amp; himself.</p>', publishedYear: '2021', genres: ['Science Fiction'], seriesName: `The Long Shelf #${SHELF[id]}`, series: [{ id: 'se_1', name: 'The Long Shelf', sequence: SHELF[id] }] },
     // The Hobbit says it's Opus, which a Roku can't play, and has no chapters
     audioFiles: ['ino1', 'ino2'].map((ino, i) => ({ index: i + 1, ino, duration: 30, ...(id === 'li_3' ? { codec: 'opus', mimeType: 'audio/ogg' } : { codec: 'mp3', mimeType: 'audio/mpeg' }) })),
     chapters: id === 'li_3' ? [] : [{ id: 0, start: 0, end: 15, title: 'Chapter 1' }, { id: 1, start: 15, end: 30, title: 'Chapter 2' }, { id: 2, start: 30, end: 45, title: 'Chapter 3' }, { id: 3, start: 45, end: 60, title: 'Chapter 4' }],
@@ -1560,6 +1567,12 @@ function absHandler(state, media) {
     const f = /^\/api\/items\/(li_\d)\/file\/(ino[12])$/.exec(url.pathname);
     if (f && media) return sendRange(req, res, join(media.books, f[2] === 'ino1' ? 'part1.mp3' : 'part2.mp3'), 'audio/mpeg');
     if (url.pathname === '/api/libraries/lib_books/search') return json(res, 200, { book: ['li_1', 'li_2', 'li_3'].map(BOOK).filter((b) => b.media.metadata.title.toLowerCase().includes((url.searchParams.get('q') || '').toLowerCase())).map((libraryItem) => ({ libraryItem })) });
+    // One series: the filter is the id in base64, and the books come in no particular order, with an ebook among them
+    if (url.pathname === '/api/libraries/lib_books/items' && url.searchParams.get('filter')) {
+      if (url.searchParams.get('filter') !== `series.${Buffer.from('se_1').toString('base64')}`) return json(res, 200, { total: 0, results: [] });
+      const min = (id, sequence, duration = 60) => ({ id, media: { duration, metadata: { title: duration ? BOOK(id).media.metadata.title : 'A Short Story', authorName: 'Andy Weir', series: { id: 'se_1', name: 'The Long Shelf', sequence } } } });
+      return json(res, 200, { total: 4, results: [min('li_3', SHELF.li_3), min('li_2', SHELF.li_2), min('li_9', '1.5', 0), min('li_1', SHELF.li_1)] });
+    }
     if (url.pathname === '/api/libraries/lib_books/items') return json(res, 200, { total: 3, results: [item('li_3', 'The Hobbit', 'J.R.R. Tolkien', 'Andy Serkis', 37000, 1), item('li_2', 'Dungeon Crawler Carl', 'Matt Dinniman', 'Jeff Hays', 49000, 12), item('li_1', 'Project Hail Mary', 'Andy Weir', 'Ray Porter', 58000, 30)] });
     return json(res, 404, {});
   };

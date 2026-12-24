@@ -192,4 +192,4 @@ Use an account you wouldn't mind losing, because YouTube can block accounts used
 
 ## Audiobooks
 
-Audiobooks come from [Audiobookshelf](/docs/services/audiobookshelf/). You can jump between chapters, change the speed, set a sleep timer, and keep listening while you look around SignalBox. Everyone's progress is saved separately, and a book you start on your phone picks up at the same spot on the TV. If the Audiobookshelf account is yours, your progress there and in SignalBox stay the same.
+Audiobooks come from [Audiobookshelf](/docs/services/audiobookshelf/). You can jump between chapters, change the speed, set a sleep timer, let the next book in a series start by itself, and keep listening while you look around SignalBox. Everyone's progress is saved separately, and a book you start on your phone picks up at the same spot on the TV. If the Audiobookshelf account is yours, your progress there and in SignalBox stay the same.

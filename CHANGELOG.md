@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.102.0 · 2026-12-24
+Delete single episodes instead of a whole season.
+- **Delete files** on a season now lists its episode files with their sizes. Tick the ones you're done with, or select them all. On a show's page you get every season in one list, specials included.
+- An episode's own page has **Delete file** in the ⋯ menu.
+- If one file holds more than one episode, the list says so, because those can only be deleted together.
+- **Stop Sonarr downloading it again** counts only for the episodes you delete. The rest of the season, and new episodes, still download.
+- If Sonarr replaced a file while the list was open, nothing is deleted and you're asked to look again.
+- Fixed: after pressing **Delete** once, choosing something else in that box kept the button on "Yes, delete". It asks again now.
+- Nothing changed in the Roku app besides the version number.
+
+## 0.101.1 · 2026-12-24
+Dropdowns are as tall as the buttons next to them.
+- Fixed: on iPads, iPhones and Macs, dropdowns like **Jump to…** on Photos, the sort order in the Library, and Speed, Sleep timer and Skip on a book's page came out shorter than everything around them. Safari was picking its own height. SignalBox draws them now, so they look the same in every browser.
+- Buttons are 2 pixels taller, which makes them exactly as tall as the search boxes and dropdowns they sit next to.
+- Roku app version 0.101.1. Nothing changed in it, only the number.
+
+## 0.101.0 · 2026-12-24
+The next audiobook in a series starts by itself, and the page for a book does more.
+- **When a book ends, the next one in its series plays.** On the web you get ten seconds to say **Not now**; with your phone locked it starts right away. The Roku and the other TV apps go straight on. Books you've finished are skipped, and one you'd already started picks up where you were.
+- You can turn that off under **Account → Playback**, or in the playback settings on a TV. It's off or on for all of your devices.
+- **The other books in the series are on the book's page**, in order, with how far you are in each.
+- **Mark as finished** (and as not finished) is on the book's page. With Audiobookshelf connected to your account it's marked there too.
+- The book's page follows along while the book plays, and the chapter list opens at the chapter you're in.
+- Fixed: long descriptions were cut off in the middle of a word. You get all of it now, folded up behind **Read more**.
+- Fixed: on the Roku, the small card for the playing book didn't show on the page of a different book.
+- Roku app version 0.101.0, with the next book in a series. The Android TV, Fire TV, LG and Samsung apps get this from your server, so you don't have to update them.
+
 ## 0.100.0 · 2026-12-24
 A real player for audiobooks, and your place in them is the same in Audiobookshelf and SignalBox.
 - **Books you started in Audiobookshelf are in Continue listening**, at the right spot, and what you listen to in SignalBox shows up in Audiobookshelf. SignalBox never looked at Audiobookshelf's progress before. The newest one counts, and books you've finished or reset carry over too.

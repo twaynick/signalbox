@@ -191,3 +191,27 @@ test('when Audiobookshelf is down, everything here keeps working and the error s
   await booksync.syncNow();
   assert.equal(booksync.status(1)[0].error, '');
 });
+
+test('a series: its books in order, and the next one that isn\'t finished', async () => {
+  abs.progress = [];
+  put('li_1', { currentTime: 20 });
+  await admin('/api/progress/clear', { key: 'book:li_1' });
+  await admin('/api/progress/clear', { key: 'book:li_2' });
+  await admin('/api/progress/clear', { key: 'book:li_3' });
+  await settle();
+  const s = (await admin('/api/books/item/li_2/series')).data.series;
+  assert.deepEqual(s.map((x) => [x.name, x.items.map((b) => [b.id, b.number])]), [['The Long Shelf', [['li_1', 1], ['li_2', 2], ['li_3', 10]]]]);
+  const next = async (id, tv = '') => (await admin(`/api${tv}/books/item/${id}/next`)).data.next;
+  assert.equal((await next('li_1')).id, 'li_2');
+  assert.equal((await next('li_1')).tracks.length, 2);
+  assert.equal(await next('li_3'), null, 'the last one');
+  await admin('/api/progress', { key: 'book:li_2', pos: 60, dur: 60, done: true, now: true });
+  assert.equal((await next('li_1')).id, 'li_3', 'a finished one is skipped');
+  await admin('/api/progress', { key: 'book:li_3', pos: 12, dur: 60, now: true });
+  assert.equal((await next('li_1')).progress.pos, 12, 'and it starts where they were');
+  assert.equal((await admin('/api/me/play', { nextBook: false })).data.play.nextBook, false);
+  assert.equal(await next('li_1'), null, 'turned off');
+  assert.equal((await admin('/api/me/play', { autoplay: true })).data.play.nextBook, false, 'saving something else leaves it off');
+  await admin('/api/me/play', { nextBook: true });
+  assert.equal((await next('li_1')).id, 'li_3');
+});

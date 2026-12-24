@@ -369,6 +369,7 @@ export function playPrefsOf(id) {
     skipCredits: SKIPS.includes(p.skipCredits) ? p.skipCredits : 'button',
     autoplay: p.autoplay !== false, // the next episode starts after a short countdown
     askAfter: ASK_AFTER.includes(p.askAfter) ? p.askAfter : 3, // "Are you still watching?" after this many episodes in a row with no button pressed (0 = never)
+    nextBook: p.nextBook !== false, // the next audiobook in a series starts when one ends
     previews: p.previews !== false, // a muted trailer starts behind a movie or show page after a few seconds
   };
 }
@@ -381,6 +382,7 @@ export function setPlayPrefs(actor, body) {
   if (body.skipIntro !== undefined) { if (!SKIPS.includes(body.skipIntro)) throw new UpstreamError('That isn\'t one of the choices', 400); next.skipIntro = body.skipIntro; }
   if (body.skipCredits !== undefined) { if (!SKIPS.includes(body.skipCredits)) throw new UpstreamError('That isn\'t one of the choices', 400); next.skipCredits = body.skipCredits; }
   if (body.autoplay !== undefined) next.autoplay = !!body.autoplay;
+  if (body.nextBook !== undefined) next.nextBook = !!body.nextBook;
   if (body.previews !== undefined) next.previews = !!body.previews;
   if (body.askAfter !== undefined) { const n = Number(body.askAfter); if (!ASK_AFTER.includes(n)) throw new UpstreamError('That isn\'t one of the choices', 400); next.askAfter = n; }
   u.play = next;

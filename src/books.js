@@ -71,12 +71,43 @@ export const item = remember(60000, async (id) => {
   const md = it.media.metadata || {};
   return {
     ...shape(it), durationSec: num(it.media.duration) || start,
-    description: text(md.description, 1500), publishedYear: md.publishedYear || '', genres: (md.genres || []).slice(0, 3),
+    description: text(md.description, 6000),
+    inSeries: (Array.isArray(md.series) ? md.series : []).filter((s) => s && s.id && s.name).slice(0, 4).map((s) => ({ id: String(s.id), name: text(s.name, 120), sequence: String(s.sequence ?? '') })),
+    libraryId: String(it.libraryId || ''), publishedYear: md.publishedYear || '', genres: (md.genres || []).slice(0, 3),
     chapters: (it.media.chapters || []).map((c) => ({ title: text(c.title, 120) || 'Chapter', start: num(c.start), end: num(c.end) })),
     tracks,
     hasEbookOnly: !tracks.length,
   };
 });
+
+/** The audiobooks of one series, in order. Books without a number come last, and ebooks are left out. */
+const seriesBooks = remember(60000, async (libraryId, seriesId) => {
+  const qs = new URLSearchParams({ limit: '200', page: '0', minified: '1', filter: `series.${Buffer.from(seriesId).toString('base64')}` });
+  const r = (await absCall(`/api/libraries/${encodeURIComponent(libraryId)}/items?${qs}`)) || {};
+  const place = (x) => { const n = parseFloat(((x.media && x.media.metadata && x.media.metadata.series) || {}).sequence); return Number.isFinite(n) ? n : Infinity; };
+  return (r.results || []).filter((x) => x.media && x.media.duration > 0)
+    .map((x) => ({ ...shape(x), place: place(x) }))
+    .sort((a, b) => (a.place === b.place ? a.title.localeCompare(b.title) : a.place - b.place));
+});
+
+/** Every series this book is in that has other audiobooks: [{ name, items }] */
+export async function seriesOf(id) {
+  const b = await item(id);
+  if (!b.libraryId) return [];
+  const all = await Promise.all(b.inSeries.map(async (s) => ({ name: s.name, items: (await seriesBooks(b.libraryId, s.id)).map(({ place, ...x }) => ({ ...x, number: Number.isFinite(place) ? place : null })) })));
+  return all.filter((s) => s.items.some((x) => x.id !== b.id));
+}
+
+/** The id of the book to play after this one: the next number in its series that isn't finished yet, or null. */
+export async function nextOf(id, isDone = () => false) {
+  for (const s of await seriesOf(id)) {
+    const here = s.items.find((x) => x.id === id);
+    if (!here || here.number === null) continue;
+    const next = s.items.find((x) => x.number !== null && x.number > here.number && !isDone(x.id));
+    if (next) return next.id;
+  }
+  return null;
+}
 
 /** Streams one audio file of a book, passing the browser's Range through so seeking works. */
 export async function stream(req, res, id, ino) {

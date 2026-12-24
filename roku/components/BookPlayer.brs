@@ -39,6 +39,7 @@ sub loadBook(at as dynamic)
   into = at - t.start
   m.bookTrack = i
   m.bookRate = bookSpeed()
+  m.bookOver = false
   cn = CreateObject("roSGNode", "ContentNode")
   cn.title = b.title
   ' bookWant: where it's on its way to. Until it's there the player's own clock can't be trusted.
@@ -123,10 +124,35 @@ sub onBookState(st as string)
     else if m.bookTrack < m.book.tracks.Count() - 1 then
       loadBook(m.book.tracks[m.bookTrack + 1].start)
     else
-      title = m.book.title
       saveBook(true)
-      stopBook(false)
-      showToast("That's the end", title)
+      m.bookOver = true
+      apiCall("booknext:" + m.book.id, "GET", "/api/tv/books/item/" + m.book.id + "/next")
+    end if
+  end if
+end sub
+
+' A book has ended, and this is the next one in its series. There's none if it's the last one, or if they turned that off.
+sub onBookNext(id as string, r as object)
+  if m.book = invalid or m.bookOver <> true or id <> "booknext:" + m.book.id then return ' they went on to something else
+  old = m.book
+  stopBook(false)
+  if not r.ok or r.data.next = invalid or r.data.next.tracks.Count() = 0 then
+    showToast("That's the end", old.title)
+    return
+  end if
+  b = r.data.next
+  at = 0
+  if b.progress <> invalid and b.progress.done <> true then at = b.progress.pos
+  playBook(b, at)
+  showToast("Next in the series", b.title)
+  ' The finished book's page makes way for the new one's
+  if m.stack.Count() > 1 then
+    top = m.stack.Peek()
+    if top.subtype() = "BookScreen" and top.args.id = old.id then
+      m.stack.Pop()
+      top.leaving = true
+      m.screens.RemoveChild(top)
+      push("BookScreen", { id: b.id })
     end if
   end if
 end sub
@@ -157,6 +183,7 @@ sub stopBook(keep as boolean)
 end sub
 
 sub bookKey(key as string)
+  if m.bookOver = true then return ' the next one is on its way
   if key = "play" then
     if m.audio.state = "playing" then m.audio.control = "pause" else m.audio.control = "resume"
   else if key = "speed" then
@@ -206,9 +233,12 @@ sub tellBook(card as boolean)
   m.bookChapter = chapter
   if not card then return
   ' Its own page shows all of this already
-  if m.stack.Count() > 0 and m.stack.Peek().subtype() = "BookScreen" then
-    m.top.FindNode("np").visible = false
-    return
+  if m.stack.Count() > 0 then
+    top = m.stack.Peek()
+    if top.subtype() = "BookScreen" and top.args.id = b.id then
+      m.top.FindNode("np").visible = false
+      return
+    end if
   end if
   how = "Playing"
   if m.bookPaused then how = "Paused"

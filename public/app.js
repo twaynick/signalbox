@@ -4547,7 +4547,7 @@ async function settingsPeople(body) {
   const pw = h('input', { class: 'input', type: 'text', autocomplete: 'off', spellcheck: false });
   const role = h('select', { class: 'input' }, h('option', { value: 'member', text: 'Member' }), h('option', { value: 'admin', text: 'Admin' }));
   const auto = h('input', { type: 'checkbox' });
-  const gen = h('button', { class: 'btn small', type: 'button', text: 'Make one up' });
+  const gen = h('button', { class: 'btn', type: 'button', text: 'Make one up' });
   gen.addEventListener('click', () => {
     const words = ['amber', 'signal', 'harbor', 'pixel', 'cedar', 'comet', 'river', 'maple', 'orbit', 'tango', 'velvet', 'lantern'];
     const r = new Uint32Array(4); crypto.getRandomValues(r);
@@ -5242,11 +5242,12 @@ function playCard() {
   const credits = h('select', { class: 'input', 'aria-label': 'Credits' }, skipOpts(p.skipCredits));
   const auto = h('input', { type: 'checkbox', checked: p.autoplay });
   const prev = h('input', { type: 'checkbox', checked: p.previews !== false });
+  const nextBook = h('input', { type: 'checkbox', checked: p.nextBook !== false });
   const ask = h('select', { class: 'input', 'aria-label': 'Ask if you are still watching' }, [[2, 'After 2 episodes'], [3, 'After 3 episodes'], [4, 'After 4 episodes'], [5, 'After 5 episodes'], [8, 'After 8 episodes'], [0, 'Never']].map(([k, t]) => h('option', { value: k, text: t, selected: k === p.askAfter })));
   const saveIt = async () => {
-    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value), previews: prev.checked } })).play; msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
+    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value), previews: prev.checked, nextBook: nextBook.checked } })).play; msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
   };
-  [intro, credits, auto, ask, prev].forEach((el) => el.addEventListener('change', saveIt));
+  [intro, credits, auto, ask, prev, nextBook].forEach((el) => el.addEventListener('change', saveIt));
   return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Playback' })),
     h('div', { class: 'form-grid' },
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Intros' }), intro),
@@ -5256,6 +5257,8 @@ function playCard() {
     h('label', { class: 'f', style: 'margin-top:12px;max-width:320px' }, h('span', { class: 'lbl', text: 'Ask "Are you still watching?"' }), ask, h('p', { class: 'hint', text: 'Counts episodes that played one after another with no button pressed.' })),
     h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play trailers behind movie and show pages' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Muted, after a few seconds on the page.' })), prev),
+    S.connected.audiobookshelf ? h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play the next book in a series by itself' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When an audiobook ends. On the web there\'s a short countdown first.' })), nextBook) : null,
     out);
 }
 
@@ -6187,6 +6190,7 @@ async function renderShow(id) {
           S.connected.trailarr ? { label: 'Get the trailer (Trailarr)', post: `/trailarr/get/show/${s.id}`, sub: 'Trailarr saves it next to the show. It shows up here in a minute or two.' } : null,
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: s.title, app: 'Sonarr', options: [
+            seasons.length ? { what: 'files', head: 'Pick episodes to delete', text: 'Tick the ones you\'re done with. The rest stay.', unmonitor: true } : null,
             ...seasons.map((x) => ({ what: 'season', season: x.number, head: `Delete season ${x.number}`, text: `${plural(x.episodes, 'episode')}. The show stays in Sonarr.`, size: seasonSize(s, x.number), unmonitor: true })),
             { what: 'all', head: 'Remove the whole show and every file', text: 'Gone from Sonarr and the library. You can add it again any time.', size: (s.admin && s.admin.size) || seasons.reduce((a, x) => a + seasonSize(s, x.number), 0) },
           ] }) },
@@ -6281,6 +6285,7 @@ async function renderEpisode(id) {
           offlineButton(() => [epMeta({ id: e.seriesId, title: e.show }, e)]),
           adminMenu([
             { label: 'Find releases…', run: () => releasePanel({ kind: 'season', id: e.seriesId, title: e.show, app: 'Sonarr', seasons: e.admin.seasons, episodes: e.admin.episodes, season: e.season, ep: e.number }) },
+            { label: 'Delete file…', run: () => deleteEpisode(e, season) },
             e.admin && (e.admin.open || e.admin.openRemote) ? { label: 'Open in Sonarr ↗', href: pickUrl(e.admin.open, e.admin.openRemote) } : null,
           ])),
         resume ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null)),
@@ -6364,7 +6369,8 @@ async function renderSeason(id, n) {
           { label: 'Search this season', post: `/library/show/${s.id}/season/${num}/search`, sub: 'Sonarr looks for the missing episodes, or a season pack.' },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: `${s.title} · Season ${num}`, app: 'Sonarr', after: `#/show/${s.id}`, options: [
-            { what: 'season', season: num, head: `Delete season ${num}`, text: `${plural(eps.length, 'episode')}. The show stays in Sonarr, so you can get a smaller copy later.`, size: seasonSize(s, num), unmonitor: true },
+            { what: 'files', season: num, head: 'Pick episodes to delete', text: 'Tick the ones you\'re done with. The rest stay.', unmonitor: true },
+            { what: 'season', season: num, head: `Delete all of season ${num}`, text: `${plural(eps.length, 'episode')}. The show stays in Sonarr, so you can get a smaller copy later.`, size: seasonSize(s, num), unmonitor: true },
             { what: 'all', head: 'Remove the whole show and every file', text: 'Gone from Sonarr and the library. You can add it again any time.', size: (s.admin && s.admin.size) || 0 },
           ] }) },
           s.admin && (s.admin.open || s.admin.openRemote) ? { label: 'Open in Sonarr ↗', href: pickUrl(s.admin.open, s.admin.openRemote) } : null,
@@ -6419,19 +6425,70 @@ function seasonSize(s, n) {
   return s.episodes.filter((e) => e.season === n && e.file).reduce((a, e) => a + (e.file.size || 0), 0);
 }
 
+/** The numbers of the episodes in a file: "E2", or "E1 + E2" when it holds more than one */
+const fileEps = (f) => f.episodes.map((e) => `E${e.number}`).join(' + ');
+
+/** The ⋯ menu on an episode's page: delete just this one. Sonarr is asked first, since the file may hold other episodes too. */
+async function deleteEpisode(e, after) {
+  let f;
+  try { f = (await api(`/library/show/${e.seriesId}/files`)).files.find((x) => x.episodes.some((y) => y.id === e.id)); } catch (err) { toast('That didn\'t work', err.message, 'err'); return; }
+  if (!f) { toast('That didn\'t work', 'Sonarr has no file for this episode any more.', 'err'); return; }
+  const more = f.episodes.length > 1;
+  deleteFiles({ kind: 'show', id: e.seriesId, title: `${e.show} · ${epLabel(e)}`, app: 'Sonarr', after, options: [
+    { what: 'files', files: [f.id], many: more, head: more ? `Delete ${fileEps(f)}` : 'Delete this episode', size: f.size, unmonitor: true,
+      text: more ? `These ${f.episodes.length} episodes are in one file, so they go together.` : 'The show and its other episodes stay.' },
+  ] });
+}
+
+/** The list under "Pick episodes": one row for each file, by season, with a tick for a whole season. `changed` runs on every tick. */
+function filePicker(showId, season, changed) {
+  const el = h('div', { class: 'del-files', hidden: true }, h('p', { class: 'hint', text: 'Asking Sonarr what\'s there…' }));
+  const picked = new Map();
+  api(`/library/show/${showId}/files`).then(({ files }) => {
+    // A file that runs over two seasons is listed once, under its first
+    const mine = files.filter((f) => season == null || f.episodes.some((e) => e.season === season));
+    const seasonFor = (f) => season ?? f.episodes[0].season;
+    const nums = [...new Set(mine.map(seasonFor))].sort((a, b) => (a || 1e6) - (b || 1e6)); // specials last
+    clear(el, mine.length ? nums.map((n) => {
+      const list = mine.filter((f) => seasonFor(f) === n);
+      const name = n ? `Season ${n}` : 'Specials';
+      const all = h('input', { type: 'checkbox', 'aria-label': `Select all of ${n ? name.toLowerCase() : 'the specials'}` });
+      const sync = () => { const c = list.filter((f) => picked.has(f.id)).length; all.checked = c === list.length; all.indeterminate = c > 0 && c < list.length; changed(); };
+      const set = (f, on) => { if (on) picked.set(f.id, f); else picked.delete(f.id); };
+      const rows = list.map((f) => {
+        const box = h('input', { type: 'checkbox', onchange: () => { set(f, box.checked); sync(); } });
+        const more = f.episodes.length > 1;
+        return [box, h('label', { class: 'del-file' }, box,
+          h('span', { class: 'grow' }, h('b', {}, h('span', { class: 'mono', text: more && f.episodes.some((e) => e.season !== n) ? f.episodes.map((e) => epLabel(e)).join(' + ') : fileEps(f) }), ` ${f.episodes.map((e) => e.title).join(' / ')}`),
+            more ? h('span', { class: 'hint del-both', text: `${f.episodes.length} episodes in one file, so they go together` }) : null,
+            f.quality ? h('span', { class: 'hint', text: f.quality }) : null),
+          h('span', { class: 'mono del-size', text: f.size ? fmtBytes(f.size) : '' }))];
+      });
+      all.addEventListener('change', () => { const on = all.checked; list.forEach((f, i) => { set(f, on); rows[i][0].checked = on; }); sync(); });
+      return h('div', { class: 'del-season', role: 'group', 'aria-label': name },
+        h('label', { class: 'del-all' }, all, h('span', { class: 'grow', text: name }), h('span', { class: 'hint', text: 'Select all' })), rows.map((r) => r[1]));
+    }) : h('p', { class: 'hint', text: 'Sonarr has no files here any more.' }));
+  }).catch((err) => { clear(el, h('p', { class: 'err-line', text: err.message })); });
+  return { el, picked };
+}
+
 /** Pick what to delete, see how much it frees, then confirm with a second button. Nothing is deleted without that. */
 function deleteFiles(o) {
   const options = o.options.filter(Boolean);
   let pick = options[0];
+  // "Pick episodes" has no files of its own yet: they come from the ticks in its list
+  const lists = new Map(options.filter((x) => x.what === 'files' && !x.files).map((x) => [x, filePicker(o.id, x.season ?? null, () => { go.dataset.sure = ''; paint(); })]));
   const out = h('div');
   const keep = h('input', { type: 'checkbox', checked: true });
-  const keepRow = h('label', { class: 'mini-switch del-keep' }, keep, h('span', { text: `Stop ${o.app} downloading it again by itself` }));
+  const keepText = h('span');
+  const keepRow = h('label', { class: 'mini-switch del-keep' }, keep, keepText);
   const go = h('button', { class: 'btn danger', type: 'submit' });
   const close = () => { if (dlg.open) dlg.close(); };
-  const radios = options.map((x, i) => h('label', { class: 'del-opt' },
-    h('input', { type: 'radio', name: 'del-what', checked: i === 0, onchange: () => { pick = x; paint(); } }),
+  // Choosing something else asks for the second press again, so "Yes, delete" never lands on what wasn't confirmed
+  const radios = options.map((x, i) => [h('label', { class: 'del-opt' },
+    h('input', { type: 'radio', name: 'del-what', checked: i === 0, onchange: () => { pick = x; go.dataset.sure = ''; paint(); } }),
     h('span', { class: 'grow' }, h('b', { text: x.head }), h('span', { class: 'hint', text: x.text })),
-    h('span', { class: 'mono del-size', text: x.size ? fmtBytes(x.size) : '' })));
+    h('span', { class: 'mono del-size', text: x.size ? fmtBytes(x.size) : '' })), lists.has(x) ? lists.get(x).el : null]);
   const f = h('form', { class: 'stack', novalidate: true }, h('div', { class: 'del-opts', role: 'radiogroup', 'aria-label': 'What to delete' }, radios), keepRow,
     h('p', { class: 'hint', text: 'Files are deleted from your disks by Radarr or Sonarr. This can\'t be undone.' }), out,
     h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close })));
@@ -6442,15 +6499,18 @@ function deleteFiles(o) {
   dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
+    const { files } = chosen();
+    if (files && !files.length) return;
     if (go.dataset.sure !== '1') { go.dataset.sure = '1'; paint(); return; }
     busy(go, true, 'Deleting…');
     try {
-      const r = await api(`/library/${o.kind}/${o.id}/delete`, { method: 'POST', body: { what: pick.what, season: pick.season, unmonitor: !!pick.unmonitor && keep.checked, confirm: true } });
+      const r = await api(`/library/${o.kind}/${o.id}/delete`, { method: 'POST', body: { what: pick.what, season: pick.season, files, unmonitor: !!pick.unmonitor && keep.checked, confirm: true } });
       close();
       S.recentAdded = null;
       toast(r.message, r.freed ? `${fmtBytes(r.freed)} freed` : '');
       if (pick.what === 'all') location.hash = o.kind === 'movie' ? '#/library?tab=movies&sort=size' : '#/library?tab=shows&sort=size';
-      else if (o.after) location.hash = o.after;
+      // Some episodes of this season are still there: stay on the page
+      else if (o.after && !(lists.has(pick) && lists.get(pick).el.querySelector('.del-file input:not(:checked)'))) location.hash = o.after;
       else route();
     } catch (err) { msg(out, err.message); go.dataset.sure = ''; busy(go, false); paint(); }
   });
@@ -6458,10 +6518,22 @@ function deleteFiles(o) {
   dlg.showModal();
   onLeave(close);
   paint();
+  /** What the chosen option would delete right now */
+  function chosen() {
+    if (!lists.has(pick)) return { files: pick.files, size: pick.size, many: pick.many || pick.what === 'season', count: 0 };
+    const fs = [...lists.get(pick).picked.values()];
+    const count = fs.reduce((a, f) => a + f.episodes.length, 0);
+    return { files: fs.map((f) => f.id), size: fs.reduce((a, f) => a + f.size, 0), many: count !== 1, count };
+  }
   function paint() {
+    const c = chosen();
+    for (const [x, l] of lists) l.el.hidden = x !== pick;
     keepRow.hidden = !pick.unmonitor;
-    const size = pick.size ? ` · ${fmtBytes(pick.size)}` : '';
-    go.textContent = go.dataset.sure === '1' ? `Yes, delete${size}` : `Delete${size}`;
+    keepText.textContent = `Stop ${o.app} downloading ${c.many ? 'them' : 'it'} again by itself`;
+    const none = !!c.files && !c.files.length;
+    go.disabled = none;
+    const size = `${c.count ? ` ${plural(c.count, 'episode')}` : ''}${c.size ? ` · ${fmtBytes(c.size)}` : ''}`;
+    go.textContent = none ? 'Delete' : go.dataset.sure === '1' ? `Yes, delete${size}` : `Delete${size}`;
     go.classList.toggle('sure', go.dataset.sure === '1');
   }
 }
@@ -6491,7 +6563,7 @@ function releasePanel(o) {
   const quality = h('select', { class: 'input', 'aria-label': 'Quality' }, QUALITY_BANDS.map(([v, t]) => h('option', { value: v, text: t })));
   const size = h('select', { class: 'input', 'aria-label': 'Size' }, SIZE_BANDS.map(([v, t]) => h('option', { value: v, text: t })));
   const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, [['best', `${o.app}'s best first`], ['size', 'Smallest first'], ['bitrate', 'Lowest bitrate first'], ['age', 'Newest first']].map(([v, t]) => h('option', { value: v, text: t })));
-  const again = h('button', { class: 'btn small', type: 'button', text: 'Search again', hidden: true, onclick: () => search(true) });
+  const again = h('button', { class: 'btn', type: 'button', text: 'Search again', hidden: true, onclick: () => search(true) });
   const picker = show && o.seasons.length ? h('select', { class: 'input', 'aria-label': 'Season', onchange: (e) => { P.season = Number(e.target.value); P.ep = null; search(false); } },
     o.seasons.map((x) => h('option', { value: x.number, selected: x.number === P.season, text: `Season ${x.number}${x.want ? ` · ${x.have} of ${x.want} on disk` : ''}` }))) : null;
   const close = () => { clearInterval(P.poll); if (dlg.open) dlg.close(); };
@@ -6777,10 +6849,10 @@ async function renderWatch(kind, id, q) {
   const time = h('span', { class: 'vtime', text: '0:00 / 0:00' });
   const muteBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Mute' }, icon('vol'));
   const vol = h('input', { class: 'range vvol', type: 'range', min: 0, max: 100, value: 100, 'aria-label': 'Volume' });
-  const speed = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Speed' }, [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, text: `${v}×`, selected: v === 1 })));
-  const audioSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:220px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Audio track', hidden: true });
-  const qualSel = h('select', { class: 'input vspeed vq', style: 'width:auto;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
-  const capSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:200px;min-height:44px;background:rgba(10,12,16,.6)', 'aria-label': 'Subtitles', hidden: true });
+  const speed = h('select', { class: 'input vspeed', style: 'width:auto;min-height:44px;background-color:rgba(10,12,16,.6)', 'aria-label': 'Speed' }, [0.75, 1, 1.25, 1.5, 2].map((v) => h('option', { value: v, text: `${v}×`, selected: v === 1 })));
+  const audioSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:220px;min-height:44px;background-color:rgba(10,12,16,.6)', 'aria-label': 'Audio track', hidden: true });
+  const qualSel = h('select', { class: 'input vspeed vq', style: 'width:auto;min-height:44px;background-color:rgba(10,12,16,.6)', 'aria-label': 'Quality', hidden: true });
+  const capSel = h('select', { class: 'input vspeed vq', style: 'width:auto;max-width:200px;min-height:44px;background-color:rgba(10,12,16,.6)', 'aria-label': 'Subtitles', hidden: true });
   const capBox = h('div', { class: 'vcap', 'aria-live': 'off' });
   const capNoteBox = h('div', { class: 'capnote', role: 'status', hidden: true });
   const capBtn = h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Subtitle timing and size', title: 'Subtitle timing and size', 'aria-expanded': 'false', text: 'Aa' });
@@ -8246,37 +8318,81 @@ async function renderBook(id) {
   let b;
   try { b = await api(`/books/item/${encodeURIComponent(id)}`); } catch (err) { clear(main, h('p', { class: 'err-line', text: err.message })); return; }
   document.title = `${b.title} · SignalBox`;
-  const p = b.progress;
-  const playing = A.book && A.book.id === b.id;
-  const at = playing ? A.pos() : (p && !p.done ? p.pos : 0);
-  const chapList = h('div', { class: 'chapters' }, b.chapters.map((c, i) => h('button', { class: 'chap', type: 'button', 'data-i': String(i), onclick: () => playBook(b, c.start) },
+  const isOn = () => !!A.book && A.book.id === b.id;
+  let p = b.progress;
+  const where = () => (isOn() && !A.el.ended ? A.pos() : p && !p.done ? p.pos : 0);
+  const chapList = h('div', { class: 'chapters' }, b.chapters.map((c, i) => h('button', { class: 'chap', type: 'button', 'data-i': String(i), onclick: () => { playBook(b, c.start); paint(); } },
     h('span', { class: 'ellipsis', text: c.title }), h('span', { class: 'mono', text: clock(c.start) }))));
-  const markChapter = () => {
-    const t = A.book && A.book.id === b.id ? A.pos() : at;
-    const { i } = bookPart(b, t);
-    chapList.querySelectorAll('.chap').forEach((el) => el.classList.toggle('on', Number(el.dataset.i) === i));
+  const play = h('button', { class: 'btn primary big', type: 'button', style: 'border-color:var(--amber);color:var(--amber)', onclick: () => { if (isOn()) { location.hash = '#/playing'; return; } playBook(b, where()); paint(); } });
+  const over = h('button', { class: 'btn big', type: 'button', text: 'Start over', onclick: () => { playBook(b, 0); paint(); } });
+  const fin = h('button', { class: 'btn big', type: 'button', onclick: async () => {
+    const done = !!(p && p.done);
+    busy(fin, true, done ? 'Mark as not finished' : 'Mark as finished');
+    try {
+      if (done) { await api('/progress/clear', { method: 'POST', body: { key: `book:${b.id}` } }); p = null; } else {
+        if (isOn()) stopAudio(false);
+        await api('/progress', { method: 'POST', body: { key: `book:${b.id}`, pos: b.durationSec, dur: b.durationSec, done: true, now: true } });
+        p = { done: true, pos: 0, dur: b.durationSec, pct: 0 };
+      }
+    } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+    busy(fin, false);
+    paint();
+  } });
+  const fill = h('div');
+  let last = -2;
+  let pct = -1;
+  // Follows along while it plays
+  const paint = () => {
+    const at = where();
+    const done = !isOn() && !!(p && p.done);
+    play.textContent = isOn() ? 'Open player' : at > 10 ? `▶ Resume at ${clock(at)}` : done ? '▶ Play again' : '▶ Play';
+    over.hidden = !(at > 10);
+    if (!fin.disabled) fin.textContent = done ? 'Mark as not finished' : 'Mark as finished';
+    const now = done ? 101 : Math.floor((at / (b.durationSec || 1)) * 100);
+    const words = done ? 'Finished' : isOn() || at > 10 ? `${now}% · ${bookLeft(b, at)}` : '';
+    if (words !== pct) { pct = words; clear(fill, words ? h('div', { style: 'max-width:420px;margin-top:16px' }, bar(done ? 100 : now, 'var(--amber)'), h('p', { class: 'hint', text: words })) : null); }
+    const i = isOn() || at > 0 ? bookPart(b, at).i : -1;
+    if (i !== last) {
+      last = i;
+      chapList.querySelectorAll('.chap').forEach((el) => el.classList.toggle('on', Number(el.dataset.i) === i));
+      const row = chapList.children[i];
+      if (row) chapList.scrollTop = row.offsetTop - chapList.offsetTop - chapList.clientHeight / 2 + row.offsetHeight / 2; // the list moves, not the page
+    }
   };
+  // A long description is folded
+  const about = b.description ? h('p', { class: 'overview', text: b.description }) : null;
+  const long = b.description.length > 700;
+  const readMore = long ? h('button', { class: 'btn small ghost', type: 'button', text: 'Read more', 'aria-expanded': 'false', onclick: () => { const open = about.classList.toggle('clamp') === false; readMore.textContent = open ? 'Read less' : 'Read more'; readMore.setAttribute('aria-expanded', String(open)); } }) : null;
+  if (long) about.classList.add('clamp');
+  const series = h('div');
   clear(main,
     h('a', { class: 'lbl', href: '#/books', style: 'display:inline-block;margin-bottom:18px;color:var(--cyan)', text: '← Books' }),
     h('div', { class: 'detail' },
-      h('div', { class: 'poster-col' }, poster(b.cover, b.title, 'lg book')),
+      h('div', { class: 'poster-col' }, poster(b.cover ? `${b.cover}&size=l` : '', b.title, 'lg book')),
       h('div', null,
         h('h1', { text: b.title }),
         h('div', { class: 'meta-line' }, [b.author, b.narrator ? `Read by ${b.narrator}` : '', hoursMin(b.durationSec), b.publishedYear].filter(Boolean).map((x) => h('span', { text: x }))),
         b.series ? h('div', { class: 'chips' }, h('span', { class: 'chip', text: b.series })) : null,
-        b.hasEbookOnly ? h('div', { class: 'notice' }, h('b', { text: 'This one has no audio' }), h('span', { class: 'muted', text: 'It\'s an ebook. Reading in SignalBox comes later.' })) : h('div', { class: 'btns' },
-          h('button', { class: 'btn primary big', type: 'button', style: 'border-color:var(--amber);color:var(--amber)', text: playing ? 'Open player' : at > 10 ? `▶ Resume at ${clock(at)}` : '▶ Play', onclick: (e) => { if (A.book && A.book.id === b.id) { location.hash = '#/playing'; return; } playBook(b, at); e.currentTarget.textContent = 'Open player'; } }),
-          at > 10 ? h('button', { class: 'btn big', type: 'button', text: 'Start over', onclick: () => playBook(b, 0) }) : null),
-        p && !p.done && p.pos > 0 ? h('div', { style: 'max-width:420px;margin-top:16px' }, bar(p.pct, 'var(--amber)'), h('p', { class: 'hint', text: `${p.pct}% · ${hoursMin(p.dur - p.pos)} left` })) : null,
-        b.description ? h('p', { class: 'overview', text: b.description }) : null,
-        b.chapters.length ? h('section', { class: 'card', style: 'margin-top:10px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Chapters' }), h('span', { class: 'lbl', text: `${b.chapters.length}` })), chapList) : null)));
-  markChapter();
-  every(2000, markChapter);
+        b.hasEbookOnly ? h('div', { class: 'notice' }, h('b', { text: 'This one has no audio' }), h('span', { class: 'muted', text: 'It\'s an ebook. Reading in SignalBox comes later.' })) : h('div', { class: 'btns' }, play, over, fin),
+        fill, about, readMore,
+        b.chapters.length ? h('section', { class: 'card', style: 'margin-top:16px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Chapters' }), h('span', { class: 'lbl', text: `${b.chapters.length}` })), chapList) : null)),
+    series);
+  if (!b.hasEbookOnly) { paint(); every(1000, paint); }
+  if (b.inSeries && b.inSeries.length) {
+    api(`/books/item/${encodeURIComponent(b.id)}/series`).then((d) => {
+      clear(series, d.series.map((s) => h('section', { class: 'drow', 'aria-label': `More in ${s.name}` }, h('h2', { class: 'lbl', text: s.name }),
+        h('div', { class: 'row-scroll' }, s.items.map((x) => {
+          const el = pcard(`#/book/${x.id}`, x.cover, x.title, [x.number === null ? '' : `Book ${x.number}`, x.id === b.id ? 'This one' : ''].filter(Boolean).join(' · '), { book: true, pct: x.progress && !x.progress.done ? x.progress.pct : 0, done: x.progress && x.progress.done });
+          if (x.id === b.id) el.setAttribute('aria-current', 'true');
+          return el;
+        })))));
+    }).catch(() => { /* the page is fine without it */ });
+  }
 }
 
 /* ---------- The audio player itself: one <audio>, kept across pages ---------- */
 
-const A = { el: null, book: null, track: 0, saveT: null, want: null, pausedAt: 0, sleep: null, undo: null, pos: () => 0 };
+const A = { el: null, book: null, track: 0, saveT: null, want: null, pausedAt: 0, sleep: null, undo: null, ahead: null, next: null, pos: () => 0 };
 const SPEEDS = [0.5, 0.75, 0.9, 1, 1.1, 1.25, 1.4, 1.5, 1.75, 2, 2.5, 3];
 const SKIPS = [10, 15, 30, 45, 60];
 const bookSkip = () => { try { const v = Number(localStorage.getItem('sb.bookSkip')); return SKIPS.includes(v) ? v : 30; } catch { return 30; } };
@@ -8303,6 +8419,9 @@ const saveBook = (extra = {}, keepalive = false) => saveProgress(`book:${A.book.
 function playBook(book, startSec = 0) {
   if (!book.tracks.length) return;
   stopMusic(false); // one thing plays at a time
+  cancelNext();
+  A.ahead = null;
+  const other = !!A.book && A.book.id !== book.id;
   if (!A.el) {
     A.el = new Audio();
     A.el.preload = 'auto';
@@ -8314,22 +8433,23 @@ function playBook(book, startSec = 0) {
         if (stop) A.sleep = null;
         loadTrack(A.track + 1, 0, !stop);
         if (stop) saveBook({ now: true });
-      } else { A.sleep = null; saveProgress(`book:${A.book.id}`, A.book.durationSec, A.book.durationSec); paintBook(); }
+      } else { const asleep = !!(A.sleep && A.sleep.end); if (asleep) A.sleep = null; saveProgress(`book:${A.book.id}`, A.book.durationSec, A.book.durationSec, false, { now: true }); paintBook(); if (!asleep) bookEnded(); }
     });
-    A.el.addEventListener('timeupdate', () => { sleepCheck(); paintBook(); });
+    A.el.addEventListener('timeupdate', () => { sleepCheck(); lookAhead(); paintBook(); });
     A.el.addEventListener('play', () => { tellPosition(); paintBook(); });
     A.el.addEventListener('pause', () => { A.pausedAt = Date.now(); paintBook(); if (A.book && !A.el.ended) saveBook({ now: true }); });
     A.el.addEventListener('error', () => { if (A.book) toast('That book didn\'t play', 'Audiobookshelf didn\'t send the audio. Check that it\'s running.', 'err'); });
     A.pos = () => (!A.book ? 0 : A.want !== null ? A.want : A.book.tracks[A.track].start + (A.el.currentTime || 0));
     window.addEventListener('pagehide', () => { if (A.book && !A.el.paused) saveBook({ now: true }, true); });
   }
-  if (A.book && A.book.id !== book.id) { saveBook({ now: true }); A.sleep = null; }
+  if (other) { if (!A.el.ended) saveBook({ now: true }); A.sleep = null; A.undo = null; }
   A.book = book;
   A.el.defaultPlaybackRate = bookSpeed();
   const i = Math.max(0, book.tracks.findLastIndex((t) => startSec >= t.start));
   loadTrack(i, startSec - book.tracks[i].start, true);
   if (A.sleep && A.sleep.end) A.sleep.end = bookPart(book, startSec).end;
   buildMini();
+  if (other && nowp) openPage(); // the whole page is open: show the new book there
   clearInterval(A.saveT);
   A.saveT = setInterval(() => { if (A.book && !A.el.paused) saveBook(); }, 15000);
   if ('mediaSession' in navigator) {
@@ -8344,8 +8464,38 @@ function playBook(book, startSec = 0) {
   }
 }
 
+/* When a book ends, the next one in its series starts. It's looked up a little before the end, because a phone with
+   its screen off only lets the next one start if that happens right away. */
+function lookAhead(now = false) {
+  if (!A.book || (A.ahead && A.ahead.id === A.book.id) || (!now && (A.want !== null || A.book.durationSec - A.pos() > 120))) return;
+  const ahead = A.ahead = { id: A.book.id, book: null };
+  ahead.got = api(`/books/item/${encodeURIComponent(ahead.id)}/next`).then((d) => { ahead.book = d.next && d.next.tracks.length ? d.next : null; }, () => { if (A.ahead === ahead) A.ahead = null; });
+}
+const startOf = (b) => (b.progress && !b.progress.done ? b.progress.pos : 0);
+async function bookEnded() {
+  const { book } = A;
+  lookAhead(true);
+  const { ahead } = A;
+  if (ahead && !ahead.book) await ahead.got;
+  if (!ahead || !ahead.book || A.book !== book || !A.el.ended) return;
+  const next = ahead.book;
+  A.next = { book: next, until: Date.now() + 10000, timer: setInterval(() => { if (Date.now() >= A.next.until) playNext(); else paintBook(); }, 250) };
+  if (document.hidden) playNext(); else paintBook();
+}
+function cancelNext() { if (A.next) { clearInterval(A.next.timer); A.next = null; } }
+function playNext() {
+  const { book } = A.next;
+  const { sleep } = A; // a timer in minutes keeps running into the next book
+  playBook(book, startOf(book));
+  A.sleep = sleep;
+  paintBook();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden && A.next) playNext(); }); // locked during the countdown: timers stop
+
 function toggleBook() {
   if (!A.book) return;
+  if (A.next) { playNext(); return; }
+  if (A.sleep && A.sleep.at < Date.now() && A.el.paused) A.sleep = null; // it ran out while the book was paused
   if (!A.el.paused) { A.el.pause(); return; }
   const away = A.pausedAt ? (Date.now() - A.pausedAt) / 1000 : 0;
   // A few seconds back after a break, to pick up the thread, but not into the chapter before
@@ -8383,6 +8533,7 @@ function loadTrack(i, offset, autoplay) {
 
 function seekBook(sec) {
   if (!A.book) return;
+  cancelNext();
   sec = Math.max(0, Math.min(A.book.durationSec - 1, sec));
   const was = A.pos();
   if (Math.abs(was - sec) > 90) A.undo = { book: A.book.id, pos: was, until: Date.now() + 20000 }; // the page offers the way back
@@ -8472,7 +8623,7 @@ function buildMini() {
       M.play,
       h('button', { class: 'vbtn skip', type: 'button', 'aria-label': `Forward ${bookSkip()} seconds`, text: `+${bookSkip()}`, onclick: () => seekBook(A.pos() + bookSkip()) })),
     h('div', { class: 'seekw' }, time, M.seek.el, left),
-    h('div', { class: 'ctl' }, M.speed, h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Close player', onclick: () => stopAudio(false) }, icon('close')))));
+    h('div', { class: 'ctl' }, M.speed, h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Close player', onclick: () => { if (A.next) { cancelNext(); paintBook(); } else stopAudio(false); } }, icon('close')))));
   box.hidden = false;
   document.body.classList.add('has-player');
   paintBook();
@@ -8492,8 +8643,9 @@ function paintBook() {
   if ('mediaSession' in navigator && told !== `${A.book.id}|${part.i}`) tellPosition();
   setPlayIcon(M.play);
   M.seek.paint(part, pos);
-  M.ch.textContent = part.title || A.book.author || '';
-  M.whole.textContent = bookLeft(A.book, pos);
+  const soon = A.next && Math.max(1, Math.ceil((A.next.until - Date.now()) / 1000));
+  M.ch.textContent = soon ? `Next: ${A.next.book.title}` : part.title || A.book.author || '';
+  M.whole.textContent = soon ? `Starts in ${soon} s` : A.el.ended ? 'Finished' : bookLeft(A.book, pos);
   M.speed.textContent = `${bookSpeed()}×`;
   if (nowp) nowp(part, pos);
 }
@@ -8530,6 +8682,11 @@ function renderPlaying() {
   setSkip();
   const undo = h('button', { class: 'btn small', type: 'button', onclick: () => { const u = A.undo; if (u) { seekBook(u.pos); A.undo = null; paintBook(); } } });
   const undoRow = h('div', { class: 'np-undo', hidden: true }, undo);
+  const nextWhen = h('span', { class: 'lbl' });
+  const nextName = h('b', { class: 'ellipsis' });
+  const nextRow = h('div', { class: 'card np-next', role: 'status', hidden: true }, h('div', { class: 'grow' }, nextWhen, nextName),
+    h('button', { class: 'btn small primary', type: 'button', text: 'Play now', onclick: () => { if (A.next) playNext(); } }),
+    h('button', { class: 'btn small ghost', type: 'button', text: 'Not now', onclick: () => { cancelNext(); paintBook(); } }));
   const rows = b.chapters.map((c) => h('button', { class: 'chap', type: 'button', onclick: () => { seekBook(c.start); if (A.el.paused) toggleBook(); } },
     h('span', { class: 'ellipsis', text: c.title }), h('span', { class: 'mono', text: clock(c.start) })));
   const list = h('div', { class: 'chapters', role: 'tabpanel', 'aria-label': 'Chapters' }, rows);
@@ -8574,6 +8731,7 @@ function renderPlaying() {
         chName,
         h('div', { class: 'np-seek' }, seek.el, h('div', { class: 'np-times' }, time, left)),
         h('div', { class: 'np-ctl' }, prev, back, play, fwd, next),
+        nextRow,
         undoRow,
         h('div', { class: 'np-opts' }, h('label', null, h('span', { class: 'lbl', text: 'Speed' }), speed), h('label', null, sleepLbl, sleep), h('label', null, h('span', { class: 'lbl', text: 'Skip' }), skip)),
         h('div', { class: 'btns np-more' }, h('button', { class: 'btn small', type: 'button', onclick: mark }, icon('bookmark'), 'Bookmark'), more),
@@ -8590,7 +8748,7 @@ function renderPlaying() {
     chName.hidden = !part.title;
     const pct = b.durationSec ? Math.min(100, (pos / b.durationSec) * 100) : 0;
     track.style.width = `${pct}%`;
-    whole.textContent = `${Math.floor(pct)}% of the book · ${bookLeft(b, pos)}`;
+    whole.textContent = A.el.ended ? 'You\'ve finished this book' : `${Math.floor(pct)}% of the book · ${bookLeft(b, pos)}`;
     if (document.activeElement !== speed) speed.value = String(bookSpeed());
     if (document.activeElement !== sleep || !A.sleep) sleep.value = A.sleep ? A.sleep.v : '';
     sleepLbl.textContent = A.sleep && A.sleep.at ? `Sleep in ${Math.max(1, Math.ceil((A.sleep.at - Date.now()) / 60000))} min` : 'Sleep timer';
@@ -8598,6 +8756,12 @@ function renderPlaying() {
     const u = A.undo && A.undo.book === b.id && Date.now() < A.undo.until ? A.undo : null;
     undoRow.hidden = !u;
     if (u) undo.textContent = `Go back to ${clock(u.pos)}`;
+    nextRow.hidden = !A.next;
+    if (A.next) {
+      const t = `Next in ${Math.max(1, Math.ceil((A.next.until - Date.now()) / 1000))} s`;
+      if (nextWhen.textContent !== t) nextWhen.textContent = t;
+      if (nextName.textContent !== A.next.book.title) nextName.textContent = A.next.book.title;
+    }
     if (next) next.disabled = part.i >= b.chapters.length - 1;
     if (part.i === on) return;
     on = part.i;
@@ -8621,7 +8785,8 @@ function stopAudio(keepBar) {
   if (!A.el || !A.book) return;
   if (!A.el.paused) A.el.pause();
   if (keepBar) return;
-  saveBook({ now: true });
+  cancelNext();
+  if (!A.el.ended) saveBook({ now: true });
   clearInterval(A.saveT);
   A.sleep = null;
   A.want = null;

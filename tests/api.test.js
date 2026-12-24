@@ -716,6 +716,42 @@ test('the Library sorts by size, and admins can delete files to free space; memb
   assert.deepEqual(mocks.state.deletes.at(-1), { kind: 'movie', what: 'moviefile', id: 205 });
   assert.equal(mocks.state.movies.find((x) => x.id === 5).monitored, false);
 
+  // Just some episodes. S2E3 and S2E4 are in one file here, so they go together
+  const saved = { episodes: structuredClone(mocks.state.episodes), files: structuredClone(mocks.state.episodeFiles) };
+  const epOf = (id) => mocks.state.episodes.find((e) => e.id === id);
+  epOf(404).episodeFileId = 4003;
+  mocks.state.episodeFiles = mocks.state.episodeFiles.filter((f) => f.id !== 4004);
+  const del = (body, who = admin) => who.call('/api/library/show/11/delete', { method: 'POST', body: { what: 'files', confirm: true, ...body } });
+  const dels = mocks.state.deletes.length;
+  assert.equal((await mom.call('/api/library/show/11/files')).status, 403);
+  assert.equal((await del({ files: [4001] }, mom)).status, 403);
+  const list = (await admin.call('/api/library/show/11/files')).data.files;
+  assert.deepEqual(list.map((f) => [f.id, f.episodes.map((e) => e.number)]), [[4001, [1]], [4002, [2]], [4003, [3, 4]]]);
+  assert.ok(list.every((f) => f.size === 1.4e9 && f.quality === 'WEBDL-1080p' && !('path' in f)));
+  for (const files of [undefined, [], 'all', ['4001'], [0], [1.5], [{ id: 4001 }]]) assert.equal((await del({ files })).status, 400, JSON.stringify(files));
+  assert.equal((await del({ files: [4001], confirm: false })).status, 400, 'needs confirming');
+  assert.equal((await del({ files: [4001, 3001] })).status, 409, 'a file of another show: nothing goes');
+  assert.equal((await del({ files: [4001, 4004] })).status, 409, 'a file that is gone: nothing goes');
+  assert.equal(mocks.state.deletes.length, dels);
+  const both = await del({ files: [4003, 4003], unmonitor: true });
+  assert.equal(both.status, 200);
+  assert.equal(both.data.freed, 1.4e9);
+  assert.equal(both.data.message, 'Deleted 2 episodes of Severance. Sonarr won\'t download them again by itself');
+  assert.deepEqual(mocks.state.deletes.at(-1), { kind: 'show', what: 'episodefiles', ids: [4003] });
+  assert.deepEqual([401, 402, 403, 404].map((x) => [epOf(x).hasFile, epOf(x).monitored]), [[true, undefined], [true, undefined], [false, false], [false, false]], 'only the deleted ones');
+  assert.notEqual(mocks.state.series.find((x) => x.id === 11).seasons.find((x) => x.seasonNumber === 2).monitored, false, 'the season stays monitored');
+  assert.deepEqual((await admin.call('/api/library/show/11')).data.episodes.map((e) => e.id), [401, 402]);
+  const one = await del({ files: [4002] });
+  assert.equal(one.data.message, 'Deleted S2E2 of Severance');
+  assert.equal(epOf(402).monitored, undefined, 'left alone when not asked');
+  mocks.state.monitorFails = true;
+  const half = await del({ files: [4001], unmonitor: true });
+  mocks.state.monitorFails = false;
+  assert.equal(half.status, 200);
+  assert.match(half.data.message, /Deleted S2E1 of Severance\. Sonarr didn't answer/);
+  mocks.state.episodes = saved.episodes;
+  mocks.state.episodeFiles = saved.files;
+
   const s = await admin.call('/api/library/show/11/delete', { method: 'POST', body: { what: 'season', season: 2, unmonitor: true, confirm: true } });
   assert.equal(s.status, 200);
   assert.deepEqual(mocks.state.deletes.at(-1), { kind: 'show', what: 'episodefiles', ids: [4001, 4002, 4003, 4004] });

@@ -237,7 +237,19 @@ function playLines() as object
   if m.play.askAfter > 0 then ask = "After " + m.play.askAfter.ToStr() + " episodes"
   pv = "On"
   if previewsOff() then pv = "Off"
-  return ["Intros: " + skip[m.play.skipIntro], "Credits: " + skip[m.play.skipCredits], "Next episode: " + auto, "Are you still watching? " + ask, "Trailer previews: " + pv, "Done"]
+  lines = ["Intros: " + skip[m.play.skipIntro], "Credits: " + skip[m.play.skipCredits], "Next episode: " + auto, "Are you still watching? " + ask, "Trailer previews: " + pv]
+  if hasNextBook() then
+    book = "Wait for me"
+    if m.play.nextBook then book = "Plays by itself"
+    lines.Push("Next book in a series: " + book)
+  end if
+  lines.Push("Done")
+  return lines
+end function
+
+' Only with Audiobookshelf connected. Old servers don't send nextBook at all.
+function hasNextBook() as boolean
+  return m.global.canBooks = true and GetInterface(m.play.nextBook, "ifBoolean") <> invalid
 end function
 
 ' Old servers don't send previews at all
@@ -277,7 +289,7 @@ end function
 
 sub onPlayPicked()
   i = m.dialog.buttonSelected
-  if i = 5 then
+  if i = m.dialog.buttons.Count() - 1 then
     closePlayback()
     return
   end if
@@ -288,6 +300,7 @@ sub onPlayPicked()
   if i = 2 then body.autoplay = not (m.play.autoplay = true)
   if i = 3 then body.askAfter = nextOf([3, 4, 5, 8, 0, 2], m.play.askAfter)
   if i = 4 then body.previews = previewsOff()
+  if i = 5 then body.nextBook = not m.play.nextBook
   apiCall("play", "POST", "/api/tv/play", body)
 end sub
 
