@@ -1,4 +1,5 @@
 sub init()
+  m.global.ObserveField("menuOpen", "paintButtons") ' no button is lit while the remote is on the now-playing card
   m.top.FindNode("kicker").font = fnt("mono", 26)
   m.top.FindNode("title").font = fnt("bold", 80)
   m.top.FindNode("meta").font = fnt("regular", 30)
@@ -279,7 +280,7 @@ sub paintButtons()
   ' Round icons until focused, like Plex: the focused one grows to show its words, so the rest move along
   x = 0
   for i = 0 to m.btns.Count() - 1
-    m.btns[i].focused = (m.zone = "buttons" and i = m.btnIndex)
+    m.btns[i].focused = (m.global.menuOpen <> true and m.zone = "buttons" and i = m.btnIndex)
     m.btns[i].translation = [x, 0]
     x = x + m.btns[i].width + 18
   end for
@@ -944,7 +945,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       stepZone(1)
       return true
     end if
-    return key = "up" or key = "left" or key = "right"
+    return key = "left" ' up and right: the now-playing card, when it's there
   end if
   if key = "up" then
     stepZone(-1)

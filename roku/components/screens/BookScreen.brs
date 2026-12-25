@@ -1,4 +1,6 @@
 sub init()
+  m.global.ObserveField("menuOpen", "paintButtons") ' no button is lit while the remote is on the now-playing card
+  roomForCard(["kicker", "title"])
   m.top.FindNode("kicker").font = fnt("mono", 26)
   m.top.FindNode("title").font = fnt("bold", 60)
   m.top.FindNode("facts").font = fnt("regular", 28)
@@ -162,7 +164,7 @@ end sub
 
 sub paintButtons()
   for i = 0 to m.btns.Count() - 1
-    m.btns[i].focused = (m.zone = "buttons" and i = m.btnIndex)
+    m.btns[i].focused = (m.global.menuOpen <> true and m.zone = "buttons" and i = m.btnIndex)
     m.btns[i].primary = (i = 0)
   end for
 end sub
@@ -264,7 +266,7 @@ function onKeyEvent(key as string, press_ as boolean) as boolean
     else if key = "down" then
       focusZone("chapters")
     else
-      return key = "up" or key = "left" or key = "right"
+      return key = "left" ' up and right: the now-playing card, when it's there
     end if
     return true
   end if

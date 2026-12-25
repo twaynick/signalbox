@@ -329,6 +329,33 @@ function soundOn() as boolean
   return m.global.nowPlaying <> invalid and m.global.nowPlaying.id <> invalid
 end function
 
+' The now-playing card sits in the top right corner, from x = 1308 and down to y = 124. A page with words up there names
+' those labels here (they start at the left): they get shorter while the card is up. Used in init().
+sub roomForCard(ids as object)
+  m.cardLabels = []
+  for each id in ids
+    n = m.top.FindNode(id)
+    m.cardLabels.Push({ node: n, width: n.width, x: n.translation[0] })
+  end for
+  m.global.ObserveField("npUp", "makeRoom")
+  makeRoom()
+end sub
+
+sub makeRoom()
+  for each l in m.cardLabels
+    w = l.width
+    if m.global.npUp = true and l.x + w > 1280 then w = 1280 - l.x
+    l.node.width = w
+  end for
+end sub
+
+' The same for a line that ends in that corner: it moves to the left of the card
+sub makeWay()
+  live = m.top.FindNode("live")
+  y = live.translation[1]
+  if m.global.npUp = true then live.translation = [640, y] else live.translation = [1100, y]
+end sub
+
 ' A book's tile
 sub bookTile(parent as object, x as object, extra = {} as object)
   badge = ""

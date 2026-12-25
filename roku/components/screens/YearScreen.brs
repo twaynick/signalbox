@@ -1,4 +1,6 @@
 sub init()
+  m.global.ObserveField("menuOpen", "paintButtons") ' no button is lit while the remote is on the now-playing card
+  roomForCard(["name"])
   paintAccent(m.top)
   m.top.FindNode("kicker").font = fnt("mono", 26)
   m.top.FindNode("name").font = fnt("bold", 60)
@@ -36,8 +38,12 @@ sub takeIt()
   else
     m.top.FindNode("years").SetFocus(true)
   end if
+  paintButtons()
+end sub
+
+sub paintButtons()
   for i = 0 to m.btns.Count() - 1
-    m.btns[i].focused = (m.zone = "years" and i = m.yearIndex)
+    m.btns[i].focused = (m.global.menuOpen <> true and m.zone = "years" and i = m.yearIndex)
   end for
 end sub
 

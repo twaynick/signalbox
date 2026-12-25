@@ -38,10 +38,15 @@
     </Group>
     <Poster uri="pkg:/images/mark_96.png" width="72" height="72" translation="[28,64]" />
     <Group id="railItems" translation="[20,220]" />
-    <!-- The name; on a shared TV it's also the switch-profile button (the last item in the menu) -->
-    <Group id="whoBox" translation="[20,966]">
-      <Label id="who" width="128" horizAlign="center" translation="[-20,34]" color="0x8798ADFF" />
-      <Label id="whoSub" width="340" translation="[44,50]" color="0x8798ADFF" text="SWITCH PROFILE" visible="false" />
+    <!-- The profile: a picture, and the name beside it while the menu is open. On a shared TV it's also the
+         switch-profile button (the last item in the menu). It's 84 high, which leaves 8 to the menu's edge all round. -->
+    <Group id="whoBox" translation="[20,960]">
+      <Poster id="face" uri="pkg:/images/face_round.png" width="60" height="60" translation="[14,12]" visible="false" />
+      <Poster id="shade" uri="pkg:/images/face_shade.png" width="60" height="60" translation="[14,12]" visible="false" />
+      <Label id="initial" width="60" height="60" translation="[14,12]" horizAlign="center" vertAlign="center" color="0x0A0C10FF" />
+      <Poster id="pic" width="60" height="60" translation="[14,12]" loadWidth="60" loadHeight="60" loadDisplayMode="scaleToFit" visible="false" />
+      <Label id="who" width="276" translation="[96,8]" color="0x8798ADFF" visible="false" />
+      <Label id="whoSub" width="276" translation="[96,48]" color="0x8798ADFF" text="SWITCH PROFILE" visible="false" />
     </Group>
     <!-- The menu fades open and shut -->
     <Animation id="railAnim" duration="0.16" easeFunction="outQuad">

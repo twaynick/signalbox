@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.102.1 · 2026-12-24
+The menu's profile button and the now-playing card, on the Roku and every other TV app.
+- Fixed: on the Roku, the profile button at the bottom of the menu hung over the menu's edge when you were on it.
+- **The menu shows your profile picture at the bottom.** Open the menu and your name is to the right of it, with **Switch profile** under it on a Shared TV. If you haven't picked a picture, it's the first letter of your name.
+- **The now-playing card stays up for as long as a book or music is on**, also when it's paused. On the Roku it used to disappear after eight seconds.
+- **You can get to that card with the remote.** Press Up from the top of a page, or Right from the end of a row, and OK opens the book or the album. Left, Down or Back takes you back to where you were.
+- The card moved from the bottom right corner to the top right. Now that it stays up, it would have covered the poster you were on down there.
+- When you look at photos full screen, the card only shows for a few seconds when the song changes.
+- Roku app version 0.102.1. The Android TV, Fire TV, LG and Samsung apps get this from your server, so you don't have to update them.
+
 ## 0.102.0 · 2026-12-24
 Delete single episodes instead of a whole season.
 - **Delete files** on a season now lists its episode files with their sizes. Tick the ones you're done with, or select them all. On a show's page you get every season in one list, specials included.

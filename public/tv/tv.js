@@ -223,6 +223,7 @@ function focusables(root = scope()) {
 }
 function focus(el, { scroll = true } = {}) {
   if (!el) return;
+  if (el === MU.np && current !== el) npWas = current; // where Back, Left and Down go from the now-playing card
   if (current && current !== el) {
     current.classList.remove('on');
     const g = current.closest('[data-group]');
@@ -249,9 +250,11 @@ function reveal(el) {
     const row = el.closest('.row, .ep, .section, .panel, .grid-cell') || el;
     const rr = row.getBoundingClientRect();
     const top = el.closest('[data-top]');
+    // Below the now-playing card, not under it
+    const clear = Math.max(40 * s, npUp() ? MU.np.getBoundingClientRect().bottom - c.top : 0);
     if (top) vs.scrollTop = 0;
     else if (rr.bottom > c.bottom - 40 * s) vs.scrollTop += (rr.bottom - c.bottom + 60 * s) / s;
-    else if (rr.top < c.top + 40 * s) vs.scrollTop -= (c.top + 60 * s - rr.top) / s;
+    else if (rr.top < c.top + clear) vs.scrollTop -= (c.top + clear + 20 * s - rr.top) / s;
     void r;
   }
 }
@@ -281,6 +284,11 @@ function move(dir) {
     if (score < bestScore) { bestScore = score; best = el; }
   }
   if (!best) return false;
+  // Right from the last one in a row, with something playing: the card in the corner, not a longer row above or below
+  if (dir === 'right' && npUp() && current.closest('.hs, .grid, .phgrid')) {
+    const b = best.getBoundingClientRect();
+    if (b.top >= a.bottom || b.bottom <= a.top) return false;
+  }
   // Coming back into a row: the item that had the focus last time
   const g = best.closest('[data-group]');
   if (g && g !== current.closest('[data-group]')) {
@@ -297,11 +305,13 @@ function move(dir) {
 const screens = []; // { el, back, key, resume }
 
 function show(make, ...args) {
+  if (current && current === MU.np) npLeave();
   if (make !== mainScreen) hideSplash(); // Home takes it away itself, once its rows are there
   const prev = screens[screens.length - 1];
   if (prev) { prev.focusWas = current; prev.el.hidden = true; if (prev.pause) prev.pause(); }
-  const sc = { el: h('div', { class: 'screen' }) };
+  const sc = { el: h('div', { class: 'screen' }), make };
   screens.push(sc);
+  npFit();
   stage.append(sc.el);
   current = null;
   make(sc, ...args);
@@ -323,6 +333,7 @@ function back() {
   const prev = screens[screens.length - 1];
   prev.el.hidden = false;
   current = null;
+  npFit();
   if (prev.focusWas && prev.focusWas.isConnected) focus(prev.focusWas); else focus(focusables()[0]);
   if (prev.resume) prev.resume();
 }
@@ -392,8 +403,7 @@ let toastTimer = 0;
 function toast(title, sub = '', level = 'ok') {
   stage.querySelectorAll('.toast').forEach((t) => t.remove());
   const t = h('div', { class: `toast ${level === 'ok' ? '' : level}`, role: 'status' }, icon(level === 'ok' ? 'check' : 'bell'), h('div', {}, h('b', { text: title }), sub ? h('span', { text: sub }) : null));
-  // Above the now-playing card when it's up, and see-through but not blurred over a video (tv.css)
-  if (MU.np && !MU.np.hidden) t.classList.add('up');
+  // See-through but not blurred over a video (tv.css)
   if (stage.querySelector('.screen:not([hidden]) .player')) t.classList.add('flat');
   stage.append(t);
   clearTimeout(toastTimer);
@@ -436,13 +446,22 @@ document.addEventListener('keydown', (e) => {
   }
   e.preventDefault();
   document.body.classList.remove('mouse');
+  // On the now-playing card: OK opens it; Left, Down and Back go back to the page
+  if (current && current === MU.np && !layers.length && k !== 'play' && k !== 'ff' && k !== 'rew') {
+    if (k === 'ok') current.click();
+    else if (k === 'left' || k === 'down' || k === 'back') npLeave();
+    return;
+  }
   const top = layers.length ? null : screens[screens.length - 1];
   if (top && top.key && top.key(k, e) === true) return;
   if ((k === 'play' || k === 'ff' || k === 'rew') && !layers.length && muKey(k)) return;
   if (k === 'back') { back(); return; }
   if (k === 'ok') { if (current) current.click(); return; }
   if (['up', 'down', 'left', 'right'].includes(k)) {
-    if (!move(k) && top && top.edge) top.edge(k);
+    if (move(k)) return;
+    // Past the top or the right edge of a page: the now-playing card, when there is one (holding the button down stops at the edge)
+    if ((k === 'up' || k === 'right') && !e.repeat && !layers.length && npUp() && !(current && current.closest('.rail'))) focus(MU.np, { scroll: false });
+    else if (top && top.edge) top.edge(k);
   }
 });
 // A mouse (or the Fire TV's pointer mode) works too
@@ -759,12 +778,13 @@ function mainScreen(sc, section) {
     b.addEventListener('click', () => open(id, true));
     return b;
   });
-  // The name in the bottom corner. On a shared TV it's the button that switches profiles (down past Settings)
+  // Whose TV it is, in the bottom corner: their picture, and the name beside it while the menu is open.
+  // On a shared TV it's the button that switches profiles (down past Settings)
   const name = (S.me.user && S.me.user.name) || '';
+  const inWho = [name ? face(S.me.user, 'wav') : null, h('div', { class: 'wn' }, h('b', { text: name }), S.me.tv.shared ? h('small', { text: 'Switch profile' }) : null)];
   const who = S.me.tv.shared
-    ? h('button', { class: 'who f', type: 'button', 'data-id': 'profiles', 'aria-label': `${name}: switch profile`, onclick: () => { bkStop(); S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); } },
-      S.me.user && S.me.user.avatar ? face(S.me.user, 'wav') : null, h('b', { text: name }), h('small', { text: 'Switch profile' }))
-    : h('div', { class: 'who', text: name });
+    ? h('button', { class: 'who f', type: 'button', 'data-id': 'profiles', 'aria-label': `${name}: switch profile`, onclick: () => { bkStop(); S.profile = ''; sessionStorage.removeItem('sbtv.profile'); replace(profileScreen); } }, inWho)
+    : h('div', { class: 'who' }, inWho);
   rail.append(...btns, who);
   let section$ = null;
   const open = (id, fromRail = false) => {
@@ -1620,13 +1640,57 @@ function listScreen(sc, kind, id) {
 // One player for the whole app, so music keeps going while you look around
 const MU = { el: null, queue: [], i: 0, album: null, np: null, onchange: null };
 const muCur = () => MU.queue[MU.i] || null;
+// The card in the top corner says what's on, for as long as there's something to go back to (also paused).
+// Up or Right past the edge of a page gets to it, and OK opens it.
+let npWas = null;
+/** Its words changed */
+function npFill(...kids) {
+  MU.np.replaceChildren(...kids);
+  if (MU.np.textContent === npSays) return;
+  npSays = MU.np.textContent;
+  clearTimeout(npTimer);
+  npTimer = setTimeout(() => { npTimer = 0; npFit(); }, 8000);
+  npFit();
+}
+const npUp = () => !!MU.np && !MU.np.hidden;
+let npWant = false, npSays = '', npTimer = 0;
+function npShow(want) {
+  npWant = want;
+  npFit();
+}
+/** Whether the card belongs on the page that's open. Over a full-screen photo it only shows for a moment when it changes. */
+function npFit() {
+  if (!MU.np) return;
+  const top = screens[screens.length - 1];
+  const make = top && top.make;
+  let on = npWant && ![playerScreen, profileScreen, welcomeScreen, pairScreen, errorScreen].includes(make);
+  if (on && make === photoViewer) on = npTimer !== 0;
+  if (!on && current && current === MU.np) npLeave();
+  MU.np.hidden = !on;
+  stage.classList.toggle('np-up', on); // pages make room for it (tv.css)
+}
+/** Off the card, back to where they were on the page */
+function npLeave() {
+  const was = npWas;
+  npWas = null;
+  MU.np.classList.remove('on');
+  current = null;
+  const list = focusables();
+  if (list.includes(was)) focus(was, { scroll: false }); else focus(list[0]);
+}
+function npOpen() {
+  if (BK.book) { show(bookScreen, BK.book.id); return; }
+  const s = muCur();
+  const id = s && (MU.album || s.albumId);
+  if (!id || screens[screens.length - 1].album === id) npLeave(); else show(albumScreen, id); // on its album already
+}
 function muBar() {
-  if (!MU.np) { MU.np = h('div', { class: 'np', hidden: true }); stage.append(MU.np); }
+  if (!MU.np) { MU.np = h('button', { class: 'np f', type: 'button', hidden: true, onclick: npOpen }); stage.append(MU.np); }
   if (BK.book) { bkBar(); return; }
   const s = muCur();
-  MU.np.hidden = !s || !MU.el;
+  npShow(!!s && !!MU.el);
   if (!s) return;
-  MU.np.replaceChildren(s.cover ? h('img', { src: media(s.cover), alt: '' }) : null,
+  npFill(...(s.cover ? [h('img', { src: media(s.cover), alt: '' })] : []),
     h('div', {}, h('b', { text: s.title }), h('span', { text: `${MU.el && MU.el.paused ? 'Paused' : 'Playing'} · ${s.artist}` })));
   if (MU.onchange) MU.onchange();
 }
@@ -1733,6 +1797,7 @@ function albumScreen(sc, id, from = null) {
   const vs = h('div', { class: 'vs' }, h('div', { class: 'boot' }, rolling()));
   sc.el.append(h('div', { class: 'screen album' }, vs));
   let al = null;
+  sc.album = id;
   const rows = [];
   const paintOn = () => {
     const s = muCur();
@@ -1790,11 +1855,11 @@ function bkBar() {
   const b = BK.book;
   if (!b) return;
   const at = bkPos(), c = bkChapter(b, at);
-  MU.np.hidden = BK.page === b.id; // its own page has all of this
+  npShow(BK.page !== b.id); // its own page has all of this
   const sig = `${b.id}|${BK.el.paused}|${c ? c.start : ''}`;
   if (sig !== BK.sig || !MU.np.firstChild) {
     BK.sig = sig;
-    MU.np.replaceChildren(...(b.cover ? [h('img', { src: media(b.cover), alt: '' })] : []),
+    npFill(...(b.cover ? [h('img', { src: media(b.cover), alt: '' })] : []),
       h('div', {}, h('b', { text: b.title }), h('span', { text: `${BK.el.paused ? 'Paused' : 'Playing'} · ${c ? c.title : b.author}` })));
   }
   if (BK.onchange) BK.onchange();
@@ -1894,7 +1959,7 @@ function bkStop(save = true) {
   clearInterval(BK.saveTimer);
   clearTimeout(BK.seekTimer);
   el.pause(); el.removeAttribute('src'); el.load();
-  if (MU.np) { MU.np.hidden = true; MU.np.replaceChildren(); }
+  if (MU.np) { npShow(false); MU.np.replaceChildren(); }
   if (BK.onchange) BK.onchange();
 }
 function bkKey(k) {

@@ -179,7 +179,7 @@ sub stopBook(keep as boolean)
   m.bookJump.control = "stop"
   m.audio.control = "stop"
   m.global.nowPlaying = {}
-  m.top.FindNode("np").visible = false
+  placeNp()
 end sub
 
 sub bookKey(key as string)
@@ -232,21 +232,11 @@ sub tellBook(card as boolean)
   if chapter <> m.bookChapter then card = true
   m.bookChapter = chapter
   if not card then return
-  ' Its own page shows all of this already
-  if m.stack.Count() > 0 then
-    top = m.stack.Peek()
-    if top.subtype() = "BookScreen" and top.args.id = b.id then
-      m.top.FindNode("np").visible = false
-      return
-    end if
-  end if
   how = "Playing"
   if m.bookPaused then how = "Paused"
   if chapter = "" then chapter = orEmpty(b.author)
-  m.top.FindNode("np").visible = true
-  m.npHide.control = "stop"
-  m.npHide.control = "start"
   m.top.FindNode("npArt").uri = mediaUrl(b.cover)
   m.top.FindNode("npTitle").text = b.title
   m.top.FindNode("npSub").text = how + " · " + chapter
+  showNp()
 end sub

@@ -1,4 +1,6 @@
 sub init()
+  m.global.ObserveField("npUp", "makeWay")
+  makeWay()
   m.top.FindNode("title").font = fnt("bold", 72)
   live = m.top.FindNode("live")
   live.font = fnt("mono", 26)

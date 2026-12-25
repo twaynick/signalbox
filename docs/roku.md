@@ -24,7 +24,7 @@ A TV you link this way is always your own, not a Shared TV. Your server needs Si
 
 ### Shared TVs
 
-A TV belongs to whoever links it, and opens in their profile. An admin can make any TV a **Shared TV**. It then asks "Who's watching?" when it starts, and everyone has their own list and their own place in what they're watching. To switch to someone else, open the side menu, go down past Settings to the name in the bottom corner and press OK.
+A TV belongs to whoever links it, and opens in their profile. An admin can make any TV a **Shared TV**. It then asks "Who's watching?" when it starts, and everyone has their own list and their own place in what they're watching. To switch to someone else, open the side menu, go down past Settings to your picture and name at the bottom and press OK.
 
 The first time each person uses a TV, it asks them to pick a profile picture, a color and how they like subtitles. Press Back to skip that. The picture appears on "Who's watching?" and next to their requests. If you'd rather not have a picture, the first choice is the first letter of your name, and the colors below change what's behind it. You can change it later under **Settings → Picture** on the TV or **Account** on the web. On your own TV, you can also change your name under **Settings → Name**.
 
@@ -60,9 +60,9 @@ Under **Settings** on the TV, pick cyan, amber, green, violet or pink. The color
 
 ## Music, books and photos
 
-**Music** is in the menu if you've connected [Navidrome](/docs/services/navidrome/). You get rows of albums: recently added, played lately, played most, and all of them, plus a row of artists (the first 200, A to Z; search finds the rest). Open an album and press **Play** or **Shuffle**, or pick a song. **Go to artist** opens the artist's page, which has all their albums and can play or shuffle everything of theirs. The music carries on while you look around the app, with a small card in the corner showing what's on. **Play/Pause** works from any page, and **>>** and **<<** skip. Starting a movie or a show stops the music.
+**Music** is in the menu if you've connected [Navidrome](/docs/services/navidrome/). You get rows of albums: recently added, played lately, played most, and all of them, plus a row of artists (the first 200, A to Z; search finds the rest). Open an album and press **Play** or **Shuffle**, or pick a song. **Go to artist** opens the artist's page, which has all their albums and can play or shuffle everything of theirs. The music carries on while you look around the app, with a small card in the top right corner showing what's on. To get to the card, press Up from the top of a page or Right from the end of a row. **OK** opens the album, and Back returns you to the page. **Play/Pause** works from any page, and **>>** and **<<** skip. Starting a movie or a show stops the music.
 
-**Books** is there if you've connected [Audiobookshelf](/docs/services/audiobookshelf/). It lists the audiobooks you're in the middle of, then the newest, then all of them from A to Z. **Resume** picks up where you stopped, whether that was on the TV or on the web.
+**Books** is there if you've connected [Audiobookshelf](/docs/services/audiobookshelf/). It lists the audiobooks you're in the middle of, then the newest, then all of them from A to Z. **Resume** picks up where you stopped, whether that was on the TV or on the web. A book keeps playing while you look around too, and the card in the corner takes you back to it.
 
 **Photos** shows the [photo folders](/docs/photos/) you've added, as a timeline with the newest first and as albums. Open a photo to fill the screen, press left and right to move between them, and **OK** to see when it was taken. **Play/Pause** starts a slideshow, either there or on a photo in the grid. If you start an album first, the slideshow has music.
 

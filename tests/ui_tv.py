@@ -328,6 +328,8 @@ try:
         k("ArrowDown")  # Music → Books
         check(p.evaluate("document.querySelector('.rail .ri.on').dataset.id") == "books", "Books is in the menu when Audiobookshelf is connected")
         check(p.evaluate("(() => { const r = (s) => [...document.querySelectorAll(s)].pop().getBoundingClientRect(); return r('.rail .ri').bottom <= r('.rail .who').top + 2; })()"), "the longest menu stays clear of the name")
+        inside = "(() => { const r = (s) => document.querySelector(`.screen:not([hidden]) ${s}`).getBoundingClientRect(); const m = r('.rail'), w = r('.rail .who'), i = r('.rail .wav'), n = r('.rail .who b'); return w.left > m.left && w.right < m.right && w.bottom < m.bottom && i.left > m.left && i.right < m.right && n.left > i.right; })()"
+        check(p.evaluate(inside), "the picture and the name are side by side, inside the menu")
         k("Enter")
         wait_js(p, "!!document.querySelector('.rows.music .card.on') && document.querySelectorAll('.allbooks .card').length === 3", 8000)
         check(p.evaluate("[...document.querySelectorAll('.rows.music h2, .allbooks h2')].map((x) => x.textContent).join('|')") == "Continue listening|Recently added|All books", "Books: continue listening, new, then all of them")
@@ -356,6 +358,23 @@ try:
         k("Escape")
         wait_js(p, "!document.querySelector('.np').hidden && document.querySelector('.np').textContent.includes('Project Hail Mary')", 6000)
         check(True, "the book keeps playing after leaving its page")
+        # The card: Up past the top of the page gets to it, Down goes back, OK opens the book
+        on = lambda: p.evaluate("(() => { const o = [...document.querySelectorAll('.on')].filter((e) => e.offsetParent !== null); return o.length === 1 ? o[0].className : `${o.length} lit`; })()")
+        k("ArrowUp", 4)
+        check(on().startswith("np "), f"Up from the top of a page goes to the now-playing card ({on()})")
+        shot("69d-tv-now-playing")
+        k("ArrowRight")
+        check(on().startswith("np "), "and Right stays on it")
+        k("ArrowDown")
+        check(on().startswith("card "), "Down goes back to the page")
+        k("ArrowRight", 8)
+        check(on().startswith("np "), "Right from the end of a row goes there too")
+        k("Enter")
+        wait_js(p, "document.querySelector('.np').hidden && !!document.querySelector('.book .btn.on')", 8000)
+        check(p.evaluate("document.querySelector('.book h1').textContent") == "Project Hail Mary", "OK opens the book that's on")
+        k("Escape")
+        wait_js(p, "!document.querySelector('.np').hidden && !!document.querySelector('.card.on')", 6000)
+        check(on().startswith("card "), "Back from there is where they were on the page")
         p.keyboard.press("MediaPlayPause")
         wait_js(p, "document.querySelector('.np span').textContent.startsWith('Paused')")
         p.wait_for_timeout(500)
@@ -395,8 +414,8 @@ try:
         check(True, "Play/Pause starts a slideshow that moves on by itself")
         k("Escape")
         wait_js(p, "!!document.querySelector('.phc.on')")
-        # Albums
-        k("ArrowUp", 2)
+        # Albums (one Up more would be the now-playing card)
+        k("ArrowUp")
         k("ArrowRight")
         k("Enter")
         wait_js(p, "!!document.querySelector('.phbody .grid .card')", 8000)
@@ -469,6 +488,8 @@ try:
         check(True, "a show without a trailer file previews its YouTube trailer, muted")
         p.wait_for_timeout(600)
         k("ArrowUp", 3)
+        check(p.evaluate("document.querySelector('.np').classList.contains('on')"), "a show's page has the now-playing card above its buttons")
+        k("ArrowDown")
         for _ in range(8):
             if focused_last(p) == "Find releases":
                 break
@@ -577,7 +598,7 @@ try:
         shot("79-tv-name")
         p.evaluate("[...document.querySelectorAll('.signin .btn')].find((b) => b.textContent === 'Save').click()")
         wait_js(p, "!!document.querySelector('.namebtn b') && document.querySelector('.namebtn b').textContent === 'Captain T'", 6000)
-        check(p.evaluate("document.querySelector('.rail .who').textContent") == "Captain T", "the new name shows in the menu and Settings")
+        check(p.evaluate("document.querySelector('.rail .who b').textContent") == "Captain T", "the new name shows in the menu and Settings")
         shot("79b-tv-name-saved")
 
         check(not errs, f"no errors {errs}")

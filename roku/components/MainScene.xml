@@ -31,8 +31,10 @@
     <Timer id="npHide" duration="8" />
     <Timer id="bookSave" duration="15" repeat="true" />
     <Timer id="bookJump" duration="0.6" />
-    <Group id="np" visible="false" translation="[1290,950]">
-      <Poster uri="pkg:/images/panel.9.png" width="580" height="96" />
+    <!-- What's on, in the top corner: stays while there's something to go back to (also paused). Up or Right past the
+         edge of a page gets to it, and OK opens it. Up here it never covers something you're choosing from. -->
+    <Group id="np" visible="false" translation="[1308,28]">
+      <Poster id="npBox" uri="pkg:/images/panel.9.png" width="580" height="96" />
       <Poster id="npArt" width="72" height="72" translation="[12,12]" loadWidth="72" loadHeight="72" loadDisplayMode="scaleToZoom" />
       <Label id="npTitle" translation="[100,14]" width="460" color="0xE6EDF5FF" />
       <Label id="npSub" translation="[100,52]" width="460" color="0x8798ADFF" />

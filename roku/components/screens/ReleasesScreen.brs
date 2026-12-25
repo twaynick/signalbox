@@ -1,6 +1,8 @@
 ' Find releases for an admin on their own TV. The server checks that too; the button only shows for them.
 ' args: { kind: "movie" | "show", id, season (optional, shows) }
 sub init()
+  m.global.ObserveField("menuOpen", "paintButtons") ' no button is lit while the remote is on the now-playing card
+  roomForCard(["title"])
   m.top.FindNode("kicker").font = fnt("mono", 26)
   m.top.FindNode("title").font = fnt("bold", 64)
   m.top.FindNode("sub").font = fnt("regular", 32)
@@ -134,7 +136,7 @@ end sub
 
 sub paintButtons()
   for i = 0 to m.btns.Count() - 1
-    m.btns[i].focused = (m.zone = "buttons" and i = m.btnIndex)
+    m.btns[i].focused = (m.global.menuOpen <> true and m.zone = "buttons" and i = m.btnIndex)
   end for
 end sub
 
@@ -526,7 +528,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     else if key = "down" then
       focusZone("list")
     else
-      return key = "up" or key = "left" or key = "right"
+      return key = "left" ' up and right: the now-playing card, when it's there
     end if
     return true
   end if

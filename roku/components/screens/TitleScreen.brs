@@ -1,4 +1,5 @@
 sub init()
+  m.global.ObserveField("menuOpen", "paintButtons") ' no button is lit while the remote is on the now-playing card
   m.top.FindNode("kicker").font = fnt("mono", 26)
   m.top.FindNode("title").font = fnt("bold", 80)
   m.top.FindNode("meta").font = fnt("regular", 30)
@@ -182,7 +183,7 @@ end sub
 sub paintButtons()
   x = 0
   for i = 0 to m.btns.Count() - 1
-    m.btns[i].focused = (m.zone = "buttons" and i = m.btnIndex)
+    m.btns[i].focused = (m.global.menuOpen <> true and m.zone = "buttons" and i = m.btnIndex)
     m.btns[i].translation = [x, 0]
     x = x + m.btns[i].width + 18
   end for
@@ -300,8 +301,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
       if m.btnIndex + move_ >= 0 and m.btnIndex + move_ < m.btns.Count() then
         m.btnIndex = m.btnIndex + move_
         paintButtons()
+        return true
       end if
-      return true
+      return key = "left" ' right: the now-playing card, when it's there
     else if key = "OK" and m.actions.Count() > 0 then
       runAction(m.actions[m.btnIndex])
       return true

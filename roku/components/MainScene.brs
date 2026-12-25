@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", toast: {}, alertsSeen: "", launched: false, splash: true, menuOpen: false, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", toast: {}, alertsSeen: "", launched: false, splash: true, menuOpen: false, npUp: false, launchToPlayer: false, autoChain: 0 })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -31,7 +31,10 @@ sub init()
   m.queue = []
   m.qi = 0
   initBook()
-  ' The now-playing card tucks itself away after a few seconds, and comes back when anything changes
+  ' The now-playing card stays up while something's on. Only over a full-screen photo it tucks itself away.
+  m.np = m.top.FindNode("np")
+  m.np.ObserveField("focusedChild", "onNpFocus")
+  m.npLit = false
   m.npHide = m.top.FindNode("npHide")
   m.npHide.ObserveField("fire", "onNpHide")
   m.top.FindNode("npTitle").font = fnt("semibold", 26)
@@ -132,6 +135,8 @@ sub handleApi(id as string, r as object)
       if welcomeOrHome(r.data) then return
     else
       m.global.immich = ""
+      m.global.avatar = ""
+      m.global.avatarBg = ""
     end if
     showHome()
     return
@@ -192,7 +197,6 @@ sub push(name as string, args as object)
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
   m.screens.AppendChild(node)
   m.stack.Push(node)
-  if m.book <> invalid then tellBook(true)
   paintMenu()
   fadeIn(node)
   node.takeFocus = true
@@ -262,7 +266,6 @@ sub pop()
   fadeIn(top)
   top.resumed = true
   top.takeFocus = true
-  if m.book <> invalid then tellBook(true) ' the card shows what's on, away from the book's own page
 end sub
 
 sub clearStack()
@@ -286,6 +289,7 @@ function sectionOf(node as object) as string
 end function
 
 sub paintMenu()
+  placeNp()
   s = ""
   if m.stack.Count() > 0 then s = sectionOf(m.stack.Peek())
   if s = "" then
@@ -463,6 +467,17 @@ function onKeyEvent(key as string, press as boolean) as boolean
     musicKey(key)
     return true
   end if
+  ' On the now-playing card: OK opens it; Left, Down or Back go back to the page
+  if m.np.HasFocus() then
+    if key = "OK" then openNp()
+    if key = "left" or key = "down" or key = "back" then closeMenu()
+    return true
+  end if
+  ' Up or Right from the edge of a page: to the card
+  if (key = "up" or key = "right") and canReachNp() then
+    m.np.SetFocus(true)
+    return true
+  end if
   ' Left from the edge of a page that has the menu, or the * button, opens it
   if (key = "left" or key = "options") and m.menu.visible then
     openMenu()
@@ -505,9 +520,7 @@ end sub
 
 ' Alerts get a wider toast, so a disk path or a service name fits; it stays anchored to the right edge
 sub toastSize(w as integer)
-  y = 930
-  if m.top.FindNode("np").visible then y = 830 ' above the now-playing card
-  m.toast.translation = [1870 - w, y]
+  m.toast.translation = [1870 - w, 930]
   m.top.FindNode("toastBox").width = w
   m.top.FindNode("toastRing").width = w
   m.top.FindNode("toastText").width = w - 110
@@ -657,23 +670,94 @@ sub stopMusic()
   m.audio.control = "stop"
   m.queue = []
   m.global.nowPlaying = {}
-  m.top.FindNode("np").visible = false
+  placeNp()
 end sub
 
 sub paintNp(how as string)
   if m.queue.Count() = 0 then return
   s = m.queue[m.qi]
-  m.top.FindNode("np").visible = true
-  m.npHide.control = "stop"
-  m.npHide.control = "start"
   m.top.FindNode("npArt").uri = s.cover
   m.top.FindNode("npTitle").text = s.title
   m.top.FindNode("npSub").text = how + " · " + s.artist
   m.global.nowPlaying = { id: s.id, album: s.album, paused: how = "Paused" }
+  showNp()
+end sub
+
+' ---------- The now-playing card ----------
+
+' Something changed: over a full-screen photo, that shows the card for a moment
+sub showNp()
+  m.npHide.control = "stop"
+  m.npHide.control = "start"
+  placeNp()
 end sub
 
 sub onNpHide()
-  m.top.FindNode("np").visible = false
+  m.npHide.control = "stop"
+  placeNp()
+end sub
+
+' Whether the card belongs on the page that's open
+sub placeNp()
+  on = false
+  if m.stack.Count() > 0 and (m.book <> invalid or m.queue.Count() > 0) then
+    node = m.stack.Peek()
+    page = node.subtype()
+    if page = "PhotoViewerScreen" then
+      on = m.npHide.control = "start"
+    else if page = "BookScreen" and m.book <> invalid then
+      on = node.args.id <> m.book.id ' its own page shows all of this already
+    else
+      on = { PlayerScreen: true, ProfileScreen: true, WelcomeScreen: true, SetupScreen: true, PairScreen: true, ErrorScreen: true }[page] = invalid
+    end if
+    ' A pop-up darkens the page behind it, and the card with it
+    if node.HasField("asking") and node.asking then m.np.opacity = 0.2 else m.np.opacity = 1
+  end if
+  if not on and m.np.HasFocus() then closeMenu()
+  m.np.visible = on
+  ' Pages with words in that corner make room (roomForCard)
+  if m.global.npUp <> on then m.global.npUp = on
+end sub
+
+function canReachNp() as boolean
+  return m.np.visible and m.np.opacity = 1 and m.stack.Peek().subtype() <> "PhotoViewerScreen"
+end function
+
+' The card counts as the menu while it has the remote: pages don't take the focus for something that just loaded, and
+' nothing on them is lit
+sub onNpFocus()
+  on = m.np.HasFocus()
+  if on = m.npLit then return
+  m.npLit = on
+  m.global.menuOpen = on
+  if on then
+    m.top.FindNode("npBox").uri = accentImg("btn_focus")
+    m.top.FindNode("npTitle").color = theme().bg
+    m.top.FindNode("npSub").color = theme().bg
+  else
+    m.top.FindNode("npBox").uri = "pkg:/images/panel.9.png"
+    m.top.FindNode("npTitle").color = "0xE6EDF5FF"
+    m.top.FindNode("npSub").color = "0x8798ADFF"
+  end if
+end sub
+
+' The book's page, or the album the song is from
+sub openNp()
+  name = "BookScreen"
+  id = ""
+  if m.book <> invalid then
+    id = m.book.id
+  else if m.queue.Count() > 0 then
+    name = "AlbumScreen"
+    id = orEmpty(m.queue[m.qi].album)
+  end if
+  top = m.stack.Peek()
+  if id = "" or (top.subtype() = name and top.args.id = id) then
+    closeMenu() ' already there
+    return
+  end if
+  m.screens.SetFocus(true) ' off the card first; the new page takes it from here
+  push(name, { id: id })
 end sub
 
 sub onAudioState()

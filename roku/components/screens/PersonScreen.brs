@@ -1,4 +1,5 @@
 sub init()
+  roomForCard(["name"])
   paintAccent(m.top)
   m.top.FindNode("name").font = fnt("bold", 64)
   m.top.FindNode("facts").font = fnt("regular", 28)

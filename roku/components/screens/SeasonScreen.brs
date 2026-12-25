@@ -1,4 +1,5 @@
 sub init()
+  roomForCard(["show", "title"])
   m.top.FindNode("show").font = fnt("mono", 26)
   m.top.FindNode("title").font = fnt("bold", 64)
   m.top.FindNode("count").font = fnt("regular", 28)

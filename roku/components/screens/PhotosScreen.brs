@@ -350,7 +350,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
       focusZone("grid")
       return true
     end if
-    return key = "up" or key = "right" ' left from the first tab opens the menu
+    return false ' left from the first tab opens the menu; up and right are for the now-playing card, when it's there
   end if
   if key = "play" then
     x = focusedNode()

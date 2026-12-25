@@ -1,5 +1,10 @@
 sub init()
-  m.top.FindNode("who").font = fnt("mono", 20)
+  m.whoBox = m.top.FindNode("whoBox")
+  m.whoLabel = m.top.FindNode("who")
+  m.whoLabel.font = fnt("mono", 28)
+  m.whoSub = m.top.FindNode("whoSub")
+  m.whoSub.font = fnt("mono", 18)
+  m.top.FindNode("initial").font = fnt("bold", 30)
   m.signal = m.top.FindNode("signal")
   m.box = m.top.FindNode("box")
   m.signal.font = fnt("mono", 40)
@@ -11,12 +16,16 @@ sub init()
   m.hadFocus = false
   ' Whether it's open is always asked of the real focus, so the menu and the page can't both think they're in charge
   m.top.ObserveField("focusedChild", "onFocusMoved")
+  ' A new picture, color or name from Settings shows here right away
+  m.global.ObserveField("avatar", "paintFace")
+  m.global.ObserveField("avatarBg", "paintFace")
+  m.global.ObserveField("userColor", "paintFace")
+  m.global.ObserveField("profileName", "paintFace")
 end sub
 
 sub build()
-  if m.whoHi <> invalid then m.top.FindNode("whoBox").RemoveChild(m.whoHi)
+  if m.whoHi <> invalid then m.whoBox.RemoveChild(m.whoHi)
   m.whoHi = invalid
-  m.top.FindNode("whoSub").visible = false
   ' The menu: Home, Search, Watchlist, Library, (Music), (Photos), (Downloads), Settings.
   ' On a shared TV the name in the bottom corner comes last: it's the switch-profile button.
   m.railDefs = [{ id: "home", icon: "nav_home", name: "Home" }, { id: "search", icon: "nav_search", name: "Search" }, { id: "list", icon: "nav_list", name: "Watchlist" }, { id: "library", icon: "nav_library", name: "Library" }]
@@ -55,23 +64,16 @@ sub build()
     lb.visible = false
     m.railNodes.Push({ hi: hi, icon: ic, label: lb })
   end for
-  who = m.global.profileName
-  if who = invalid then who = ""
-  m.whoName = UCase(who)
-  m.whoLabel = m.top.FindNode("who")
-  m.whoLabel.text = UCase(Left(who, 8))
+  paintFace()
   if m.global.shared = true then
-    ' A highlight behind the name, and "SWITCH PROFILE" under it while the menu is open
-    wb = m.top.FindNode("whoBox")
+    ' A highlight behind the picture and the name, and "SWITCH PROFILE" under the name
     hi = CreateObject("roSGNode", "Poster")
     hi.uri = accentImg("btn_focus")
-    hi.width = 88
-    hi.height = 96
+    hi.width = 388
+    hi.height = 84
     hi.visible = false
-    wb.InsertChild(hi, 0)
+    m.whoBox.InsertChild(hi, 0)
     m.whoHi = hi
-    m.whoSub = m.top.FindNode("whoSub")
-    m.whoSub.font = fnt("mono", 18)
     m.railDefs.Push({ id: "profiles", who: true })
     m.railNodes.Push({ hi: hi, who: true })
   end if
@@ -124,14 +126,13 @@ sub paintRail()
     m.top.FindNode("railShutO").keyValue = [m.top.FindNode("railShut").opacity, 1.0 - into]
     anim.control = "start"
   end if
+  paintWho(open)
   for i = 0 to m.railNodes.Count() - 1
     n = m.railNodes[i]
     on = open and i = m.railIndex
-    if n.who = true then
-      paintWho(on, open)
-    else
+    if n.who <> true then
       n.hi.visible = on
-      if open then n.hi.width = 380 else n.hi.width = 88
+      if open then n.hi.width = 388 else n.hi.width = 88
       n.label.visible = open
       if on then
         n.icon.blendColor = t.bg
@@ -168,30 +169,42 @@ function onKeyEvent(key as string, press as boolean) as boolean
   return true
 end function
 
-' The name in the bottom corner (shared TVs): focusable as the last menu item, it switches profiles
-sub paintWho(on as boolean, open as boolean)
+' Whose TV this is: their picture in the bottom corner, with the name beside it while the menu is open.
+' On a shared TV that's the last item in the menu, and it switches profiles.
+sub paintWho(open as boolean)
   t = theme()
-  n = m.railNodes[m.railNodes.Count() - 1]
-  n.hi.visible = on
-  if open then
-    n.hi.width = 380
-    m.whoLabel.width = 340
-    m.whoLabel.horizAlign = "left"
-    m.whoLabel.translation = [44, 14]
-    m.whoLabel.text = Left(m.whoName, 16)
-  else
-    n.hi.width = 88
-    m.whoLabel.width = 128
-    m.whoLabel.horizAlign = "center"
-    m.whoLabel.translation = [-20, 34]
-    m.whoLabel.text = Left(m.whoName, 8)
+  shared = m.whoHi <> invalid
+  on = open and shared and m.railIndex = m.railNodes.Count() - 1
+  if shared then m.whoHi.visible = on
+  m.whoLabel.visible = open
+  m.whoSub.visible = open and shared
+  if shared then m.whoLabel.translation = [96, 8] else m.whoLabel.translation = [96, 22]
+  col = m.quiet
+  if on then col = t.bg
+  m.whoLabel.color = col
+  m.whoSub.color = col
+end sub
+
+' Their picture (on the background they picked for it), or else the first letter of their name on their color
+sub paintFace()
+  who = orEmpty(m.global.profileName)
+  m.whoLabel.text = UCase(who)
+  bg = avatarBgColor(m.global.avatarBg)
+  pic = m.top.FindNode("pic")
+  has = orEmpty(m.global.avatar) <> ""
+  if has then
+    if bg <> "" then pic.uri = avatarLineUrl(m.global.avatar) else pic.uri = avatarUrl(m.global.avatar)
   end if
-  m.whoSub.visible = open
-  if on then
-    m.whoLabel.color = t.bg
-    m.whoSub.color = t.bg
-  else
-    m.whoLabel.color = m.quiet
-    m.whoSub.color = m.quiet
+  pic.visible = has
+  face = m.top.FindNode("face")
+  if bg <> "" then
+    face.blendColor = bg
+  else if orEmpty(m.global.userColor) <> "" then
+    face.blendColor = m.global.userColor
   end if
+  face.visible = who <> "" and (bg <> "" or not has)
+  m.top.FindNode("shade").visible = who <> "" and bg <> ""
+  initial = m.top.FindNode("initial")
+  initial.text = UCase(Left(who, 1))
+  initial.visible = not has
 end sub

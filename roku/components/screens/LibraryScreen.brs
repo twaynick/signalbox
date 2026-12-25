@@ -203,14 +203,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
       if m.tabIndex = 0 then return false ' the menu
       pickTab(m.tabIndex - 1)
       return true
-    else if key = "right" then
+    else if key = "right" and m.tabIndex < m.tabNodes.Count() - 1 then
       pickTab(m.tabIndex + 1)
       return true
     else if key = "down" or key = "OK" then
       focusZone("grid")
       return true
     end if
-    return key = "up"
+    return false ' up and right: the now-playing card, when it's there
   end if
   ' Up from the top row of posters goes back to the tabs
   if key = "up" then

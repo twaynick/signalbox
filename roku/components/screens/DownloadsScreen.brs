@@ -1,5 +1,7 @@
 ' Downloads for an admin on their own TV. The server checks that too; this screen is only in their menu.
 sub init()
+  m.global.ObserveField("npUp", "makeWay")
+  makeWay()
   m.top.FindNode("title").font = fnt("bold", 72)
   m.top.FindNode("live").font = fnt("mono", 26)
   m.top.FindNode("live").text = "UPDATES LIVE"
