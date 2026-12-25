@@ -6,8 +6,6 @@ sub init()
   m.top.FindNode("status").font = fnt("regular", 30)
   m.top.FindNode("hint").font = fnt("mono", 22)
   m.list = m.top.FindNode("seasonList")
-  m.list.font = fnt("mono", 26)
-  m.list.focusedFont = fnt("mono", 26)
   m.list.ObserveField("itemFocused", "onSeasonFocused")
   m.list.ObserveField("itemSelected", "onSeasonSelected")
   m.episodes = m.top.FindNode("episodes")
@@ -75,8 +73,7 @@ sub handleApi(id as string, r as object)
   if m.season <> invalid then want = m.season ' a reload keeps the season on screen
   for i = 0 to d.seasonInfo.Count() - 1
     s = d.seasonInfo[i]
-    n = root.CreateChild("ContentNode")
-    n.title = "Season " + s.number.ToStr()
+    item(root, { title: "Season " + s.number.ToStr(), w: 368, pad: 34, big: false, now: false })
     if s.number = want then pick = i
   end for
   m.list.content = root
@@ -90,6 +87,10 @@ sub showSeason(i as integer)
   if m.data = invalid or i >= m.data.seasonInfo.Count() then return
   s = m.data.seasonInfo[i]
   m.season = s.number
+  ' The one on screen stays marked in the list while you're on the episodes
+  for k = 0 to m.list.content.GetChildCount() - 1
+    m.list.content.GetChild(k).now = (k = i)
+  end for
   m.top.FindNode("title").text = "Season " + s.number.ToStr()
   count = s.episodes.ToStr() + " episode"
   if s.episodes <> 1 then count = count + "s"

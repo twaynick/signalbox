@@ -7,6 +7,9 @@ sub init()
 end sub
 
 sub onLabel()
+  ' Only once: the words are moved along while it loads, so reading their place again would take the moved one
+  ' for the real one, and every load after that would push them further to the right
+  if m.home <> invalid or m.top.label = invalid then return
   m.label = m.top.label
   m.top.scale = [m.top.size, m.top.size]
   m.top.id = m.label.id + "Logo" ' the animation finds this node by its name

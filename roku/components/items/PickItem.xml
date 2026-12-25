@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One line in a list to pick from (a show's seasons, the pop-up list). It draws its own button:
+     a LabelList draws its focus picture bigger than the line by the size of the picture's round
+     corners, so it covered the line below. -->
+<component name="PickItem" extends="Group">
+  <interface>
+    <field id="itemContent" type="node" onChange="show" />
+    <field id="focusPercent" type="float" onChange="onFocus" />
+    <field id="listHasFocus" type="boolean" onChange="onFocus" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/items/PickItem.brs" />
+  <children>
+    <Poster id="here" uri="pkg:/images/btn.9.png" width="300" height="72" visible="false" />
+    <Poster id="focus" uri="pkg:/images/btn_focus.9.png" width="300" height="72" opacity="0" />
+    <Label id="title" height="72" vertAlign="center" />
+  </children>
+</component>

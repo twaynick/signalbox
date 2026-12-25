@@ -22,7 +22,8 @@ sub init()
   m.tabIndex = 0
   m.tab = "all"
   m.zone = "tabs"
-  m.loading = ""
+  m.loading = false
+  m.visit = 0 ' counts tab changes, so a late answer for an earlier one is left out
   watchLoading(m.top.FindNode("status"))
   m.global.ObserveField("menuOpen", "paintTabs") ' no tab is lit while they're in the menu
 end sub
@@ -33,7 +34,7 @@ sub onTakeFocus()
 end sub
 sub onResumed()
   ' Back from a playlist that was changed or deleted (the old tiles stay until the new ones are here)
-  if m.tab = "playlists" then apiCall("page-playlists", "GET", "/api/tv/playlists")
+  if m.tab = "playlists" then apiCall(pageId(), "GET", "/api/tv/playlists")
 end sub
 sub listMade(_r as object)
   onResumed()
@@ -73,27 +74,33 @@ sub pickTab(i as integer)
   end if
 end sub
 
+function pageId() as string
+  return "page-" + m.visit.ToStr()
+end function
+
 sub load(reset as boolean)
   if reset then
+    m.visit = m.visit + 1
+    m.loading = false
     m.offset = 0
     m.total = -1
     m.grid.content = CreateObject("roSGNode", "ContentNode")
     m.top.FindNode("status").text = "Loading…"
     m.top.FindNode("count").text = ""
   end if
-  if m.loading = m.tab then return
+  if m.loading then return
   if m.tab = "collections" or m.tab = "playlists" then
-    apiCall("page-" + m.tab, "GET", "/api/tv/" + m.tab)
+    apiCall(pageId(), "GET", "/api/tv/" + m.tab)
     return
   end if
-  m.loading = m.tab
-  apiCall("page-" + m.tab, "GET", "/api/tv/library/" + m.tab + "?sort=added&limit=70&offset=" + m.offset.ToStr())
+  m.loading = true
+  apiCall(pageId(), "GET", "/api/tv/library/" + m.tab + "?sort=added&limit=70&offset=" + m.offset.ToStr())
 end sub
 
 sub handleApi(id as string, r as object)
   if listsApi(id, r) then return
-  if id = "page-" + m.loading then m.loading = ""
-  if id <> "page-" + m.tab then return
+  if id <> pageId() then return
+  m.loading = false
   status = m.top.FindNode("status")
   if not r.ok then
     status.text = errorText(r)

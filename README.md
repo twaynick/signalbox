@@ -2,7 +2,7 @@
 
 SignalBox is a free app you run on your own server, in one Docker container. It plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs. People at home can ask for new things to watch, and you can see how the rest of your homelab is doing. It has no ads and no paid tier, and the only accounts are the ones on your own server.
 
-**v0.102.2.** The [changelog](CHANGELOG.md) says what's new in each version.
+**v0.102.4.** The [changelog](CHANGELOG.md) says what's new in each version.
 
 If you're setting it up for the first time, the docs start with [installing it](https://signalbox.site/docs/install/) and the [first setup](https://signalbox.site/docs/first-setup/).
 

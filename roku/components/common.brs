@@ -27,7 +27,7 @@ function accent() as object
 end function
 
 ' The picture for a focused button or card in the theme's colour (made per theme, because a
-' ButtonGroup or LabelList can't tint its focus picture)
+' ButtonGroup can't tint its focus picture)
 function accentImg(name as string) as string
   a = accent()
   if a.id = "cyan" then return "pkg:/images/" + name + ".9.png"

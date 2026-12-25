@@ -20,7 +20,7 @@
       <Poster id="ring" uri="pkg:/images/ring.9.png" width="1000" height="900" blendColor="0x00E5FF66" />
       <Label id="kickerLabel" translation="[56,48]" color="0x00E5FFFF" />
       <Label id="titleLabel" translation="[56,88]" width="888" color="0xFFFFFFFF" />
-      <LabelList id="list" translation="[56,170]" itemSize="[888,72]" itemSpacing="[0,8]" numRows="8" vertFocusAnimationStyle="floatingFocus" color="0xC8D6E5FF" focusedColor="0x0A0C10FF" focusBitmapUri="pkg:/images/btn_focus.9.png" focusFootprintBitmapUri="pkg:/images/btn.9.png" />
+      <MarkupList id="list" translation="[28,170]" itemComponentName="PickItem" itemSize="[944,72]" itemSpacing="[0,8]" numRows="8" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" />
     </Group>
   </children>
 </component>

@@ -2,9 +2,6 @@ sub init()
   m.top.FindNode("kickerLabel").font = fnt("mono", 24)
   m.top.FindNode("titleLabel").font = fnt("bold", 44)
   m.list = m.top.FindNode("list")
-  m.list.font = fnt("regular", 30)
-  m.list.focusedFont = fnt("semibold", 30)
-  m.list.focusBitmapUri = accentImg("btn_focus")
   m.list.ObserveField("itemSelected", "onPick")
 end sub
 
@@ -15,8 +12,7 @@ sub layout()
   n = 0
   if m.top.items <> invalid then
     for each t in m.top.items
-      c = root.CreateChild("ContentNode")
-      c.title = t
+      item(root, { title: t, w: 944, pad: 28, big: true, now: false })
       n = n + 1
     end for
   end if

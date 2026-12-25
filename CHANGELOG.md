@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.102.4 · 2026-12-25
+The season button on the Roku no longer covers the season below it.
+- Fixed: in a season, the button around the season you're on was almost twice as tall as it should be, so it hid part of the next one. Now it fits its own line.
+- The lists that pop up, like the one for adding something to a playlist, had the same problem and got the same fix.
+- When you're on the episodes, the season you're looking at stays marked in the list on the left.
+- Roku app version 0.102.4. Nothing changed for the web or the other TV apps.
+
+## 0.102.3 · 2026-12-25
+The loading logo on the Roku stays where it belongs.
+- Fixed: when you switched quickly between the tabs in the Library, the loading logo and the word next to it could move further to the right each time, until they were off the screen. Every page with that logo gets the fix.
+- Fixed: on a slow connection, going to another Library tab and straight back could show every poster twice.
+- Roku app version 0.102.3. Nothing changed for the web or the other TV apps.
+
 ## 0.102.2 · 2026-12-25
 The boxes at the top of the dashboard work on the first tap.
 - Fixed: tapping **Streaming now** or **Listening** loaded the dashboard again and left you at the top. You had to tap a second time to get to the card. Now the first tap scrolls you there.
