@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.102.2 · 2026-12-25
+The boxes at the top of the dashboard work on the first tap.
+- Fixed: tapping **Streaming now** or **Listening** loaded the dashboard again and left you at the top. You had to tap a second time to get to the card. Now the first tap scrolls you there.
+- You also end up in the right place if the cards above are still loading.
+- If you've hidden the Continue listening card, **Listening** opens your books. If you've hidden Now playing, **Streaming now** only shows the number.
+- Roku app version 0.102.2. Nothing changed in it, only the number.
+
 ## 0.102.1 · 2026-12-24
 The menu's profile button and the now-playing card, on the Roku and every other TV app.
 - Fixed: on the Roku, the profile button at the bottom of the menu hung over the menu's edge when you were on it.

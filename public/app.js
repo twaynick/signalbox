@@ -245,6 +245,31 @@ function returnTo(y) {
   S.returning = stop;
 }
 
+/** Scroll to a card on this page. The cards above it can still be filling in, so it aims again on every frame, and keeps
+ *  the card in place for a moment after it gets there. Your own scrolling stops it. */
+function jumpTo(el) {
+  const EV = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const from = window.scrollY;
+  const t0 = performance.now();
+  let raf = 0;
+  const stop = () => { cancelAnimationFrame(raf); EV.forEach((e) => window.removeEventListener(e, stop)); };
+  const step = (now) => {
+    if (!el.isConnected || now - t0 > 2500) return stop();
+    const room = document.scrollingElement.scrollHeight - window.innerHeight;
+    const to = Math.max(0, Math.min(room, el.getBoundingClientRect().top + window.scrollY - (parseFloat(getComputedStyle(el).scrollMarginTop) || 0)));
+    const k = still ? 1 : Math.min(1, Math.max(0, now - t0) / 450);
+    const y = from + (to - from) * (1 - (1 - k) ** 3);
+    if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+    raf = requestAnimationFrame(step);
+  };
+  EV.forEach((e) => window.addEventListener(e, stop, { passive: true }));
+  S.cleanup.push(stop);
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true }); // the keyboard and screen readers carry on from the card
+  raf = requestAnimationFrame(step);
+}
+
 function route(moved = false) {
   if (S.returning) S.returning();
   const back = arrive();
@@ -1070,8 +1095,9 @@ function renderDashboard() {
   const tile = (label, href) => {
     const big = h('div', { class: 'big', text: '–' });
     const sub = h('div', { class: 'sub', text: ' ' });
-    tiles.append(h('a', { class: 'card tile', href }, h('div', { class: 'lbl', text: label }), big, sub));
-    return { big, sub };
+    const el = h('a', { class: 'card tile', href }, h('div', { class: 'lbl', text: label }), big, sub);
+    tiles.append(el);
+    return { el, big, sub };
   };
   let tStream, tDown, tReq, tSvc, tBooks;
   if (admin) {
@@ -1327,6 +1353,18 @@ function renderDashboard() {
     add(layoutBar, [hiddenCount ? h('span', { class: 'lbl', text: `${hiddenCount} hidden` }) : null, edit]);
   }
   hero.after(layoutBar);
+  // The boxes about a card further down go to it. Following the link instead would change the address, which draws the whole page
+  // again and puts you back at the top. If the card is hidden, the box opens the full page, when there is one.
+  for (const [box, id, page] of [[tStream, 'playing', null], [tBooks, 'books', '#/books']]) {
+    if (!box) continue;
+    const sec = [...grid.children].find((el) => el.id === id);
+    if (!sec) { if (page) box.el.href = page; else box.el.removeAttribute('href'); continue; }
+    box.el.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      jumpTo(sec);
+    });
+  }
   if (S.dash.guide !== 'hidden' && !editing) main.insertBefore(guideCard(false), grid);
 
   /* --- loaders --- */
