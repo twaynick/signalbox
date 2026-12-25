@@ -544,6 +544,8 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .dhero h1 { font-size: 52px; font-weight: 800; line-height: 1.05; text-shadow: 0 2px 24px rgba(0,0,0,.6); }
 .facts { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text); font-size: 16px; }
 .facts .sep { color: var(--muted); }
+.catlinks a { color: inherit; text-decoration: underline; text-decoration-color: rgba(var(--acc),.45); text-underline-offset: 4px; }
+.catlinks a:hover { color: var(--cyan); }
 .dchips .chips { margin: 0; }
 .dsum { max-width: 64ch; font-size: 16px; color: var(--text); }
 .dbtns { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 6px; }
@@ -2060,6 +2062,7 @@ input.input[type="file"] { display: flex; align-items: center; height: auto; pad
   .lib-tools > .libtabs { margin-right: 0; }
   .lib-tools > .input { flex: 1 1 0; min-width: 0; }
   .lib-tools > select.input { flex: 0 1 auto; }
+  .lib-tools > select.lib-cat { display: none; } /* no room: that's what the Categories tab is for */
   .fold .links-row label { flex-wrap: wrap; gap: 6px 8px !important; }
   .fold .links-row label .muted { flex: 1 1 60%; }
   .fold .links-row select { flex: 1 1 100%; max-width: none; }

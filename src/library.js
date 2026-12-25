@@ -4,6 +4,7 @@
 import { realpath, stat } from 'node:fs/promises';
 import { extname, sep } from 'node:path';
 import * as store from './store.js';
+import * as categories from './categories.js';
 import { client, poster, picture, clearCaches as arrClear, matchScore, rank } from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { cached, isInt, num, UpstreamError } from './util.js';
@@ -81,6 +82,7 @@ const allMovies = remember(60000, async () => {
     added: Date.parse(m.movieFile && m.movieFile.dateAdded) || Date.parse(m.added) || 0, since: Date.parse(m.added) || 0,
     hasFile: !!m.hasFile, file: m.hasFile ? m.movieFile : null, rating: (m.certification || ''),
     size: num(m.sizeOnDisk) || num(m.movieFile && m.movieFile.size), monitored: m.monitored !== false,
+    keywords: Array.isArray(m.keywords) ? m.keywords.map((k) => String(k).toLowerCase()) : null, // Radarr 5.25 and later
     allGenres: m.genres || [], collection: (m.collection && (m.collection.tmdbId || m.collection.title)) || null, studio: m.studio || '',
     collectionName: (m.collection && (m.collection.title || m.collection.name)) || '',
     released: Math.min(...[m.inCinemas, m.digitalRelease, m.physicalRelease].map((d) => Date.parse(d) || Infinity)),
@@ -301,12 +303,15 @@ const showIn = (status) => (s) => (status === 'missing' ? s.episodesOnDisk === 0
     : s.episodesOnDisk > 0);
 const countsOf = (ms, ss) => Object.fromEntries(STATUS.map((st) => [st, ms.filter(movieIn(st)).length + ss.filter(showIn(st)).length]));
 
+/** ?cat=christmas: only that category */
+const inCat = (kind, q) => { const id = q.get('cat'); return id ? (x) => categories.has(kind, x, id) : () => true; };
+
 const movieCard = (m, prog) => ({ kind: 'movie', id: m.id, title: m.title, year: m.year, poster: m.poster, size: m.size, hasFile: m.hasFile, progress: progressOf(prog, `movie:${m.id}`) });
 const showCard = (s) => ({ kind: 'show', id: s.id, title: s.title, year: s.year, poster: s.poster, episodes: s.episodesOnDisk, wanted: s.episodesWanted, seasons: s.seasons.length, size: s.size });
 
 export async function movies(user, q) {
   if (!svc('radarr')) return { configured: false, total: 0, items: [] };
-  const all = (await allMovies()).filter(okFor(user));
+  const all = (await allMovies()).filter(okFor(user)).filter(inCat('movie', q));
   const p = page(all.filter(movieIn(statusOf(q))), q);
   const prog = progressMap(user);
   return { configured: true, ...p, status: statusOf(q), counts: countsOf(all, []), items: p.items.map((m) => movieCard(m, prog)) };
@@ -314,7 +319,7 @@ export async function movies(user, q) {
 
 export async function shows(user, q) {
   if (!svc('sonarr')) return { configured: false, total: 0, items: [] };
-  const all = (await allShows()).filter(okFor(user));
+  const all = (await allShows()).filter(okFor(user)).filter(inCat('show', q));
   const p = page(all.filter(showIn(statusOf(q))), q);
   return { configured: true, ...p, status: statusOf(q), counts: countsOf([], all), items: p.items.map(showCard) };
 }
@@ -340,7 +345,7 @@ export async function linkFor(kind, title, year) {
 
 /** Movies and shows together, for the Library's "All" view. */
 export async function everything(user, q) {
-  const [am, as] = (await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []])).map((l) => l.filter(okFor(user)));
+  const [am, as] = (await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []])).map((l, i) => l.filter(okFor(user)).filter(inCat(i ? 'show' : 'movie', q)));
   const st = statusOf(q);
   const ms = am.filter(movieIn(st));
   const ss = as.filter(showIn(st));
@@ -359,7 +364,7 @@ export async function movie(user, id) {
   if (!ratingOk(user, m.rating)) throw blocked();
   const prog = progressMap(user);
   return {
-    id: m.id, title: m.title, year: m.year, runtime: m.runtime, overview: m.overview, genres: m.genres, poster: m.poster, fanart: m.fanart, rating: m.rating,
+    id: m.id, title: m.title, year: m.year, runtime: m.runtime, overview: m.overview, genres: m.genres, categories: categories.links('movie', m), poster: m.poster, fanart: m.fanart, rating: m.rating,
     file: fileShape(m.file), progress: progressOf(prog, `movie:${m.id}`), cast: await castOf(m.id).catch(() => []),
     ...adminExtras(user, 'radarr', m.slug ? `/movie/${encodeURIComponent(m.slug)}` : ''),
   };
@@ -389,7 +394,7 @@ export async function show(user, id) {
     next = episodes[lastDone + 1] || null;
   }
   return {
-    id: s.id, title: s.title, year: s.year, network: s.network, overview: s.overview, genres: s.genres, poster: s.poster, fanart: s.fanart, rating: s.rating,
+    id: s.id, title: s.title, year: s.year, network: s.network, overview: s.overview, genres: s.genres, categories: categories.links('show', s), poster: s.poster, fanart: s.fanart, rating: s.rating,
     seasons: [...new Set(episodes.map((e) => e.season))], episodes, next: next ? next.id : null,
     // One entry per season with files: for the TV's row of seasons
     seasonInfo: [...new Set(episodes.map((e) => e.season))].map((n) => {

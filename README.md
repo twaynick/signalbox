@@ -2,7 +2,7 @@
 
 SignalBox is a free app you run on your own server, in one Docker container. It plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs. People at home can ask for new things to watch, and you can see how the rest of your homelab is doing. It has no ads and no paid tier, and the only accounts are the ones on your own server.
 
-**v0.102.4.** The [changelog](CHANGELOG.md) says what's new in each version.
+**v0.103.0.** The [changelog](CHANGELOG.md) says what's new in each version.
 
 If you're setting it up for the first time, the docs start with [installing it](https://signalbox.site/docs/install/) and the [first setup](https://signalbox.site/docs/first-setup/).
 
@@ -16,6 +16,7 @@ SignalBox plays the movies and shows in Radarr and Sonarr straight from your med
 - There's Skip intro, Skip credits and the next episode by itself.
 - Text and picture subtitles work, whether they're inside the file or saved next to it by Bazarr. In the browser you can move them earlier or later and change their size.
 - You can cast to a Chromecast, AirPlay or a linked Roku, and save things to your phone to watch offline.
+- Browse by [category](docs/categories.md), from comedy and horror to Christmas movies and heists.
 - Movies in a series are grouped into collections, and people can [make their own playlists](docs/collections-and-playlists.md).
 - You and a friend can [watch the same thing together](docs/watch-together.md) from different houses, in a browser, on a phone or on a TV.
 - What you watch in Plex and Jellyfin syncs both ways with SignalBox.
@@ -207,6 +208,7 @@ python3 tests/ui_tvimmich.py tests/out # browser check: Immich on the TV page
 python3 tests/ui_push.py tests/out     # browser check: notifications
 python3 tests/ui_subs.py tests/out     # browser check: picture subtitles, timing and size (web, phone, TV page)
 python3 tests/ui_lists.py tests/out    # browser check: collections and playlists, web and TV page
+python3 tests/ui_categories.py tests/out    # browser check: categories, web and TV page
 python3 tests/ui_together.py tests/out # browser check: watching together, two people at once (tests/roku/together.py: with a Roku)
 python3 tests/ui_tv.py tests/out       # browser check: the TV page (ui_tvapps.py: the LG and Samsung apps)
 python3 tests/ui_polish.py tests/out   # browser check: going back keeps your place, finding a service, folded settings

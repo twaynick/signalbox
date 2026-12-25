@@ -27,6 +27,7 @@ export const GUIDES = [
   ['two-factor', 'Two-factor sign-in'],
   ['notifications', 'Notifications'],
   ['video-playback', 'Video playback'],
+  ['categories', 'Categories'],
   ['collections-and-playlists', 'Collections and playlists'],
   ['watch-together', 'Watch together'],
   ['photos', 'Photos'],

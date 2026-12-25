@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Library: everything with files. Tabs along the top (left/right to switch), posters below. Collections and Playlists are tabs too. -->
+<!-- Library: everything with files. Tabs along the top (left/right to switch), posters below. Categories, Collections and Playlists are tabs too. One category is this same page with only what's in it. -->
 <component name="LibraryScreen" extends="Group">
   <interface>
-    <field id="args" type="assocarray" />
+    <field id="args" type="assocarray" onChange="onArgs" />
     <field id="nav" type="assocarray" alwaysNotify="true" />
     <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
     <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
@@ -15,7 +15,7 @@
   <children>
     <Label id="title" text="Library" translation="[180,60]" color="0xFFFFFFFF" />
     <Group id="tabs" translation="[180,166]" />
-    <Label id="count" translation="[1140,186]" width="690" horizAlign="right" color="0x8798ADFF" />
+    <Label id="count" translation="[480,94]" color="0x8798ADFF" />
     <!-- Rows of 7 in a RowList rather than a MarkupGrid: a grid keeps the Up key on its top row, so you could never get back to the tabs -->
     <RowList id="grid" translation="[172,270]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" />
     <Label id="status" translation="[180,300]" width="1400" color="0x8798ADFF" />

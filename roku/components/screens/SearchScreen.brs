@@ -84,6 +84,18 @@ sub handleApi(id as string, r as object)
       return
     end if
     root = CreateObject("roSGNode", "ContentNode")
+    ' "christmas": the category comes before the titles with that word in them
+    if r.data.categories <> invalid then
+      for each c in r.data.categories
+        four = []
+        if c.posters.Count() = 4 then
+          for each p in c.posters
+            four.Push(mediaUrl(p))
+          end for
+        end if
+        item(root, { title: c.title, HDPosterUrl: mediaUrl(c.poster), ShortDescriptionLine1: inCategory(c), mkind: "category", ext: "", lib: c.id, have: true, badge: "Category", badgeColor: theme().violet, pct: 0, square: false, four: four, movies: c.movies, shows: c.shows })
+      end for
+    end if
     for each x in r.data.results
       have = x.libraryId <> invalid and (x.type = "show" or x.hasFile = true)
       sub_ = "Movie"
@@ -131,6 +143,10 @@ end sub
 
 sub onSelect()
   x = m.grid.content.GetChild(m.grid.itemSelected)
+  if x.mkind = "category" then
+    go("LibraryScreen", { cat: x.lib, name: x.title, movies: x.movies, shows: x.shows })
+    return
+  end if
   if x.mkind = "book" then
     go("BookScreen", { id: x.lib })
     return

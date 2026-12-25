@@ -66,6 +66,7 @@ import * as nextcloud from './services/nextcloud.js';
 import * as library from './library.js';
 import * as books from './books.js';
 import * as collections from './collections.js';
+import * as categories from './categories.js';
 import * as playlists from './playlists.js';
 import * as progress from './progress.js';
 import * as together from './together.js';
@@ -489,6 +490,7 @@ const routes = [
   ['GET', /^\/api\/library\/movie\/(\d+)$/, ANY, async (m, _b, q, u) => fromList(u, q, 'movie', await withWatchlist(u, 'movie', await library.movie(u, m[1])))],
   ['GET', /^\/api\/library\/show\/(\d+)$/, ANY, async (m, _b, _q, u) => withWatchlist(u, 'show', await library.show(u, m[1]))],
   // Movies that belong together, and each person's own playlists
+  ['GET', /^\/api\/categories$/, ANY, (_m, _b, q, u) => (q.has('q') ? categories.find(u, q.get('q')).then((items) => ({ items })) : categories.list(u, { only: categoryKind(q) }))],
   ['GET', /^\/api\/collections$/, ANY, (_m, _b, _q, u) => collections.list(u)],
   ['GET', /^\/api\/collection\/(\d{1,10})$/, ANY, (m, _b, _q, u) => collectionPage(u, m[1])],
   ['GET', /^\/api\/library\/movie\/(\d{1,10})\/collection$/, ANY, async (m, _b, _q, u) => ({ collection: await collections.ofMovie(u, m[1]) })],
@@ -869,6 +871,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/immich\/people$/, true, async () => ({ people: (await immichlib.people()).people.filter((p) => p.name).map((p) => ({ id: p.id, name: p.name, coverUrl: `/api/immich/face/${p.id}` })) })],
   ['GET', /^\/api\/tv\/immich\/info\/([0-9a-f-]{36})$/, true, (m) => immichlib.caption(m[1])],
   ['GET', /^\/api\/tv\/library\/(all|movies|shows)$/, true, (m, _b, q, u) => (m[1] === 'all' ? library.everything(u, q) : m[1] === 'movies' ? library.movies(u, q) : library.shows(u, q))],
+  ['GET', /^\/api\/tv\/categories$/, true, (_m, _b, q, u) => categories.list(u, { only: categoryKind(q) })],
   ['GET', /^\/api\/tv\/collections$/, true, (_m, _b, _q, u) => collections.list(u)],
   ['GET', /^\/api\/tv\/collection\/(\d{1,10})$/, true, (m, _b, _q, u) => collectionPage(u, m[1])],
   ['GET', /^\/api\/tv\/movie\/(\d{1,10})\/collection$/, true, async (m, _b, _q, u) => ({ collection: await collections.ofMovie(u, m[1]) })],
@@ -924,13 +927,14 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/search$/, true, async (_m, _b, q, u) => {
     // One search for everything, like the web: titles to watch or add, music (Navidrome) and audiobooks (Audiobookshelf)
     const wanted = String(q.get('term') || '').trim();
-    const [r, mu, bk] = await Promise.all([
+    const [r, cats, mu, bk] = await Promise.all([
       searchFor(u, q),
+      categories.find(u, wanted).catch(() => []),
       services.connected().navidrome && wanted.length >= 2 ? tvMusicSearch(wanted).catch(() => null) : null,
       books.connected() && wanted.length >= 2 ? books.tvSearch(wanted).catch(() => null) : null,
     ]);
     const map = bk ? library.progressMap(u) : null;
-    return { ...r, ...(mu ? { music: mu } : {}), ...(bk ? { books: bk.map((x) => tvBook(x, map)) } : {}) };
+    return { ...r, categories: cats, ...(mu ? { music: mu } : {}), ...(bk ? { books: bk.map((x) => tvBook(x, map)) } : {}) };
   }],
   ['POST', /^\/api\/tv\/progress$/, true, (_m, b, _q, u, t) => progress.save(u, b, t.name)],
   ['POST', /^\/api\/tv\/progress\/mark$/, true, (_m, b, _q, u) => progress.mark(u, b)],
@@ -1111,6 +1115,8 @@ async function keepAllowed(u, items) {
 }
 
 /** Search for something to add: a limited profile only sees titles rated within its limit. */
+const categoryKind = (q) => (['movies', 'shows'].includes(q.get('tab')) ? q.get('tab') : '');
+
 async function searchFor(u, q) {
   const conn = services.connected();
   const r = await arr.search(q.get('term'), q.get('type'), conn);
@@ -1736,6 +1742,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     booksync.start();
     startPreviewsAhead();
     startMarkersAhead();
+    categories.startAhead();
     photos.start();
     cleanup.start();
     backup.started();

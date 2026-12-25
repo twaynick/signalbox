@@ -101,7 +101,7 @@ export function makeState({ hostile = false } = {}) {
     beszelLogins: 0,
     movies: [
       { id: 1, tmdbId: 974576, title: 'Conclave', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 120 },
-      { id: 2, tmdbId: 516729, certification: 'PG', title: 'Paddington in Peru', year: 2024, path: '/data/movies/Paddington in Peru (2024)', youTubeTrailerId: 'NTvudSGfHRI', hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
+      { id: 2, tmdbId: 516729, certification: 'PG', title: 'Paddington in Peru', year: 2024, path: '/data/movies/Paddington in Peru (2024)', youTubeTrailerId: 'NTvudSGfHRI', hasFile: true, isAvailable: true, monitored: true, runtime: 106, overview: 'Paddington travels to Peru to visit his beloved Aunt Lucy.', genres: ['Family', 'Comedy'], keywords: ['bear', 'based on children\'s book', 'jungle'], movieFile: file(201, MOVIE_FILES[2], { videoCodec: 'x264', audioCodec: 'AAC' }) },
       { id: 3, tmdbId: 426063, title: 'Nosferatu', year: 2024, hasFile: false, isAvailable: true, monitored: true, runtime: 132 },
       { id: 5, tmdbId: 105, collection: { title: 'Back to the Future Collection', tmdbId: 264 }, certification: 'PG', title: 'Back to the Future', year: 1985, hasFile: true, isAvailable: true, monitored: true, runtime: 116, overview: 'Marty McFly is accidentally sent thirty years into the past.', genres: ['Adventure', 'Comedy'], movieFile: file(205, MOVIE_FILES[5], { videoCodec: 'XviD', audioCodec: 'MP3', resolution: '720x400' }, 'DVD', 7.0e8) },
       { id: 6, tmdbId: 402431, certification: 'PG', title: 'Wicked', year: 2024, hasFile: true, isAvailable: true, monitored: true, runtime: 160, overview: 'Elphaba and Glinda meet at Shiz University.', genres: ['Fantasy', 'Musical'], movieFile: file(206, MOVIE_FILES[6], { videoCodec: 'h264', audioCodec: 'EAC3', audioLanguages: 'English / Spanish' }) },
@@ -168,7 +168,7 @@ export function makeState({ hostile = false } = {}) {
       { id: 42, status: 2, type: 'movie', createdAt: iso(now - 26 * 3600e3), media: { mediaType: 'movie', tmdbId: 426063, status: 3 }, requestedBy: { id: 4, displayName: 'Grandpa Joe', plexUsername: 'grandpajoe' }, seasons: [] },
       { id: 43, status: 3, type: 'tv', createdAt: iso(now - 50 * 3600e3), media: { mediaType: 'tv', tmdbId: 136315, tvdbId: 403245, status: 1 }, requestedBy: { id: 4, displayName: 'Grandpa Joe' }, seasons: [{ seasonNumber: 1 }] },
     ],
-    seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg', externalIds: { tvdbId: 403245 }, credits: { cast: [{ id: 9001, name: 'Ada Brooks', character: 'Dana', profilePath: '/mock-person-0.jpg' }] }, relatedVideos: [{ site: 'YouTube', key: 'teaserShrnk1', type: 'Teaser', name: 'Teaser' }, { site: 'YouTube', key: 'trailShrnk22', type: 'Trailer', name: 'Official Trailer' }] }, 'tv:136316': { name: 'The Bear', firstAirDate: '2022-06-23', posterPath: '/bear.jpg', relatedVideos: [{ site: 'YouTube', key: 'bearTrailer1', type: 'Trailer', name: 'Season 4 Trailer' }] } },
+    seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg', externalIds: { tvdbId: 403245 }, credits: { cast: [{ id: 9001, name: 'Ada Brooks', character: 'Dana', profilePath: '/mock-person-0.jpg' }] }, relatedVideos: [{ site: 'YouTube', key: 'teaserShrnk1', type: 'Teaser', name: 'Teaser' }, { site: 'YouTube', key: 'trailShrnk22', type: 'Trailer', name: 'Official Trailer' }] }, 'tv:136316': { keywords: [{ id: 1, name: 'chicago, illinois' }, { id: 2, name: 'chef' }, { id: 3, name: 'christmas' }], name: 'The Bear', firstAirDate: '2022-06-23', posterPath: '/bear.jpg', relatedVideos: [{ site: 'YouTube', key: 'bearTrailer1', type: 'Trailer', name: 'Season 4 Trailer' }] } },
     seerrDecisions: [],
     // Ada Brooks from the mock cast lists, as Seerr knows her
     seerrPeople: { 9001: {
@@ -257,6 +257,11 @@ function addArt(state) {
     overview: `${title} is a pretend movie so the TV pages have something to show.`, genres: ['Drama', 'Adventure'],
     movieFile: file(500 + i, `/data/movies/${title}.mkv`, { videoCodec: 'x265', audioCodec: 'DTS' }, 'Bluray-1080p'),
   }));
+  // Some to browse by category
+  const about = { 'Paper Lanterns': [['Family', 'Comedy'], ['christmas', 'santa claus']], 'Night Shift': [['Horror', 'Thriller'], ['halloween', 'vampire']], 'North Star': [['Comedy', 'Romance'], ['christmas eve']],
+    Orbit: [['Science Fiction', 'Drama'], ['astronaut', 'time travel']], 'Red Canyon': [['Western', 'Action'], ['heist', 'based on true story']], 'Last Light': [['Animation', 'Family'], ['christmas']], Saltwater: [['Drama', 'Romance'], ['coming of age']],
+    'The Quiet Hour': [['Documentary'], []], 'Glass Garden': [['Fantasy', 'Family'], ['christmas']] };
+  for (const m of state.movies) if (m.id >= 50 && about[m.title]) [m.genres, m.keywords] = about[m.title];
   // A series with four movies here and one that isn't
   for (const m of state.movies) if (m.id >= 50 && m.id < 54) m.collection = { title: 'Harbor Lights Collection', tmdbId: 7001 };
   state.collections.push({ id: 2, tmdbId: 7001, title: 'Harbor Lights Collection', overview: 'A lighthouse keeper, a radio signal and the town that never quite sleeps.', images: pics('collection-7001'), movies: [

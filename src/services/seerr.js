@@ -54,6 +54,12 @@ export async function videos(kind, tmdbId) {
   return ((d && d.relatedVideos) || []).map((v) => ({ site: v.site, key: v.key, type: v.type, name: v.name }));
 }
 
+/** TMDB's keywords for a movie or show ("christmas", "time travel"), for categories.js */
+export async function keywords(kind, tmdbId) {
+  const d = await call(kind === 'movie' ? `/movie/${num(tmdbId)}` : `/tv/${num(tmdbId)}`);
+  return ((d && d.keywords) || []).map((k) => String((k && k.name) || '').toLowerCase()).filter(Boolean);
+}
+
 /** Ids of what's trending on TMDB: TMDB ids for movies, TheTVDB ids for shows (what Radarr and Sonarr go by). */
 export async function trending(kind) {
   // The list mixes movies, shows and people, so a few pages make enough of each

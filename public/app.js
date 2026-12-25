@@ -3758,10 +3758,10 @@ function renderSearch(q) {
     if (term.length < 2) { seq++; hint(); return; }
     const my = ++seq;
     // Fixed slots keep the order steady while the answers arrive at different times
-    const slots = { lib: h('div'), lists: h('div'), music: h('div'), books: h('div'), add: h('div') };
+    const slots = { cats: h('div'), lib: h('div'), lists: h('div'), music: h('div'), books: h('div'), add: h('div') };
     const waiting = h('p', { class: 'muted' }, rolling(), ' Searching…');
     const none = h('p', { class: 'muted', hidden: true, text: `Nothing matches “${term}”.` });
-    clear(out, waiting, slots.lib, slots.lists, slots.music, slots.books, slots.add, none);
+    clear(out, waiting, slots.cats, slots.lib, slots.lists, slots.music, slots.books, slots.add, none);
     let left = 0;
     let found = 0;
     const part = (slot, p, paint) => {
@@ -3774,6 +3774,7 @@ function renderSearch(q) {
     const libP = video ? api(`/library/all?${new URLSearchParams({ q: term, sort: 'title', limit: '24' })}`) : Promise.resolve({ items: [] });
     const libDone = libP.then((d) => { libIds = new Set(d.items.map((it) => `${it.kind}:${it.id}`)); }).catch(() => {});
     if (video) {
+      part(slots.cats, api(`/categories?${new URLSearchParams({ q: term })}`), (d) => (d.items.length ? section('Categories', h('div', { class: 'row-scroll' }, d.items.map(categoryCard))) : null));
       part(slots.lib, libP, (d) => (d.items.length ? section(`Movies and shows${d.total > d.items.length ? ` · ${d.total}` : ''}`,
         h('div', { class: 'row-scroll' }, d.items.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title,
           it.kind === 'show' ? plural(it.episodes || 0, 'episode') : (it.year ? String(it.year) : 'Movie'), { pct: it.progress ? it.progress.pct : 0, done: it.progress && it.progress.done })))) : null));
@@ -5559,17 +5560,19 @@ function renderLibrary(q) {
   document.title = 'Library · SignalBox';
   const c = S.connected;
   const tabs = [c.radarr && c.sonarr ? ['all', 'All', ['radarr', 'sonarr']] : null, c.radarr ? ['movies', 'Movies', ['radarr']] : null, c.sonarr ? ['shows', 'Shows', ['sonarr']] : null,
-    c.radarr ? ['collections', 'Collections', []] : null, c.radarr || c.sonarr ? ['playlists', 'Playlists', []] : null].filter(Boolean);
-  const LISTS = ['collections', 'playlists']; // these two are lists of lists: no sorting, and nothing missing
+    ['categories', 'Categories', []], c.radarr ? ['collections', 'Collections', []] : null, c.radarr || c.sonarr ? ['playlists', 'Playlists', []] : null].filter((t) => t && (c.radarr || c.sonarr));
+  const LISTS = ['categories', 'collections', 'playlists']; // these are lists of lists: no sorting, and nothing missing
   let tab = tabs.some(([k]) => k === q.get('tab')) ? q.get('tab') : (tabs[0] || [])[0];
-  const main = shell('/library', h('div', { class: 'title-row' }, h('h1', { text: 'Library' }), h('span', { class: 'lbl', id: 'lib-count' })));
+  let cat = q.get('cat') || ''; // only this category
+  const h1 = h('h1', { text: 'Library' });
+  const main = shell('/library', h('div', { class: 'title-row' }, h1, h('span', { class: 'lbl', id: 'lib-count' })));
   togetherStrip(main);
   if (!tabs.length) {
     add(main, h('section', { class: 'card empty' }, h('b', { text: 'Nothing to show yet' }), S.me.role === 'admin' ? h('span', null, 'Connect Radarr or Sonarr in ', h('a', { href: '#/settings/services', text: 'Settings → Services' }), '.') : 'Ask your admin to connect Radarr and Sonarr.'));
     return;
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
-  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, ids.length ? h('span', { class: 'seg-logos', 'aria-hidden': 'true' }, logoRow(ids)) : null, h('span', { text: label })));
+  const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; if (LISTS.includes(k)) cat = ''; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, ids.length ? h('span', { class: 'seg-logos', 'aria-hidden': 'true' }, logoRow(ids)) : null, h('span', { text: label })));
   let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
   const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
   const statusBtns = Object.entries(STATUS_LABEL).map(([k, label]) => h('button', { type: 'button', 'aria-pressed': k === status ? 'true' : 'false', 'data-status': k, onclick: () => {
@@ -5582,24 +5585,46 @@ function renderLibrary(q) {
   const filter = h('input', { class: 'input', type: 'search', placeholder: 'Filter by title', 'aria-label': 'Filter by title', value: was ? was.filter : '' });
   const sort = h('select', { class: 'input', 'aria-label': 'Sort' }, h('option', { value: 'added', text: 'Recently added' }), h('option', { value: 'title', text: 'A–Z' }), h('option', { value: 'size', text: 'Biggest first' }));
   if (q.get('sort') === 'size' || q.get('sort') === 'title') sort.value = q.get('sort');
+  const catSel = h('select', { class: 'input lib-cat', 'aria-label': 'Category' }, h('option', { value: '', text: 'All categories' }));
+  let cats = [];
   const grid = h('div', { class: 'pgrid' });
   const more = h('button', { class: 'btn', type: 'button', text: 'Show more', hidden: true, style: 'margin:24px auto 0;display:flex' });
   const showing = h('p', { class: 'lbl', id: 'lib-showing', style: 'margin:-6px 0 14px' });
   const counts = h('div', { class: 'seg counts', role: 'group', 'aria-label': 'On disk, partial or missing' }, statusBtns);
   const newList = h('button', { class: 'btn', type: 'button', text: 'New playlist', hidden: true, onclick: async () => { const id = await newPlaylist(); if (id) location.hash = `#/playlist/${id}`; } });
   const cwBox = h('div', null, cw);
-  add(main, cwBox, h('div', { class: 'toolbar lib-tools' }, tabs.length > 1 ? h('div', { class: 'seg libtabs', role: 'group', 'aria-label': 'What to show' }, segBtns) : null, counts, filter, sort, newList), showing, grid, more);
+  add(main, cwBox, h('div', { class: 'toolbar lib-tools' }, tabs.length > 1 ? h('div', { class: 'seg libtabs', role: 'group', 'aria-label': 'What to show' }, segBtns) : null, counts, filter, catSel, sort, newList), showing, grid, more);
   const place = placeNow();
   let offset = 0;
   let seq = 0;
   let deb;
   filter.addEventListener('input', () => { clearTimeout(deb); deb = setTimeout(() => load(true), 300); });
   sort.addEventListener('change', () => { syncUrl(); load(true); });
+  catSel.addEventListener('change', () => { cat = catSel.value; paintCat(); syncUrl(); load(true); });
   more.addEventListener('click', () => load(false));
-  function syncUrl() { setHash(`#/library?tab=${tab}${LISTS.includes(tab) ? '' : `${status !== 'ondisk' ? `&status=${status}` : ''}${sort.value !== 'added' ? `&sort=${sort.value}` : ''}`}`); }
-  async function loadLists(my) {
+  /** The categories to pick from, for the tab they're on. The one they're in stays, even with nothing in it here. */
+  let catTab = '';
+  async function fillCats() {
+    if (catTab === tab) return;
+    const mine = catTab = tab;
+    try { const d = await api(`/categories?tab=${mine}`); if (mine !== catTab) return; cats = d.items; } catch { catTab = ''; return; }
+    clear(catSel, h('option', { value: '', text: 'All categories' }), cats.map((x) => h('option', { value: x.id, text: `${x.title} (${x.count})` })),
+      cat && !cats.some((x) => x.id === cat) ? h('option', { value: cat, text: catName || cat.replace(/-/g, ' ') }) : null);
+    paintCat();
+  }
+  let catName = '';
+  function paintCat() {
+    const x = cats.find((y) => y.id === cat);
+    if (x) catName = x.title;
+    catSel.value = cat;
+    const on = cat && catName && !LISTS.includes(tab);
+    h1.textContent = on ? catName : 'Library';
+    document.title = `${on ? `${catName} · ` : ''}Library · SignalBox`;
+  }
+  function syncUrl() { setHash(`#/library?tab=${tab}${LISTS.includes(tab) ? '' : `${status !== 'ondisk' ? `&status=${status}` : ''}${sort.value !== 'added' ? `&sort=${sort.value}` : ''}${cat ? `&cat=${encodeURIComponent(cat)}` : ''}`}`); }
+  async function loadLists(my, again = false) {
     const what = tab;
-    clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+    if (!again) clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…'));
     more.hidden = true;
     let d;
     try { d = await api(`/${what}`); } catch (err) { if (my === seq) { clear(grid, h('p', { class: 'err-line', text: err.message })); showing.textContent = ''; } return; }
@@ -5607,20 +5632,24 @@ function renderLibrary(q) {
     const term = filter.value.trim().toLowerCase();
     const items = d.items.filter((x) => x.title.toLowerCase().includes(term));
     const countEl = document.getElementById('lib-count');
-    if (countEl) countEl.textContent = plural(d.items.length, what.slice(0, -1));
+    if (countEl) countEl.textContent = what === 'categories' ? `${d.items.length} ${d.items.length === 1 ? 'category' : 'categories'}` : plural(d.items.length, what.slice(0, -1));
     showing.textContent = '';
     place.lib = { filter: filter.value, shown: 0 };
-    clear(grid, items.length ? items.map(what === 'playlists' ? playlistCard : collectionTile)
-      : h('p', { class: 'muted', text: term ? 'Nothing matches that.' : what === 'playlists' ? 'You don\'t have a playlist yet. Make one here, or use Add to playlist on any movie, show or episode.' : 'No collections yet. When you have two or more movies from the same series, they show up here together.' }));
+    clear(grid, items.length ? items.map(what === 'playlists' ? playlistCard : what === 'categories' ? categoryCard : collectionTile)
+      : h('p', { class: 'muted', text: term ? 'Nothing matches that.' : what === 'categories' ? 'No categories yet. They show up once you have movies or shows.' : what === 'playlists' ? 'You don\'t have a playlist yet. Make one here, or use Add to playlist on any movie, show or episode.' : 'No collections yet. When you have two or more movies from the same series, they show up here together.' }));
+    // A big library's first look at what its shows are about takes a while: show what else turned up
+    if (d.loading) setTimeout(() => { if (my === seq && main.isConnected && !document.hidden) loadLists(my, true); }, 4000);
   }
   async function load(reset) {
     const my = ++seq;
     const lists = LISTS.includes(tab);
-    counts.hidden = lists; sort.hidden = lists; cwBox.hidden = lists; newList.hidden = tab !== 'playlists';
+    counts.hidden = lists; sort.hidden = lists; cwBox.hidden = lists || !!cat; catSel.hidden = lists; newList.hidden = tab !== 'playlists';
+    paintCat();
     if (lists) return loadLists(my);
+    fillCats();
     if (reset) { offset = 0; clear(grid, h('p', { class: 'muted' }, rolling(), ' Loading…')); }
     let d;
-    try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60', status })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
+    try { d = await api(`/library/${tab}?${new URLSearchParams({ q: filter.value.trim(), sort: sort.value, offset: String(offset), limit: '60', status, ...(cat ? { cat } : {}) })}`); } catch (err) { clear(grid, h('p', { class: 'err-line', text: err.message })); return; }
     if (my !== seq) return;
     if (reset) clear(grid);
     const n = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
@@ -5628,7 +5657,7 @@ function renderLibrary(q) {
     if (status === 'ondisk' && countEl) countEl.textContent = tab === 'all' ? `${n(d.movies, 'movie')} · ${n(d.shows, 'show')}` : n(d.total, tab === 'movies' ? 'movie' : 'show');
     if (d.counts) statusBtns.forEach((b) => { b.querySelector('.n').textContent = d.counts[b.dataset.status]; b.hidden = b.dataset.status === 'partial' && tab === 'movies'; });
     const empty = { ondisk: `No ${tab === 'all' ? 'movies or shows' : tab} with files yet.`, partial: 'No shows are missing episodes. Everything that has started is complete.', missing: 'Nothing is missing. Everything Radarr and Sonarr track has files.' };
-    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : empty[status] }));
+    if (!d.items.length && reset) grid.append(h('p', { class: 'muted', text: filter.value ? 'Nothing matches that.' : cat ? 'Nothing in this category here.' : empty[status] }));
     add(grid, d.items.map(libCard));
     offset = d.offset + d.items.length;
     more.hidden = offset >= d.total;
@@ -5764,7 +5793,9 @@ const failedPage = (main, err, back, backText) => clear(main, h('section', { cla
   h('div', { class: 'btns', style: 'justify-content:center;margin-top:10px' },
     h('button', { class: 'btn primary', type: 'button', text: 'Try again', onclick: () => route() }),
     h('a', { class: 'btn', href: back, text: backText }))));
-const facts = (list) => h('div', { class: 'facts' }, list.filter(Boolean).map((x, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: '·' }) : null, h('span', { text: String(x) })]));
+const facts = (list) => h('div', { class: 'facts' }, list.filter(Boolean).map((x, i) => [i ? h('span', { class: 'sep', 'aria-hidden': 'true', text: '·' }) : null, x instanceof Node ? x : h('span', { text: String(x) })]));
+/** A title's categories, each a link to everything else in it */
+const catLinks = (x) => (x.categories && x.categories.length ? h('span', { class: 'catlinks' }, x.categories.map((c, i) => [i ? ', ' : null, h('a', { href: `#/library?cat=${encodeURIComponent(c.id)}`, text: c.title })])) : null);
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function face(c) {
@@ -5866,7 +5897,7 @@ async function renderMovie(id) {
     h('a', { class: 'lbl back', href: '#/library?tab=movies', text: '← Library' }),
     h('section', { class: 'dhero', 'aria-label': m.title },
       h('h1', { text: m.title }),
-      facts([m.year, m.runtime ? hoursMin(m.runtime * 60) : null, m.rating, m.genres.join(', ')]),
+      facts([m.year, m.runtime ? hoursMin(m.runtime * 60) : null, m.rating, catLinks(m)]),
       chips.el,
       subtitleChips('movie', m.id),
       m.overview ? h('p', { class: 'dsum', text: m.overview }) : null,
@@ -6035,6 +6066,8 @@ function listCover(posters, title, cls = 'lg') {
   return h('div', { class: `poster four ${cls}`, 'aria-hidden': 'true' }, pics.map((src) => h('img', { src, alt: '', loading: 'lazy' })));
 }
 const playlistCard = (p) => h('a', { class: 'pcard', href: `#/playlist/${p.id}` }, h('div', { class: 'pwrap' }, listCover(p.posters, p.title)), h('div', { class: 't', text: p.title }), h('div', { class: 'd', text: plural(p.count, 'title') }));
+
+const categoryCard = (c) => h('a', { class: 'pcard', href: `#/library?cat=${encodeURIComponent(c.id)}` }, h('div', { class: 'pwrap' }, listCover(c.posters, c.title)), h('div', { class: 't', text: c.title }), h('div', { class: 'd', text: [c.movies ? plural(c.movies, 'movie') : null, c.shows ? plural(c.shows, 'show') : null].filter(Boolean).join(' · ') }));
 
 /** Asks for a name and makes it, with something in it if `what` is given. Gives back its id, or null. */
 async function newPlaylist(what = null) {
@@ -6206,7 +6239,7 @@ async function renderShow(id) {
     h('a', { class: 'lbl back', href: '#/library?tab=shows', text: '← Library' }),
     h('section', { class: 'dhero', 'aria-label': s.title },
       h('h1', { text: s.title }),
-      facts([s.year, s.network, s.rating, seasons.length ? plural(seasons.length, 'season') : null, s.genres.join(', ')]),
+      facts([s.year, s.network, s.rating, seasons.length ? plural(seasons.length, 'season') : null, catLinks(s)]),
       subtitleChips('show', s.id),
       s.overview ? h('p', { class: 'dsum', text: s.overview }) : null,
       !start ? h('p', { class: 'muted', text: 'No episodes have downloaded yet. They show up here as soon as they do.' }) : null,

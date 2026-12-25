@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.103.0 · 2026-12-25
+Browse by category, on the web and on every TV app.
+- **The Library has a Categories tab.** It sorts your movies and shows by genre, and by things that aren't really genres: Christmas, Halloween, superhero, space, heists, true stories, time travel and more. Open one to see everything in it. You only get the ones you have something for.
+- Search finds them too. Type "christmas" and the category comes first, before the titles with that word in them.
+- On a computer, there's a menu next to the title filter to show one category. You can sort a category or see what's missing from it, like the rest of the Library. The categories on a movie or show's page are links now.
+- Christmas is first in the list in November and December, and Halloween in October.
+- There's nothing to set up. Movies need Radarr 5.25 or newer for the best results, and shows need Seerr or a TMDB key. Without those, SignalBox goes by titles and descriptions.
+- Kids' limits apply here too.
+- On the TVs, the number of titles in the Library moved next to the page's name, to make room for the new tab.
+- Roku app version 0.103.0. The Android TV, Fire TV, LG and Samsung apps get this from your server, so you don't have to update them.
+
 ## 0.102.4 · 2026-12-25
 The season button on the Roku no longer covers the season below it.
 - Fixed: in a season, the button around the season you're on was almost twice as tall as it should be, so it hid part of the next one. Now it fits its own line.

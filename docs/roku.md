@@ -34,7 +34,7 @@ Press Left at the edge of Home, or any page you opened from the menu, to bring u
 
 Search looks through your movies and shows. If you've connected Navidrome, you can type an artist to get their page and their albums, and with Audiobookshelf it finds your audiobooks too.
 
-The **Library** has tabs for **Collections** (movies from the same series) and **Playlists** (the ones you've made). In a playlist, press **OK** on a title to play from there, or the star button to move it or take it out. [Collections and playlists](/docs/collections-and-playlists/) has more.
+The **Library** has tabs for **Categories** (comedy, Christmas, horror and so on, see [Categories](/docs/categories/)), **Collections** (movies from the same series) and **Playlists** (the ones you've made). In a playlist, press **OK** on a title to play from there, or the star button to move it or take it out. [Collections and playlists](/docs/collections-and-playlists/) has more.
 
 To watch something at the same time as a friend, press **Watch together** on its page. If someone asks you, it's the first row on Home. [Watch together](/docs/watch-together/) explains how it works, and what a Roku can't do.
 

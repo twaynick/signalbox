@@ -54,6 +54,7 @@ const ICON = {
   shuffle: { s: 'M3.5 7h3.2c1.2 0 2.3.6 3 1.6l4.6 6.8c.7 1 1.8 1.6 3 1.6h2.7M3.5 17h3.2c1.2 0 2.3-.6 3-1.6l4.6-6.8c.7-1 1.8-1.6 3-1.6h2.7M17.5 4.5 20 7l-2.5 2.5M17.5 14.5 20 17l-2.5 2.5' },
   pencil: { s: 'M4.5 19.5l1-4L16 5a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L8.5 18.5zM14 7l3 3' },
   trash: { s: 'M4.5 7h15M9 7V4.5h6V7M6.5 7l.8 12.5h9.4L17.5 7M10.2 11v5M13.8 11v5' },
+  tag: { s: 'M4.5 5.5a1 1 0 0 1 1-1h6.1l7.5 7.5a1.4 1.4 0 0 1 0 2l-5.1 5.1a1.4 1.4 0 0 1-2 0L4.5 11.6zM8.7 8.7v.01' },
   stack: { s: 'M6 9.5h12a1.5 1.5 0 0 1 1.5 1.5v7.5A1.5 1.5 0 0 1 18 20H6a1.5 1.5 0 0 1-1.5-1.5V11A1.5 1.5 0 0 1 6 9.5zM6.5 6.7h11M8.5 4h7' },
   cc: { f: 'M4 5h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm3 4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5H7a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9zm7 0a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h3v-1.5h-3a.5.5 0 0 1-.5-.5v-2a.5.5 0 0 1 .5-.5h3V9z' },
 };
@@ -1069,8 +1070,9 @@ function searchSection(main, sec) {
       const albums = ((d.music && d.music.albums) || []).map(albumCard);
       const artists = ((d.music && d.music.artists) || []).map(artistCard);
       const found = (d.books || []).map((b) => bookCard(b));
-      out.replaceChildren(...[row('In your library', have), row('Artists', artists, 'sq'), row('Albums', albums, 'sq'), row('Audiobooks', found, 'sq'), row('Add to your Watchlist', add)].filter(Boolean));
-      if (!have.length && !add.length && !albums.length && !artists.length && !found.length) out.append(h('p', { class: 'empty', text: `Nothing called “${term}”.` }));
+      const cats = (d.categories || []).map(categoryCard);
+      out.replaceChildren(...[row('Categories', cats), row('In your library', have), row('Artists', artists, 'sq'), row('Albums', albums, 'sq'), row('Audiobooks', found, 'sq'), row('Add to your Watchlist', add)].filter(Boolean));
+      if (!cats.length && !have.length && !add.length && !albums.length && !artists.length && !found.length) out.append(h('p', { class: 'empty', text: `Nothing called “${term}”.` }));
     } catch (err) { out.replaceChildren(h('p', { class: 'empty', text: err.message })); }
   };
   input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(run, 600); });
@@ -1421,31 +1423,33 @@ function downloadsSection(main, sec) {
 
 /* ---------- Library ---------- */
 
-function librarySection(main, sec) {
-  const tabs = [['all', 'All', 'grid'], ['movies', 'Movies', 'movie'], ['shows', 'Shows', 'show'], ['collections', 'Collections', 'stack'], ['playlists', 'Playlists', 'playlist']].map(([id, label, ic]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', onclick: () => load(id) }, icon(ic), label));
+/** Everything with files. With `cat` (a category), only what's in it, and no tabs for the rest. */
+function librarySection(main, sec, cat = null) {
+  const split = !cat || (cat.movies > 0 && cat.shows > 0);
+  const tabs = [['all', 'All', 'grid'], ['movies', 'Movies', 'movie'], ['shows', 'Shows', 'show'], ['categories', 'Categories', 'tag'], ['collections', 'Collections', 'stack'], ['playlists', 'Playlists', 'playlist']].slice(0, cat ? (split ? 3 : 0) : 6).map(([id, label, ic]) => h('button', { class: 'btn f', type: 'button', 'data-tab': id, 'data-top': '', onclick: () => load(id) }, icon(ic), label));
   const grid = h('div', { class: 'grid', 'data-group': 'library' });
   const count = h('span', { class: 'count' });
-  const vs = h('div', { class: 'vs' }, h('div', { class: 'head' }, h('h1', { text: 'Library' }), h('div', { class: 'tabs', 'data-group': 'tabs' }, tabs), count), grid);
+  const vs = h('div', { class: 'vs' }, h('div', { class: 'head libhead' }, h('div', { class: 'name' }, h('h1', { text: cat ? cat.title : 'Library' }), count), tabs.length ? h('div', { class: 'tabs', 'data-group': 'tabs' }, tabs) : null), grid);
   main.append(vs);
   let tab = 'all', offset = 0, total = 0, loading = false, seq = 0;
-  // Collections and playlists come all at once
+  // Categories, collections and playlists come all at once
   const lists = async (id, my) => {
     let d;
     try { d = await api(`/api/tv/${id}`); } catch (err) { if (my === seq) grid.append(h('p', { class: 'empty', text: err.message })); return; }
     if (my !== seq) return;
     const items = d.items || [];
     const own = id === 'playlists';
-    count.textContent = `${items.length} ${items.length === 1 ? id.slice(0, -1) : id}`;
+    count.textContent = `${items.length} ${items.length !== 1 ? id : id === 'categories' ? 'category' : id.slice(0, -1)}`;
     if (own) grid.append(h('button', { class: 'card f newlist', type: 'button', onclick: () => newPlaylist() }, h('div', { class: 'pic' }, icon('plus')), h('div', { class: 't', text: 'New playlist' }), h('div', { class: 'd', text: '\u00a0' })));
-    grid.append(...items.map(own ? playlistCard : collectionCard));
-    if (!items.length) grid.append(h('p', { class: 'empty', text: own ? 'Make one here, or pick Add to playlist on any movie, show or episode.' : 'When you have two or more movies from the same series, they show up here together.' }));
+    grid.append(...items.map(own ? playlistCard : id === 'categories' ? categoryCard : collectionCard));
+    if (!items.length) grid.append(h('p', { class: 'empty', text: own ? 'Make one here, or pick Add to playlist on any movie, show or episode.' : id === 'categories' ? 'They show up once you have movies or shows.' : 'When you have two or more movies from the same series, they show up here together.' }));
   };
   const more = async () => {
     if (loading || offset >= total) return;
     loading = true;
     const my = seq;
     try {
-      const d = await api(`/api/tv/library/${tab}?sort=added&limit=60&offset=${offset}`);
+      const d = await api(`/api/tv/library/${tab}?sort=added&limit=60&offset=${offset}${cat ? `&cat=${encodeURIComponent(cat.id)}` : ''}`);
       if (my !== seq) return; // they've picked another tab
       total = d.total || 0;
       offset += (d.items || []).length;
@@ -1464,7 +1468,7 @@ function librarySection(main, sec) {
     tabs.forEach((b) => b.classList.toggle('sel', b.dataset.tab === id));
     grid.replaceChildren();
     vs.scrollTop = 0;
-    if (id === 'collections' || id === 'playlists') { offset = total; await lists(id, my); } else await more();
+    if (['categories', 'collections', 'playlists'].includes(id)) { offset = total; await lists(id, my); } else await more();
     if (my !== seq) return;
     if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
   };
@@ -1491,6 +1495,19 @@ function fourUp(el, posters) {
 function collectionCard(c) {
   return card(c, { sub: [`${c.count} movies`, c.years].filter(Boolean).join(' · '), pct: c.watched < c.count ? (c.watched / c.count) * 100 : 0,
     badge: c.watched === c.count ? { text: 'Watched', color: 'green' } : null, onclick: () => show(listScreen, 'collection', c.id) });
+}
+function categoryCard(c) {
+  const el = card(c, { sub: [c.movies ? `${c.movies} ${c.movies === 1 ? 'movie' : 'movies'}` : '', c.shows ? `${c.shows} ${c.shows === 1 ? 'show' : 'shows'}` : ''].filter(Boolean).join(' · '), onclick: () => show(categoryScreen, c) });
+  fourUp(el.querySelector('.pic'), c.posters);
+  return el;
+}
+/** One category, on a page of its own: Back goes to where it was picked */
+function categoryScreen(sc, c) {
+  const main = h('div', { class: 'catpage' });
+  sc.el.append(main);
+  const sec = {};
+  sc.ready = () => { if (sc.el.hidden || (current && !current.closest('.tabs'))) return; const f = sec.landed ? null : sec.first(); if (f) { sec.landed = true; focus(f); } };
+  librarySection(main, sec, c);
 }
 function playlistCard(p) {
   const el = card(p, { sub: titles(p.count), onclick: () => show(listScreen, 'playlist', p.id) });

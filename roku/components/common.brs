@@ -203,6 +203,14 @@ function item(parent as object, fields as object) as object
   return n
 end function
 
+' "12 movies · 3 shows"
+function inCategory(x as object) as string
+  out = []
+  if x.movies > 0 then out.Push(countText(x.movies, "movie", "movies"))
+  if x.shows > 0 then out.Push(countText(x.shows, "show", "shows"))
+  return out.Join(" · ")
+end function
+
 ' "1 album", "4 albums"
 function countText(n as integer, one as string, many as string) as string
   if n = 1 then return "1 " + one

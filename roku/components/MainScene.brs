@@ -280,10 +280,11 @@ end sub
 ' ---------- The menu down the left side ----------
 
 ' The menu's name for the page a screen shows, or "" for a page without the menu (a movie, an album, the player).
-' An album or a person in Photos uses the same screen as Photos itself.
+' An album or a person in Photos uses the same screen as Photos itself, and a category the same as the Library.
 function sectionOf(node as object) as string
   s = { HomeScreen: "home", SearchScreen: "search", MyListScreen: "list", LibraryScreen: "library", MusicScreen: "music", BooksScreen: "books", PhotosScreen: "photos", DownloadsScreen: "downloads", SettingsScreen: "settings" }[node.subtype()]
   if s = invalid then return ""
+  if s = "library" and node.args.cat <> invalid then return "" ' one category
   if s = "photos" and (node.args.album <> invalid or node.args.feed <> invalid) then return ""
   return s
 end function

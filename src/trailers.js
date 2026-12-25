@@ -89,6 +89,11 @@ export const tmdb = {
     if (!d || !d.name) throw new UpstreamError('Couldn\'t find that person', 404);
     return { person: d, credits: d.combined_credits };
   },
+  /** What it's about, in TMDB's keywords ("christmas", "time travel") */
+  async keywords(kind, tmdbId) {
+    const d = await askTmdb(`/${kind === 'movie' ? 'movie' : 'tv'}/${num(tmdbId)}/keywords`);
+    return ((d && (d.keywords || d.results)) || []).map((k) => String((k && k.name) || '').toLowerCase()).filter(Boolean);
+  },
   tvdbOf: (tmdbId) => askTmdb(`/tv/${tmdbId}/external_ids`).then((d) => num(d && d.tvdb_id)),
   /** Trending this week: TMDB ids for movies, TheTVDB ids for shows */
   async trending(kind) {

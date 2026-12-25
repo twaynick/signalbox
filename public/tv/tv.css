@@ -135,6 +135,11 @@ img { display: block; }
 /* Collections and playlists */
 .head .tabs .btn { min-width: 0; padding: 0 23px; letter-spacing: .08em; }
 .head .count { white-space: nowrap; }
+/* The library has six tabs, so how many there are goes under the page's name */
+.libhead { padding: 52px 64px 20px; }
+.libhead h1 { line-height: 1.1; }
+.libhead .count { display: block; min-height: 32px; margin: 4px 0 0; font-size: 21px; letter-spacing: .08em; }
+.libhead .name { min-width: 262px; }
 .pic .four { display: grid; grid-template-columns: 118px 118px; grid-template-rows: 177px 177px; }
 .card.newlist .pic { display: grid; place-items: center; color: var(--muted); }
 .card.newlist .pic svg { width: 72px; height: 72px; }
