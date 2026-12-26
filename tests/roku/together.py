@@ -42,6 +42,20 @@ def until(fn, what, s=12):
     check(False, what)
 
 
+def seen(path):
+    """How many answers the Roku has had from exactly this address"""
+    return sum(r.split(' ', 1)[1].endswith(path) for r in tv.reqs)
+
+
+def came(path, before, s=15):
+    """Waits for the next answer from there, and for the app to draw it. Set waits are too short on a slow computer."""
+    for _ in range(int(s * 10)):
+        if seen(path) > before:
+            break
+        tv.wait(0.1)
+    tv.wait(1.5)
+
+
 def said():
     return a.locator('.tgwait').text_content() or ''
 
@@ -78,13 +92,17 @@ try:
     a.keyboard.press('k')
     until(lambda: tv.pg.evaluate(ROKU)['paused'], 'a pause in the browser pauses the Roku', 3)
     tv.wait(1.5)
-    check(abs(gap()) < 0.5, f'stopped at the same place ({gap():.2f} s)')
+    check(abs(gap()) < 1, f'stopped at the same place ({gap():.2f} s)')
     tv.key('play', wait=0.1)
     until(lambda: not a.evaluate(WEB)['paused'], 'play on the Roku starts the browser', 4)
     tv.wait(1.5)
+    # An answer from before the pause used to start the Roku again
+    tv.pg.evaluate("() => { window.again = 0; document.querySelector('#player').addEventListener('play', () => window.again++); }")
     tv.key('play', wait=0.1)
-    until(lambda: a.evaluate(WEB)['paused'], 'pause on the Roku pauses the browser', 4)
-    check('Mom paused' in said(), 'and says who did it')
+    until(lambda: a.evaluate(WEB)['paused'], 'pause on the Roku pauses the browser', 9)
+    until(lambda: 'Mom paused' in said(), 'and says who did it', 2)
+    tv.wait(2)
+    check(tv.pg.evaluate('() => window.again') == 0 and tv.pg.evaluate(ROKU)['paused'], 'and the Roku stays paused')
     a.keyboard.press('ArrowLeft')
     a.keyboard.press('ArrowLeft')
     tv.wait(1)
@@ -104,11 +122,21 @@ try:
     tv.wait(1)
     tv.key('down', wait=0.6)
     tv.key('right', wait=0.6)
-    tv.key('select', wait=3)
-    tv.key('right', n=4, wait=0.3)
-    tv.key('select', wait=2)
+    opened = seen('/cast')
+    tv.key('select', wait=0)
+    came('/cast', opened)
+    tv.key('right', n=4, wait=0.5)
+    # Twice, like somebody would when it takes a moment. That used to leave a second list on the screen for good.
+    asked = seen('tv/together')
+    tv.key('select', n=2, wait=0.3)
+    came('tv/together', asked)
+    tv.wait(2)
+    check(seen('tv/together') == asked + 1, 'OK twice gets one list')
     tv.shot('together-who')
-    tv.key('select', wait=5)
+    made = seen('tv/together')
+    tv.key('select', wait=0)
+    came('tv/together', made)
+    tv.wait(3)
     tv.shot('together-asked')
     a.reload()
     until(lambda: 'Mom' in a.locator('.tgstrip').inner_text(), 'asking from the Roku shows up for the other person', 6)

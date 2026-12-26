@@ -3115,6 +3115,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   };
   video.addEventListener('timeupdate', () => {
     if (!plan || seekTo != null) return;
+    askMarkers();
     const mk = plan.markers || {}, pf = prefs(), t = video.currentTime, d = dur();
     const intro = mk.intro && pf.skipIntro !== 'off' && t >= mk.intro.start && t < mk.intro.end - 1 ? mk.intro : null;
     if (intro && pf.skipIntro === 'auto' && !autoSkipped) { autoSkipped = true; goTo(intro.end); toast('Skipped the intro'); return; }
@@ -3124,6 +3125,15 @@ function playerScreen(sc, kind, id, opts = {}) {
     if (skipTo != null) { skipBtn.textContent = intro ? 'Skip intro' : 'Skip credits'; skipBtn.hidden = false; } else skipBtn.hidden = true;
     if (plan.next && !upShown && d && (mk.credits || d > 120) && t >= (mk.credits ? mk.credits.start : d - 20) && t < d - 1) { upShown = true; showUpNext(false); }
   });
+  // The server may still have been looking for the intro and credits when this started: ask again now and then
+  let markAt = Date.now(), markWait = 30;
+  function askMarkers() {
+    if ((plan.markers && !plan.markers.old) || !markWait || (kind !== 'episode' && kind !== 'movie') || Date.now() - markAt < markWait * 1000) return;
+    markAt = Date.now();
+    if (markWait < 240) markWait *= 2;
+    const mine = plan;
+    api(`/api/tv/markers/${kind}/${id}`).then((r) => { if (!r.on) markWait = 0; if (r.markers) mine.markers = r.markers; }, () => {});
+  }
   const nextName = (n) => n.label || `S${n.season} · E${n.number} · ${n.title || ''}`;
   const goNext = (auto) => {
     clearInterval(upTick);

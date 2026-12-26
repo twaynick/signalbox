@@ -52,6 +52,7 @@ export const LOGINS = { transmission: { username: 'tr', password: 'tr-pass' }, d
 export const QB = { username: 'admin', password: 'qb-pass' };
 
 const DAY = 86400000;
+const HOUR = 3600000;
 const iso = (ms) => new Date(ms).toISOString();
 
 const file = (id, path, mediaInfo, quality = 'WEBDL-1080p', size = 1.4e9) => ({
@@ -134,6 +135,17 @@ export function makeState({ hostile = false } = {}) {
       { tvdbId: 403245, tmdbId: 136315, title: 'Shrinking', year: 2023, network: 'Apple TV+', overview: 'A grieving therapist starts telling his clients exactly what he thinks.' },
       { tvdbId: 397424, title: 'Only Murders in the Building', year: 2021, network: 'Hulu', overview: 'Three strangers share an obsession with true crime.' },
       { tvdbId: 450001, title: 'Pluribus', year: 2025, network: 'Apple TV+', overview: 'The most miserable person on Earth must save the world from happiness.' },
+    ],
+    // Newest first, as Radarr and Sonarr keep it. Paddington only got a better copy: the old file was swapped for it.
+    movieHistory: [
+      { id: 53, movieId: 2, eventType: 'downloadFolderImported', date: iso(now - HOUR), data: {} },
+      { id: 52, movieId: 2, eventType: 'movieFileDeleted', date: iso(now - HOUR - 5000), data: { reason: 'Upgrade' } },
+      { id: 51, movieId: 6, eventType: 'downloadFolderImported', date: iso(now - 2 * HOUR), data: {} },
+      { id: 50, movieId: 1, eventType: 'grabbed', date: iso(now - 3 * HOUR), data: {} },
+    ],
+    seriesHistory: [
+      { id: 61, seriesId: 10, episodeId: 303, eventType: 'downloadFolderImported', date: iso(now - 2 * DAY), data: {} },
+      { id: 60, seriesId: 10, episodeId: 302, eventType: 'downloadFolderImported', date: iso(now - 9 * DAY), data: {} },
     ],
     movieQueue: [
       { id: 901, downloadId: 'SABnzbd_nzo_1', movieId: 1, title: 'Conclave.2024.1080p.WEB-DL', size: 8e9, sizeleft: 2.88e9, timeleft: '00:06:10', status: 'downloading', trackedDownloadState: 'downloading', trackedDownloadStatus: 'ok', downloadClient: 'SABnzbd', protocol: 'usenet' },
@@ -377,6 +389,7 @@ function arrHandler(state, kind) {
         const m = state.movies.find((x) => x.id === Number(one[1]));
         return m ? json(res, 200, m) : json(res, 404, { message: 'NotFound' });
       }
+      if (p === '/history') return state.historyDown ? json(res, 500, {}) : json(res, 200, { records: state.movieHistory });
       if (p === '/queue') return json(res, 200, { records: state.movieQueue });
       if (/^\/queue\/\d+$/.test(p) && req.method === 'DELETE') {
         state.dlActs.push(`radarr:block:${p.split('/').pop()}:${url.searchParams.get('blocklist')}:${url.searchParams.get('skipRedownload')}`);
@@ -428,6 +441,7 @@ function arrHandler(state, kind) {
         const s = state.series.find((x) => x.id === Number(one[1]));
         return s ? json(res, 200, s) : json(res, 404, { message: 'NotFound' });
       }
+      if (p === '/history') return json(res, 200, { records: state.seriesHistory.map((r) => ({ ...r, episode: q.get('includeEpisode') === 'true' ? state.episodes.find((e) => e.id === r.episodeId) : undefined })) });
       if (p === '/queue') return json(res, 200, { records: state.seriesQueue });
       if (/^\/queue\/\d+$/.test(p) && req.method === 'DELETE') {
         state.dlActs.push(`sonarr:block:${p.split('/').pop()}:${url.searchParams.get('blocklist')}:${url.searchParams.get('skipRedownload')}`);
@@ -674,8 +688,12 @@ function plexHandler(state) {
       return json(res, 200, { MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Session: { bandwidth: 20000 }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }] } });
     }
     if (url.pathname === '/photo/:/transcode') return png(res, url.searchParams.get('url'));
+    if (state.plexShows && url.pathname.startsWith('/library/metadata/')) {
+      const want = url.pathname.split('/').pop().split(',');
+      return json(res, 200, { MediaContainer: { Metadata: state.plexShows.filter((x) => want.includes(x.ratingKey)).map((x) => (url.searchParams.get('includeGuids') === '1' ? x : { ...x, Guid: undefined })) } });
+    }
     if (watchPlex(state, req, res, url, friend ? state.watch.plexMom : state.watch.plex)) return undefined;
-    if (url.pathname === '/library/recentlyAdded') return json(res, 200, { MediaContainer: { Metadata: [] } });
+    if (url.pathname === '/library/recentlyAdded') return json(res, 200, { MediaContainer: { Metadata: state.plexRecent || [] } });
     return json(res, 404, {});
   };
 }

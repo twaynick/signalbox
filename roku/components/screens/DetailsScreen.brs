@@ -841,7 +841,7 @@ sub runAction(a as object)
   else if a.playlist = true then
     playlistButton()
   else if a.together = true then
-    apiCall("tgWho", "GET", "/api/tv/together")
+    if not waitingFor("tgWho") and not waitingFor("tgMake") then apiCall("tgWho", "GET", "/api/tv/together")
   else if a.subs = true then
     pickSubs()
   else if a.releases = true then

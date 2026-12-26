@@ -50,6 +50,9 @@ export const tools = cached(10 * 60000, async () => {
   };
 });
 
+// How big the fast-forward previews folder can get, in MB. Until one is chosen in Settings, it's SB_BIF_CACHE_MB or 2 GB.
+export const PREVIEW_SIZES = [1, 2, 5, 10, 20, 50].map((gb) => gb * 1024);
+
 export function settings() {
   const c = store.get().playback.convert || {};
   return {
@@ -58,6 +61,7 @@ export function settings() {
     maxHeight: HEIGHTS.includes(c.maxHeight) ? c.maxHeight : 1080,
     maxSessions: Math.max(1, Math.min(8, Math.floor(num(c.maxSessions, 2)) || 2)),
     previewsAhead: c.previewsAhead === true, // make the TV's fast-forward pictures for the whole library in quiet time (off unless turned on: otherwise made on first play)
+    previewsMB: PREVIEW_SIZES.includes(c.previewsMB) ? c.previewsMB : Number(process.env.SB_BIF_CACHE_MB) || 2048,
     markers: c.markers !== false, // find intros and credits (for Skip intro, Skip credits and Up next)
   };
 }
@@ -72,9 +76,14 @@ export function saveSettings(body) {
     previewsAhead: body.previewsAhead === undefined ? cur.previewsAhead : !!body.previewsAhead,
     markers: body.markers === undefined ? cur.markers : !!body.markers,
   };
+  // Only kept once it's changed here, so saving something else leaves SB_BIF_CACHE_MB in charge
+  const mb = Number(body.previewsMB);
+  const kept = (store.get().playback.convert || {}).previewsMB;
+  if (PREVIEW_SIZES.includes(mb) && mb !== cur.previewsMB) next.previewsMB = mb;
+  else if (kept) next.previewsMB = kept;
   store.get().playback.convert = next;
   store.saveNow();
-  return next;
+  return settings();
 }
 
 /* ---------- What's inside a file ---------- */

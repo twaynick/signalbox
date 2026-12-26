@@ -32,7 +32,7 @@ const cache = (...p) => join(store.configDir, 'cache', ...p);
 export const AREAS = [
   { id: 'trailers', label: 'YouTube trailers for Roku', about: 'Fetched once so a Roku can play them. Fetched again when someone asks.', dir: () => cache('trailers'), keep: /\.mp4$/, cap: () => ytfetch.CACHE_MAX, ages: true },
   { id: 'offline', label: 'Phone downloads', about: 'Videos converted for phones to save. Phones that already saved them keep them.', dir: () => cache('offline'), keep: /\.mp4$/, cap: () => offline.capBytes(), ages: true },
-  { id: 'bif', label: 'Fast-forward previews', about: 'The pictures a TV shows while skipping through a video. Made again in quiet time when Video playback says so.', dir: () => cache('bif'), keep: /\.bif$/, cap: () => bif.CACHE_MAX, ages: false },
+  { id: 'bif', label: 'Fast-forward previews', about: 'The pictures a TV shows while skipping through a video. How much space they can use is up to you, in Settings → Video playback.', dir: () => cache('bif'), keep: /\.bif$/, cap: () => bif.capBytes(), ages: false },
   { id: 'photos', label: 'Photo thumbnails', about: 'Smaller copies for the Photos page. Made again when a photo is looked at.', dir: () => cache('photos', 'thumbs'), keep: /./, cap: () => photos.capBytes(), ages: true },
   { id: 'subs', label: 'Subtitles', about: 'Subtitles taken out of video files. Made again when they\'re turned on.', dir: () => cache('subs'), keep: /\.(vtt|pics)$/, cap: () => subs.CACHE_MAX, ages: true },
   { id: 'links', label: 'Link icons', about: 'The icons on everyone\'s Links card. Fetched from the site again when they\'re needed.', dir: () => links.dir(), keep: /^[0-9a-f]{32}$/, cap: () => links.CACHE_MAX, ages: true },

@@ -20,6 +20,10 @@ sub init()
   m.upTimer = m.top.FindNode("upTimer")
   m.upTimer.ObserveField("fire", "onUpTick")
   m.lastSent = 0
+  m.markClock = CreateObject("roTimespan")
+  m.markWait = 30
+  m.bifClock = CreateObject("roTimespan")
+  m.bifWait = 0
   m.forced = false
   m.pics = invalid
   m.picTimer = m.top.FindNode("picTimer")
@@ -31,8 +35,15 @@ sub onTakeFocus()
     tgBegin()
     if m.tg = invalid then requestPlan()
   end if
-  if m.top.FindNode("tgPanel").visible then m.top.SetFocus(true) else m.video.SetFocus(true)
+  if m.top.FindNode("tgPanel").visible then takeKeys() else m.video.SetFocus(true)
 end sub
+
+' The remote's keys come here (onKeyEvent) instead of to the video. It has to be a node next to the video: on a
+' Roku, m.top.SetFocus(true) does nothing while something inside m.top has the focus, and the video kept every key.
+sub takeKeys()
+  m.top.FindNode("keys").SetFocus(true)
+end sub
+
 sub onResumed()
 end sub
 
@@ -59,6 +70,14 @@ sub handleApi(id as string, r as object)
   if tgApi(id, r) then return
   if id = "pics" then
     gotPics(r)
+    return
+  end if
+  if id = "markers" then
+    gotMarkers(r)
+    return
+  end if
+  if id = "previews" then
+    gotPreviews(r)
     return
   end if
   if id = "plan" then
@@ -101,11 +120,12 @@ sub handleApi(id as string, r as object)
       end for
     end if
     ' Pictures while fast-forwarding and rewinding (made on the server the first time something plays)
-    if m.plan.previews <> invalid and m.plan.previews <> "" then
-      bifUrl = mediaUrl(m.plan.previews)
-      c.HDBifUrl = bifUrl
-      c.FHDBifUrl = bifUrl
-      c.SDBifUrl = bifUrl
+    m.bifWait = 0
+    if orEmpty(m.plan.previews) <> "" then
+      setPreviews(c, m.plan.previews)
+    else if m.top.args.kind <> "yt" then
+      m.bifWait = 10 ' not made yet: askPreviews() gets them while this plays
+      m.bifClock.Mark()
     end if
     if m.pics <> invalid then m.video.notificationInterval = 0.2 else m.video.notificationInterval = 1
     if m.tg <> invalid then
@@ -288,6 +308,7 @@ sub onPosition()
   m.lastTick = Int(m.video.position)
   sendProgress(false)
   checkMarkers()
+  askPreviews()
 end sub
 
 function prefs() as object
@@ -300,10 +321,53 @@ function prefs() as object
   return p
 end function
 
+sub setPreviews(c as object, path as string)
+  url = mediaUrl(path)
+  c.HDBifUrl = url
+  c.FHDBifUrl = url
+  c.SDBifUrl = url
+end sub
+
+' The first time something plays, the server is still making the fast-forward pictures: ask until they're there
+sub askPreviews()
+  if m.bifWait = 0 or m.bifClock.TotalSeconds() < m.bifWait then return
+  m.bifClock.Mark()
+  if m.bifWait < 60 then m.bifWait = m.bifWait * 2
+  apiCall("previews", "GET", "/api/tv/previews/" + m.top.args.kind + "/" + m.top.args.id)
+end sub
+
+sub gotPreviews(r as object)
+  if m.bifWait = 0 or m.video.content = invalid then return
+  if r.status = 404 then m.bifWait = 0 ' an older server
+  if not r.ok or r.data = invalid then return
+  if orEmpty(r.data.previews) <> "" then
+    m.bifWait = 0
+    setPreviews(m.video.content, r.data.previews)
+  else if r.data.making <> true then
+    m.bifWait = 0 ' the server can't make them for this file
+  end if
+end sub
+
+' The server may still have been looking for this one's intro and credits when it started: ask again now and then
+sub askMarkers()
+  if m.markWait = 0 or m.markClock.TotalSeconds() < m.markWait then return
+  if m.plan.markers <> invalid and m.plan.markers.old <> true then return
+  if m.top.args.kind <> "episode" and m.top.args.kind <> "movie" then return
+  m.markClock.Mark()
+  if m.markWait < 240 then m.markWait = m.markWait * 2
+  apiCall("markers", "GET", "/api/tv/markers/" + m.top.args.kind + "/" + m.top.args.id)
+end sub
+
+sub gotMarkers(r as object)
+  if r.status = 404 or (r.ok and r.data.on <> true) then m.markWait = 0 ' an older server, or turned off in Settings
+  if m.plan <> invalid and r.ok and r.data.markers <> invalid then m.plan.markers = r.data.markers
+end sub
+
 ' Skip intro / Skip credits while they're on screen, and Up next when the credits start
 ' (or 20 seconds before the end when SignalBox found no credits)
 sub checkMarkers()
   if m.plan = invalid then return
+  askMarkers()
   t = m.video.position
   d = duration()
   pf = prefs()
@@ -350,7 +414,7 @@ sub showSkip(on as boolean)
   if on = m.skipBox.visible then return
   m.skipBox.visible = on
   if on and not m.top.FindNode("upNext").visible then
-    m.top.SetFocus(true)
+    takeKeys()
   else if not on and not m.top.FindNode("upNext").visible and not m.top.FindNode("message").visible then
     m.video.SetFocus(true)
   end if
@@ -412,7 +476,7 @@ sub showMessage(title as string, text as string)
   m.top.FindNode("message").visible = true
   m.top.FindNode("msgTitle").text = title
   m.top.FindNode("msgText").text = text + Chr(10) + Chr(10) + "Press OK to try again, or Back to return."
-  m.top.SetFocus(true)
+  takeKeys()
 end sub
 
 sub startUpNext(atEnd as boolean)
@@ -458,7 +522,7 @@ sub startUpNext(atEnd as boolean)
     m.top.FindNode("upCount").text = "OK to play now · Back to keep watching"
   end if
   m.top.FindNode("upNext").visible = true
-  m.top.SetFocus(true)
+  takeKeys()
 end sub
 
 sub paintCount()
@@ -520,6 +584,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if m.skipBox.visible then
     if key = "OK" then
       doSkip()
+      return true
+    end if
+    if key = "play" and m.tg = invalid then
+      if m.video.state = "paused" then m.video.control = "resume" else m.video.control = "pause"
       return true
     end if
     ' Any other key: the player takes it from here (the Skip button stays up until the intro ends)

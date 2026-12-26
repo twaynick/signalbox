@@ -56,6 +56,7 @@ import * as trailarr from './trailarr.js';
 import * as uponly from './uponly.js';
 import { cached, UpstreamError } from '../util.js';
 import * as library from '../library.js';
+import * as recent from '../recent.js';
 import * as discover from '../discover.js';
 import * as collections from '../collections.js';
 import * as books from '../books.js';
@@ -160,6 +161,7 @@ export function clearAllCaches() {
   trailarr.clearCaches();
   downloads.clearCaches();
   media.clearCaches();
+  recent.clearCaches();
   library.clearCaches();
   collections.clearCaches();
   books.clearCaches();

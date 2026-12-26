@@ -11,6 +11,11 @@ function apiCall(id as string, method as string, path as string, body = invalid 
   return task
 end function
 
+' Still waiting for the answer to this one? Then a second OK shouldn't ask again.
+function waitingFor(id as string) as boolean
+  return m.tasks <> invalid and m.tasks.DoesExist(id)
+end function
+
 sub onApiResponse(event as object)
   r = event.GetData()
   if m.tasks <> invalid and m.tasks.DoesExist(r.id) then m.tasks.Delete(r.id)

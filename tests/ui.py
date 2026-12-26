@@ -237,8 +237,8 @@ try:
         lib.get_by_role("button", name="All", exact=True).click()
         expect(logo).to_have_attribute("data-shows", "radarr sonarr")
         # Services that go together (Radarr and Sonarr, the media servers) have one combined logo
-        for key in ["my-list", "coming-up", "recently-added"]:
-            check(page.locator(f'.g > .card[data-card="{key}"] h2 .combo').count() == 1, f"{key} has the combined logo")
+        for key, n in [("my-list", 1), ("coming-up", 1), ("recently-added", 2)]:
+            check(page.locator(f'.g > .card[data-card="{key}"] h2 .combo').count() == n, f"{key} has its combined logo{'s' if n > 1 else ''}")
         lib.get_by_label("Search the library").fill("padd")
         expect(lib.locator(".pcard").filter(has_text="Paddington in Peru")).to_have_attribute("href", "#/movie/2")
         lib.get_by_role("button", name="Add new").click()

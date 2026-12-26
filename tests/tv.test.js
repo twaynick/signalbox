@@ -241,6 +241,18 @@ test('the TV API: home rails, details and how to play each file', { skip }, asyn
     previews = (await tvGet(`/api/tv/play/movie/2?${ROKU}`, personal.token)).data.previews;
   }
   assert.equal(previews, '/api/play/movie/2/bif');
+  // A TV that started before they were made asks for them while it plays
+  assert.deepEqual((await tvGet('/api/tv/previews/movie/2', personal.token)).data, { previews: '/api/play/movie/2/bif', making: false });
+  assert.equal((await call('/api/tv/previews/movie/2')).status, 401);
+  // The next episode gets its own while this one plays
+  const ep = (await tvGet(`/api/tv/play/episode/403?${ROKU}`, personal.token)).data;
+  assert.equal(ep.next.id, 404);
+  const bif = await import('../src/bif.js');
+  const library = await import('../src/library.js');
+  const nextFile = await library.fileFor('episode', 404);
+  for (let i = 0; i < 100 && !bif.making(nextFile); i++) await new Promise((r) => setTimeout(r, 10));
+  await bif.start(nextFile);
+  assert.equal((await tvGet(`/api/tv/play/episode/404?${ROKU}`, personal.token)).data.previews, '/api/play/episode/404/bif');
   const b = await call(`${previews}?k=${personal.mediaKey}`, { raw: true });
   assert.equal(b.status, 200);
   assert.equal(Buffer.from(await b.arrayBuffer()).subarray(1, 4).toString(), 'BIF');

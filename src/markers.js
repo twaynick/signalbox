@@ -7,8 +7,10 @@
 //      eight small numbers a second, one bit for each rise or fall of energy between neighbouring
 //      pitch bands (the Haitsma–Kalker method). Two episodes are slid past each other; the longest
 //      run where the fingerprints agree is the part they share.
-//   3. For end credits with no match (and for movies): the last stretch where the picture is mostly
-//      black with small bright text, read from keyframes only so it's quick.
+//   3. For end credits (and for movies): the last stretch where the picture is mostly
+//      black with small bright text, read from keyframes only so it's quick. Episodes always get this
+//      check too: all that episodes share is often just the studio's logo at the very end, and the
+//      credits started well before it.
 //
 // Results are kept in the config folder by file (path, size and time), so a file is only looked at once.
 
@@ -21,7 +23,7 @@ import { activeSessions, lowPriority } from './transcode.js';
 
 const FFMPEG = process.env.SB_FFMPEG || 'ffmpeg';
 const FFPROBE = process.env.SB_FFPROBE || 'ffprobe';
-const VERSION = 1; // bump to look at every file again after the method changes
+const VERSION = 2; // bump to look at every episode again after the method changes (movies keep what was found)
 
 export const RATE = 5512;
 const WIN = 2048;
@@ -67,13 +69,15 @@ export function known(file) {
   const r = loadDb()[keyOf(file)];
   return r && r.v === VERSION ? r : null;
 }
+/** The same, or what an older version of SignalBox found: good enough until the file has been looked at again. */
+const older = (file) => loadDb()[keyOf(file)] || null;
 function remember(file, rec) {
   loadDb()[keyOf(file)] = { v: VERSION, at: Date.now(), ...rec };
   saveDb();
 }
 /** For the player: just the times, rounded to a tenth of a second. */
 export function forPlayer(file) {
-  const r = known(file);
+  const r = older(file);
   if (!r) return null;
   const t = (x) => (x ? { start: Math.round(x.start * 10) / 10, end: Math.round(x.end * 10) / 10 } : null);
   return { intro: t(r.intro), credits: t(r.credits) };
@@ -269,24 +273,32 @@ async function lastFrames(file, duration, span) {
   for (let i = 0; i < n; i++) {
     let dark = 0;
     let bright = 0;
-    for (let k = i * W * H; k < (i + 1) * W * H; k++) { const v = r.buf[k]; if (v < 40) dark++; else if (v > 150) bright++; }
+    for (let k = i * W * H; k < (i + 1) * W * H; k++) { const v = r.buf[k]; if (v < 24) dark++; else if (v > 150) bright++; }
     const t = times[i] != null ? from + times[i] : from + (i * span) / Math.max(1, n);
     out.push({ t, dark: dark / (W * H), bright: bright / (W * H) });
   }
   return out;
 }
 
-/** The earliest point from which (almost) everything to the end looks like credits: light text on black. */
+/** The earliest point from which (almost) everything to the end looks like credits: light text on black.
+ *  The half minute after it has to look that way too, or one dark shot before the end would count as the start. */
 export function creditsFromFrames(frames, duration, minSec = 40) {
   const kind = (f) => (f.dark >= 0.78 && f.bright >= 0.003 && f.bright <= 0.2 ? 1 : f.dark >= 0.97 ? 0 : -1); // credit, black, picture
   let credit = 0;
   let picture = 0;
   let start = null;
+  const kinds = frames.map(kind);
+  const lasts = frames.map((f, i) => Math.min(10, Math.max(0.1, (i + 1 < frames.length ? frames[i + 1].t : duration) - f.t))); // seconds each stands for
+  const opensWell = (i) => {
+    let yes = 0;
+    let no = 0;
+    for (let j = i; j < frames.length && frames[j].t < frames[i].t + 30; j++) { if (kinds[j] === 1) yes += lasts[j]; else if (kinds[j] === -1) no += lasts[j]; }
+    return yes / (yes + no) >= 0.7;
+  };
   for (let i = frames.length - 1; i >= 0; i--) {
-    const k = kind(frames[i]);
-    if (k === 1) credit++;
-    else if (k === -1) picture++;
-    if (k === 1 && credit / Math.max(1, credit + picture) >= 0.7) start = frames[i].t;
+    if (kinds[i] === 1) credit += lasts[i];
+    else if (kinds[i] === -1) picture += lasts[i];
+    if (kinds[i] === 1 && credit / (credit + picture) >= 0.7 && opensWell(i)) start = frames[i].t;
   }
   if (start == null || duration - start < minSec) return null;
   return { start, end: duration };
@@ -296,10 +308,10 @@ export function creditsFromFrames(frames, duration, minSec = 40) {
 
 /**
  * Looks at one season's episodes (files in episode order) and remembers what it finds for each.
- * episodes: [{ file }]. Files already known are skipped unless all are new to compare against.
+ * files: the season's files. Ones already known are skipped. first: the path of the one someone's watching, done first.
  */
-export async function season(files) {
-  const todo = files.filter((f) => !known(f));
+export async function season(files, first = null) {
+  const todo = files.filter((f) => !known(f)).sort((a, b) => (b.path === first) - (a.path === first));
   if (!todo.length) return;
   const info = new Map();
   for (const f of files) info.set(f, await chapters(f.path));
@@ -316,6 +328,9 @@ export async function season(files) {
     const { chapters: ch, duration } = info.get(f);
     const found = fromChapters(ch, duration);
     let how = found.intro || found.credits ? 'chapters' : '';
+    const byChapter = !!found.credits;
+    const before = older(f);
+    if (!found.intro && before) found.intro = before.intro; // how intros are found hasn't changed
     if (!found.intro || !found.credits) {
       for (const g of near(i).slice(0, 3)) {
         if (!found.intro) {
@@ -334,10 +349,16 @@ export async function season(files) {
         if (found.intro && found.credits) break;
       }
     }
-    if (!found.credits && duration > 300) {
-      const fr = await lastFrames(f, duration, Math.min(480, duration * 0.25)).catch(() => []);
-      const c = creditsFromFrames(fr, duration, 25);
-      if (c) { found.credits = c; how = how || 'picture'; }
+    if (!byChapter && duration > 120) {
+      let fr = await lastFrames(f, duration, TAIL(duration)).catch(() => []);
+      // What they share is short and right at the end: logos. The credits are what comes before those.
+      let end = duration;
+      if (found.credits && duration - found.credits.start < 45) { end = found.credits.start; fr = fr.filter((x) => x.t < end); }
+      const c = creditsFromFrames(fr, end, 15);
+      if (c) c.end = duration;
+      if (c && (!found.credits || c.start < found.credits.start)) { found.credits = c; how = how || 'picture'; }
+      // Only the last few seconds: that's a studio's logo, not the credits
+      if (found.credits && duration - found.credits.start < 20) found.credits = null;
     }
     // An intro right at the very start that runs nearly a whole minute past where the episode ends is a mistake
     if (found.intro && (found.intro.start >= duration * 0.6 || found.intro.end - found.intro.start < 5)) found.intro = null;
@@ -349,7 +370,7 @@ export async function season(files) {
 
 /** A movie: chapters, else the picture. */
 export async function movie(file) {
-  if (known(file)) return;
+  if (older(file)) return;
   const { chapters: ch, duration } = await chapters(file.path);
   const found = fromChapters(ch, duration);
   found.intro = null; // movies don't have a repeating intro to skip
@@ -407,7 +428,7 @@ export function ahead(source) {
 }
 export function stopAhead() { feed = null; sweep.on = false; }
 export const status = () => {
-  const all = Object.values(loadDb()).filter((r) => r.v === VERSION);
+  const all = Object.values(loadDb());
   return { ...sweep, busy, files: all.length, intros: all.filter((r) => r.intro).length, credits: all.filter((r) => r.credits).length };
 };
 export const _reset = () => { db = {}; };

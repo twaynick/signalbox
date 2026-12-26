@@ -23,7 +23,7 @@
       <Group id="buttons" translation="[510,300]" />
       <Label id="heading" text="ALBUMS" translation="[140,426]" color="0x00E5FFFF" />
     </Group>
-    <RowList id="rows" translation="[132,474]" itemComponentName="SquareItem" numRows="2" itemSize="[1760,326]" rowItemSize="[[236,316]]" rowItemSpacing="[[6,0]]" itemSpacing="[0,10]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="floatingFocus" />
+    <RowList id="rows" translation="[132,474]" itemComponentName="SquareItem" numRows="2" itemSize="[1760,326]" rowItemSize="[[236,316]]" rowItemSpacing="[[6,0]]" itemSpacing="[0,10]" showRowLabel="[false]" drawFocusFeedback="false" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus" />
     <Label id="status" translation="[140,490]" width="1500" wrap="true" color="0x8798ADFF" />
   </children>
 </component>

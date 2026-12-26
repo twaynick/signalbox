@@ -528,6 +528,11 @@ test('fast-forward previews can be made ahead for the whole library, one file at
   assert.equal(off.data.settings.previewsAhead, false);
   assert.equal((await admin.call('/api/settings/convert', { method: 'POST', body: { previewsAhead: true } })).data.settings.previewsAhead, true);
   bif.stopAhead();
+  // How much space they can use is a choice, and it shows in Settings → Cached files too
+  assert.deepEqual([s.settings.previewsMB, s.previews.sizes[0], s.previews.free > 0], [2048, 1024, true]);
+  assert.equal((await admin.call('/api/settings/convert', { method: 'POST', body: { previewsAhead: false, previewsMB: 10240 } })).data.settings.previewsMB, 10240);
+  assert.equal((await admin.call('/api/settings/convert')).data.previews.limit, 10 * 1024 ** 3);
+  assert.equal((await admin.call('/api/settings/cache')).data.areas.find((x) => x.id === 'bif').cap, 10 * 1024 ** 3);
 });
 
 test('each person picks how intros, credits and the next episode work; the player gets it with the plan', { skip }, async () => {

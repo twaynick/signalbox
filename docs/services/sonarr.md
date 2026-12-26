@@ -17,7 +17,7 @@ Each show and season has its own page in the library, with pictures for the epis
 
 Admins have a ⋯ menu to search again, or to delete files: the episodes you tick, a whole season or the whole show. An episode's own page can delete just that one. **Find releases** in that menu lets you pick a season pack or a single episode by hand.
 
-On the dashboard, **Coming up** shows what's airing over the next 7 days.
+On the dashboard, **Coming up** shows what's airing over the next 7 days, and new episodes are in **Recently added** once Sonarr has imported them.
 
 ## Docker Compose
 

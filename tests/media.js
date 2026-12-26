@@ -106,6 +106,17 @@ export const MOVIE_FILES = {
 export const EPISODE_FILES = (n) => `/data/tv/The Bear/Season 04/The.Bear.S04E0${n}.1080p.mkv`;
 export const SEV_FILES = (n) => `/data/tv/Severance/Season 02/Severance.S02E${String(n).padStart(2, '0')}.1080p.mp4`;
 
+/** SB_MOCK_LONG=1: Severance with episodes long enough for end credits: 110 s of story, 40 s of white names on black, then a 16 s studio logo they all share. */
+export const LONG = { credits: 110, logo: 150, end: 166 };
+export function longEpisode(n) {
+  mkdirSync(CACHE, { recursive: true });
+  const lines = [40, 70, 100, 130, 160, 190, 220].map((y, i) => `drawbox=x=${170 - (i % 3) * 20}:y=${y}:w=${140 + (i % 3) * 40}:h=6:color=white:t=fill`).join(',');
+  return ff(['-f', 'lavfi', '-i', 'testsrc2=size=480x270:rate=24:d=110', '-f', 'lavfi', '-i', 'color=black:size=480x270:rate=24:d=40', '-f', 'lavfi', '-i', 'smptebars=size=480x270:rate=24:d=16',
+    '-f', 'lavfi', '-i', `anoisesrc=c=pink:seed=${n * 7}:a=0.2:d=150:r=22050`, '-f', 'lavfi', '-i', "aevalsrc='0.3*sin(2*PI*(500-60*floor(mod(t*2,4)))*t)+0.2*sin(2*PI*(170+40*floor(mod(t*5,3)))*t)':s=22050:d=16",
+    '-filter_complex', `[0]format=yuv420p,setsar=1[a0];[1]${lines},format=yuv420p,setsar=1[b0];[2]format=yuv420p,setsar=1[c0];[a0][b0][c0]concat=n=3:v=1:a=0[v];[3][4]concat=n=2:v=0:a=1[a]`,
+    '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '120', '-crf', '32', '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart'], join(CACHE, `long${n}.mp4`));
+}
+
 export function makeMediaRoot() {
   const src = sources();
   const root = mkdtempSync(join(tmpdir(), 'sb-media-'));
@@ -130,7 +141,7 @@ export function makeMediaRoot() {
   for (const n of [1, 2, 3]) place(EPISODE_FILES(n), n === 2 ? src.pics : src.mkv); // the second one has picture subtitles
   mkdirSync(join(root, 'tv/The Bear/Season 04/Behind The Scenes'), { recursive: true });
   copyFileSync(src.mp4, join(root, 'tv/The Bear/Season 04/Behind The Scenes/In the Kitchen.mp4'));
-  for (const n of [1, 2, 3, 4]) place(SEV_FILES(n), src.mp4);
+  for (const n of [1, 2, 3, 4]) place(SEV_FILES(n), process.env.SB_MOCK_LONG === '1' ? longEpisode(n) : src.mp4);
   mkdirSync(join(root, 'books'), { recursive: true });
   copyFileSync(src.part1, join(root, 'books/part1.mp3'));
   copyFileSync(src.part2, join(root, 'books/part2.mp3'));

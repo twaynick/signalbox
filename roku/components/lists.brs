@@ -3,6 +3,7 @@
 
 ' what: the body's names and values, like ["kind", "movie", "id", 12]
 sub addToPlaylist(what as object, title as string)
+  if waitingFor("plList") then return
   m.plWhat = what
   m.plTitle = title
   q = ""
@@ -91,6 +92,8 @@ end sub
 
 ' A list to pick from, on top of the screen. `picked` is the name of the sub to run; it closes the list itself.
 sub openPicker(kicker as string, title as string, names as object, picked as string)
+  ' One at a time, or the first would stay on the screen for good. And none if they've gone on to something else.
+  if m.picker <> invalid or not mayFocus() then return
   p = m.top.CreateChild("SbPicker")
   paintAccent(p)
   p.kicker = kicker

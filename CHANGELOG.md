@@ -1,5 +1,60 @@
 # Changelog
 
+## 0.103.9 · 2026-12-26
+You choose how much space the fast-forward previews get.
+- **Settings → Video playback** has a new choice, **Space for fast-forward previews**, from 1 to 50 GB. It was always 2 GB, unless you set `SB_BIF_CACHE_MB` on the server. It stays the way it is until you change it.
+- 1 GB is enough for about 100 to 200 movies. You can also see how much room is left on the disk SignalBox is on.
+- If you pick a smaller size, the previews nobody has used for longest are deleted right away.
+- When that disk has less than 1 GB free, SignalBox stops making previews ahead of time, so they can't fill it up.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.103.8 · 2026-12-26
+Fast-forward previews on the Roku show up much sooner.
+- Fixed: the first time you played something on the Roku, there were no preview pictures over the time bar, however long you watched. Your server makes them on the first play, but the TV only looked for them at the start, before they were done. Now it keeps asking while you watch.
+- While you watch an episode, SignalBox makes the previews for the next one too, so those are there from the start. This also goes for playlists and collections.
+- A movie's previews still take a minute or so on the first play, and longer for a big 4K file. To have them for everything beforehand, turn on **Settings → Video playback → Make fast-forward previews ahead of time**.
+- Roku app version 0.103.8. Update the server and the Roku app both. Nothing changed for the web or the other TV apps.
+
+## 0.103.7 · 2026-12-26
+When you watch together on a Roku, pause means pause.
+- Fixed: after you pressed pause on the Roku, it could start playing again. Usually it stopped a moment later, but not always. This happened when the server's last word that everyone was playing came in just after your press.
+- Every so often a Roku waits a moment for the others to catch up. If you pressed pause right then, it started playing instead. Now it pauses for everyone.
+- Roku app version 0.103.7. Nothing changed for the server, the web or the other TV apps.
+
+## 0.103.6 · 2026-12-26
+Recently added shows what's new from all your services, and each title only once.
+- The **Recently added** row on the dashboard now uses Radarr and Sonarr as well as Plex, Jellyfin, Emby and Kodi. Something new shows up as soon as Radarr or Sonarr has imported it, even if Plex hasn't found it yet.
+- A title that's in more than one of them is there once, also when they don't spell it the same way. Films that share a name, like the two Dunes, stay separate.
+- You don't need a media server for this row anymore. With only Radarr or Sonarr connected, you get it too.
+- When Radarr or Sonarr swaps a file for a better copy, they don't count that as new.
+- Under a show you now only see the seasons that came in the last two weeks before its newest one.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.103.4 · 2026-12-26
+Now playing is only about what's playing.
+- When nobody was watching, the **Now playing** card on the dashboard filled up with posters of what you added last. **Recently added** has its own row, so those posters are gone, along with their switch in Edit layout.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.103.3 · 2026-12-26
+Pressing OK twice on **Watch together** no longer leaves a list stuck on the Roku.
+- Fixed: on the Roku, if the list of who to ask took a moment and you pressed OK again, it opened twice. Picking someone or pressing Back closed only one of them, and the other stayed on that page. **Add to playlist** did the same thing. Now you get one list however often you press.
+- If you've already gone to another page by the time the list is ready, it doesn't open anymore.
+- Roku app version 0.103.3. Nothing changed for the server, the web or the other TV apps.
+
+## 0.103.2 · 2026-12-26
+Up next on the Roku works when you press OK, and it shows up when the credits start.
+- Fixed: on the Roku, pressing OK on the **Up next** card did nothing. The video kept the remote to itself, so OK only brought up the title at the top of the screen. The Skip intro and Skip credits buttons had the same problem, and so did the box you get when a video can't play.
+- Fixed: Up next often came only seconds before the end. If all the episodes had in common was the studio's logo at the very end, SignalBox took that for the credits. Now it also looks for the names on black before it.
+- If SignalBox is still looking for the credits when you press play, the player now asks again while you watch. Before, you only got them the next time you played that episode. This goes for the web and every TV app.
+- SignalBox goes through your episodes once more to find the right spot, in the background and only while nothing is being converted. The one you're playing goes first.
+- Some shows run their credits over the last scene, with different music each time. SignalBox can't find those, so there Up next still comes 20 seconds before the end.
+- Roku app version 0.103.2. Update the server and the Roku app both: the button is fixed in the app, and the timing on the server.
+
+## 0.103.1 · 2026-12-25
+Names in the last row of the Library on the Roku are back on the screen.
+- Fixed: on the Roku, the names under the lowest row fell off the bottom of the TV. In the last row of a list there was no way to see them. Now the row you're on is always the top one, with its names under it. This goes for every Library tab, and for an artist's albums.
+- Roku app version 0.103.1. Nothing changed for the web or the other TV apps.
+
 ## 0.103.0 · 2026-12-25
 Browse by category, on the web and on every TV app.
 - **The Library has a Categories tab.** It sorts your movies and shows by genre, and by things that aren't really genres: Christmas, Halloween, superhero, space, heists, true stories, time travel and more. Open one to see everything in it. You only get the ones you have something for.

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hasFfmpeg } from './media.js';
+import { hasFfmpeg, longEpisode, LONG } from './media.js';
 
 const skip = !hasFfmpeg() && 'ffmpeg is needed';
 process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-markers-'));
@@ -73,6 +73,21 @@ test('credits on screen: the last stretch of mostly black with small bright text
   const c = markers.creditsFromFrames(frames, 600);
   assert.equal(c.start, 484);
   assert.equal(markers.creditsFromFrames(frames.map((f) => scene(f.t)), 600), null);
+});
+
+test('one night shot before the end is not where the credits start', { skip }, () => {
+  const frames = [];
+  for (let t = 0; t < 600; t += 4) frames.push(t === 440 || t === 444 || t >= 500 ? { t, dark: 0.9, bright: 0.02 } : { t, dark: 0.2, bright: 0.1 });
+  assert.equal(markers.creditsFromFrames(frames, 600).start, 500);
+});
+
+test('credits with a studio logo after them: the logo is all the episodes share, but the credits start earlier', { skip }, async () => {
+  const files = [1, 2, 3].map((n) => { const path = longEpisode(n); const st = statSync(path); return { path, size: st.size, mtime: st.mtimeMs, ext: '.mp4' }; });
+  await markers.season(files, files[2].path);
+  for (const f of files) {
+    const c = markers.forPlayer(f).credits;
+    assert.ok(c && Math.abs(c.start - LONG.credits) <= 5.5, `credits start near ${LONG.credits}s (got ${c && c.start})`);
+  }
 });
 
 test('a new copy of a file is looked at again; the same file is not', { skip }, async () => {

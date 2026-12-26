@@ -14,6 +14,7 @@ import * as gone from './gone.js';
 import * as services from './services/index.js';
 import * as catalog from './services/catalog.js';
 import * as arr from './services/arr.js';
+import * as recent from './recent.js';
 import * as downloads from './services/downloads.js';
 import * as media from './services/media.js';
 import * as requests from './requests.js';
@@ -305,10 +306,9 @@ const routes = [
   ['GET', /^\/api\/alerts$/, ADMIN, (_m, _b, _q, u) => alerts.forUser(u)],
   ['POST', /^\/api\/alerts\/seen$/, ADMIN, (_m, b, _q, u) => alerts.markSeen(u, b.keys)],
   ['GET', /^\/api\/recent$/, ANY, async (_m, _b, _q, u) => {
-    const d = await section(media.recentlyAdded);
+    const d = await section(recent.recentlyAdded);
     if (!d.items) return d;
-    const items = await Promise.all(d.items.map(async (x) => ({ ...x, link: await library.linkFor(x.kind, x.title, x.year) })));
-    return { ...d, items: await keepAllowed(u, items) };
+    return { ...d, items: await keepAllowed(u, d.items) };
   }],
   ['GET', /^\/api\/calendar$/, ANY, async (_m, _b, _q, u) => {
     const d = await section(() => arr.calendar(services.connected()));
@@ -571,6 +571,7 @@ const routes = [
   ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks\/(\d{1,7})\/remove$/, ANY, (m, _b, _q, u) => booksync.removeBookmark(u, m[1], m[2])],
 
   // What to do with a file: play it as it is, or convert audio or video while it plays
+  ['GET', /^\/api\/play\/(movie|episode)\/(\d{1,10})\/markers$/, ANY, (m, _b, _q, u) => markersLater(u, m[1], m[2])],
   ['GET', /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, ANY, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
     const file = await library.fileFor(m[1], m[2]);
@@ -596,8 +597,8 @@ const routes = [
   }],
 
   // Settings → Video playback
-  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: bif.aheadStatus(), markers: markers.status() })],
-  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const st = transcode.saveSettings(b); previewsAhead(); markersAhead(); return { settings: st }; }],
+  ['GET', /^\/api\/settings\/convert$/, ADMIN, async () => ({ settings: transcode.settings(), tools: await transcode.tools(), methods: transcode.METHODS, heights: transcode.HEIGHTS, active: transcode.activeSessions(), previews: { ...bif.aheadStatus(), sizes: transcode.PREVIEW_SIZES, free: bif.diskFree() }, markers: markers.status() })],
+  ['POST', /^\/api\/settings\/convert$/, ADMIN, (_m, b) => { const was = bif.capBytes(); const st = transcode.saveSettings(b); if (bif.capBytes() !== was) bif.limitChanged(); previewsAhead(); markersAhead(); return { settings: st }; }],
   ['GET', /^\/api\/library\/(movie|show|episode)\/(\d+)\/subtitles$/, ANY, (m) => subtitlesOf(m[1], m[2])],
   ['GET', /^\/api\/settings\/backup$/, ADMIN, (_m, _b, _q, u) => backup.status(u)],
   ['POST', /^\/api\/settings\/backup$/, ADMIN, (_m, b, _q, u, req) => backup.make(u, b, clientIp(req), VERSION)],
@@ -950,11 +951,28 @@ const tvRoutes = [
     if (st.state !== 'ready') throw new UpstreamError(st.why || 'The trailer isn\'t on the server yet', 409);
     return { mode: 'direct', url: `/api/stream/yt/${m[1]}`, streamFormat: 'mp4', resume: 0, duration: 0, why: [], title: 'Trailer', next: null, markers: null, prefs: auth.playPrefsOf(u.id), subtitles: [], previews: null, audioTracks: [] };
   }],
+  ['GET', /^\/api\/tv\/markers\/(movie|episode)\/(\d{1,10})$/, true, (m, _b, _q, u) => markersLater(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/previews\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, _q, u) => previewsLater(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, q, u) => tvPlay(m, q, u)],
   // Home: a trailer to play behind the page while a poster stays highlighted. Only one already on the server
   // (a trailer file, or a YouTube one fetched before), so moving along a row never starts downloads.
   ['GET', /^\/api\/tv\/preview\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q, u) => homePreview(m[1], m[2], q, u)],
 ];
+
+/** The TV asks for these while it plays, when they weren't made yet at the start */
+async function previewsLater(u, kind, id) {
+  await library.guard(u, kind, id);
+  if (!(await transcode.tools()).ffmpeg) return { previews: null, making: false };
+  const file = await library.fileFor(kind, id);
+  const done = bif.ready(file);
+  return { previews: done ? `/api/play/${kind}/${id}/bif` : null, making: !done && bif.making(file) };
+}
+
+/** What plays next gets its fast-forward previews made now, so they're there from its first second */
+async function nextPreviews(kind, next) {
+  if (!next) return;
+  try { await bif.start(await library.fileFor(next.kind || kind, next.id), { later: true }); } catch { /* no file, or ffmpeg can't read it (bif.js logs that) */ }
+}
 
 /** How a TV plays a movie, episode or extra (m[1] kind, m[2] id): the file as it is, or converted HLS */
 async function tvPlay(m, q, u) {
@@ -980,6 +998,7 @@ async function tvPlay(m, q, u) {
   // Picture ones are drawn by the app, and listed apart because older TV apps would take them for text
   const pictures = all.filter((t) => t.picture).map((t) => ({ url: `/api/tv/subs/${m[1]}/${m[2]}/${t.id}`, base: `/api/play/${m[1]}/${m[2]}/subs/${t.id}/`, language: t.language, label: t.label, forced: t.forced }));
   const previews = bif.ready(file) ? `/api/play/${m[1]}/${m[2]}/bif` : null;
+  nextPreviews(m[1], info.next);
   const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, from: info.from || null, subtitles, pictures, previews };
   if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
   if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
@@ -1128,19 +1147,27 @@ async function searchFor(u, q) {
 
 /* ---------- Intros and credits (Skip intro, Skip credits, Up next at the credits) ---------- */
 
-/** What's known about a file's intro and credits. Not looked at yet: null, and its season (or the movie) goes first in line. */
+/** What's known about a file's intro and credits. Not looked at yet: null, and its season (or the movie) goes first in line.
+ *  old: from before SignalBox got better at it, and being looked at again. */
 function markersFor(kind, id, file) {
   if (!transcode.settings().markers || kind === 'extra') return null;
   const got = markers.forPlayer(file);
-  if (got) return got;
+  if (got && (kind === 'movie' || markers.known(file))) return got;
   if (kind === 'movie') markers.soon(`movie:${id}`, () => markers.movie(file));
   else {
     markers.soon(`episode:${id}`, async () => {
       const s = await library.seasonOf(id);
-      if (s) await markers.season(await library.seasonFiles(s.seriesId, s.season));
+      if (s) await markers.season(await library.seasonFiles(s.seriesId, s.season), file.path);
     });
   }
-  return null;
+  return got && { ...got, old: true };
+}
+
+/** For a player that started before the credits were found: it asks again now and then while it plays. */
+async function markersLater(u, kind, id) {
+  await library.guard(u, kind, id);
+  const on = transcode.settings().markers && !!(await transcode.tools()).ffmpeg;
+  return { on, markers: on ? markersFor(kind, id, await library.fileFor(kind, id)) : null };
 }
 
 let markersTimer = null;

@@ -101,6 +101,20 @@ try:
         page.mouse.move(grid["x"] + grid["width"] * 0.66, y, steps=6)
         page.mouse.up()
         check(card.get_attribute("data-size") == "wide", "pulling a card's edge to two thirds on a tablet makes it two thirds")
+        # Nobody watching: Now playing only says so (what's new has its own row, Recently added)
+        def quiet(route):
+            res = route.fetch()
+            d = res.json()
+            d["playing"].update(sessions=[], totalKbps=0)
+            route.fulfill(response=res, json=d)
+
+        ctx.route("**/api/live", quiet)
+        page.reload()
+        page.locator("#playing").get_by_text("Nobody's watching").wait_for()
+        page.wait_for_timeout(1000)
+        check(page.locator("#playing .pcard, #playing img").count() == 0, "no posters in Now playing when nobody's watching")
+        check(page.locator(".card").filter(has=page.get_by_role("heading", name="Recently added")).locator(".shelf-x a").count() > 0, "Recently added still has its row")
+        ctx.unroute("**/api/live")
         # Phones: one column
         page.set_viewport_size({"width": 390, "height": 844})
         page.reload()

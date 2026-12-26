@@ -67,13 +67,14 @@ export async function kodiAct(what, id) {
 export async function kodiRecent() {
   const limits = { start: 0, end: 60 };
   const [m, e] = await Promise.all([
-    kodi('VideoLibrary.GetRecentlyAddedMovies', { properties: ['title', 'year', 'dateadded'], limits }, null, 2500),
+    kodi('VideoLibrary.GetRecentlyAddedMovies', { properties: ['title', 'year', 'dateadded', 'uniqueid'], limits }, null, 2500),
     kodi('VideoLibrary.GetRecentlyAddedEpisodes', { properties: ['showtitle', 'season', 'tvshowid', 'dateadded'], limits }, null, 2500),
   ]);
   const at = (x) => Date.parse(String(x.dateadded || '').replace(' ', 'T')) || 0;
+  const ids = (u) => Object.fromEntries(['tmdb', 'imdb'].filter((k) => u && u[k]).map((k) => [k, String(u[k])]));
   const pic = (kind, id) => (Number.isInteger(id) && id > 0 ? `/api/img/kodi?${kind}=${id}` : null);
   return [
-    ...((m && m.movies) || []).map((x) => ({ server: 'kodi', kind: 'movie', title: x.title || x.label, year: num(x.year) || null, season: null, addedAt: at(x), poster: pic('movie', x.movieid) })),
+    ...((m && m.movies) || []).map((x) => ({ server: 'kodi', kind: 'movie', title: x.title || x.label, year: num(x.year) || null, season: null, ids: ids(x.uniqueid), addedAt: at(x), poster: pic('movie', x.movieid) })),
     ...((e && e.episodes) || []).map((x) => ({ server: 'kodi', kind: 'show', title: x.showtitle, year: null, season: num(x.season), addedAt: at(x), poster: pic('show', x.tvshowid) })),
   ].filter((x) => x.title);
 }

@@ -136,24 +136,27 @@ export const nowPlaying = remember(3000, async () => {
   };
 });
 
-/* ---------- Recently added (every media server, one tile per title) ---------- */
+/* ---------- What each media server added lately (src/recent.js makes one list of it, with Radarr and Sonarr) ---------- */
 
-export const recentlyAdded = remember(60000, async () => {
+const plexIds = (m) => Object.fromEntries((m.Guid || []).map((g) => /^(tmdb|tvdb|imdb):\/\/(\w+)$/.exec(g.id || '')).filter(Boolean).map((x) => [x[1], x[2]]));
+const jfIds = (it) => Object.fromEntries(Object.entries(it.ProviderIds || {}).map(([k, v]) => [k.toLowerCase(), v]).filter(([k, v]) => v && ['tmdb', 'tvdb', 'imdb'].includes(k)));
+
+export async function recentItems() {
   const plex = svc('plex');
   const jf = svc('jellyfin');
   const emby = svc('emby');
   const kodi = svc('kodi');
-  if (!plex && !jf && !emby && !kodi) return { configured: false, items: [] };
   const items = [];
   const jobs = [];
   if (plex) {
-    jobs.push(plexCall('/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=60').then((d) => {
+    jobs.push(plexCall('/library/recentlyAdded?X-Plex-Container-Start=0&X-Plex-Container-Size=60&includeGuids=1').then((d) => {
       for (const m of (d && d.MediaContainer && d.MediaContainer.Metadata) || []) {
         if (!['movie', 'episode', 'season'].includes(m.type)) continue;
         const show = m.type === 'season' ? m.parentTitle : m.type === 'episode' ? m.grandparentTitle : null;
         items.push({
           server: 'plex', kind: show ? 'show' : 'movie', title: show || m.title, year: m.type === 'movie' ? num(m.year) || null : null,
           season: m.type === 'season' ? num(m.index) : m.type === 'episode' ? num(m.parentIndex) : null,
+          ids: show ? {} : plexIds(m), showId: show ? String((m.type === 'season' ? m.parentRatingKey : m.grandparentRatingKey) || '') : '',
           addedAt: num(m.addedAt) * 1000,
           poster: plexImg(m.type === 'episode' ? m.grandparentThumb || m.thumb : m.type === 'season' ? m.thumb || m.parentThumb : m.thumb),
         });
@@ -161,24 +164,26 @@ export const recentlyAdded = remember(60000, async () => {
     }));
   }
   if (jf) {
-    jobs.push(jfCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=60&Fields=DateCreated').then((d) => {
+    jobs.push(jfCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=60&Fields=DateCreated,ProviderIds').then((d) => {
       for (const it of (d && d.Items) || []) {
         const isEp = it.Type === 'Episode';
         items.push({
           server: 'jellyfin', kind: isEp ? 'show' : 'movie', title: isEp ? it.SeriesName : it.Name,
           year: isEp ? null : num(it.ProductionYear) || null, season: isEp ? num(it.ParentIndexNumber) : null,
+          ids: isEp ? {} : jfIds(it), showId: isEp ? String(it.SeriesId || '') : '',
           addedAt: Date.parse(it.DateCreated) || 0, poster: jfImg(isEp ? it.SeriesId : it.Id),
         });
       }
     }));
   }
   if (emby) {
-    jobs.push(embyCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=60&Fields=DateCreated').then((d) => {
+    jobs.push(embyCall('/Items?SortBy=DateCreated&SortOrder=Descending&IncludeItemTypes=Movie,Episode&Recursive=true&Limit=60&Fields=DateCreated,ProviderIds').then((d) => {
       for (const it of (d && d.Items) || []) {
         const isEp = it.Type === 'Episode';
         items.push({
           server: 'emby', kind: isEp ? 'show' : 'movie', title: isEp ? it.SeriesName : it.Name,
           year: isEp ? null : num(it.ProductionYear) || null, season: isEp ? num(it.ParentIndexNumber) : null,
+          ids: isEp ? {} : jfIds(it), showId: isEp ? String(it.SeriesId || '') : '',
           addedAt: Date.parse(it.DateCreated) || 0, poster: embyImg(isEp ? it.SeriesId : it.Id),
         });
       }
@@ -186,26 +191,26 @@ export const recentlyAdded = remember(60000, async () => {
   }
   if (kodi) jobs.push(kodiRecent().then((list) => { items.push(...list); }));
   const parts = await Promise.allSettled(jobs);
-  items.sort((a, b) => b.addedAt - a.addedAt);
-  const groups = new Map();
-  for (const it of items) {
-    const key = `${it.kind}|${it.title}`.toLowerCase();
-    const g = groups.get(key);
-    if (!g) groups.set(key, { ...it, seasons: new Set(it.season != null ? [it.season] : []) });
-    else { if (it.season != null) g.seasons.add(it.season); if (!g.poster) g.poster = it.poster; }
-  }
-  return {
-    configured: true,
-    errors: parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message),
-    items: [...groups.values()].slice(0, 20).map((g) => {
-      const seasons = [...g.seasons].sort((x, y) => x - y);
-      return {
-        kind: g.kind, title: g.title, year: g.year || null, addedAt: g.addedAt, poster: g.poster,
-        detail: g.kind === 'movie' ? String(g.year || '') : seasons.length === 1 ? `Season ${seasons[0]}` : seasons.length ? `${seasons.length} seasons` : 'New episodes',
-      };
-    }),
-  };
-});
+  await showIds(items);
+  return { items, errors: parts.filter((p) => p.status === 'rejected').map((p) => p.reason.message) };
+}
+
+/** Plex, Jellyfin and Emby only give an episode's own ids with it, so the shows' ids are asked for after. Without them a show goes by its name. */
+async function showIds(items) {
+  const of = (server) => [...new Set(items.filter((x) => x.server === server && x.showId).map((x) => x.showId))].slice(0, 60);
+  const put = (server, id, ids, year) => { for (const x of items) if (x.server === server && x.showId === id) { x.ids = ids; x.year = year; } };
+  const [p, j, e] = ['plex', 'jellyfin', 'emby'].map(of);
+  const mb = (server, call, ids) => call(`/Items?Ids=${ids.join(',')}&Fields=ProviderIds`, null, { timeout: 5000 }).then((d) => {
+    for (const it of (d && d.Items) || []) if (it.Type === 'Series') put(server, String(it.Id), jfIds(it), num(it.ProductionYear) || null);
+  });
+  await Promise.allSettled([
+    p.length ? plexCall(`/library/metadata/${p.join(',')}?includeGuids=1`, null, { timeout: 5000 }).then((d) => {
+      for (const m of (d && d.MediaContainer && d.MediaContainer.Metadata) || []) if (m.type === 'show') put('plex', String(m.ratingKey), plexIds(m), num(m.year) || null);
+    }) : null,
+    j.length ? mb('jellyfin', jfCall, j) : null,
+    e.length ? mb('emby', embyCall, e) : null,
+  ]);
+}
 
 /* ---------- Books (the Audiobookshelf account the token belongs to) ---------- */
 

@@ -338,6 +338,9 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 
 .empty { text-align: center; padding: 26px 12px; color: var(--muted); }
 .empty b { color: var(--bright); display: block; margin-bottom: 4px; font-size: 16px; }
+/* Nobody's watching: in the middle when the card next to it is taller */
+#playing:has(.empty) { display: flex; flex-direction: column; }
+#playing:has(.empty) > .card-scroll { margin-block: auto !important; }
 .err-line { color: #ffb3c0; font-size: 14px; }
 .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid var(--line); border-top-color: var(--cyan); border-radius: 50%; animation: spin .8s linear infinite; }
 /* Startup: the logo, over the page until it has drawn itself and the page is ready (splash.js) */
@@ -837,8 +840,6 @@ h2.with-logos { display: inline-flex; align-items: center; gap: 10px; }
 .row-scroll.tight .pcard .t { font-size: 13px; }
 .row-scroll.adds { grid-auto-columns: minmax(130px, 150px); }
 .row-scroll.adds .res .btn { min-height: 32px; }
-.idle-strip { border-top: 1px solid var(--line2); padding-top: 14px; }
-.idle-strip .lbl { margin-bottom: 10px; }
 .dl-hero { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 14px 26px; padding-bottom: 14px; border-bottom: 1px solid var(--line2); }
 .dl-speed .big { font-size: 40px; font-weight: 800; color: var(--white); line-height: 1; text-shadow: 0 0 22px rgba(var(--acc),.35); }
 .dl-speed .unit { font-family: var(--mono); color: var(--muted); margin-left: 6px; letter-spacing: .08em; }
@@ -1627,7 +1628,6 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
   .head-logos > :nth-child(n+6) { display: none; }
   .ha-grid { grid-template-columns: minmax(0, 1fr); }
   .recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .recent-grid:not(.album-grid) > :nth-child(n+4) { display: none; }
   .lab-halves { grid-template-columns: minmax(0, 1fr); }
   .lab-row, .guest, .ct, .stack { flex-wrap: wrap; }
   .guest .grow, .ct .grow, .stack .grow { flex: 1 1 0; min-width: 0; }
@@ -1729,7 +1729,6 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
 [data-off~='numbers'] [data-part='numbers'],
 [data-off~='unpacking'] [data-part='unpacking'],
 [data-off~='limit'] [data-part='limit'],
-[data-off~='idle'] [data-part='idle'],
 [data-off~='nodes'] [data-part='nodes'],
 [data-off~='guests'] [data-part='guests'],
 [data-off~='stopped'] [data-part='stopped'],

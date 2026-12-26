@@ -4,7 +4,7 @@
 // config folder, oldest cleared first.
 
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as store from './store.js';
@@ -12,7 +12,8 @@ import * as transcode from './transcode.js';
 
 export const INTERVAL = 10; // seconds between pictures
 const WIDTH = 320; // Roku's size for HD previews (320×180 for 16:9)
-export const CACHE_MAX = Number(process.env.SB_BIF_CACHE_MB || 2048) * 1024 * 1024;
+/** The folder's limit: chosen in Settings → Video playback */
+export const capBytes = () => transcode.settings().previewsMB * 1024 * 1024;
 const cacheDir = () => join(store.configDir, 'cache', 'bif');
 const MAGIC = Buffer.from([0x89, 0x42, 0x49, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]);
 
@@ -56,8 +57,9 @@ function trimCache() {
   let files = [];
   try { files = readdirSync(cacheDir()).filter((n) => n.endsWith('.bif')).map((n) => { const st = statSync(join(cacheDir(), n)); return { p: join(cacheDir(), n), size: st.size, t: st.atimeMs > st.mtimeMs ? st.atimeMs : st.mtimeMs }; }); } catch { return; }
   let total = files.reduce((a, f) => a + f.size, 0);
+  const cap = capBytes();
   for (const f of files.sort((a, b) => a.t - b.t)) {
-    if (total <= CACHE_MAX) break;
+    if (total <= cap) break;
     try { rmSync(f.p); total -= f.size; } catch { /* fine */ }
   }
 }
@@ -116,7 +118,7 @@ async function make(file, out, ahead = false) {
     mkdirSync(cacheDir(), { recursive: true });
     const buf = pack(jpegs);
     // Made ahead and it doesn't fit: keep the ones already made instead of trimming them (they'd only be made again)
-    if (ahead && sweep.bytes + buf.length > CACHE_MAX) throw Object.assign(new Error('the previews folder is full'), { full: true });
+    if (ahead && sweep.bytes + buf.length > capBytes()) throw Object.assign(new Error('the previews folder is full'), { full: true });
     const tmp = `${out}.${process.pid}.tmp`;
     writeFileSync(tmp, buf);
     renameSync(tmp, out);
@@ -131,14 +133,21 @@ async function make(file, out, ahead = false) {
 let feed = null;
 const seen = new Set(); // previews the current library pass wants
 let orphans = null; // the last complete pass's list, for pruneMissing()
-const sweep = { on: false, checked: 0, made: 0, failed: 0, skipped: 0, total: 0, at: 0, full: false, bytes: 0, limit: CACHE_MAX };
+const sweep = { on: false, checked: 0, made: 0, failed: 0, skipped: 0, total: 0, at: 0, full: false, disk: false, bytes: 0 };
 const FULL_AT = 0.9; // the pass stops when the folder is this full, so it never trims its own work and makes it again
 
-function stopFull() {
+function stopFull(disk = false) {
   feed = null;
   seen.clear();
-  Object.assign(sweep, { on: false, at: Date.now(), full: true });
+  Object.assign(sweep, { on: false, at: Date.now(), full: !disk, disk });
 }
+
+/** Free space on the disk with the config folder, or null when the system doesn't say */
+export function diskFree() {
+  try { const s = statfsSync(store.configDir); return s.bavail * s.bsize; } catch { return null; }
+}
+// People's accounts and settings are on that disk too, so the library pass never takes its last gigabyte
+const diskLow = () => { const free = diskFree(); return free !== null && free < (Number(process.env.SB_KEEP_FREE_MB) || 1024) * 1024 * 1024; };
 
 async function fromFeed() {
   while (feed && !queue.length) {
@@ -160,7 +169,8 @@ async function fromFeed() {
     if (failedAt(out)) { sweep.failed++; continue; } // failed before: not again until the file changes
     // Out of room: stop here. Trimming the oldest to make more would only mean making those again next pass,
     // forever. The rest are made the first time each one plays.
-    if (sweep.bytes >= CACHE_MAX * FULL_AT) { stopFull(); return null; }
+    if (sweep.bytes >= capBytes() * FULL_AT) { stopFull(); return null; }
+    if (diskLow()) { stopFull(true); return null; }
     return { file, out, done: () => {}, ahead: true };
   }
   return null;
@@ -200,17 +210,24 @@ export function ready(file) {
   return null;
 }
 
-/** Starts making one (if it isn't made or underway). Resolves when it's done. */
-export function start(file) {
+/** Being made now, or waiting its turn */
+export const making = (file) => building.has(pathFor(file));
+
+/** Starts making one (if it isn't made or underway). Resolves when it's done.
+ *  later: nobody is watching it yet (the next episode), so it goes behind the ones that are playing. */
+export function start(file, { later = false } = {}) {
   const out = pathFor(file);
   if (existsSync(out)) return Promise.resolve(out);
   if (!building.has(out) && failedAt(out) > Date.now() - 24 * 3600e3) return Promise.resolve(null); // failed in the last day
+  // Asked for as the next episode, and playing now: to the front
+  const waits = later ? -1 : queue.findIndex((j) => j.later && j.out === out);
+  if (waits >= 0) queue.unshift({ ...queue.splice(waits, 1)[0], later: false });
   if (!building.has(out)) {
     let done;
     const p = new Promise((res, rej) => { done = (err) => (err ? rej(err) : res(out)); });
     p.catch(() => {});
     building.set(out, p);
-    queue.unshift({ file, out, done });
+    queue[later ? 'push' : 'unshift']({ file, out, done, later });
     if (queue.length > 20) { const dropped = queue.pop(); building.delete(dropped.out); dropped.done(new Error('too many waiting')); }
     next();
   }
@@ -220,7 +237,7 @@ export function start(file) {
 /** Works through { total, next() } in the background (next() gives a file, undefined to skip one, or null at the end). */
 export function makeAhead(source) {
   feed = source;
-  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, skipped: 0, total: source.total || 0, full: false, bytes: cacheBytes(), limit: CACHE_MAX });
+  Object.assign(sweep, { on: true, checked: 0, made: 0, failed: 0, skipped: 0, total: source.total || 0, full: false, disk: false, bytes: cacheBytes() });
   seen.clear();
   next();
 }
@@ -228,7 +245,14 @@ export function makeAhead(source) {
 export function stopAhead() { feed = null; sweep.on = false; seen.clear(); }
 
 /** How the made-ahead pass is going, for Settings → Video playback */
-export const aheadStatus = () => ({ ...sweep, building: busy });
+export const aheadStatus = () => ({ ...sweep, limit: capBytes(), building: busy });
+
+/** The limit was changed in Settings: a smaller one is kept to right away */
+export function limitChanged() {
+  trimCache();
+  sweep.bytes = cacheBytes();
+  if (sweep.bytes < capBytes() * FULL_AT) sweep.full = false;
+}
 
 /** After a complete library pass: removes previews of files the library no longer has (older than a day,
  *  so one made for a just-added file before the pass reached it stays). Called by the clean-up. */

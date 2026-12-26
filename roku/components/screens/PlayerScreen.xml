@@ -17,6 +17,8 @@
     <Video id="video" width="1920" height="1080" enableUI="true" />
     <!-- Picture subtitles (Blu-ray and DVD rips): the one on screen, and the next one loading ahead -->
     <Group id="pics" />
+    <!-- Takes the remote from the video while a button, a card or a message is up -->
+    <Group id="keys" focusable="true" />
     <Group id="message" visible="false" translation="[460,360]">
       <Poster uri="pkg:/images/panel.9.png" width="1000" height="360" />
       <Label id="msgTitle" translation="[50,40]" width="900" color="0xFFFFFFFF" />

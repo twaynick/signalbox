@@ -5,7 +5,7 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,9 +19,10 @@ process.env.SB_AHEAD_WAIT_MS = '200';
 const skip = !hasFfmpeg();
 
 let bif;
+let store;
 const clips = [];
 before(async () => {
-  const store = await import('../src/store.js');
+  store = await import('../src/store.js');
   store.load();
   bif = await import('../src/bif.js');
   if (skip) return;
@@ -69,6 +70,40 @@ test('a file ffmpeg can\'t read is skipped by later passes until it changes', { 
   // Replaced by a new copy: tried again
   const third = await pass([{ path: bad, mtime: 2 }]);
   assert.equal(third.failed, 1);
+});
+
+test('the size chosen in Settings is the limit, and the library pass leaves room on the disk', { skip }, async () => {
+  const transcode = await import('../src/transcode.js');
+  const cleanup = await import('../src/cleanup.js');
+  const MB = 1024 * 1024;
+  const area = () => cleanup.status().areas.find((a) => a.id === 'bif').cap;
+  assert.equal(bif.capBytes(), 0.05 * MB, 'SB_BIF_CACHE_MB until one is chosen');
+  // Saving something else, with the size as the page sends it, leaves SB_BIF_CACHE_MB in charge
+  transcode.saveSettings({ previewsMB: 0.05, maxHeight: 720 });
+  assert.equal(store.get().playback.convert.previewsMB, undefined);
+  const st = await pass(clips);
+  assert.equal(st.full, true);
+  transcode.saveSettings({ previewsMB: 5120 });
+  bif.limitChanged();
+  assert.deepEqual([bif.capBytes(), area(), bif.aheadStatus().limit, bif.aheadStatus().full], [5120 * MB, 5120 * MB, 5120 * MB, false]);
+  transcode.saveSettings({ previewsMB: 77 });
+  transcode.saveSettings({ markers: false });
+  assert.equal(bif.capBytes(), 5120 * MB, 'an odd size is ignored, and other changes keep the chosen one');
+  // A nearly full disk stops the pass
+  process.env.SB_KEEP_FREE_MB = '999999999999';
+  const low = await pass(clips);
+  assert.deepEqual([low.disk, low.full, low.made], [true, false, 0]);
+  delete process.env.SB_KEEP_FREE_MB;
+  const rest = await pass(clips);
+  assert.ok(rest.made > 0, 'with more room, the rest are made');
+  assert.equal(rest.full || rest.disk, false);
+  const dir = join(CONFIG, 'cache', 'bif');
+  const size = () => readdirSync(dir).filter((n) => n.endsWith('.bif')).reduce((a, n) => a + statSync(join(dir, n)).size, 0);
+  assert.ok(size() > 0.05 * MB);
+  // A smaller one is kept to right away
+  delete store.get().playback.convert.previewsMB;
+  bif.limitChanged();
+  assert.ok(size() <= 0.05 * MB && size() > 0);
 });
 
 test('background ffmpeg runs at the lowest CPU priority', { skip }, async () => {

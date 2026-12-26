@@ -15,7 +15,8 @@ sub tgBegin()
     holdFor: 0, holdClock: CreateObject("roTimespan"), playClock: CreateObject("roTimespan"),
     tick: CreateObject("roTimespan"), lastPos: -1.0, posClock: CreateObject("roTimespan"),
     said: "", saidClock: CreateObject("roTimespan"), slow: false, slowClock: CreateObject("roTimespan"),
-    busy: false, acts: [], waitDue: false, waitClock: CreateObject("roTimespan"), fails: 0, rejoining: false,
+    busy: false, acting: false, acts: [], ' acting: what they just did is on its way to the server
+    waitDue: false, waitClock: CreateObject("roTimespan"), fails: 0, rejoining: false,
     trip: 0, noted: -1, note: "", noteClock: CreateObject("roTimespan"), begun: false, moving: false, graceFor: 0, graceClock: CreateObject("roTimespan")
   }
   m.top.FindNode("tgTitle").font = fnt("bold", 40)
@@ -65,6 +66,7 @@ function tgApi(id as string, r as object) as boolean
     end if
   else if id = "tgSync" then
     tg.busy = false
+    tg.acting = false
     if r.ok then tgTake(r) else tgTrouble(r)
     if m.tg <> invalid and tg.acts.Count() > 0 then tgTell(tg.acts.Shift())
   else if id = "tgFriends" then
@@ -119,6 +121,8 @@ sub tgTake(r as object)
   tg = m.tg
   v = r.data
   if v = invalid or v.rev = invalid then return
+  ' They just paused or skipped here, and the server hadn't heard when it said this. It would undo what they did.
+  if tg.acting or tg.acts.Count() > 0 then return
   if tg.room <> invalid and v.now < tg.room.now then return ' answers can overtake each other
   took = 0
   if v.took <> invalid then took = v.took
@@ -292,6 +296,14 @@ sub tgOnState(s as string)
     tg.room.paused = true
     tg.room.running = false
     tgAct({ act: "pause" })
+  else if s = "playing" and tg.want = "pause" and tg.holdFor > 0 and tg.room.running = true then
+    ' It was waiting for the others for a moment, which looks like playing. So they meant pause, and the TV took it for play.
+    tgPause()
+    tg.holdFor = 0
+    tg.room.pos = m.video.position
+    tg.room.paused = true
+    tg.room.running = false
+    tgAct({ act: "pause" })
   else if s = "playing" and tg.want = "pause" and tg.wantClock.TotalMilliseconds() > 700 then
     tg.want = "play"
     tg.wantClock.Mark()
@@ -379,6 +391,7 @@ sub tgTell(act = invalid as dynamic)
   tg.said = s
   tg.saidClock.Mark()
   tg.busy = true
+  tg.acting = act <> invalid
   apiCall("tgSync", "POST", tg.path + "/sync", body)
 end sub
 
@@ -414,7 +427,7 @@ sub tgPaint()
     panel.visible = open
     ' Until it starts, OK is ours; after that the TV's own player gets its keys back
     if m.tgPicker = invalid and not m.top.FindNode("message").visible then
-      if open then m.top.SetFocus(true) else m.video.SetFocus(true)
+      if open then takeKeys() else m.video.SetFocus(true)
     end if
   end if
   tgPaintNote()
@@ -486,7 +499,7 @@ sub tgPickerClosed()
   if m.tgPicker = invalid then return
   m.top.RemoveChild(m.tgPicker)
   m.tgPicker = invalid
-  if m.top.FindNode("tgPanel").visible then m.top.SetFocus(true) else m.video.SetFocus(true)
+  if m.top.FindNode("tgPanel").visible then takeKeys() else m.video.SetFocus(true)
 end sub
 
 ' Keys while the panel is up. True: it was ours.

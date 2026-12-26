@@ -12,7 +12,7 @@ You'll find almost everything in SignalBox under **Settings**. A few options are
 
 These set how much of the config folder each kind of kept file can use, in megabytes. When one goes over, SignalBox deletes its oldest files.
 
-- `SB_BIF_CACHE_MB=2048` is for the fast-forward previews on TVs.
+- `SB_BIF_CACHE_MB=2048` is for the fast-forward previews on TVs. You can also pick this one in **Settings → Video playback**, and then that's the one that counts.
 - `SB_TRAILER_CACHE_MB=2048` is for YouTube trailers kept for Roku TVs.
 - `SB_PHOTO_CACHE_MB=4096` is for the smaller copies of your [photos](/docs/photos/).
 - `SB_OFFLINE_CACHE_MB=20480` is for videos converted so phones can save them.

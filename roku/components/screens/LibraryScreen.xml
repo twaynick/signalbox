@@ -17,7 +17,8 @@
     <Group id="tabs" translation="[180,166]" />
     <Label id="count" translation="[480,94]" color="0x8798ADFF" />
     <!-- Rows of 7 in a RowList rather than a MarkupGrid: a grid keeps the Up key on its top row, so you could never get back to the tabs -->
-    <RowList id="grid" translation="[172,270]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="floatingFocus" rowFocusAnimationStyle="floatingFocus" />
+    <!-- fixedFocus: the row they are on is always the top one, so its names never fall off the bottom of the screen -->
+    <RowList id="grid" translation="[172,270]" itemComponentName="PosterItem" numRows="2" itemSize="[1760,436]" itemSpacing="[0,12]" rowItemSize="[[236,436]]" rowItemSpacing="[[6,0]]" showRowLabel="[false]" drawFocusFeedback="false" vertFocusAnimationStyle="fixedFocus" rowFocusAnimationStyle="floatingFocus" />
     <Label id="status" translation="[180,300]" width="1400" color="0x8798ADFF" />
   </children>
 </component>

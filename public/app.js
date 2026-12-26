@@ -802,7 +802,6 @@ const LAB_PARTS = { all: true, parts: [['stats', 'Numbers'], ['lists', 'Lists']]
 const CARD_PARTS = {
   home: { all: true, parts: [['security', 'Alarm, locks & doors'], ['lights', 'Lights & fans'], ['climate', 'Climate'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
   downloads: { parts: [['numbers', 'Totals'], ['unpacking', 'Unpacking'], ['beside', 'Unpacking on the right'], ['limit', 'Speed buttons']] },
-  playing: { parts: [['idle', 'Recently added when idle']] },
   servers: { all: true, parts: [['nodes', 'Nodes'], ['guests', 'VMs & containers'], ['stopped', 'Stopped ones']] },
   uptime: { parts: [['healthy', 'Monitors that are up']] },
   adblock: { parts: [['servers', 'Blockers'], ['top', 'Most blocked']] },
@@ -1027,7 +1026,7 @@ function guideCard(force) {
   const steps = admin ? [
     ['arr', 'Connect Radarr and Sonarr', 'This is what lets people add movies and shows to their Watchlist, and it fills your Library.', '#/settings/services?open=radarr', 'Connect', docs('first-setup')],
     ['downloads', 'Add your download client', 'SABnzbd, NZBGet, qBittorrent, Transmission, Deluge, rTorrent or JDownloader. You\'ll see progress on everyone\'s Watchlist and can pause from here.', '#/settings/services?open=sabnzbd', 'Add one', docs('first-setup')],
-    ['player', 'Connect Plex, Jellyfin or Emby', 'Optional. SignalBox plays your files on its own, but this adds Now playing, Recently added and watchlists.', '#/settings/services?open=plex', 'Connect', docs('services/plex'), true],
+    ['player', 'Connect Plex, Jellyfin or Emby', 'Optional. SignalBox plays your files on its own, but this adds what people are watching there, and their watchlists.', '#/settings/services?open=plex', 'Connect', docs('services/plex'), true],
     ['avatar', 'Pick a profile picture', 'Optional. It shows on the TV when someone picks who\'s watching.', '#/account?go=picture', 'Pick one', null, true],
     ['people', 'Invite the people you share with', 'Everyone gets their own sign-in, their own Watchlist and their own spot in each show.', '#/settings/people', 'Add people', docs('people-and-requests')],
     ['tv', 'Link a TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows or type its code in Settings → TVs.', '#/tvs', 'Link a TV', docs('roku')],
@@ -1191,11 +1190,11 @@ function renderDashboard() {
   const linksSec = linksCard();
   grid.append(linksSec);
 
-  // Recently added (everyone, if a media server is connected)
+  // Recently added: Radarr, Sonarr and every media server, each title once (everyone)
   let recentBody;
-  if (c.plex || c.jellyfin || c.emby || c.kodi) {
+  if (c.radarr || c.sonarr || c.plex || c.jellyfin || c.emby || c.kodi) {
     recentBody = h('div', { class: 'shelf shelf-x' });
-    const sec = card({ title: 'Recently added', logos: ['plex', 'jellyfin', 'emby', 'kodi'] }, null, recentBody);
+    const sec = card({ title: 'Recently added', logos: ['radarr', 'sonarr', 'plex', 'jellyfin', 'emby', 'kodi'] }, null, recentBody);
     sec.classList.add('s12');
     grid.append(sec);
   }
@@ -3229,17 +3228,10 @@ function paintPlaying(body, p, t) {
     t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin'], [n('emby'), 'Emby'], [n('navidrome'), 'Navidrome']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') + (tc ? ` · ${tc} transcode` : '') : 'nobody watching';
   }
   if (!ss.length) {
-    if (body.dataset.idle === '1') return; // already showing the strip; it doesn't need redrawing every few seconds
+    if (body.dataset.idle === '1') return; // already says so; it doesn't need redrawing every few seconds
     body.dataset.idle = '1';
     body.dataset.sig = '';
-    const strip = h('div', { class: 'recent-grid' });
-    clear(body, h('div', { class: 'empty', style: 'padding-bottom:14px' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex, Jellyfin, Emby and Navidrome show up here.'),
-      h('div', { class: 'idle-strip', 'data-part': 'idle', hidden: true }, h('p', { class: 'lbl', text: 'Recently added · tap to check' }), strip));
-    recentlyAdded().then((items) => {
-      if (!items.length || !strip.isConnected) return;
-      strip.parentNode.hidden = false;
-      clear(strip, items.slice(0, 5).map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title, it.kind === 'show' ? plural(it.episodes, 'episode') : (it.year ? String(it.year) : ''))));
-    });
+    clear(body, h('div', { class: 'empty' }, h('b', { text: 'Nobody\'s watching' }), 'Streams from SignalBox, Plex, Jellyfin, Emby and Navidrome show up here.'));
     return;
   }
   body.dataset.idle = '';
@@ -3452,14 +3444,6 @@ function speedLimits() {
       btns.forEach((x, i) => x.setAttribute('aria-pressed', [100, 50, 25][i] === cur ? 'true' : 'false'));
     },
   };
-}
-
-/** The newest titles on disk, for the strip under Now playing (asked once per visit to the dashboard). */
-function recentlyAdded() {
-  if (!S.recentAdded || Date.now() - S.recentAdded.at > 60000) {
-    S.recentAdded = { at: Date.now(), p: api('/library/all?sort=added&limit=10').then((d) => d.items || []).catch(() => []) };
-  }
-  return S.recentAdded.p;
 }
 
 /** The dashboard's Library card: search what you have, or switch to Add new and put it on your Watchlist. */
@@ -6577,7 +6561,6 @@ function deleteFiles(o) {
     try {
       const r = await api(`/library/${o.kind}/${o.id}/delete`, { method: 'POST', body: { what: pick.what, season: pick.season, files, unmonitor: !!pick.unmonitor && keep.checked, confirm: true } });
       close();
-      S.recentAdded = null;
       toast(r.message, r.freed ? `${fmtBytes(r.freed)} freed` : '');
       if (pick.what === 'all') location.hash = o.kind === 'movie' ? '#/library?tab=movies&sort=size' : '#/library?tab=shows&sort=size';
       // Some episodes of this season are still there: stay on the page
@@ -7398,7 +7381,7 @@ async function renderWatch(kind, id, q) {
   document.addEventListener('keydown', keys);
 
   // Skip intro / Skip credits, and Up next when the credits start (or 20 seconds before the end with no credits found)
-  const mk = plan.markers || {};
+  let mk = plan.markers || {};
   const prefs = plan.prefs || { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3 };
   const skipBtn = h('button', { class: 'vskip', type: 'button', hidden: true });
   root.append(skipBtn);
@@ -7410,7 +7393,17 @@ async function renderWatch(kind, id, q) {
     else if (skipTo != null) seekTo(skipTo);
     skipBtn.hidden = true;
   });
+  // The server may still have been looking for the intro and credits when this started: ask again now and then
+  let markAt = Date.now();
+  let markWait = (plan.markers && !plan.markers.old) || kind === 'extra' ? 0 : 30;
+  function askMarkers() {
+    if (!markWait || Date.now() - markAt < markWait * 1000) return;
+    markAt = Date.now();
+    if (markWait < 240) markWait *= 2;
+    api(`/play/${kind}/${info.id}/markers`).then((r) => { if (r.markers) mk = r.markers; if ((r.markers && !r.markers.old) || !r.on) markWait = 0; }, () => {});
+  }
   function checkMarkers(d) {
+    askMarkers();
     const t = now();
     const intro = mk.intro && prefs.skipIntro !== 'off' && t >= mk.intro.start && t < mk.intro.end - 1 ? mk.intro : null;
     const creditsAt = mk.credits ? mk.credits.start : null;
@@ -10056,9 +10049,12 @@ async function settingsConvert(box) {
   const maxS = h('select', { class: 'input', 'aria-label': 'Conversions at once' }, [1, 2, 3, 4, 6, 8].map((x) => h('option', { value: x, selected: x === s.maxSessions, text: String(x) })));
   const ahead = h('input', { type: 'checkbox', checked: s.previewsAhead === true });
   const pv = d.previews || {};
+  const gb = (mb) => `${Math.round((mb / 1024) * 10) / 10} GB`;
+  const sizes = [...new Set([...(pv.sizes || []), s.previewsMB])].sort((a, b) => a - b);
+  const maxP = h('select', { class: 'input', 'aria-label': 'Space for fast-forward previews' }, sizes.map((x) => h('option', { value: x, selected: x === s.previewsMB, text: gb(x) })));
   const pvText = pv.on ? `Working through your library: ${pv.checked} of ${pv.total} checked, ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.`
     : pv.at ? `Last pass finished ${ago(pv.at)}: ${pv.made} made${pv.failed ? `, ${pv.failed} couldn't be made` : ''}.` : s.previewsAhead ? 'The first pass starts a few minutes after SignalBox starts.' : '';
-  const pvFull = pv.full ? ` The previews folder is nearly at its ${Math.round((pv.limit || 0) / 1073741824 * 10) / 10} GB limit, so the pass stopped there; the rest are made the first time each one plays.` : '';
+  const pvFull = pv.full ? ` The previews folder is nearly at its ${Math.round((pv.limit || 0) / 1073741824 * 10) / 10} GB limit, so the pass stopped there; the rest are made the first time each one plays.` : pv.disk ? ' The disk SignalBox is on is almost full, so the pass stopped there.' : '';
   const findMk = h('input', { type: 'checkbox', checked: s.markers !== false });
   const mk = d.markers || {};
   const mkText = `${mk.on ? `Working through your library: ${mk.checked} of ${mk.total} seasons and movies looked at. ` : ''}${mk.files ? `So far: intros in ${mk.intros} and credits in ${mk.credits} of ${mk.files} files.` : 'The first pass starts a few minutes after SignalBox starts.'}`;
@@ -10080,6 +10076,8 @@ async function settingsConvert(box) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Conversions at the same time' }), maxS, h('p', { class: 'hint', text: 'Each person gets one at a time. Software converting of 1080p takes about one CPU core per stream.' }))),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Make fast-forward previews ahead of time' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Off by default: they're made the first time something plays, which takes under a minute for most movies. Turn this on to make them for the whole library in the background instead. One file at a time, at the lowest CPU priority, and it waits while anyone is watching something converted. ${pvText}${pvFull}` })), ahead),
+    h('label', { class: 'f', style: 'margin-top:14px;max-width:320px' }, h('span', { class: 'lbl', text: 'Space for fast-forward previews' }), maxP,
+      h('p', { class: 'hint', text: `1 GB is enough for about 100 to 200 movies. When it's full, the ones nobody has used for longest go first.${pv.free == null ? '' : ` The disk SignalBox is on has ${fmtBytes(pv.free)} free.`}` })),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Find intros and credits' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `For Skip intro, Skip credits and Up next. SignalBox listens for the theme song that episodes of a season share, reads chapters named Intro or Credits, and looks for the end credits on screen. Each file is looked at once, in quiet time. ${mkText}` })), findMk),
     d.active.length ? h('div', { style: 'margin-top:14px' }, h('div', { class: 'lbl', style: 'margin-bottom:6px', text: 'Converting right now' }), d.active.map((a) => h('div', { class: 'meta', text: `${a.title || 'Video'} · ${a.mode === 'full' ? `picture + sound (${a.method})` : 'sound only'} · ${ago(a.startedAt)}` }))) : null,
@@ -10088,7 +10086,7 @@ async function settingsConvert(box) {
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     busy(save, true, 'Saving…');
-    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value), previewsAhead: ahead.checked, markers: findMk.checked } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
+    try { await api('/settings/convert', { method: 'POST', body: { enabled: enabled.checked, method: method.value, maxHeight: Number(maxH.value), maxSessions: Number(maxS.value), previewsAhead: ahead.checked, previewsMB: Number(maxP.value), markers: findMk.checked } }); msg(out, 'Saved.', 'ok'); const me = await api('/me'); S.canConvert = !!me.canConvert; } catch (err) { msg(out, err.message); }
     busy(save, false, 'Save');
   });
   clear(box, form);
