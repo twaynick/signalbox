@@ -1,7 +1,6 @@
 // Fast-forward preview pictures for Roku, in Roku's BIF format: one small JPEG every 10 seconds,
-// packed into one file with an index. Made once per video by ffmpeg from keyframes only (so it reads
-// the file quickly instead of decoding every frame; each slot gets the nearest keyframe), kept in the
-// config folder, oldest cleared first.
+// packed into one file with an index. Made once per video by ffmpeg, from keyframes when there are enough
+// of them (each slot gets the nearest), kept in the config folder, oldest cleared first.
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, statfsSync, utimesSync, writeFileSync } from 'node:fs';
@@ -17,7 +16,9 @@ export const capBytes = () => transcode.settings().previewsMB * 1024 * 1024;
 const cacheDir = () => join(store.configDir, 'cache', 'bif');
 const MAGIC = Buffer.from([0x89, 0x42, 0x49, 0x46, 0x0d, 0x0a, 0x1a, 0x0a]);
 
-const pathFor = (file) => join(cacheDir(), `${createHash('sha1').update(`${file.path}|${file.mtime}`).digest('hex')}.bif`);
+// The number goes up when older ones have to be made again. 2: until 0.103.11, one picture could fill many slots.
+const CURRENT = '-2.bif';
+const pathFor = (file) => join(cacheDir(), `${createHash('sha1').update(`${file.path}|${file.mtime}`).digest('hex')}${CURRENT}`);
 
 /** Packs JPEGs (one per INTERVAL seconds, from 0) into a BIF file. */
 export function pack(jpegs, interval = INTERVAL) {
@@ -93,17 +94,73 @@ const queue = [];
 const building = new Map(); // bif path → promise
 let busy = false;
 
+const READ_MAX = 25 * 1024 * 1024; // bytes a second: the disk or NAS may be playing this same file to someone
+const SPARSE = 1.5 * INTERVAL; // seconds without a picture: more than this, and every frame is looked at
+const MISSING = 3 * INTERVAL; // more than this even then: the file wasn't read properly
+
+/** The longest stretch without a picture, in seconds */
+function longestGap(shots, dur) {
+  let gap = 0;
+  let last = 0;
+  for (const s of shots) { gap = Math.max(gap, s.ms / 1000 - last); last = s.ms / 1000; }
+  // The sound often runs on a little after the picture
+  return Math.max(gap, dur - last - dur * 0.05);
+}
+
+const PICTURE = `scale=${WIDTH}:-2:flags=fast_bilinear,format=yuvj420p`;
+// Pictures are named by their time in milliseconds. Always the lowest CPU priority and one core.
+const NAMED = ['-enc_time_base', '1:1000', '-frame_pts', '1', '-q:v', '6', '-y'];
+const ONLY_VIDEO = ['-map', '0:V:0', '-an', '-sn', '-dn', '-fps_mode', 'passthrough'];
+
+function shotsIn(dir) {
+  return readdirSync(dir).filter((n) => /^\d+\.jpg$/.test(n)).map((n) => ({ ms: Number(n.slice(0, -4)), name: n })).sort((a, b) => a.ms - b.ms);
+}
+
+/** Jumps to each slot and takes the keyframe there, so only a little of the file is read. False when jumping
+ *  doesn't work well in this file (no index, so each jump reads everything before it). */
+async function jump(file, dir, dur) {
+  const from = Date.now();
+  let n = 0;
+  // Half a second on, or a keyframe right at that time can count as just after it; and one near the end
+  const times = [];
+  for (let t = 0; t < dur; t += INTERVAL) times.push(t ? t + 0.5 : 0);
+  times.push(Math.max(0, dur - 1));
+  for (const t of times) {
+    await transcode.ffmpeg(['-threads', '1', '-noaccurate_seek', '-ss', String(t), '-copyts', '-start_at_zero', '-i', file.path, ...ONLY_VIDEO, '-frames:v', '1', '-vf', PICTURE, ...NAMED, join(dir, '%d.jpg')], 15000, { low: true });
+    n++;
+    if (n >= 4 && ((Date.now() - from) / n > 3000 || !shotsIn(dir).length)) return false;
+  }
+  return n > 0;
+}
+
+/** Reads the whole file: only its keyframes, or (all) every frame. Returns what ffmpeg had to say. */
+async function readThrough(file, dir, all) {
+  let size = 0;
+  try { size = statSync(file.path).size; } catch { /* ffmpeg says what's wrong */ }
+  const time = Math.max(20 * 60000, (size / READ_MAX) * 3000) * (all ? 6 : 1);
+  const r = await transcode.ffmpeg(['-threads', '1', '-filter_threads', '1', ...(all ? [] : ['-skip_frame', 'nokey']), '-i', file.path, ...ONLY_VIDEO,
+    '-vf', `${all ? `select='isnan(prev_selected_t)+gte(t-prev_selected_t,${INTERVAL - 0.1})',` : ''}${PICTURE}`, ...NAMED, join(dir, '%d.jpg')], time, { low: true, maxRead: READ_MAX });
+  return r.stderr.trim().split('\n').pop() || (r.ok ? '' : 'ffmpeg stopped early');
+}
+
 async function make(file, out, ahead = false) {
   const dir = mkdtempSync(join(tmpdir(), 'sb-bif-'));
   try {
-    // Every keyframe, named by its time in milliseconds; the closest one fills each 10-second slot.
-    // Lowest CPU priority always; the library pass also keeps to one core.
-    const r = await transcode.ffmpeg([...(ahead ? ['-threads', '1', '-filter_threads', '1'] : []), '-skip_frame', 'nokey', '-i', file.path, '-map', '0:v:0', '-an', '-sn', '-dn', '-fps_mode', 'passthrough',
-      '-vf', `scale=${WIDTH}:-2:flags=fast_bilinear,format=yuvj420p`, '-enc_time_base', '1:1000', '-frame_pts', '1', '-q:v', '6', join(dir, '%d.jpg')], 20 * 60000, { low: true });
-    const shots = readdirSync(dir).filter((n) => /^\d+\.jpg$/.test(n)).map((n) => ({ ms: Number(n.slice(0, -4)), name: n })).sort((a, b) => a.ms - b.ms);
-    if (!r.ok && !shots.length) throw new Error(r.stderr.trim().split('\n').pop() || 'ffmpeg failed');
-    if (!shots.length) throw new Error('no pictures came out');
     const p = await transcode.probe(file).catch(() => ({}));
+    let why = '';
+    const gapNow = () => { const s = shotsIn(dir); return s.length ? longestGap(s, p.duration || 0) : Infinity; };
+    // One jump per picture. Not one run with -skip_frame nokey for every file: ffmpeg 9 loses keyframes of some
+    // HEVC files that way ("Duplicate POC"), or all but the first, and then one picture filled every slot.
+    if (!await jump(file, dir, p.duration || 0)) {
+      why = await readThrough(file, dir, false);
+      if (!shotsIn(dir).length && why) throw new Error(why);
+    }
+    // Some files have few keyframes: then every frame is decoded, which takes longer
+    if (gapNow() > SPARSE) why = await readThrough(file, dir, true);
+    const shots = shotsIn(dir);
+    if (!shots.length) throw new Error(why || 'no pictures came out');
+    // Never fill a long stretch with one picture: none at all is better than the wrong ones
+    if (gapNow() > MISSING) throw new Error(`${Math.round(gapNow())} seconds in a row have no picture${why ? ` (${why})` : ''}`);
     const dur = p.duration || shots[shots.length - 1].ms / 1000 + INTERVAL;
     const slots = Math.max(1, Math.min(Math.ceil(dur / INTERVAL), 100000));
     const picked = [];
@@ -210,7 +267,7 @@ export function ready(file) {
   return null;
 }
 
-/** Being made now, or waiting its turn */
+/** Being made now, or waiting its turn (for tests) */
 export const making = (file) => building.has(pathFor(file));
 
 /** Starts making one (if it isn't made or underway). Resolves when it's done.
@@ -255,8 +312,15 @@ export function limitChanged() {
 }
 
 /** After a complete library pass: removes previews of files the library no longer has (older than a day,
- *  so one made for a just-added file before the pass reached it stays). Called by the clean-up. */
+ *  so one made for a just-added file before the pass reached it stays), and ones an older version made.
+ *  Called by the clean-up. */
 export function pruneMissing(tally = { files: 0, bytes: 0 }, now = Date.now()) {
+  let old = [];
+  try { old = readdirSync(cacheDir()).filter((n) => n.endsWith('.bif') && !n.endsWith(CURRENT)); } catch { return tally; }
+  for (const n of old) {
+    const p = join(cacheDir(), n);
+    try { const { size } = statSync(p); rmSync(p, { force: true }); tally.files++; tally.bytes += size; } catch { /* gone already */ }
+  }
   const want = orphans;
   if (!want) return tally;
   orphans = null;

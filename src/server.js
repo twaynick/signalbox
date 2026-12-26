@@ -952,21 +952,11 @@ const tvRoutes = [
     return { mode: 'direct', url: `/api/stream/yt/${m[1]}`, streamFormat: 'mp4', resume: 0, duration: 0, why: [], title: 'Trailer', next: null, markers: null, prefs: auth.playPrefsOf(u.id), subtitles: [], previews: null, audioTracks: [] };
   }],
   ['GET', /^\/api\/tv\/markers\/(movie|episode)\/(\d{1,10})$/, true, (m, _b, _q, u) => markersLater(u, m[1], m[2])],
-  ['GET', /^\/api\/tv\/previews\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, _q, u) => previewsLater(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, q, u) => tvPlay(m, q, u)],
   // Home: a trailer to play behind the page while a poster stays highlighted. Only one already on the server
   // (a trailer file, or a YouTube one fetched before), so moving along a row never starts downloads.
   ['GET', /^\/api\/tv\/preview\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q, u) => homePreview(m[1], m[2], q, u)],
 ];
-
-/** The TV asks for these while it plays, when they weren't made yet at the start */
-async function previewsLater(u, kind, id) {
-  await library.guard(u, kind, id);
-  if (!(await transcode.tools()).ffmpeg) return { previews: null, making: false };
-  const file = await library.fileFor(kind, id);
-  const done = bif.ready(file);
-  return { previews: done ? `/api/play/${kind}/${id}/bif` : null, making: !done && bif.making(file) };
-}
 
 /** What plays next gets its fast-forward previews made now, so they're there from its first second */
 async function nextPreviews(kind, next) {

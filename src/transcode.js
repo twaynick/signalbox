@@ -8,7 +8,7 @@
 // Hardware encoding: VA-API (Intel/AMD), NVENC (NVIDIA) or Quick Sync (Intel), with software as the fallback.
 
 import { spawn, execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { extname } from 'node:path';
 import * as store from './store.js';
@@ -21,10 +21,26 @@ export const METHODS = ['software', 'vaapi', 'nvenc', 'qsv'];
 export const HEIGHTS = [2160, 1080, 720, 480];
 const MBPS = { 2160: 20, 1080: 8, 720: 4, 480: 2 };
 
-const run = (cmd, args, timeout = 20000, low = false) => new Promise((resolve) => {
-  const p = execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err }));
+const run = (cmd, args, timeout = 20000, low = false, maxRead = 0) => new Promise((resolve) => {
+  let stopPacing = () => {};
+  const p = execFile(cmd, args, { timeout, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => { stopPacing(); resolve({ ok: !err, stdout: String(stdout || ''), stderr: String(stderr || ''), err }); });
   if (low) lowPriority(p.pid);
+  if (maxRead && p.pid) stopPacing = pace(p, maxRead);
 });
+
+/** Keeps a program under this many bytes read a second, by pausing it whenever it's ahead (Linux says how much it
+ *  has read). ffmpeg's own -readrate doesn't do: ffmpeg 9 is then never faster than about twice playing speed. */
+function pace(p, maxRead) {
+  const from = Date.now();
+  let paused = false;
+  const t = setInterval(() => {
+    let read;
+    try { read = Number(/rchar: (\d+)/.exec(readFileSync(`/proc/${p.pid}/io`, 'utf8'))[1]); } catch { read = 0; } // can't tell: let it run
+    const ahead = read > ((Date.now() - from) / 1000) * maxRead;
+    if (ahead !== paused) { paused = ahead; p.kill(ahead ? 'SIGSTOP' : 'SIGCONT'); }
+  }, 100);
+  return () => clearInterval(t);
+}
 
 /** Background work (previews, intros and credits) gets the CPU only when nothing else wants it. */
 export function lowPriority(pid) {
@@ -32,8 +48,9 @@ export function lowPriority(pid) {
   try { setPriority(pid, 19); } catch { /* not allowed here: runs at normal priority */ }
 }
 
-/** Runs ffmpeg with these arguments (subtitles and preview pictures use it too). low: lowest CPU priority. */
-export const ffmpeg = (args, timeout = 120000, { low = false } = {}) => run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], timeout, low);
+/** Runs ffmpeg with these arguments (subtitles and preview pictures use it too). low: lowest CPU priority.
+ *  maxRead: how many bytes a second it may read at most. */
+export const ffmpeg = (args, timeout = 120000, { low = false, maxRead = 0 } = {}) => run(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', ...args], timeout, low, maxRead);
 
 /* ---------- What this machine can do ---------- */
 

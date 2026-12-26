@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.103.11 · 2026-12-26
+Playing something for the first time on a Roku shouldn't stop partway anymore, and the fast-forward pictures don't repeat.
+- Fixed: an episode could stop with a loading circle the first time you played it, until you went back and pressed play again. Since 0.103.8, the Roku added the fast-forward pictures while the video was playing, and that looks like the cause. Now it only adds them before a video starts.
+- So the first time you play something, there are no pictures yet. The next episode's are made while you watch, and those are there from the start.
+- Fixed: every box could show the same picture. The ffmpeg that comes with SignalBox skips parts of some HEVC (H.265) files when it's asked for the pictures in one go, and sometimes only the first one came out. Now SignalBox asks for them one at a time.
+- The pictures made before this version are deleted and made again when you play something.
+- Making them is easier on your disk, because SignalBox no longer reads the whole file for most videos. It uses one CPU core at most.
+- Roku app version 0.103.11. The server's part is enough to stop the videos from getting stuck, but update both.
+
+## 0.103.10 · 2026-12-26
+The terminal's ✕ stays on screen when the connection drops.
+- Fixed: on a phone, when the terminal disconnected (like when you update SignalBox from it), the **Reconnect** button pushed the ✕ partly off the right side. Now everything fits, on smaller phones too.
+- **Paste** is hidden while the terminal is disconnected, since there's nothing to paste into. It's back when you reconnect.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.103.9 · 2026-12-26
 You choose how much space the fast-forward previews get.
 - **Settings → Video playback** has a new choice, **Space for fast-forward previews**, from 1 to 50 GB. It was always 2 GB, unless you set `SB_BIF_CACHE_MB` on the server. It stays the way it is until you change it.

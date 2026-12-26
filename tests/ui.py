@@ -1188,6 +1188,7 @@ try:
 
         # ---------- Tanner on a phone: the whole admin dashboard fits, and the terminal has its key bar ----------
         ctx3 = tmdb_stub(b.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True, has_touch=True))
+        ctx3.add_init_script("const WS = WebSocket; window.WebSocket = class extends WS { constructor(...a) { super(...a); if (String(a[0]).includes('/term/')) window.termSock = this; } }")
         p3 = ctx3.new_page()
         errs3 = watch(p3, "admin phone")
         p3.goto(base)
@@ -1234,6 +1235,19 @@ try:
         expect(p3.locator(".toast").filter(has_text="Copied the screen").or_(p3.locator("dialog.paste-sheet"))).to_be_visible()
         if p3.locator("dialog.paste-sheet").count():
             p3.locator("dialog.paste-sheet").get_by_role("button", name="Done").click()
+        # When the connection drops, Reconnect joins the head and the ✕ still fits, also on a small phone
+        p3.evaluate("window.termSock.close()")
+        expect(tdlg.locator(".term-state")).to_have_text("Disconnected")
+        expect(tdlg.get_by_role("button", name="Reconnect")).to_be_visible()
+        for w in (428, 390, 375, 320):
+            p3.set_viewport_size({"width": w, "height": 844})
+            x = tdlg.get_by_role("button", name="Close terminal").bounding_box()
+            check(x["x"] + x["width"] <= w, f"the terminal's close button fits a {w}px phone after a disconnect")
+        p3.set_viewport_size({"width": 390, "height": 844})
+        p3.screenshot(path=str(OUT / "14d-phone-disconnected.png"))
+        tdlg.get_by_role("button", name="Reconnect").click()
+        expect(tdlg.locator(".term-state")).to_have_text("Connected", timeout=10000)
+        expect(tdlg.get_by_role("button", name="Paste into the terminal")).to_be_visible()
         tdlg.get_by_role("button", name="Close terminal").click()
         expect(tdlg).to_have_count(0)
         # Every sheet fills a phone screen edge to edge, including the narrower ones (New container, Delete files)

@@ -1148,6 +1148,9 @@ dialog.sheet.term-sheet:not([open]) { display: none; }
 .term-head { display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 14px; border-bottom: 1px solid var(--line); background: var(--card); min-width: 0; }
 .term-head .svc-logo { width: 26px; height: 26px; flex: none; }
 .term-head b { color: var(--white); }
+.term-head .btn { flex: none; }
+/* When it gets tight the status shortens, so the ✕ always stays on screen */
+.term-state { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .term-state.ok { color: var(--green); border-color: rgba(0,255,157,.35); }
 .term-state.off { color: var(--amber); border-color: rgba(255,194,48,.35); }
 .term-box { position: relative; flex: 1; min-height: 0; }
@@ -1584,6 +1587,7 @@ dialog.sheet.paste-sheet textarea.input { resize: vertical; font-size: 16px; }
 @media (max-width: 640px) {
   .term-head { gap: 6px; padding: 8px 8px 8px 10px; }
   .term-head .term-clip { padding: 0 9px; }
+  .term-head .term-state { padding: 5px 9px; font-size: 11px; letter-spacing: .04em; }
 }
 
 /* Links: each person's own bookmarks. A site's icon sits in a circle like the service logos */

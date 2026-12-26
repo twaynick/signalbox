@@ -22,8 +22,6 @@ sub init()
   m.lastSent = 0
   m.markClock = CreateObject("roTimespan")
   m.markWait = 30
-  m.bifClock = CreateObject("roTimespan")
-  m.bifWait = 0
   m.forced = false
   m.pics = invalid
   m.picTimer = m.top.FindNode("picTimer")
@@ -76,10 +74,6 @@ sub handleApi(id as string, r as object)
     gotMarkers(r)
     return
   end if
-  if id = "previews" then
-    gotPreviews(r)
-    return
-  end if
   if id = "plan" then
     if not r.ok then
       showMessage("This can't play right now", errorText(r))
@@ -120,12 +114,12 @@ sub handleApi(id as string, r as object)
       end for
     end if
     ' Pictures while fast-forwarding and rewinding (made on the server the first time something plays)
-    m.bifWait = 0
+    ' Only here, before it plays: setting these on a video that's playing seems to stop it for good on a Roku TV
     if orEmpty(m.plan.previews) <> "" then
-      setPreviews(c, m.plan.previews)
-    else if m.top.args.kind <> "yt" then
-      m.bifWait = 10 ' not made yet: askPreviews() gets them while this plays
-      m.bifClock.Mark()
+      bifUrl = mediaUrl(m.plan.previews)
+      c.HDBifUrl = bifUrl
+      c.FHDBifUrl = bifUrl
+      c.SDBifUrl = bifUrl
     end if
     if m.pics <> invalid then m.video.notificationInterval = 0.2 else m.video.notificationInterval = 1
     if m.tg <> invalid then
@@ -308,7 +302,6 @@ sub onPosition()
   m.lastTick = Int(m.video.position)
   sendProgress(false)
   checkMarkers()
-  askPreviews()
 end sub
 
 function prefs() as object
@@ -320,33 +313,6 @@ function prefs() as object
   end if
   return p
 end function
-
-sub setPreviews(c as object, path as string)
-  url = mediaUrl(path)
-  c.HDBifUrl = url
-  c.FHDBifUrl = url
-  c.SDBifUrl = url
-end sub
-
-' The first time something plays, the server is still making the fast-forward pictures: ask until they're there
-sub askPreviews()
-  if m.bifWait = 0 or m.bifClock.TotalSeconds() < m.bifWait then return
-  m.bifClock.Mark()
-  if m.bifWait < 60 then m.bifWait = m.bifWait * 2
-  apiCall("previews", "GET", "/api/tv/previews/" + m.top.args.kind + "/" + m.top.args.id)
-end sub
-
-sub gotPreviews(r as object)
-  if m.bifWait = 0 or m.video.content = invalid then return
-  if r.status = 404 then m.bifWait = 0 ' an older server
-  if not r.ok or r.data = invalid then return
-  if orEmpty(r.data.previews) <> "" then
-    m.bifWait = 0
-    setPreviews(m.video.content, r.data.previews)
-  else if r.data.making <> true then
-    m.bifWait = 0 ' the server can't make them for this file
-  end if
-end sub
 
 ' The server may still have been looking for this one's intro and credits when it started: ask again now and then
 sub askMarkers()

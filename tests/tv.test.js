@@ -241,9 +241,8 @@ test('the TV API: home rails, details and how to play each file', { skip }, asyn
     previews = (await tvGet(`/api/tv/play/movie/2?${ROKU}`, personal.token)).data.previews;
   }
   assert.equal(previews, '/api/play/movie/2/bif');
-  // A TV that started before they were made asks for them while it plays
-  assert.deepEqual((await tvGet('/api/tv/previews/movie/2', personal.token)).data, { previews: '/api/play/movie/2/bif', making: false });
-  assert.equal((await call('/api/tv/previews/movie/2')).status, 401);
+  // Roku app 0.103.8 to 0.103.10 asks for them while it plays, and setting them then stopped the video: a 404 ends the asking
+  assert.equal((await tvGet('/api/tv/previews/movie/2', personal.token)).status, 404);
   // The next episode gets its own while this one plays
   const ep = (await tvGet(`/api/tv/play/episode/403?${ROKU}`, personal.token)).data;
   assert.equal(ep.next.id, 404);

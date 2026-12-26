@@ -1782,6 +1782,7 @@ async function openTerminal(target, label, btn) {
   function connect(t) {
     ready = false;
     again.hidden = true;
+    pasteBtn.hidden = false;
     paint('Connecting…');
     sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/term/ws?ticket=${encodeURIComponent(t)}`);
     sock.binaryType = 'arraybuffer';
@@ -1800,7 +1801,8 @@ async function openTerminal(target, label, btn) {
       paint(was ? 'Disconnected' : 'Couldn\'t connect', 'off');
       if (ended || !was) term.write(`\r\n\x1b[33m${ended || 'SignalBox couldn\'t reach the terminal.'}\x1b[0m\r\n`);
       else term.write('\r\n\x1b[2m[disconnected]\x1b[0m\r\n');
-      if (dlg.open) again.hidden = false;
+      // Nothing to paste into now, and on a phone Reconnect needs the room
+      if (dlg.open) { again.hidden = false; pasteBtn.hidden = true; }
     };
   }
   again.addEventListener('click', async () => {
@@ -10075,7 +10077,7 @@ async function settingsConvert(box) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Highest quality when converting' }), maxH),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Conversions at the same time' }), maxS, h('p', { class: 'hint', text: 'Each person gets one at a time. Software converting of 1080p takes about one CPU core per stream.' }))),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Make fast-forward previews ahead of time' }),
-      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Off by default: they're made the first time something plays, which takes under a minute for most movies. Turn this on to make them for the whole library in the background instead. One file at a time, at the lowest CPU priority, and it waits while anyone is watching something converted. ${pvText}${pvFull}` })), ahead),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: `The little pictures a Roku shows while you fast-forward. Off by default: they're made while something plays for the first time, and show up the next time you play it. Turn this on to make them for the whole library in the background instead. One file at a time, at the lowest CPU priority, and it waits while anyone is watching something converted. ${pvText}${pvFull}` })), ahead),
     h('label', { class: 'f', style: 'margin-top:14px;max-width:320px' }, h('span', { class: 'lbl', text: 'Space for fast-forward previews' }), maxP,
       h('p', { class: 'hint', text: `1 GB is enough for about 100 to 200 movies. When it's full, the ones nobody has used for longest go first.${pv.free == null ? '' : ` The disk SignalBox is on has ${fmtBytes(pv.free)} free.`}` })),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Find intros and credits' }),

@@ -106,6 +106,38 @@ test('the size chosen in Settings is the limit, and the library pass leaves room
   assert.ok(size() <= 0.05 * MB && size() > 0);
 });
 
+test('previews never repeat one picture for the rest of a video', { skip }, async () => {
+  const transcode = await import('../src/transcode.js');
+  transcode.saveSettings({ previewsMB: 1024 });
+  const clip = (name, args) => {
+    const p = join(MEDIA, name);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=10:duration=100', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', ...args, '-y', p]);
+    return { path: p, mtime: statSync(p).mtimeMs };
+  };
+  // One keyframe in the whole file: every frame is looked at instead
+  const one = clip('onekey.mkv', ['-g', '99999', '-sc_threshold', '0']);
+  const frames = bif.unpack(readFileSync(await bif.start(one)));
+  assert.equal(frames.length, 10);
+  assert.ok(new Set(frames.map((f) => f.jpeg.toString('base64'))).size === 10, 'a different picture in each slot');
+  // Half a file (ffmpeg calls that fine): no previews instead of wrong ones
+  const whole = clip('whole.mkv', ['-g', '20']);
+  const cut = join(MEDIA, 'cut.mkv');
+  const bytes = readFileSync(whole.path);
+  writeFileSync(cut, bytes.subarray(0, bytes.length / 2));
+  await assert.rejects(bif.start({ path: cut, mtime: 1 }), /seconds in a row have no picture/);
+  assert.equal(await bif.start({ path: cut, mtime: 1 }), null, 'and it is not tried again right away');
+});
+
+test('ffmpeg can be kept from reading faster than a limit', { skip: skip || process.platform !== 'linux' }, async () => {
+  const transcode = await import('../src/transcode.js');
+  const raw = join(MEDIA, 'raw.y4m');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=10:duration=9', '-pix_fmt', 'yuv420p', '-y', raw]);
+  const mb = (statSync(raw).size * 30) / 1048576; // about 900
+  const time = async (o) => { const t = Date.now(); assert.equal((await transcode.ffmpeg(['-stream_loop', '29', '-i', raw, '-f', 'null', '-'], 30000, o)).ok, true); return Date.now() - t; };
+  const paced = await time({ maxRead: 400 * 1048576 });
+  assert.ok(paced > (mb / 400) * 700, `${Math.round(mb)} MB took ${paced} ms`);
+});
+
 test('background ffmpeg runs at the lowest CPU priority', { skip }, async () => {
   const transcode = await import('../src/transcode.js');
   const { spawn } = await import('node:child_process');

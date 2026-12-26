@@ -42,7 +42,7 @@ test('the clean-up removes leftovers and files nobody used for a while, and keep
   const deadPart = put(cache('trailers', 'abcabcabcab.part-123.mp4'), 500, 2 * 3600e3);
   const livePart = put(cache('trailers', 'defdefdefde.part-123.mp4'), 500);
   const oldSubs = put(cache('subs', 'a.vtt'), 10, 70 * DAY);
-  const oldBif = put(cache('bif', 'a.bif'), 10, 400 * DAY); // previews only go by size
+  const oldBif = put(cache('bif', 'a-2.bif'), 10, 400 * DAY); // previews only go by size
   const halfOffline = put(cache('offline', 'm1-720.mp4.part'), 10, 3 * 3600e3);
   const meta = put(cache('photos', 'meta.json'), 10, 400 * DAY); // not a thumbnail: left alone
   const deadHls = join(HLS, 'sb-hls-dead'); put(join(deadHls, '7.ts'), 2000, 20 * 60e3); utimesSync(deadHls, new Date(Date.now() - 20 * 60e3), new Date(Date.now() - 20 * 60e3));
@@ -169,18 +169,20 @@ test('HLS: ffmpeg pauses when it gets far ahead of the viewer, and carries on wh
 test('fast-forward previews of files that left the library go after a full pass, but not after a partial one', async () => {
   const bif = await import('../src/bif.js');
   const { createHash } = await import('node:crypto');
-  const pathOf = (f) => cache('bif', `${createHash('sha1').update(`${f.path}|${f.mtime}`).digest('hex')}.bif`);
+  const pathOf = (f) => cache('bif', `${createHash('sha1').update(`${f.path}|${f.mtime}`).digest('hex')}-2.bif`);
   const files = [{ path: '/m/a.mkv', mtime: 1 }, { path: '/m/b.mkv', mtime: 2 }];
   const kept = files.map((f) => put(pathOf(f), 10, 30 * DAY));
   const pass = (complete) => new Promise((resolve) => {
     let i = 0;
     bif.makeAhead({ total: 2, complete, async next() { if (i < files.length) return files[i++]; setImmediate(resolve); return null; } });
   });
-  const gone = put(cache('bif', 'gone.bif'), 10, 30 * DAY);
-  const recent = put(cache('bif', 'recent.bif'), 10); // made on demand before the pass reached its file
+  const gone = put(cache('bif', 'gone-2.bif'), 10, 30 * DAY);
+  const recent = put(cache('bif', 'recent-2.bif'), 10); // made on demand before the pass reached its file
+  const older = put(cache('bif', 'older.bif'), 10); // made by 0.103.10 or before
   await pass(false); // Radarr didn't answer: nothing can be called gone
   bif.pruneMissing();
   assert.equal(existsSync(gone), true);
+  assert.equal(existsSync(older), false, 'ones from an older version are made again');
   await pass(true);
   const r = bif.pruneMissing();
   assert.equal(existsSync(gone), false);
