@@ -1407,6 +1407,7 @@ a.meal-name:hover { color: var(--cyan); }
 .offjobs { margin-bottom: 20px; display: flex; flex-direction: column; gap: 14px; }
 .offjob { display: flex; align-items: center; gap: 14px; }
 .offjob .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.offmore { margin-top: 0; font-variant-numeric: tabular-nums; }
 .offlist { display: flex; flex-direction: column; }
 .offrow { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line2); }
 .offrow:first-child { border-top: 0; }

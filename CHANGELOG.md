@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.103.12 · 2026-12-26
+Downloads for watching offline show their speed and the time left.
+- While a video saves to your phone or computer, the **Offline** page shows the download speed, how much of the file is there, and about how long it still takes.
+- While your server converts a video first, you see how fast that goes and the time left. `2.0× speed` means an hour of video takes half an hour.
+- The **Download** button on a movie or episode page shows it too, so you can tell whether it's still converting or already downloading.
+- Fixed: if SignalBox restarted while it was converting a video for you, the download could stay at 0% forever. Now it starts the conversion again.
+- If your connection stalls, the speed drops to 0 instead of the percentage just standing still.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.103.11 · 2026-12-26
 Playing something for the first time on a Roku shouldn't stop partway anymore, and the fast-forward pictures don't repeat.
 - Fixed: an episode could stop with a loading circle the first time you played it, until you went back and pressed play again. Since 0.103.8, the Roku added the fast-forward pictures while the video was playing, and that looks like the cause. Now it only adds them before a video starts.

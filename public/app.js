@@ -7862,13 +7862,17 @@ function offlineButton(items, label = 'Download', small = false, aria = null) {
   if (!offlineCan()) return null;
   const b = h('button', { class: small ? 'vbtn edl' : 'btn big ib', type: 'button', 'data-offline': '1', 'aria-label': aria || label });
   const list = () => items();
+  let drawn = '';
   b._paint = () => {
     const xs = list();
     const keys = xs.map(offKey);
     const have = offlineList().filter((x) => keys.includes(offKey(x))).length;
     const busyN = keys.filter((k) => OFF.jobs.has(k)).length;
     const job = keys.length === 1 ? OFF.jobs.get(keys[0]) : null;
-    const text = !xs.length ? 'All downloaded' : busyN ? (job ? `${job.pct}%` : `Downloading ${busyN}…`) : have === xs.length ? 'Downloaded' : label;
+    const text = !xs.length ? 'All downloaded' : busyN ? (job ? offShort(job) : `Downloading ${busyN}…`) : have === xs.length ? 'Downloaded' : label;
+    const now = `${text}|${have === xs.length}|${job ? job.pct : ''}`;
+    if (now === drawn) return; // this runs every second: leave a button alone that someone may be pressing
+    drawn = now;
     if (small) { clear(b, icon('saved')); b.title = text; b.classList.toggle('on', have === xs.length && !!xs.length); b.dataset.pct = job ? `${job.pct}%` : ''; }
     else { clear(b, icon(have === xs.length && xs.length ? 'saved' : 'down'), h('span', { class: 'bl', 'aria-hidden': 'true', text })); b.setAttribute('aria-label', text === label ? aria || label : text); b.classList.toggle('busy', !!busyN); }
   };
@@ -7883,6 +7887,11 @@ function offlineButton(items, label = 'Download', small = false, aria = null) {
   b._paint();
   return b;
 }
+
+/** "3.2 MB/s" */
+const offRate = (bps) => fmtSpeed(bps).join(' ');
+/** For the button on a movie or episode: "Converting 34%", "34% · 3.2 MB/s" */
+const offShort = (j) => (j.state === 'server' ? (j.pct ? `Converting ${j.pct}%` : j.note) : j.state === 'saving' && j.speed != null ? `${j.pct}% · ${offRate(j.speed)}` : j.state === 'saving' ? `${j.pct}%` : j.note);
 
 /** Pick a quality (sizes are estimates), then download one after another. */
 function offlineDialog(items) {
@@ -7930,7 +7939,8 @@ async function offlineRun() {
 async function offlineOne(job) {
   const x = job.item;
   const key = offKey(x);
-  const set = (state, pct, note) => { job.state = state; job.pct = pct; job.note = note; offPaint(); };
+  const set = (state, pct, note, more = '', speed = null) => { Object.assign(job, { state, pct, note, more, speed }); offPaint(); };
+  let tick = null;
   const base = offBase(x);
   const cache = await caches.open(OFF_CACHE);
   try {
@@ -7939,9 +7949,14 @@ async function offlineOne(job) {
     while (st.state !== 'ready') {
       if (job.ctl.signal.aborted) throw new Error('Stopped');
       if (st.state === 'failed') throw new Error(st.error || 'Converting didn\'t work');
-      set('server', st.pct || 0, st.state === 'queued' ? 'Waiting its turn on the server' : `Making a phone copy · ${st.pct || 0}%`);
+      const pct = st.pct || 0;
+      if (st.state === 'queued') set('server', 0, 'Waiting its turn on the server');
+      else if (pct >= 99 && !st.speed) set('server', pct, 'Finishing the copy on the server');
+      else set('server', pct, `Converting on the server · ${pct}%`, st.speed ? [`${st.speed.toFixed(1)}× speed`, st.left != null ? `${fmtLeft(st.left)} left` : null].filter(Boolean).join(' · ') : '');
       await new Promise((r) => setTimeout(r, 3000));
       st = await api(`/offline/${x.kind}/${x.id}?height=${job.height}`);
+      // SignalBox restarted and forgot about it: ask again
+      if (st.state === 'none') st = await api(`/offline/${x.kind}/${x.id}`, { method: 'POST', body: { height: job.height } });
     }
     if (navigator.storage && navigator.storage.estimate) {
       const e = await navigator.storage.estimate();
@@ -7955,15 +7970,26 @@ async function offlineOne(job) {
     if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
     const total = Number(res.headers.get('content-length')) || st.size || 1;
     let got = 0;
+    // Speed over the last 5 seconds, once a second, so it also drops when the connection stalls
+    const marks = [{ at: Date.now(), got: 0 }];
+    const show = () => {
+      const now = Date.now();
+      marks.push({ at: now, got });
+      while (marks.length > 2 && now - marks[0].at > 5500) marks.shift();
+      const speed = (got - marks[0].got) / Math.max(0.5, (now - marks[0].at) / 1000);
+      const pct = Math.min(100, Math.floor((got / total) * 100));
+      set('saving', pct, `Saving to this device · ${pct}%`, [offRate(speed), `${fmtBytes(got)} of ${fmtBytes(total)}`, speed > 0 && got < total ? `${fmtLeft((total - got) / speed)} left` : null].filter(Boolean).join(' · '), speed);
+    };
+    tick = setInterval(show, 1000);
     const counted = res.body.pipeThrough(new TransformStream({
       transform(chunk, c) {
         got += chunk.byteLength;
-        const pct = Math.min(100, Math.floor((got / total) * 100));
-        if (pct !== job.pct) set('saving', pct, `Saving to this device · ${pct}%`);
         c.enqueue(chunk);
       },
     }));
     await cache.put(`${base}.mp4`, new Response(counted, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(total) } }));
+    clearInterval(tick);
+    set('saving', 100, 'Saving to this device · 100%');
     const subs = [];
     for (const t of (plan && plan.subtitles) || []) {
       if (t.picture) continue; // the phone's own player only shows text
@@ -7986,6 +8012,7 @@ async function offlineOne(job) {
     OFF.jobs.delete(key);
     toast('Downloaded', `${x.title}${x.kind === 'episode' ? ` · ${x.sub.split(' · ').slice(0, 2).join(' · ')}` : ''} is ready to watch offline.`);
   } catch (err) {
+    clearInterval(tick);
     OFF.jobs.delete(key);
     for (const k of await cache.keys()) if (new URL(k.url).pathname.startsWith(base)) await cache.delete(k);
     if (!job.ctl.signal.aborted) toast(`Couldn't download ${x.title}`, err.message, 'err');
@@ -8032,15 +8059,30 @@ function renderOffline() {
   const main = S.offline
     ? (clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/offline', 'aria-label': 'SignalBox' }, logo(), wordmark())), h('main', { class: 'page', id: 'main' }, h('div', { class: 'offbanner' }, icon('saved'), h('span', { text: 'You\'re offline. Your downloads still play.' }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => location.reload() })), head, box)), app)
     : shell('/offline', head, box);
+  const jobRow = (j) => {
+    const note = h('div', { class: j.item.kind === 'episode' ? 'hint' : 'muted' });
+    const more = h('div', { class: 'hint mono offmore' });
+    const track = h('div');
+    const row = h('div', { class: 'offjob' },
+      h('div', { class: 'grow' }, h('b', { class: 'ellipsis', text: j.item.title }), j.item.kind === 'episode' ? h('div', { class: 'muted ellipsis', text: j.item.sub }) : null, note, more, track),
+      h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => { j.ctl.abort(); if (j.state === 'waiting') { OFF.jobs.delete(offKey(j.item)); offPaint(); } } }));
+    row._show = () => { note.textContent = j.note; more.textContent = j.more || ''; more.hidden = !j.more; clear(track, bar(j.pct)); };
+    row._show();
+    return row;
+  };
+  let drawn = '';
+  let rows = [];
   const paint = () => {
     if (!box.isConnected) { OFF.paint = null; return; }
     const jobs = [...OFF.jobs.values()];
     const list = offlineList();
+    // Same downloads as before: only the numbers change, so Stop and Delete can be pressed while they do
+    const now = JSON.stringify([jobs.map((j) => offKey(j.item)), list.map((x) => [offKey(x), x.savedAt])]);
+    if (now === drawn) { for (const r of rows) r._show(); return; }
+    drawn = now;
+    rows = jobs.map(jobRow);
     clear(box,
-      jobs.length ? h('section', { class: 'card offjobs', 'aria-label': 'Downloading' }, h('h2', { class: 'lbl', text: 'Downloading' }), jobs.map((j) => h('div', { class: 'offjob' },
-        h('div', { class: 'grow' }, h('b', { class: 'ellipsis', text: j.item.title }), h('div', { class: 'muted ellipsis', text: j.item.kind === 'episode' ? j.item.sub : j.note }),
-          j.item.kind === 'episode' ? h('div', { class: 'hint', text: j.note }) : null, bar(j.pct)),
-        h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => { j.ctl.abort(); if (j.state === 'waiting') { OFF.jobs.delete(offKey(j.item)); offPaint(); } } })))) : null,
+      jobs.length ? h('section', { class: 'card offjobs', 'aria-label': 'Downloading' }, h('h2', { class: 'lbl', text: 'Downloading' }), rows) : null,
       list.length ? h('section', { class: 'offlist', 'aria-label': 'On this device' }, list.map((x) => {
         const pos = offlinePos(x);
         const pic = h('div', { class: 'still', 'aria-hidden': 'true' }, x.picture ? h('img', { src: `${offBase(x)}.jpg`, alt: '', loading: 'lazy' }) : h('span', { class: 'ph', text: x.title.slice(0, 2) }), h('span', { class: 'go', text: '▶' }),

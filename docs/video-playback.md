@@ -123,6 +123,8 @@ You can pick Best (1080p), Good (720p) or Small (480p). An hour of video is abou
 
 If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), your server converts it to an MP4 first, one file at a time. It keeps that copy, so the next download of it starts right away, even on another phone. These copies can take up to 20 GB on the server, and `SB_OFFLINE_CACHE_MB` changes that.
 
+The **Offline** page shows how each download is going. While your server converts the file, you see how fast that goes and how much time is left. `2.0× speed` means an hour of video takes half an hour. While the file saves to your device, you see the download speed, how much of it is there, and the time left.
+
 If the file has subtitles, they're saved with it, and you turn them on in the phone's own player. SignalBox keeps your place while you're offline and updates Continue watching the next time it can reach your server. Kids' limits still apply, so nobody can download something they aren't allowed to watch.
 
 ## Casting to a TV

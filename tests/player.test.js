@@ -684,6 +684,13 @@ test('downloads for offline: an MP4 goes as it is, anything else is made into on
   // A second phone asking gets the same copy straight away
   assert.equal((await admin.call('/api/offline/episode/301', { method: 'POST', body: { height: 480 } })).data.state, 'ready');
 
+  // How fast a conversion goes, and how long it still takes
+  const { pace } = await import('../src/offline.js');
+  assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 10000, done: 30 }], 90, 10000), { speed: 3, left: 20 });
+  assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 1000, done: 30 }], 90, 1000), { speed: null, left: null }, 'too early to say');
+  assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 10000, done: 30 }], 90, 25000), { speed: null, left: null }, 'ffmpeg went quiet');
+  assert.deepEqual(pace([], 90), { speed: null, left: null });
+
   // Kids' limits cover downloads too
   const jake = (await admin.call('/api/people')).data.people.find((x) => x.username === 'jake');
   assert.equal((await admin.call(`/api/people/${jake.id}`, { method: 'POST', body: { limit: 'kids' } })).status, 200);

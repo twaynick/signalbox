@@ -17,7 +17,7 @@ import { UpstreamError } from './util.js';
 export const HEIGHTS = [1080, 720, 480];
 const dir = () => join(store.configDir, 'cache', 'offline');
 export const capBytes = () => (Number(process.env.SB_OFFLINE_CACHE_MB) || 20 * 1024) * 1024 * 1024;
-const jobs = new Map(); // name → { state: 'queued'|'converting'|'failed', pct, error, run() }
+const jobs = new Map(); // name → { state: 'queued'|'converting'|'failed', pct, error, marks, run() }
 const queue = [];
 let running = null;
 
@@ -37,7 +37,20 @@ const MBPS = { 1080: 8, 720: 4, 480: 2 };
 const estimate = (p, height) => Math.round(((MBPS[height] || 4) * 1e6 + 160e3) / 8 * (p.duration || 0));
 
 /**
- * Where a download stands: ready (with its size, as-is or made), converting/queued (with pct), or failed.
+ * How fast a conversion goes, from its latest marks ([{ at: ms, done: seconds of video }], newest last):
+ * `speed` is times playing speed, `left` is seconds to go. Nothing for the first two seconds, or once ffmpeg
+ * has gone quiet (it doesn't report while it puts the finished file in order).
+ */
+export function pace(marks, duration, now = Date.now()) {
+  const a = marks[0];
+  const b = marks[marks.length - 1];
+  if (!a || b.at - a.at < 2000 || now - b.at > 10000 || b.done <= a.done) return { speed: null, left: null };
+  const speed = (b.done - a.done) / ((now - a.at) / 1000);
+  return { speed: Math.round(speed * 100) / 100, left: duration ? Math.max(0, Math.round((duration - b.done) / speed)) : null };
+}
+
+/**
+ * Where a download stands: ready (with its size, as-is or made), converting/queued (with pct, speed and time left), or failed.
  * `start` begins the conversion if it isn't made yet.
  */
 export async function status(file, { height = 720, audio, start = false } = {}) {
@@ -55,12 +68,12 @@ export async function status(file, { height = 720, audio, start = false } = {}) 
     return { state: 'ready', asIs: false, size: st.size, duration: p.duration, height: Math.min(height, p.video.height), name };
   } catch { /* not made yet */ }
   const job = jobs.get(name);
-  if (job) return { state: job.state, pct: job.pct, error: job.error, duration: p.duration, estimate: estimate(p, height) };
+  if (job) return { state: job.state, pct: job.pct, error: job.error, ...pace(job.marks, p.duration), duration: p.duration, estimate: estimate(p, height) };
   if (!start) return { state: 'none', duration: p.duration, estimate: estimate(p, height) };
   const s = transcode.settings();
   if (!s.enabled) throw new UpstreamError('This file needs converting for a phone, and converting is turned off in Settings → Video playback', 409);
   if (!(await transcode.tools()).ffmpeg) throw new UpstreamError('ffmpeg isn\'t installed in this container', 501);
-  const j = { state: 'queued', pct: 0, error: null };
+  const j = { state: 'queued', pct: 0, error: null, marks: [] };
   j.run = () => convert(j, file, p, height, track, name);
   jobs.set(name, j);
   queue.push(name);
@@ -98,10 +111,18 @@ function convert(j, file, p, height, audio, name) {
     const proc = spawn(transcode.FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
     let err = '';
     let buf = '';
+    j.pct = 0; // a second try starts over
+    j.marks = [];
     proc.stdout.on('data', (d) => {
       buf += d;
       const m = [...buf.matchAll(/out_time_(?:us|ms)=(\d+)/g)].pop();
-      if (m && p.duration) j.pct = Math.min(99, Math.round((Number(m[1]) / 1e6 / p.duration) * 100));
+      if (m) {
+        const done = Number(m[1]) / 1e6;
+        const at = Date.now();
+        if (p.duration) j.pct = Math.min(99, Math.round((done / p.duration) * 100));
+        j.marks.push({ at, done });
+        while (at - j.marks[0].at > 20000) j.marks.shift(); // the last 20 seconds count
+      }
       if (buf.length > 4000) buf = buf.slice(-400);
     });
     proc.stderr.on('data', (d) => { if (err.length < 4000) err += d; });

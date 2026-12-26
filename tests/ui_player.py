@@ -779,7 +779,36 @@ try:
         page.get_by_role("button", name="Download episode 2").click()
         page.get_by_role("dialog", name="Download for offline").get_by_role("button", name="Download").click()
         expect(page.locator(".toast").filter(has_text="S4 · E2 is ready to watch offline")).to_be_visible(timeout=60000)
-        page.goto(base + "/#/offline")
+        # The Offline page shows the speed and the time left, converting and saving
+        turns = {"n": 0}
+        def slow(route):
+            turns["n"] += 1
+            if turns["n"] < 4:
+                route.fulfill(json={"state": "converting", "pct": 34, "speed": 2.4, "left": 720, "duration": 2400})
+            else:
+                route.fallback()
+        page.route(re.compile(r"/api/offline/movie/6(\?.*)?$"), slow)
+        # Slow enough to watch: the file arrives in small pieces, and Stop stays the same button meanwhile
+        page.evaluate("""() => { const real = window.fetch; window.fetch = async (u, o) => {
+            if (!String(u).includes('/api/offline/movie/6/file')) return real(u, o);
+            let n = 0;
+            return new Response(new ReadableStream({ async pull(c) { if (n++ >= 60) return c.close(); await new Promise((r) => setTimeout(r, 100)); c.enqueue(new Uint8Array(300000)); } }), { headers: { 'Content-Length': '90000000' } });
+        }; }""")
+        page.evaluate("location.hash = '#/movie/6'")
+        page.get_by_role("button", name="Download", exact=True).click()
+        page.get_by_role("dialog", name="Download for offline").get_by_role("button", name="Download").click()
+        expect(page.locator(".dbtns [data-offline]")).to_have_attribute("aria-label", "Converting 34%")
+        page.evaluate("location.hash = '#/offline'")
+        expect(page.locator(".offjob")).to_contain_text("2.4× speed · 12 min left")
+        page.screenshot(path=str(OUT / "47-offline-converting.png"), full_page=True)
+        expect(page.locator(".offjob .offmore")).to_have_text(re.compile(r"^\d+(\.\d)? [KM]B/s · \d+ [KM]B of 86 MB · .+ left$"), timeout=20000)
+        page.evaluate("window.stopBtn = document.querySelector('.offjob button')")
+        page.wait_for_timeout(2500)
+        check(page.evaluate("window.stopBtn.isConnected"), "Stop isn't redrawn while the numbers change")
+        page.screenshot(path=str(OUT / "47-offline-saving.png"), full_page=True)
+        page.unroute(re.compile(r"/api/offline/movie/6(\?.*)?$"))
+        page.get_by_role("button", name="Stop", exact=True).click()
+        page.reload()
         expect(page.locator(".offrow")).to_have_count(2)
         page.screenshot(path=str(OUT / "47-offline-list.png"), full_page=True)
         check(page.get_by_role("link", name="Offline", exact=True).count() >= 1, "Offline shows in the menu once something is downloaded")
