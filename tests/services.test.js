@@ -610,7 +610,71 @@ test('Home Assistant: lights, locks, garage, thermostat, cameras, and only those
   const login = await fetch(`${base}/api/login`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify({ username: 'tanner', password: 'correct-horse-battery' }) });
   const cookie = login.headers.get('set-cookie').split(';')[0];
   assert.equal((await fetch(`${base}/api/img/homeassistant?entity=camera.driveway`, { headers: { Cookie: cookie } })).status, 200);
+  assert.equal((await fetch(`${base}/api/img/homeassistant?entity=media_player.living_room_tv`, { headers: { Cookie: cookie } })).status, 200);
+  assert.equal((await fetch(`${base}/api/img/homeassistant?entity=media_player.bedroom_tv`, { headers: { Cookie: cookie } })).status, 404);
   assert.notEqual((await fetch(`${base}/api/img/homeassistant?entity=camera.nope`, { headers: { Cookie: cookie } })).status, 200);
+});
+
+test('Home Assistant: TVs with a remote, plugs, blinds, temperatures, and picking what shows', async () => {
+  const homeassistant = await import('../src/services/homeassistant.js');
+  const fresh = async () => { homeassistant.clearCaches(); return (await admin('/api/home')).data; };
+  const act = (b, who = admin) => who('/api/home/action', b);
+  mocks.state.haCalls.length = 0;
+  let d = await fresh();
+  // The phone is a player too, but only there to pick
+  assert.deepEqual(d.tvs.map((t) => [t.name, t.kind, t.state, t.app, t.brand]), [['Bedroom TV', 'tv', 'off', null, 'roku'], ['Living Room TV', 'tv', 'playing', 'SignalBox', 'roku'], ['Kitchen speaker', 'speaker', 'playing', null, null]]);
+  assert.ok(!('remoteId' in d.tvs[0]) && !JSON.stringify(d).includes('mock-picture-token'));
+  assert.deepEqual(d.tvs[1].can, { on: true, off: true, slide: false, step: true, mute: true, prev: true, next: true, play: true });
+  assert.equal(d.tvs[2].percent, 35);
+  assert.deepEqual(d.switches.map((x) => [x.name, x.on]), [['Christmas tree', false], ['Coffee maker', true]], 'not a camera\'s settings, not helpers');
+  assert.deepEqual(d.blinds.map((x) => [x.name, x.percent, x.stops, x.slides, x.ask]), [['Blinds', 60, true, true, false], ['Side door', null, false, false, true]]);
+  assert.deepEqual(d.sensors, [{ id: 'sensor.bedroom_temperature', name: 'Bedroom', temp: 70.6, humidity: 45 }], 'one line per room, and no server parts');
+
+  const tv = 'media_player.living_room_tv';
+  for (const b of [{ action: 'tv.key', value: 'ok' }, { action: 'tv.key', value: 'menu' }, { action: 'tv.text', value: 'the bear' }, { action: 'tv.louder' }, { action: 'tv.mute' }, { action: 'tv.app', value: 'Netflix' }, { action: 'tv.play' }, { action: 'tv.off' }]) {
+    assert.equal((await act({ entity: tv, ...b })).status, 200, b.action);
+  }
+  assert.equal((await act({ action: 'tv.key', entity: 'media_player.bedroom_tv', value: 'home' })).status, 200);
+  assert.equal((await act({ action: 'tv.volume', entity: 'media_player.kitchen_speaker', value: 50 })).status, 200);
+  assert.equal((await act({ action: 'switch.toggle', entity: 'switch.coffee_maker' })).status, 200);
+  assert.equal((await act({ action: 'blind.position', entity: 'cover.blinds', value: 20 })).status, 200);
+  assert.equal((await act({ action: 'blind.stop', entity: 'cover.blinds' })).status, 200);
+  const nope = [[{ action: 'tv.key', entity: tv, value: 'constructor' }, 400], [{ action: 'tv.key', entity: tv, value: 'poweroff' }, 400], [{ action: 'tv.app', entity: tv, value: 'Nope' }, 400], [{ action: 'tv.text', entity: tv, value: 'a\nb' }, 400],
+    [{ action: 'tv.volume', entity: tv, value: 50 }, 400], [{ action: 'tv.key', entity: 'media_player.kitchen_speaker', value: 'ok' }, 400], [{ action: 'tv.volume', entity: 'media_player.kitchen_speaker', value: 101 }, 400],
+    [{ action: 'tv.explode', entity: tv }, 400], [{ action: 'tv.off', entity: 'media_player.nope' }, 404], [{ action: 'blind.open', entity: 'cover.garage_door' }, 404], [{ action: 'blind.stop', entity: 'cover.side_door' }, 400], [{ action: 'switch.toggle', entity: 'light.kitchen' }, 404]];
+  for (const [b, status] of nope) assert.equal((await act(b)).status, status, JSON.stringify(b));
+  assert.equal((await act({ action: 'tv.off', entity: tv }, mom)).status, 403);
+  const key = (id, k) => `remote.send_command {"entity_id":"${id}","command":["${k}"]}`;
+  assert.deepEqual(mocks.state.haCalls, [key('remote.living_room_tv', 'select'), key('remote.living_room_tv', 'info'), key('remote.living_room_tv', 'Lit_the bear'),
+    `media_player.volume_up {"entity_id":"${tv}"}`, `media_player.volume_mute {"entity_id":"${tv}","is_volume_muted":true}`, `media_player.select_source {"entity_id":"${tv}","source":"Netflix"}`,
+    `media_player.media_play_pause {"entity_id":"${tv}"}`, `media_player.turn_off {"entity_id":"${tv}"}`, key('remote.bedroom_roku', 'home'), 'media_player.volume_set {"entity_id":"media_player.kitchen_speaker","volume_level":0.5}',
+    'switch.toggle {"entity_id":"switch.coffee_maker"}', 'cover.set_cover_position {"entity_id":"cover.blinds","position":20}', 'cover.stop_cover {"entity_id":"cover.blinds"}']);
+
+  // Picking and ordering, for this person only
+  const kinds = (r) => Object.fromEntries(r.kinds.map((k) => [k.kind, k.items.map((x) => [x.id, x.on])]));
+  let k = kinds((await admin('/api/home/devices')).data);
+  assert.deepEqual(k.switches, [['switch.christmas_tree', true], ['switch.coffee_maker', true], ['switch.driveway_motion_detection', false], ['input_boolean.guest_mode', false]]);
+  assert.ok(!k.alarms && !k.safety, 'the alarm and smoke sensors can\'t be switched off');
+  assert.equal((await mom('/api/home/devices')).status, 403);
+  assert.equal((await admin('/api/home/devices', { hide: ['nonsense'] })).status, 400);
+  k = kinds((await admin('/api/home/devices', { hide: ['switch.christmas_tree', 'light.porch', 'binary_sensor.back_door'], show: ['input_boolean.guest_mode'], order: ['input_boolean.guest_mode', 'switch.coffee_maker', 'media_player.kitchen_speaker'] })).data);
+  assert.deepEqual(k.switches[0], ['input_boolean.guest_mode', true]);
+  d = await fresh();
+  assert.deepEqual(d.switches.map((x) => x.name), ['Guest mode', 'Coffee maker']);
+  assert.equal(d.tvs[0].name, 'Kitchen speaker');
+  assert.deepEqual([d.lights.map((x) => x.name), d.doors.map((x) => x.name), d.doorsOpen], [['Kitchen'], ['Office window'], 0]);
+  assert.equal((await act({ action: 'switch.toggle', entity: 'input_boolean.guest_mode' })).status, 200);
+  assert.match(mocks.state.haCalls.at(-1), /^input_boolean\.toggle /);
+  await admin('/api/home/devices', { reset: true });
+
+  // Without the WebSocket: Rokus still get their remote when the names match, and only real plugs show by themselves
+  mocks.state.haNoSocket = true;
+  try {
+    d = await fresh();
+    assert.deepEqual(d.tvs.map((t) => t.brand), [null, 'roku', null]);
+    assert.deepEqual(d.switches.map((x) => x.name), ['Coffee maker']);
+    assert.deepEqual(d.sensors.map((x) => x.name), ['Bedroom']);
+  } finally { mocks.state.haNoSocket = false; homeassistant.clearCaches(); }
 });
 
 test('Home Assistant alarm: arm, disarm, codes, and the code never reaches the log', async () => {

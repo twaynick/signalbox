@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.111.0 · 2026-12-27
+TVs, plugs, blinds and temperatures on the Home card, and you pick what shows.
+- **TVs & speakers** from Home Assistant are on the Home card, with what's on, power, playback and volume.
+- **Remote** opens a full remote for Roku, Android TV and Google TV, Fire TV, Samsung, LG, Sony and Apple TV: arrows, OK, Back, Home, and the TV's apps and inputs. On a Roku you can type from your keyboard too.
+- **Switches & plugs**, **Blinds** and **Temperatures** have their own sections. You can turn each section off in **Edit layout**.
+- **Devices** at the top of the card lets you pick which devices show and in what order. It's only for your own dashboard. New devices still show up by themselves.
+- The alarm, smoke and leak sensors and low batteries always stay, so you can't hide one by accident.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.110.3 · 2026-12-27
 Offline downloads can't fill up your server's disk anymore.
 - Your server keeps the videos it converts for phones, up to 20 GB. The Proxmox installer makes an 8 GB disk by default, so those copies could fill it, and then conversions and updates failed. Now SignalBox always leaves 2 GB free: it deletes the oldest copies first, and stops a conversion that doesn't fit.

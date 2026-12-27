@@ -197,6 +197,8 @@ async function section(fn) {
   }
 }
 
+const homeDevices = async (mine) => ({ ...await homeassistant.devices(mine), mine });
+
 const ANY = 'any';
 const ADMIN = 'admin';
 const id = (m) => Number(m[1]);
@@ -439,9 +441,11 @@ const routes = [
   ['POST', /^\/api\/term\/open$/, ADMIN, (_m, b, _q, u) => term.start(b, u)],
   ['GET', /^\/api\/containers$/, ADMIN, () => section(containers.overview)],
   ['POST', /^\/api\/containers\/([a-z0-9-]+)\/([0-9a-f]+)\/(start|stop|restart)$/, ADMIN, (m) => containers.act(m[1], m[2], m[3])],
-  ['GET', /^\/api\/home$/, ADMIN, () => section(homeassistant.overview)],
-  ['POST', /^\/api\/home\/action$/, ADMIN, (_m, b) => homeassistant.act(b)],
-  ['GET', /^\/api\/home\/activity$/, ADMIN, () => section(homeassistant.activity)],
+  ['GET', /^\/api\/home$/, ADMIN, (_m, _b, _q, u) => section(() => homeassistant.overview(auth.homeDevicesOf(u.id)))],
+  ['POST', /^\/api\/home\/action$/, ADMIN, (_m, b, _q, u) => homeassistant.act(b, auth.homeDevicesOf(u.id))],
+  ['GET', /^\/api\/home\/devices$/, ADMIN, (_m, _b, _q, u) => homeDevices(auth.homeDevicesOf(u.id))],
+  ['POST', /^\/api\/home\/devices$/, ADMIN, (_m, b, _q, u) => homeDevices(auth.setHomeDevices(u, b))],
+  ['GET', /^\/api\/home\/activity$/, ADMIN, (_m, _b, _q, u) => section(() => homeassistant.activity(auth.homeDevicesOf(u.id)))],
   ['GET', /^\/api\/documents$/, ADMIN, () => section(paperless.overview)],
   ['GET', /^\/api\/speed$/, ADMIN, () => section(speedtest.overview)],
   ['POST', /^\/api\/speed\/run$/, ADMIN, () => speedtest.run()],

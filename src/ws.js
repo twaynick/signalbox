@@ -34,10 +34,11 @@ export function encodeFrame(opcode, payload, mask) {
 
 /** Wraps a socket that has finished the HTTP handshake. `isClient` decides masking both ways. */
 export class Connection extends EventEmitter {
-  constructor(socket, isClient, head = Buffer.alloc(0)) {
+  constructor(socket, isClient, head = Buffer.alloc(0), max = MAX_MESSAGE) {
     super();
     this.socket = socket;
     this.isClient = isClient;
+    this.max = max;
     this.buf = Buffer.alloc(0);
     this.parts = [];
     this.partOp = 0;
@@ -103,10 +104,10 @@ export class Connection extends EventEmitter {
       else if (len === 127) {
         if (this.buf.length < 10) return;
         const big = this.buf.readBigUInt64BE(2);
-        if (big > BigInt(MAX_MESSAGE)) return this.#fail('message too big');
+        if (big > BigInt(this.max)) return this.#fail('message too big');
         len = Number(big); off = 10;
       }
-      if (len > MAX_MESSAGE) return this.#fail('message too big');
+      if (len > this.max) return this.#fail('message too big');
       const need = off + (masked ? 4 : 0) + len;
       if (this.buf.length < need) return;
       let payload = this.buf.subarray(off + (masked ? 4 : 0), need);
@@ -135,7 +136,7 @@ export class Connection extends EventEmitter {
       }
       this.parts.push(payload);
       this.partLen += payload.length;
-      if (this.partLen > MAX_MESSAGE) return this.#fail('message too big');
+      if (this.partLen > this.max) return this.#fail('message too big');
       if (fin) {
         const msg = Buffer.concat(this.parts);
         const op = this.partOp;
@@ -167,7 +168,7 @@ export function refuse(socket, status, text) {
 }
 
 /** Client side: open a WebSocket. tlsOptions go to tls.connect (for a pinned certificate). */
-export function connect(url, { headers = {}, protocol = null, tlsOptions = {}, timeout = 10000 } = {}) {
+export function connect(url, { headers = {}, protocol = null, tlsOptions = {}, timeout = 10000, max = MAX_MESSAGE } = {}) {
   const u = new URL(url);
   const secure = u.protocol === 'wss:' || u.protocol === 'https:';
   const port = Number(u.port) || (secure ? 443 : 80);
@@ -197,7 +198,7 @@ export function connect(url, { headers = {}, protocol = null, tlsOptions = {}, t
       if (hdr['sec-websocket-accept'] !== createHash('sha1').update(key + GUID).digest('base64')) return fail(new Error('bad handshake'));
       clearTimeout(timer);
       socket.off('error', fail);
-      resolve(new Connection(socket, true, resp.subarray(end + 4)));
+      resolve(new Connection(socket, true, resp.subarray(end + 4), max));
     };
     socket.on('data', onData);
   });

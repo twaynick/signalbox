@@ -322,6 +322,34 @@ export function setDashboard(actor, body) {
   return dashboardOf(u.id);
 }
 
+/* ---------- Which Home Assistant devices their Home card shows ---------- */
+
+const DEVICE = /^[a-z_]{1,40}\.[a-z0-9_]{1,120}$/;
+
+/** hide: switched off by hand; show: switched on by hand; order: their own order. Anything else follows the usual rules. */
+export function homeDevicesOf(id) {
+  const d = (userById(id) || {}).homeDevices || {};
+  return { hide: d.hide || [], show: d.show || [], order: d.order || [] };
+}
+
+export function setHomeDevices(actor, body) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (body.reset === true) delete u.homeDevices;
+  else {
+    const ids = (v) => {
+      if (!Array.isArray(v) || v.length > 2000 || !v.every((x) => typeof x === 'string' && DEVICE.test(x))) throw new UpstreamError('That list of devices doesn\'t look right', 400);
+      return [...new Set(v)];
+    };
+    const now = homeDevicesOf(u.id);
+    const next = { hide: ids(body.hide ?? now.hide), show: ids(body.show ?? now.show), order: ids(body.order ?? now.order) };
+    next.show = next.show.filter((x) => !next.hide.includes(x));
+    u.homeDevices = next;
+  }
+  store.save();
+  return homeDevicesOf(u.id);
+}
+
 /* ---------- Their colour theme (web and TV both follow it) ---------- */
 
 export const THEMES = ['cyan', 'amber', 'green', 'violet', 'pink'];

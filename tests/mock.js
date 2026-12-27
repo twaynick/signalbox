@@ -1380,7 +1380,21 @@ function homeAssistantHandler(state) {
     'light.broken': { state: 'unavailable', attributes: { friendly_name: 'Broken bulb' } },
     'lock.front_door': { state: 'locked', attributes: { friendly_name: 'Front door' } },
     'cover.garage_door': { state: 'closed', attributes: { friendly_name: 'Garage door', device_class: 'garage' } },
-    'cover.blinds': { state: 'open', attributes: { friendly_name: 'Blinds', device_class: 'blind' } },
+    'cover.blinds': { state: 'open', attributes: { friendly_name: 'Blinds', device_class: 'blind', supported_features: 15, current_position: 60 } },
+    'cover.side_door': { state: 'closed', attributes: { friendly_name: 'Side door', supported_features: 3 } },
+    'media_player.living_room_tv': { state: 'playing', attributes: { friendly_name: 'Living Room TV', device_class: 'tv', supported_features: 24505 + 131072, app_name: 'SignalBox', source: 'SignalBox', source_list: ['Home', 'Hulu', 'Netflix', 'SignalBox', 'YouTube'], entity_picture: '/api/media_player_proxy/media_player.living_room_tv?token=mock-picture-token&cache=1' } },
+    'remote.living_room_tv': { state: 'on', attributes: { friendly_name: 'Living Room TV' } },
+    'media_player.bedroom_tv': { state: 'off', attributes: { friendly_name: 'Bedroom TV', device_class: 'tv', supported_features: 24505 + 131072, source_list: ['Home', 'Netflix'] } },
+    'remote.bedroom_roku': { state: 'off', attributes: { friendly_name: 'Bedroom TV' } },
+    'media_player.kitchen_speaker': { state: 'playing', attributes: { friendly_name: 'Kitchen speaker', device_class: 'speaker', supported_features: 16437, volume_level: 0.35, is_volume_muted: false, media_title: 'Paranoid Android', media_artist: 'Radiohead' } },
+    'media_player.pixel_phone': { state: 'idle', attributes: { friendly_name: 'Pixel phone', supported_features: 1 } },
+    'switch.coffee_maker': { state: 'on', attributes: { friendly_name: 'Coffee maker', device_class: 'outlet' } },
+    'switch.christmas_tree': { state: 'off', attributes: { friendly_name: 'Christmas tree' } },
+    'switch.driveway_motion_detection': { state: 'on', attributes: { friendly_name: 'Driveway Motion detection' } },
+    'input_boolean.guest_mode': { state: 'off', attributes: { friendly_name: 'Guest mode' } },
+    'sensor.bedroom_temperature': { state: '70.64', attributes: { friendly_name: 'Bedroom Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
+    'sensor.bedroom_humidity': { state: '45', attributes: { friendly_name: 'Bedroom Humidity', device_class: 'humidity', unit_of_measurement: '%' } },
+    'sensor.server_cpu_temperature': { state: '122', attributes: { friendly_name: 'Server CPU Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
     'climate.hallway': { state: 'heat', attributes: { friendly_name: 'Thermostat', hvac_action: 'heating', current_temperature: 68, temperature: 70, min_temp: 50, max_temp: 90, target_temp_step: 1 } },
     'camera.driveway': { state: 'idle', attributes: { friendly_name: 'Driveway' } },
     'sensor.junk': { state: '3', attributes: {} },
@@ -1406,6 +1420,8 @@ function homeAssistantHandler(state) {
       { when: new Date(Date.now() - 600000).toISOString(), name: 'Back door', message: 'was opened', entity_id: 'binary_sensor.back_door' },
       { when: new Date(Date.now() - 300000).toISOString(), name: 'Not on the card', message: 'changed', entity_id: 'sensor.junk' },
     ]);
+    const pic = /^\/api\/media_player_proxy\/(media_player\.\w+)$/.exec(p);
+    if (pic) return url.searchParams.get('token') === 'mock-picture-token' ? png(res, pic[1], true) : json(res, 401, {});
     const cam = /^\/api\/camera_proxy\/(camera\.\w+)$/.exec(p);
     if (cam) return png(res, cam[1], true);
     const sv = /^\/api\/services\/(\w+)\/(\w+)$/.exec(p);
@@ -1430,17 +1446,46 @@ function homeAssistantHandler(state) {
         if (!e) continue;
         if (sv[2] === 'toggle') e.state = e.state === 'on' ? 'off' : 'on';
         if (sv[2] === 'turn_off') e.state = 'off';
-        if (sv[2] === 'turn_on') { e.state = 'on'; e.attributes.brightness = Math.round((b.brightness_pct / 100) * 255); }
+        if (sv[1] === 'media_player' && sv[2] === 'turn_on') e.state = 'idle';
+        else if (sv[2] === 'turn_on') { e.state = 'on'; e.attributes.brightness = Math.round((b.brightness_pct / 100) * 255); }
         if (sv[2] === 'lock' || sv[2] === 'unlock') e.state = `${sv[2]}ed`;
         if (sv[2] === 'open_cover') e.state = 'open';
         if (sv[2] === 'close_cover') e.state = 'closed';
         // Like a cloud thermostat (Nest, ecobee): HA answers at once but reports the new set point a few seconds later
         if (sv[2] === 'set_temperature') setTimeout(() => { e.attributes.temperature = b.temperature; }, state.haLagMs ?? 3000);
+        if (sv[2] === 'media_play_pause') e.state = e.state === 'playing' ? 'paused' : 'playing';
+        if (sv[2] === 'volume_set') e.attributes.volume_level = b.volume_level;
+        if (sv[2] === 'volume_mute') e.attributes.is_volume_muted = b.is_volume_muted;
+        if (sv[2] === 'select_source') Object.assign(e.attributes, { source: b.source, app_name: b.source });
+        if (sv[2] === 'set_cover_position') { e.attributes.current_position = b.position; e.state = b.position ? 'open' : 'closed'; }
         if (sv[2] === 'set_hvac_mode') e.state = b.hvac_mode;
       }
       return json(res, 200, []);
     }
     return json(res, 404, { message: 'Not found' });
+  };
+}
+
+// Home Assistant's WebSocket, only for its list of which device and integration each entity belongs to
+function homeAssistantUpgrade(state) {
+  const roku = (n) => ({ pl: 'roku', di: `dev-${n}` });
+  const entities = Object.entries({
+    'media_player.living_room_tv': roku('living'), 'remote.living_room_tv': roku('living'), 'media_player.bedroom_tv': roku('bedroom'), 'remote.bedroom_roku': roku('bedroom'),
+    'switch.coffee_maker': { pl: 'tplink', di: 'dev-coffee' }, 'switch.christmas_tree': { pl: 'zha', di: 'dev-tree' }, 'camera.driveway': { pl: 'onvif', di: 'dev-cam' },
+    'switch.driveway_motion_detection': { pl: 'onvif', di: 'dev-cam', ec: 0 }, 'sensor.bedroom_temperature': { pl: 'zha', di: 'dev-bed' }, 'sensor.bedroom_humidity': { pl: 'zha', di: 'dev-bed' },
+    'sensor.server_cpu_temperature': { pl: 'glances', di: 'dev-server' },
+  }).map(([ei, x]) => ({ ei, ...x }));
+  return (req, socket, head) => {
+    if (req.url !== '/api/websocket' || state.haNoSocket) return ws.refuse(socket, 404, 'Not Found');
+    const c = ws.accept(req, socket, head);
+    if (!c) return;
+    let ok = false;
+    c.send(JSON.stringify({ type: 'auth_required', ha_version: '2026.12.2' }));
+    c.on('message', (text) => {
+      const m = JSON.parse(text);
+      if (m.type === 'auth') { ok = m.access_token === KEYS.homeassistant; return c.send(JSON.stringify({ type: ok ? 'auth_ok' : 'auth_invalid' })); }
+      if (ok && m.type === 'config/entity_registry/list_for_display') c.send(JSON.stringify({ id: m.id, type: 'result', success: true, result: { entity_categories: { 0: 'config', 1: 'diagnostic' }, entities } }));
+    });
   };
 }
 
@@ -2374,6 +2419,7 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     const s = secure ? https.createServer(tlsCert, handle) : http.createServer(handle);
     await new Promise((r) => s.listen(0, '127.0.0.1', r));
     if (name === 'proxmox') s.on('upgrade', proxmoxUpgrade(state));
+    if (name === 'homeassistant') s.on('upgrade', homeAssistantUpgrade(state));
     if (name === 'truenas') s.on('upgrade', truenasUpgrade(state));
     if (name === 'dockge') s.on('upgrade', dockgeUpgrade(state));
     if (name === 'truenasold') s.on('upgrade', (_req, socket) => ws.refuse(socket, 404, 'Not Found'));

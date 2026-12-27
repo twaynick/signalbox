@@ -1124,6 +1124,52 @@ span.np-srv { width: 22px; height: 22px; }
 .ha-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
 .ha-split .btn { text-transform: capitalize; }
 .ha-split .btn.on { border-color: var(--cyan); color: var(--cyan); background: rgba(var(--acc),.08); }
+.ha-mid, .ha-more { gap: 18px; }
+.ha-links { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.ha-blind .ha-dim { margin: 0; }
+/* TVs and speakers: what's on, power, and the buttons there's room for. The rest is on the remote. */
+.ha-tvs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; }
+.ha-tv { padding: 12px; gap: 12px; }
+.ha-tv .ha-line { gap: 12px; }
+.tv-face { position: relative; flex: none; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; display: grid; place-items: center; background: rgba(255,255,255,.06); color: var(--muted); }
+.ha-tv.on .tv-face { color: var(--cyan); }
+.tv-face svg { width: 22px; height: 22px; fill: currentColor; }
+.tv-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.ha-tv .btn svg, .tv-sheet .btn svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+.tv-power.on, .tv-sheet .btn.icon.on { color: var(--cyan); }
+.tv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.tv-row > .tbtn { margin-left: auto; }
+.tv-btns { display: flex; align-items: center; gap: 6px; }
+.tv-vol.grow { flex: 1 1 130px; min-width: 0; }
+.tv-vol .ha-dim { flex: 1; min-width: 0; margin: 0 4px; }
+@media (min-width: 641px) { dialog.sheet.tv-sheet { width: min(420px, calc(100vw - 32px)); } dialog.sheet.hd-sheet { width: min(600px, calc(100vw - 32px)); } }
+.tv-sheet .sheet-head { align-items: center; }
+.tv-sheet .sheet-head h2, .tv-sheet .sheet-head p { margin: 0; }
+.tv-pad { display: grid; grid-template: repeat(3, 72px) / repeat(3, 72px); justify-content: center; gap: 8px; margin: 8px 0 18px; }
+.tv-pad .btn { min-height: 0; padding: 0; border-radius: 22px; touch-action: manipulation; }
+.tv-pad .btn svg { width: 26px; height: 26px; }
+.tv-pad .k-up { grid-area: 1 / 2; } .tv-pad .k-left { grid-area: 2 / 1; } .tv-pad .k-ok { grid-area: 2 / 2; border-radius: 50%; } .tv-pad .k-right { grid-area: 2 / 3; } .tv-pad .k-down { grid-area: 3 / 2; }
+.tv-words { display: flex; gap: 8px; margin-bottom: 14px; }
+.tv-words .btn { flex: 1; min-width: 0; padding: 0 8px; }
+.tv-sheet .tv-row { justify-content: space-between; margin-bottom: 14px; }
+.tv-sheet .tv-row:empty { display: none; }
+.tv-sheet .tv-row .btn.icon { width: 44px; min-height: 44px; }
+.tv-type { display: flex; gap: 8px; margin-bottom: 14px; }
+.tv-type .input { flex: 1; min-width: 0; font-size: 16px; }
+.tv-appgrid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.tv-appgrid .part { min-height: 40px; text-decoration: none; color: var(--bright); }
+.tv-appgrid .part.on { color: var(--cyan); }
+/* Choosing which devices show */
+.hd-sheet .input[type=search] { width: 100%; margin-top: 12px; font-size: 16px; }
+.hd-kind { margin-top: 20px; }
+.hd-kind h3 { margin: 0 0 4px; }
+.hd-row { display: flex; align-items: center; gap: 6px; border-top: 1px solid var(--line2); }
+.hd-row[hidden], .hd-kind[hidden] { display: none; }
+.hd-row:first-child { border-top: 0; }
+.hd-row .switch { flex: 1; min-width: 0; justify-content: flex-start; padding: 8px 0; cursor: pointer; color: var(--bright); }
+.hd-row.off .switch { color: var(--muted); }
+.hd-row.dragging { opacity: .4; }
+@media (pointer: coarse) { .hd-row .btn.icon { width: 40px; min-height: 40px; } }
 .ha-activity { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 /* Cameras share the card's full width, up to 4 to a row (2 at least, so one camera isn't huge); each opens a big live view */
 .ha-cams { display: grid; grid-template-columns: repeat(var(--cols, 4), minmax(0, 1fr)); gap: 12px; }
@@ -1670,6 +1716,8 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
   .svc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .svc-tiles .tile b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .ha-chips { margin-left: 0; }
+  .ha-tv .tbtn { width: 32px; padding: 0; }
+  .ha-tv .tbtn span { display: none; }
   .cam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 /* Links on a narrow card or a phone: icons with the name underneath, like a home screen */
@@ -1749,6 +1797,10 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
 /* Parts of a card somebody turned off in Edit layout (CARD_PARTS in app.js has the list) */
 [data-off~='security'] [data-part='security'],
 [data-off~='lights'] [data-part='lights'],
+[data-off~='switches'] [data-part='switches'],
+[data-off~='blinds'] [data-part='blinds'],
+[data-off~='tvs'] [data-part='tvs'],
+[data-off~='sensors'] [data-part='sensors'],
 [data-off~='climate'] [data-part='climate'],
 [data-off~='activity'] [data-part='activity'],
 [data-off~='cameras'] [data-part='cameras'],
@@ -1774,7 +1826,13 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
 [data-off~='lists'] [data-part='lists'],
 [data-off~='offline'] [data-part='offline'],
 [data-off~='stats'] [data-part='stats'] { display: none !important; }
-[data-off~='climate'][data-off~='activity'] .ha-more { display: none; }
+/* A column with nothing left in it takes no room */
+[data-off~='climate'][data-off~='activity'] .ha-more:not(.has-sensors),
+[data-off~='climate'][data-off~='activity'][data-off~='sensors'] .ha-more,
+[data-off~='lights'] .ha-mid:not(.has-switches):not(.has-blinds),
+[data-off~='lights'][data-off~='switches'] .ha-mid:not(.has-blinds),
+[data-off~='lights'][data-off~='blinds'] .ha-mid:not(.has-switches),
+[data-off~='lights'][data-off~='switches'][data-off~='blinds'] .ha-mid { display: none; }
 /* The cards keep the same rows on every screen wider than 720px (phones stack them). On an upright monitor or a tablet
    the space around and inside the cards shrinks first, so what's in them keeps as much width as it can. */
 @media (min-width: 721px) and (max-width: 1199px) {

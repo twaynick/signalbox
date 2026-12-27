@@ -1,6 +1,6 @@
 # Home Assistant
 
-You can control your lights, locks, thermostat and alarm from SignalBox, and see your cameras.
+You can control your lights, plugs, locks, thermostat, alarm and TVs from SignalBox, and see your cameras.
 
 ## Connect it
 
@@ -15,11 +15,33 @@ The top of the card says whether any doors are open, an alarm is going off or a 
 
 - **Security** has your alarm, locks, garage doors, door and window sensors, and any battery under 20%. **Unlock** and **Open** ask you to confirm, but locking doesn't.
 - **Lights & fans** has a tile for each one. Tap to switch it, or slide to dim it. **All lights off** does what it says.
+- **Switches & plugs** has a switch for each one. Settings that come with other devices, like a camera's motion detection, are left out until you pick them.
+- **Blinds** has Open, Stop and Close, and a slider if yours can stop halfway. If Home Assistant doesn't say what kind of cover something is, SignalBox asks before it moves, since it could be a door.
 - **Climate** has your thermostat, with − and + for the temperature and whatever modes it supports (heat, cool, off and so on).
+- **Temperatures** shows the temperature and humidity in each room that has a sensor.
 - **Recent activity** lists what changed in the last day.
+- **TVs & speakers** shows what's on, with power, playback and volume. More on that below.
 - **Cameras** shows a snapshot from each one, updated every few seconds. Click one to make it nearly as wide as the screen, with a new picture every second. You can switch cameras from there.
 
 With a cloud thermostat like a Nest or ecobee, Home Assistant can take a few seconds to report a new temperature. The card shows the one you picked until it does.
+
+## Pick what shows
+
+New devices show up by themselves a few seconds after you add them in Home Assistant. If that's too many, press **Devices** at the top of the card. You can turn each one on or off there, and put them in the order you like with the arrows or by dragging. It only changes your own dashboard. **Reset** goes back to what SignalBox shows by itself.
+
+To leave out a whole section, like Cameras, use **Edit layout** on the dashboard. The names come from Home Assistant, so rename things there.
+
+The alarm, smoke and leak sensors and low batteries aren't in the list, so you can't hide one of those by accident.
+
+## TVs
+
+Add your TV to Home Assistant first, under **Settings → Devices & services**. It usually finds a Roku on its own. The TV is on the card after that.
+
+**Remote** opens a full remote, with arrows, OK, Back, Home, volume and the TV's apps and inputs. On a computer, the arrow keys work too. With a Roku you can also type on your keyboard instead of picking letters on the TV, once a search box is open there.
+
+The remote works with Roku, Android TV and Google TV, Fire TV, Samsung, LG, Sony and Apple TV. Other TVs get whatever buttons Home Assistant has for them, usually power, volume and inputs. I've only been able to test it against a pretend Home Assistant so far, so if a button does nothing on your TV, please open an issue.
+
+If a Roku shows up but doesn't react, check **Settings → System → Advanced system settings → Control by mobile apps → Network access** on the Roku itself, because it can block Home Assistant. And if you can turn a Roku TV off from here but not on, look for **Fast TV start** in its power settings. Without it, the TV is usually off the network while it's off, and the card says it can't be reached.
 
 ## The alarm
 

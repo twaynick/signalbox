@@ -1,14 +1,22 @@
-// Home Assistant: the alarm (arm, disarm), lights and fans (on/off, dim), locks, garage doors, door and window sensors, smoke/leak
-// alarms, low batteries, the thermostat (set point and mode), recent activity and camera snapshots.
+// Home Assistant: the alarm (arm, disarm), lights and fans (on/off, dim), switches and plugs, blinds, locks, garage doors, door and
+// window sensors, smoke/leak alarms, low batteries, the thermostat (set point and mode), temperature and humidity, TVs and
+// speakers (power, volume, playback, apps and a remote), recent activity and camera snapshots.
 // Uses a long-lived access token (your HA profile → Security → Long-lived access tokens).
-// SignalBox finds these by entity type, so there's nothing to set up beyond the token.
+// SignalBox finds these by entity type, so there's nothing to set up beyond the token. Each person can pick which ones
+// their card shows and in what order (view() below; auth.js keeps the choice).
 
+import { createHash } from 'node:crypto';
+import * as ws from '../ws.js';
 import { links, need, svc } from './catalog.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
-export const clearCaches = () => caches.forEach((c) => c.clear());
+// After a button press only what Home Assistant says about the devices is asked again, not the list of who's who
+const forget = () => { caches.forEach((c) => c.clear()); last = null; };
+export const clearCaches = () => { forget(); registry = { at: 0, map: null, busy: null }; };
+let last = null; // { at, o }: the newest overview, so a remote's buttons don't wait for a fresh one
+let registry = { at: 0, map: null, busy: null };
 
 export const ENTITY = /^[a-z_]{1,40}\.[a-z0-9_]{1,120}$/;
 
@@ -34,12 +42,131 @@ export async function test(conn) {
   return { version: String(c.version) };
 }
 
+/* Home Assistant's entity registry says which integration and device each thing belongs to, and which ones are only settings
+   or diagnostics (a camera's "motion detection" switch, a server's CPU temperature). It's only offered over its WebSocket.
+   Without it (a proxy that blocks WebSockets, say) the card still works, but guesses more carefully. */
+async function readRegistry() {
+  const s = need('homeassistant');
+  const c = await ws.connect(`${s.url}/api/websocket`, { timeout: 4000, max: 16 * 1024 * 1024 });
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timed out')), 5000);
+      const end = (fn, v) => { clearTimeout(timer); fn(v); };
+      c.on('close', () => end(reject, new Error('closed')));
+      c.on('message', (text, binary) => {
+        if (binary) return;
+        let m;
+        try { m = JSON.parse(text); } catch { return; }
+        if (m.type === 'auth_required') c.send(JSON.stringify({ type: 'auth', access_token: s.key || '' }));
+        else if (m.type === 'auth_ok') c.send(JSON.stringify({ id: 1, type: 'config/entity_registry/list_for_display' }));
+        else if (m.type === 'auth_invalid') end(reject, new Error('token refused'));
+        else if (m.type === 'result') {
+          if (!m.success || !m.result || !Array.isArray(m.result.entities)) return end(reject, new Error('no list'));
+          end(resolve, new Map(m.result.entities.filter((e) => e && typeof e.ei === 'string')
+            .map((e) => [e.ei, { platform: String(e.pl || ''), device: e.di || null, extra: e.ec != null, hidden: !!e.hb }])));
+        }
+      });
+    });
+  } finally { c.close(); }
+}
+/** id -> { platform, device, extra, hidden }, or null when Home Assistant won't say. Kept 5 minutes (a failure: 1). */
+async function whoIsWho() {
+  const mine = registry;
+  if (mine.busy) return mine.busy;
+  if (Date.now() < mine.at) return mine.map;
+  mine.busy = readRegistry().then((map) => { mine.map = map; mine.at = Date.now() + 300000; }, () => { mine.at = Date.now() + 60000; })
+    .then(() => { mine.busy = null; return mine.map; });
+  return mine.busy;
+}
+
 const states = remember(3000, async () => (await call('/states')) || []);
 const nameOf = (e) => (e.attributes && e.attributes.friendly_name) || e.entity_id;
 const usable = (e) => !['unavailable', 'unknown'].includes(e.state) || e.entity_id.startsWith('camera.');
 
-export const overview = remember(3000, async () => {
-  const all = (await states()).filter((e) => ENTITY.test(e.entity_id || ''));
+/* ---------- TVs and speakers ---------- */
+
+// What a media player can do is a sum of these (Home Assistant's MediaPlayerEntityFeature)
+const MP = { pause: 1, volume: 4, mute: 8, prev: 16, next: 32, on: 128, off: 256, step: 1024, source: 2048, play: 16384 };
+// Remote buttons, in the words each integration's remote.send_command wants
+const REMOTES = {
+  roku: { up: 'up', down: 'down', left: 'left', right: 'right', ok: 'select', back: 'back', home: 'home', menu: 'info' },
+  androidtv_remote: { up: 'DPAD_UP', down: 'DPAD_DOWN', left: 'DPAD_LEFT', right: 'DPAD_RIGHT', ok: 'DPAD_CENTER', back: 'BACK', home: 'HOME', menu: 'MENU' },
+  androidtv: { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'ENTER', back: 'BACK', home: 'HOME', menu: 'MENU' },
+  samsungtv: { up: 'KEY_UP', down: 'KEY_DOWN', left: 'KEY_LEFT', right: 'KEY_RIGHT', ok: 'KEY_ENTER', back: 'KEY_RETURN', home: 'KEY_HOME' },
+  apple_tv: { up: 'up', down: 'down', left: 'left', right: 'right', ok: 'select', back: 'menu', home: 'home' },
+  braviatv: { up: 'Up', down: 'Down', left: 'Left', right: 'Right', ok: 'Confirm', back: 'Return', home: 'Home' },
+  webostv: { up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', ok: 'ENTER', back: 'BACK', home: 'HOME', menu: 'MENU' }, // webostv.button, no remote entity
+};
+const PICTURE = /^\/api\/media_player_proxy\/[^/?#]+\?[^#]*$/;
+
+function player(e, all, who) {
+  const a = e.attributes || {};
+  const f = num(a.supported_features);
+  const has = (bit) => !!(f & bit);
+  const me = who && who.get(e.entity_id);
+  // Its remote is a separate entity: the one on the same device, or (when Home Assistant won't say) of the same name
+  let remote = null;
+  if (me && me.platform === 'webostv') remote = { brand: 'webostv', id: e.entity_id };
+  else {
+    const slug = e.entity_id.slice('media_player.'.length);
+    for (const r of all) {
+      if (!r.entity_id.startsWith('remote.') || r.state === 'unavailable') continue;
+      const it = who && who.get(r.entity_id);
+      if (who ? it && me && me.device && it.device === me.device && REMOTES[it.platform]
+        // A Roku's list of apps starts with its own Home
+        : r.entity_id === `remote.${slug}` && Array.isArray(a.source_list) && a.source_list[0] === 'Home') { remote = { brand: it ? it.platform : 'roku', id: r.entity_id }; break; }
+    }
+  }
+  const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 120) : null);
+  const picture = typeof a.entity_picture === 'string' && PICTURE.test(a.entity_picture) ? a.entity_picture : null;
+  const known = ['tv', 'receiver', 'speaker', 'projector'].includes(a.device_class);
+  return {
+    id: e.entity_id, name: nameOf(e), kind: known ? a.device_class : 'player', state: e.state,
+    app: text(a.app_name) || text(a.source), title: text(a.media_title), by: text(a.media_series_title) || text(a.media_artist),
+    percent: typeof a.volume_level === 'number' ? Math.round(a.volume_level * 100) : null, muted: a.is_volume_muted === true,
+    can: { on: has(MP.on), off: has(MP.off), slide: has(MP.volume), step: has(MP.step) || has(MP.volume), mute: has(MP.mute), prev: has(MP.prev), next: has(MP.next), play: has(MP.play) || has(MP.pause) },
+    apps: has(MP.source) && Array.isArray(a.source_list) ? a.source_list.filter((x) => typeof x === 'string' && x).slice(0, 80) : [],
+    source: text(a.source), brand: remote ? remote.brand : null, remoteId: remote ? remote.id : null,
+    image: picture ? `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}&v=${createHash('sha1').update(picture).digest('hex').slice(0, 12)}` : null,
+    // Phones, browsers and the like that some integrations add as players are only there to pick
+    auto: known && !(me && me.hidden),
+  };
+}
+
+/* ---------- Temperature and humidity ---------- */
+
+const MACHINE = /\b(cpu|gpu|ssd|hdd|nvme|disk|drive|core|processor|package|composite|chip(set)?|mainboard|board|battery|ups|server|coolant|water heater|hot water)\b/i;
+const MACHINES = new Set(['systemmonitor', 'glances', 'synology_dsm', 'proxmoxve', 'unifi', 'nut', 'hassio', 'qnap', 'truenas', 'unraid', 'scrutiny', 'esphome_dashboard', 'apcupsd', 'fritz', 'asuswrt']);
+function rooms(list, who, climateDevices) {
+  const bare = (e) => nameOf(e).replace(/\s*\b(air )?(temperature|humidity)$/i, '').trim() || nameOf(e);
+  const make = (e) => {
+    const me = who && who.get(e.entity_id);
+    return {
+      id: e.entity_id, name: bare(e), device: me ? me.device : null, temp: null, humidity: null,
+      auto: !(me && (me.extra || me.hidden || MACHINES.has(me.platform) || (me.device && climateDevices.has(me.device)))) && !MACHINE.test(nameOf(e)),
+    };
+  };
+  const value = (e) => Math.round(Number(e.state) * 10) / 10;
+  const good = (cls) => list.filter((e) => e.attributes && e.attributes.device_class === cls && e.state !== '' && Number.isFinite(Number(e.state)));
+  const temps = good('temperature').map((e) => ({ ...make(e), temp: value(e) }));
+  const out = [...temps];
+  for (const e of good('humidity')) {
+    const h = { ...make(e), humidity: value(e) };
+    const same = temps.filter((t) => t.humidity === null && h.device && t.device === h.device);
+    const mate = temps.find((t) => t.humidity === null && t.name.toLowerCase() === h.name.toLowerCase()) || (same.length === 1 ? same[0] : null);
+    if (mate) mate.humidity = h.humidity; else out.push(h);
+  }
+  return out.map(({ device, ...x }) => x).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+// Switches some integrations add that aren't plugs: a blocker's filters, a router's rules
+const NOT_PLUGS = new Set(['adguard', 'pi_hole', 'unifi', 'browser_mod', 'hacs', 'uptime_kuma', 'nextdns', 'qbittorrent', 'transmission', 'sabnzbd']);
+const COVERS = { opens: 1, closes: 2, position: 4, stop: 8 };
+
+const everything = remember(3000, async () => {
+  const [raw, who] = await Promise.all([states(), whoIsWho()]);
+  const all = raw.filter((e) => ENTITY.test(e.entity_id || ''));
+  const devicesOf = (...domains) => new Set(!who ? [] : all.filter((e) => domains.includes(e.entity_id.split('.')[0])).map((e) => (who.get(e.entity_id) || {}).device).filter(Boolean));
   const of = (domain) => all.filter((e) => e.entity_id.startsWith(`${domain}.`) && usable(e) && !(e.attributes && e.attributes.hidden));
   // A panel that's stopped answering stays on the card and says so: one that vanished would look like no alarm at all
   const alarms = all.filter((e) => e.entity_id.startsWith('alarm_control_panel.') && !(e.attributes && e.attributes.hidden)).map((e) => {
@@ -81,13 +208,71 @@ export const overview = remember(3000, async () => {
     .map((e) => ({ id: e.entity_id, name: nameOf(e), alert: e.state === 'on', kind: cls(e) })).sort((a, b) => a.name.localeCompare(b.name));
   const lowBatteries = of('sensor').filter((e) => cls(e) === 'battery' && Number.isFinite(Number(e.state)) && Number(e.state) <= 20)
     .map((e) => ({ id: e.entity_id, name: nameOf(e).replace(/\s*battery( level)?$/i, ''), percent: Math.round(Number(e.state)) }));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const busyDevices = devicesOf('media_player', 'camera', 'climate', 'lock', 'alarm_control_panel', 'vacuum');
+  const switches = [...of('switch').map((e) => {
+    const me = who && who.get(e.entity_id);
+    const plain = who ? !me || !(me.extra || me.hidden || NOT_PLUGS.has(me.platform) || busyDevices.has(me.device)) : cls(e) === 'outlet';
+    return { id: e.entity_id, name: nameOf(e), on: e.state === 'on', auto: plain };
+  }), ...of('input_boolean').map((e) => ({ id: e.entity_id, name: nameOf(e), on: e.state === 'on', auto: false }))].sort(byName);
+  const blinds = of('cover').filter((e) => !['garage', 'gate'].includes(cls(e))).map((e) => {
+    const a = e.attributes || {};
+    const f = Number.isInteger(a.supported_features) ? a.supported_features : COVERS.opens | COVERS.closes;
+    const me = who && who.get(e.entity_id);
+    return {
+      id: e.entity_id, name: nameOf(e), state: e.state, percent: a.current_position != null ? Math.round(num(a.current_position)) : null,
+      opens: !!(f & COVERS.opens), closes: !!(f & COVERS.closes), stops: !!(f & COVERS.stop), slides: !!(f & COVERS.position) && a.current_position != null,
+      // Could be a door: it asks first
+      ask: !['blind', 'curtain', 'shade', 'shutter', 'awning', 'window', 'damper'].includes(cls(e)), auto: !(me && (me.extra || me.hidden)),
+    };
+  }).sort(byName);
+  // A TV that's off is often "unavailable", so TVs stay on the card then and say so
+  const tvs = all.filter((e) => e.entity_id.startsWith('media_player.') && (usable(e) || ['tv', 'receiver', 'projector'].includes(cls(e)))).map((e) => player(e, all, who))
+    .sort((a, b) => (b.kind === 'tv') - (a.kind === 'tv') || byName(a, b));
+  const sensors = rooms(of('sensor'), who, devicesOf('climate'));
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
-  return {
-    alarms, lights: lights.slice(0, 40), lightsOn: lights.filter((l) => l.on).length, fans: fans.slice(0, 12), locks, garages, climate, cameras: cameras.slice(0, 8),
-    links: links('homeassistant'), doors: doors.slice(0, 20), doorsOpen: doors.filter((d) => d.open).length, safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
+  const o = {
+    alarms, lights, fans, switches, blinds, locks, garages, climate, sensors, cameras, tvs, doors,
+    links: links('homeassistant'), safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
     issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length + alarms.length, lowBatteries: lowBatteries.slice(0, 20),
   };
+  last = { at: Date.now(), o };
+  return o;
 });
+
+/* ---------- What one person's card shows ---------- */
+
+// The kinds a person can pick from, in the picker's order, and how many show by themselves. The alarm, smoke and leak
+// sensors and low batteries aren't here on purpose: those can't be switched off one by one.
+const KINDS = { tvs: 8, lights: 40, fans: 12, switches: 24, blinds: 16, climate: 12, sensors: 8, locks: 20, garages: 20, doors: 20, cameras: 8 };
+
+/** One kind's devices for this person: theirs first, in their order, then the rest (new ones too) in the usual order. */
+function pick(list, kind, { hide, show, order }) {
+  const at = new Map(order.map((id, i) => [id, i]));
+  const sorted = list.map((x, i) => [x, at.has(x.id) ? at.get(x.id) : order.length + i]).sort((a, b) => a[1] - b[1]).map(([x]) => x);
+  let room = KINDS[kind];
+  return sorted.map((x) => {
+    let on = show.includes(x.id);
+    if (!on && !hide.includes(x.id) && x.auto !== false && room > 0) { on = true; room -= 1; }
+    return [x, on];
+  });
+}
+const NONE = { hide: [], show: [], order: [] };
+const shownOf = (o, kind, mine) => pick(o[kind], kind, mine).filter(([, on]) => on).map(([x]) => x);
+const plain = ({ auto, remoteId, ...x }) => x;
+
+export async function overview(mine = NONE) {
+  const o = await everything();
+  const kinds = Object.fromEntries(Object.keys(KINDS).map((k) => [k, shownOf(o, k, mine).map(plain)]));
+  const counted = (list) => list.filter((x) => !mine.hide.includes(x.id)); // past the limit still counts, hidden doesn't
+  return { ...o, ...kinds, lightsOn: counted(o.lights).filter((l) => l.on).length, doorsOpen: counted(o.doors).filter((d) => d.open).length };
+}
+
+/** Everything that could be on the card, for the picker */
+export async function devices(mine = NONE) {
+  const o = await everything();
+  return { kinds: Object.keys(KINDS).map((k) => ({ kind: k, items: pick(o[k], k, mine).map(([x, on]) => ({ id: x.id, name: x.name, on })) })).filter((k) => k.items.length) };
+}
 
 /** Arm or disarm. The code goes to Home Assistant and nowhere else: it isn't kept, and because Home Assistant's
  *  answer could repeat it, that answer never reaches the log either (these errors have no detail). */
@@ -104,16 +289,55 @@ async function alarmAct(panel, service, code) {
     if (/answered (400|500)/.test(err.message)) throw refuse(has ? 'The alarm didn\'t accept that. Check the code and try again.' : 'The alarm didn\'t accept that. It may need a code.', 422);
     throw new UpstreamError(err.message, err.status || 502);
   } finally {
-    clearCaches();
+    forget();
   }
   return { ok: true };
 }
 
+/** The Home Assistant service behind one TV or speaker button: [domain, service, data] */
+function tvCall(t, what, value) {
+  const sorry = () => new UpstreamError(`${t.name} can't do that`, 400);
+  const mp = (service, can, more = {}) => { if (!can) throw sorry(); return ['media_player', service, { entity_id: t.id, ...more }]; };
+  switch (what) {
+    case 'on': return mp('turn_on', t.can.on);
+    case 'off': return mp('turn_off', t.can.off);
+    case 'play': return mp('media_play_pause', t.can.play);
+    case 'prev': return mp('media_previous_track', t.can.prev);
+    case 'next': return mp('media_next_track', t.can.next);
+    case 'louder': return mp('volume_up', t.can.step);
+    case 'quieter': return mp('volume_down', t.can.step);
+    case 'mute': return mp('volume_mute', t.can.mute, { is_volume_muted: !t.muted });
+    case 'volume': {
+      const pct = Math.round(num(value, -1));
+      if (!(pct >= 0 && pct <= 100)) throw new UpstreamError('Volume is 0 to 100', 400);
+      return mp('volume_set', t.can.slide, { volume_level: pct / 100 });
+    }
+    case 'app': {
+      if (!t.apps.includes(value)) throw new UpstreamError(`${t.name} doesn't have that app or input`, 400);
+      return mp('select_source', true, { source: value });
+    }
+    case 'key': {
+      const key = t.brand && Object.hasOwn(REMOTES[t.brand], String(value)) ? REMOTES[t.brand][value] : null;
+      if (!key) throw sorry();
+      return t.brand === 'webostv' ? ['webostv', 'button', { entity_id: t.id, button: key }] : ['remote', 'send_command', { entity_id: t.remoteId, command: [key] }];
+    }
+    // Rokus take typed text ("Lit_…"), for their search boxes
+    case 'text': {
+      if (t.brand !== 'roku') throw sorry();
+      if (typeof value !== 'string' || !/^[\x20-\x7e]{1,100}$/.test(value)) throw new UpstreamError('Type up to 100 plain letters, numbers or signs', 400);
+      return ['remote', 'send_command', { entity_id: t.remoteId, command: [`Lit_${value}`] }];
+    }
+    default: throw new UpstreamError('Unknown action', 400);
+  }
+}
+
 /** What the dashboard buttons may do, and the Home Assistant service each one calls. */
-export async function act(b) {
+export async function act(b, mine = NONE) {
   const action = String(b.action || '');
   const entity = String(b.entity || '');
-  const o = await overview();
+  // A press on a remote is checked against what was there a moment ago, so ten quick presses don't each wait for a fresh list
+  const quick = ['tv.key', 'tv.text', 'tv.louder', 'tv.quieter'].includes(action);
+  const o = quick && last && Date.now() - last.at < 60000 ? last.o : await everything();
   const find = (list) => list.find((x) => x.id === entity) || (() => { throw new UpstreamError('Home Assistant doesn\'t list that', 404); })();
   let domain, service, data;
   switch (action) {
@@ -140,7 +364,7 @@ export async function act(b) {
       break;
     }
     case 'lights.off': {
-      const on = o.lights.filter((l) => l.on).map((l) => l.id);
+      const on = o.lights.filter((l) => l.on && !mine.hide.includes(l.id)).map((l) => l.id);
       if (!on.length) return { ok: true, message: 'All lights are already off' };
       [domain, service, data] = ['light', 'turn_off', { entity_id: on }];
       break;
@@ -154,32 +378,65 @@ export async function act(b) {
       [domain, service, data] = ['climate', 'set_temperature', { entity_id: entity, temperature: t }];
       break;
     }
-    default: throw new UpstreamError('Unknown action', 400);
+    case 'switch.toggle': find(o.switches); [domain, service, data] = [entity.split('.')[0], 'toggle', { entity_id: entity }]; break;
+    case 'blind.open': case 'blind.close': case 'blind.stop': {
+      const c = find(o.blinds);
+      const what = action.slice(6);
+      if (!c[{ open: 'opens', close: 'closes', stop: 'stops' }[what]]) throw new UpstreamError(`${c.name} can't do that`, 400);
+      [domain, service, data] = ['cover', `${what}_cover`, { entity_id: entity }];
+      break;
+    }
+    case 'blind.position': {
+      const c = find(o.blinds);
+      const pct = Math.round(num(b.value, -1));
+      if (!c.slides || !(pct >= 0 && pct <= 100)) throw new UpstreamError('Position is 0 to 100', 400);
+      [domain, service, data] = ['cover', 'set_cover_position', { entity_id: entity, position: pct }];
+      break;
+    }
+    default: {
+      if (!action.startsWith('tv.')) throw new UpstreamError('Unknown action', 400);
+      [domain, service, data] = tvCall(find(o.tvs), action.slice(3), b.value);
+    }
   }
-  await call(`/services/${domain}/${service}`, { method: 'POST', body: data });
-  clearCaches();
+  try {
+    await call(`/services/${domain}/${service}`, { method: 'POST', body: data });
+  } catch (err) {
+    if (action.startsWith('tv.') && /answered 5\d\d/.test(err.message)) throw new UpstreamError('It didn\'t answer. It may be off or asleep.', 502);
+    throw err;
+  }
+  if (!quick) forget();
   return { ok: true };
 }
 
 export async function image(query) {
   const entity = query.get('entity') || '';
-  if (!svc('homeassistant') || !ENTITY.test(entity) || !entity.startsWith('camera.')) throw new UpstreamError('Unknown image', 404);
-  const o = await overview();
-  if (!o.cameras.some((c) => c.id === entity)) throw new UpstreamError('Unknown image', 404);
+  if (!svc('homeassistant') || !ENTITY.test(entity)) throw new UpstreamError('Unknown image', 404);
+  if (entity.startsWith('media_player.')) {
+    // What's on: Home Assistant serves it itself, at an address only it hands out
+    const e = (await states()).find((x) => x.entity_id === entity);
+    const at = e && e.attributes && e.attributes.entity_picture;
+    if (typeof at !== 'string' || !PICTURE.test(at)) throw new UpstreamError('Unknown image', 404);
+    return call(at.slice('/api'.length), { raw: true, timeout: 10000 });
+  }
+  if (!entity.startsWith('camera.') || !(await everything()).cameras.some((c) => c.id === entity)) throw new UpstreamError('Unknown image', 404);
   return call(`/camera_proxy/${entity}`, { raw: true, timeout: 10000 });
 }
 
-/** What happened in the last 24 hours to the things on the card (newest first, at most 8) */
-export const activity = remember(10000, async () => {
-  const o = await overview();
-  const ids = new Set([...o.alarms, ...o.lights, ...o.fans, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate].map((x) => x.id));
-  if (!ids.size) return { items: [] };
+const logbook = remember(10000, async () => {
   const since = new Date(Date.now() - 24 * 3600000).toISOString();
-  const list = (await call(`/logbook/${encodeURIComponent(since)}`, { timeout: 10000 }).catch(() => [])) || [];
-  const items = (Array.isArray(list) ? list : [])
+  const list = await call(`/logbook/${encodeURIComponent(since)}`, { timeout: 10000 }).catch(() => []);
+  return Array.isArray(list) ? list : [];
+});
+
+/** What happened in the last 24 hours to the things on the card (newest first, at most 8) */
+export async function activity(mine = NONE) {
+  const o = await overview(mine);
+  const ids = new Set([...o.alarms, ...o.lights, ...o.fans, ...o.switches, ...o.blinds, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate, ...o.tvs].map((x) => x.id));
+  if (!ids.size) return { items: [] };
+  const items = (await logbook())
     .filter((x) => x && ids.has(x.entity_id) && x.when)
     .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || x.state || '').slice(0, 80).replace(/_/g, ' ')}`.trim() }))
     .filter((x) => Number.isFinite(x.at))
     .sort((a, b) => b.at - a.at).slice(0, 8);
   return { items };
-});
+}

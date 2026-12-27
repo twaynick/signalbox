@@ -802,7 +802,7 @@ const SIZE_COLS = Object.fromEntries(SIZES.map(([k, , , n]) => [k, n]));
    the card's data-off (add new names there too). `all`: the parts are everything on the card, so one has to stay. */
 const LAB_PARTS = { all: true, parts: [['stats', 'Numbers'], ['lists', 'Lists']] };
 const CARD_PARTS = {
-  home: { all: true, parts: [['security', 'Alarm, locks & doors'], ['lights', 'Lights & fans'], ['climate', 'Climate'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
+  home: { all: true, parts: [['security', 'Alarm, locks & doors'], ['lights', 'Lights & fans'], ['switches', 'Switches & plugs'], ['blinds', 'Blinds'], ['tvs', 'TVs & speakers'], ['climate', 'Climate'], ['sensors', 'Temperatures'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
   downloads: { parts: [['numbers', 'Totals'], ['unpacking', 'Unpacking'], ['beside', 'Unpacking on the right'], ['limit', 'Speed buttons']] },
   servers: { all: true, parts: [['nodes', 'Nodes'], ['guests', 'VMs & containers'], ['stopped', 'Stopped ones']] },
   uptime: { parts: [['healthy', 'Monitors that are up']] },
@@ -959,7 +959,8 @@ function editCards(grid) {
     });
     sec.prepend(h('div', { class: 'card-edit' }, h('div', { class: 'ce-top' }, h('span', { class: 'grip', 'aria-hidden': 'true', text: '⠿' }), h('b', { class: 'grow ellipsis', text: name }), up, down, eye),
       h('div', { class: 'seg small ce-size', role: 'group', 'aria-label': `Size of ${name}` }, sizes),
-      chips.length ? h('div', { class: 'ce-parts', role: 'group', 'aria-label': `What ${name} shows` }, chips) : null));
+      chips.length ? h('div', { class: 'ce-parts', role: 'group', 'aria-label': `What ${name} shows` }, chips) : null,
+      sec.dataset.card === 'home' ? h('button', { class: 'btn small', type: 'button', text: 'Choose devices', onclick: pickHomeDevices }) : null));
     // The right edge: pull it to resize. It snaps to the sizes above (which are also the keyboard's way to do this).
     const edge = h('div', { class: 'card-edge', 'aria-hidden': 'true', title: 'Pull to resize' });
     edge.addEventListener('pointerdown', (e) => {
@@ -2285,9 +2286,179 @@ function askAlarmCode({ title, yes, danger, why, format, send }) {
   input.focus();
 }
 
-/* Home Assistant: alarm, lights, locks, garage, thermostat, cameras */
-/* Home Assistant, laid out like twaynick-dashboard: Security | Lights & fans | Climate + recent activity, cameras
-   underneath, and status chips (doors, alarms, batteries) plus "Open HA" in the card's header. */
+/* Which Home Assistant devices this person's Home card shows, and in what order. Saved as they go. */
+const HOME_KINDS = { tvs: 'TVs & speakers', lights: 'Lights', fans: 'Fans', switches: 'Switches & plugs', blinds: 'Blinds & covers', climate: 'Thermostats', sensors: 'Temperature & humidity', locks: 'Locks', garages: 'Garage doors & gates', doors: 'Doors & windows', cameras: 'Cameras' };
+async function pickHomeDevices() {
+  const list = h('div', { class: 'hd-list' }, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+  const note = h('div');
+  const find = h('input', { class: 'input', type: 'search', placeholder: 'Find a device', 'aria-label': 'Find a device', autocomplete: 'off', hidden: true });
+  const close = h('button', { class: 'btn small', type: 'button', text: 'Done' });
+  const reset = h('button', { class: 'btn small', type: 'button', text: 'Reset' });
+  const dlg = h('dialog', { class: 'sheet hd-sheet', 'aria-label': 'Choose devices' },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Home' }), h('h2', { text: 'Choose devices' })), reset, close),
+    h('p', { class: 'hint', text: 'Turn on what you want on your Home card, and use the arrows or drag to put things in order. This only changes your own dashboard. New devices from Home Assistant show up by themselves.' }), find, note, list);
+  let kinds = [];
+  const mine = { hide: new Set(), show: new Set(), order: [] };
+  let saving = Promise.resolve();
+  const save = () => {
+    const body = { hide: [...mine.hide], show: [...mine.show], order: mine.order };
+    saving = saving.then(() => api('/home/devices', { method: 'POST', body })).then(() => msg(note, ''), (err) => msg(note, `That wasn't saved: ${err.message}`));
+  };
+  const read = (d) => {
+    kinds = d.kinds;
+    for (const k of ['hide', 'show']) mine[k] = new Set(d.mine[k]);
+    mine.order = d.mine.order;
+  };
+  // Only the kinds somebody put in order are kept that way, so the others stay A to Z when something new comes along
+  const reorder = (k) => { const ids = k.items.map((x) => x.id); mine.order = [...mine.order.filter((x) => !ids.includes(x)), ...ids]; save(); };
+  function paint() {
+    find.hidden = kinds.reduce((n, k) => n + k.items.length, 0) < 15;
+    clear(list, kinds.length ? kinds.map((k) => {
+      const box = h('div', { class: 'hd-rows' });
+      const move = (row, by, btn) => {
+        const rows = [...box.children].filter((x) => !x.hidden);
+        const to = rows[rows.indexOf(row) + by];
+        if (!to) return;
+        if (by < 0) to.before(row); else to.after(row);
+        keep();
+        btn.focus();
+      };
+      const keep = () => { const at = [...box.children].map((x) => x.dataset.id); k.items.sort((a, b) => at.indexOf(a.id) - at.indexOf(b.id)); reorder(k); };
+      let dragging = null;
+      add(box, k.items.map((x) => {
+        const on = h('input', { type: 'checkbox', checked: x.on ? '' : null, 'aria-label': `Show ${x.name}` });
+        on.addEventListener('change', () => {
+          x.on = on.checked;
+          mine.hide.delete(x.id); mine.show.delete(x.id);
+          (x.on ? mine.show : mine.hide).add(x.id);
+          row.classList.toggle('off', !x.on);
+          save();
+        });
+        const up = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${x.name} up`, title: 'Move up', text: '↑', onclick: () => move(row, -1, up) });
+        const down = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${x.name} down`, title: 'Move down', text: '↓', onclick: () => move(row, 1, down) });
+        const row = h('div', { class: `hd-row${x.on ? '' : ' off'}`, 'data-id': x.id, draggable: 'true' }, h('label', { class: 'switch' }, on, h('span', { class: 'grow ellipsis', title: x.id, text: x.name })), up, down);
+        row.addEventListener('dragstart', (e) => { dragging = row; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.name); });
+        row.addEventListener('dragend', () => { row.classList.remove('dragging'); if (dragging) { dragging = null; keep(); } });
+        row.addEventListener('dragover', (e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          if (dragging === row) return;
+          const r = row.getBoundingClientRect();
+          if (e.clientY < r.top + r.height / 2) row.before(dragging); else row.after(dragging);
+        });
+        return row;
+      }));
+      return h('section', { class: 'hd-kind' }, h('h3', { class: 'lbl', text: HOME_KINDS[k.kind] || k.kind }), box);
+    }) : h('p', { class: 'muted', text: 'Home Assistant doesn\'t list any devices this card can show.' }));
+    search();
+  }
+  function search() {
+    const q = find.hidden ? '' : find.value.trim().toLowerCase();
+    for (const sec of list.querySelectorAll('.hd-kind')) {
+      const rows = [...sec.querySelectorAll('.hd-row')];
+      rows.forEach((r) => { r.hidden = !!q && !r.textContent.toLowerCase().includes(q) && !r.dataset.id.includes(q); });
+      sec.hidden = rows.every((r) => r.hidden);
+    }
+  }
+  find.addEventListener('input', search);
+  close.addEventListener('click', () => dlg.close());
+  reset.addEventListener('click', async () => {
+    await saving;
+    try { read(await api('/home/devices', { method: 'POST', body: { reset: true } })); paint(); msg(note, ''); } catch (err) { msg(note, err.message); }
+  });
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', async () => { dlg.remove(); await saving; if (S.homeAgain) S.homeAgain(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  close.focus();
+  try { read(await api('/home/devices')); paint(); } catch (err) { clear(list); msg(note, err.message); }
+}
+
+/* What a TV or speaker is up to, in a few words */
+function tvState(t) {
+  if (t.state === 'unavailable') return 'Off, or can\'t be reached';
+  if (t.state === 'off' || t.state === 'standby') return 'Off';
+  const what = t.title ? [t.title, t.by || t.app] : [t.app];
+  return [t.state === 'paused' ? 'Paused' : null, ...what].filter(Boolean).join(' · ') || (t.state === 'playing' ? 'Playing' : 'On');
+}
+const tvOn = (t) => !['off', 'standby', 'unavailable', 'unknown'].includes(t.state);
+
+/** The buttons a TV or speaker has: playback and volume. `send(what, value)` presses one. */
+function tvButtons(t, send, sliding) {
+  const b = (name, label, what) => { const x = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `${label}: ${t.name}`, title: label }, icon(name)); x.addEventListener('click', () => send(what)); return x; };
+  const roku = t.brand === 'roku'; // its "previous" and "next" are the remote's ◀◀ and ▶▶
+  const playing = t.state === 'playing' || t.state === 'buffering';
+  const play = t.state === 'idle' ? [] : [t.can.prev ? b(roku ? 'rew' : 'prevch', roku ? 'Rewind' : 'Previous', 'prev') : null, t.can.play ? b(playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', 'play') : null, t.can.next ? b(roku ? 'ff' : 'nextch', roku ? 'Fast forward' : 'Next', 'next') : null].filter(Boolean);
+  let slider = null;
+  if (t.can.slide && t.percent !== null) {
+    slider = h('input', { type: 'range', class: 'ha-dim grow', min: '0', max: '100', step: '1', value: String(t.percent), 'aria-label': `${t.name} volume` });
+    slider.style.setProperty('--pct', `${t.percent}%`);
+    slider.addEventListener('input', () => { sliding(true); slider.style.setProperty('--pct', `${slider.value}%`); });
+    slider.addEventListener('change', () => { sliding(false); send('volume', Number(slider.value)); });
+  }
+  const mute = t.can.mute ? b(t.muted ? 'mute' : 'vol', t.muted ? 'Unmute' : 'Mute', 'mute') : null;
+  const volume = slider ? [mute, slider] : t.can.step ? [b('voldown', 'Quieter', 'quieter'), mute, b('volup', 'Louder', 'louder')] : [mute];
+  return [play.length ? h('div', { class: 'tv-btns' }, play) : null, volume.some(Boolean) ? h('div', { class: `tv-btns tv-vol${slider ? ' grow' : ''}` }, volume) : null];
+}
+
+/** The big remote for one TV: arrows, Back, Home, volume, its apps, and typing on a Roku. */
+function openRemote(first, find, changed) {
+  let t = first;
+  let sliding = false;
+  const note = h('div');
+  // One after another, so quick presses arrive in the order they were made
+  let line = Promise.resolve();
+  const send = (what, value) => {
+    line = line.then(() => api('/home/action', { method: 'POST', body: { action: `tv.${what}`, entity: t.id, ...(value === undefined ? {} : { value }) } }))
+      .then(() => { msg(note, ''); if (!['key', 'text', 'louder', 'quieter'].includes(what)) soon(); return true; }, (err) => { msg(note, err.message); return false; });
+    return line;
+  };
+  const status = h('p', { class: 'muted ellipsis' });
+  const power = h('button', { class: 'btn small icon', type: 'button' }, icon('power'));
+  power.addEventListener('click', () => send(tvOn(t) ? 'off' : 'on'));
+  const close = h('button', { class: 'btn small', type: 'button', text: 'Close' });
+  const key = (k, name, label, cls = '') => h('button', { class: `btn ${cls}`, type: 'button', 'aria-label': label, title: label, 'data-key': k, onclick: () => send('key', k) }, name ? icon(name) : 'OK');
+  const pad = t.brand ? h('div', { class: 'tv-pad', role: 'group', 'aria-label': 'Arrows' }, key('up', 'up', 'Up', 'k-up'), key('left', 'back', 'Left', 'k-left'), key('ok', null, 'OK', 'k-ok'), key('right', 'fwd', 'Right', 'k-right'), key('down', 'dn', 'Down', 'k-down')) : null;
+  const word = (k, text) => h('button', { class: 'btn', type: 'button', text, 'data-key': k, onclick: () => send('key', k) });
+  const words = t.brand ? h('div', { class: 'tv-words' }, word('back', 'Back'), word('home', 'Home'), ['roku', 'androidtv', 'androidtv_remote', 'webostv'].includes(t.brand) ? word('menu', t.brand === 'roku' ? '✱ Options' : 'Menu') : null) : null;
+  const buttons = h('div', { class: 'tv-row' });
+  const apps = h('div', { class: 'tv-apps' });
+  const text = h('input', { class: 'input', type: 'text', maxlength: 100, placeholder: 'Type on the TV', 'aria-label': 'Type on the TV', autocomplete: 'off', autocapitalize: 'off' });
+  const typing = t.brand === 'roku' ? h('form', { class: 'tv-type' }, text, h('button', { class: 'btn', type: 'submit', text: 'Send' })) : null;
+  if (typing) typing.addEventListener('submit', async (e) => { e.preventDefault(); const v = text.value; if (v && await send('text', v) && text.value === v) text.value = ''; });
+  const dlg = h('dialog', { class: 'sheet tv-sheet', 'aria-label': `${t.name} remote` },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow', style: 'min-width:0' }, h('h2', { class: 'ellipsis', text: t.name }), status), power, close), note, pad, words, buttons, typing, apps);
+  function paint() {
+    const on = tvOn(t);
+    status.textContent = tvState(t);
+    const can = on ? t.can.off : t.can.on && t.state !== 'unavailable';
+    power.hidden = !can;
+    power.setAttribute('aria-label', on ? 'Turn off' : 'Turn on');
+    power.title = on ? 'Turn off' : 'Turn on';
+    power.classList.toggle('on', on);
+    if (!sliding) refill(buttons, [t.state, t.percent, t.muted], on ? tvButtons(t, send, (x) => { sliding = x; }) : null);
+    refill(apps, [t.apps, t.source], t.apps.length && on ? [h('p', { class: 'lbl', text: 'Apps & inputs' }), h('div', { class: 'tv-appgrid' }, t.apps.map((a) => h('button', { class: `part${a === t.source ? ' on' : ''}`, type: 'button', 'aria-pressed': String(a === t.source), text: a, onclick: () => send('app', a) })))] : null);
+  }
+  const look = () => find(t.id).then((x) => { if (x && dlg.open) { t = x; paint(); } }).catch(() => {});
+  const soon = () => { look(); setTimeout(look, 1500); };
+  dlg.addEventListener('keydown', (e) => {
+    const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
+    if (!k || !t.brand || e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+    e.preventDefault();
+    send('key', k);
+  });
+  const timer = setInterval(() => { if (!document.hidden) look(); }, 5000);
+  close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { clearInterval(timer); dlg.remove(); changed(); });
+  document.body.append(dlg);
+  paint();
+  dlg.showModal();
+  close.focus();
+}
+
+/* Home Assistant, laid out like twaynick-dashboard: Security | Lights & fans, plugs, blinds | Climate, temperatures + recent
+   activity, TVs and cameras underneath, and status chips (doors, alarms, batteries) plus "Open HA" in the card's header. */
 async function paintHome(body) {
   let dimming = false;
   let pendingTemp = null; // { id, value } while + / − are being pressed
@@ -2303,7 +2474,7 @@ async function paintHome(body) {
   };
   const head = body.closest('.card') && body.closest('.card').querySelector('.card-head');
   const chips = h('span', { class: 'ha-chipset', 'data-part': 'chips' });
-  const openHa = h('span');
+  const openHa = h('span', { class: 'ha-links' });
   if (head) head.append(h('div', { class: 'ha-chips' }, chips, openHa));
   const doAct = async (payload, el, onFail) => {
     if (el) el.disabled = true;
@@ -2324,7 +2495,7 @@ async function paintHome(body) {
     const t = h('button', { class: `ha-toggle${l.on ? ' on' : ''}`, type: 'button', 'aria-pressed': l.on ? 'true' : 'false' },
       h('span', { class: 'ha-tt' }, h('b', { class: 'ellipsis', text: l.name }), h('small', { text: l.on ? (l.percent != null ? `On · ${l.percent}%` : 'On') : 'Off' })),
       h('span', { class: 'ha-switch', 'aria-hidden': 'true' }, h('span')));
-    t.addEventListener('click', () => doAct({ action: l.fan ? 'fan.toggle' : 'light.toggle', entity: l.id }, t));
+    t.addEventListener('click', () => doAct({ action: l.action || (l.fan ? 'fan.toggle' : 'light.toggle'), entity: l.id }, t));
     if (!l.dimmable) return h('div', { class: `ha-tile${l.on ? ' on' : ''}` }, t);
     const start = l.on ? l.percent || 100 : 0;
     const r = h('input', { type: 'range', class: 'ha-dim', min: '1', max: '100', step: '1', value: String(start || 1), 'aria-label': `${l.name} brightness` });
@@ -2332,6 +2503,47 @@ async function paintHome(body) {
     r.addEventListener('input', () => { dimming = true; t.querySelector('small').textContent = `On · ${r.value}%`; r.style.setProperty('--pct', `${r.value}%`); });
     r.addEventListener('change', () => { dimming = false; doAct({ action: 'light.dim', entity: l.id, value: Number(r.value) }, r); });
     return h('div', { class: `ha-tile${l.on ? ' on' : ''}` }, t, r);
+  }
+  // Plugs and switches are the same tile without the dimmer
+  const plugTile = (x) => toggleTile({ ...x, action: 'switch.toggle' });
+  function blindBox(c) {
+    const press = (what, text, off) => {
+      const go = () => doAct({ action: `blind.${what}`, entity: c.id });
+      const b = c.ask && what !== 'stop' ? twoStep(text, `${text}?`, go) : h('button', { class: 'btn small', type: 'button', text, onclick: go });
+      b.setAttribute('aria-label', `${text} ${c.name}`);
+      b.disabled = off;
+      return b;
+    };
+    const moving = c.state === 'opening' || c.state === 'closing';
+    const words = `${c.state.charAt(0).toUpperCase()}${c.state.slice(1).replace(/_/g, ' ')}${c.state !== 'closed' && c.percent !== null && c.percent > 0 && c.percent < 100 ? ` · ${c.percent}%` : ''}`;
+    let r = null;
+    if (c.slides) {
+      r = h('input', { type: 'range', class: 'ha-dim', min: '0', max: '100', step: '1', value: String(c.percent), 'aria-label': `${c.name}: how far open` });
+      r.style.setProperty('--pct', `${c.percent}%`);
+      r.addEventListener('input', () => { dimming = true; r.style.setProperty('--pct', `${r.value}%`); });
+      r.addEventListener('change', () => { dimming = false; doAct({ action: 'blind.position', entity: c.id, value: Number(r.value) }, r); });
+    }
+    return h('div', { class: 'ha-box ha-blind' }, h('span', null, h('b', { class: 'ellipsis', style: 'display:block', text: c.name }), sub(words, moving ? 'var(--amber)' : 'var(--muted)')), r,
+      h('div', { class: 'ha-split' }, c.opens ? press('open', 'Open', c.state === 'open' && (c.percent === null || c.percent === 100)) : null, c.stops ? press('stop', 'Stop', false) : null, c.closes ? press('close', 'Close', c.state === 'closed') : null));
+  }
+  /* TVs and speakers. After a press the card looks again a moment later, because a TV takes a second to say what it's doing. */
+  const findTv = (id) => api('/home').then((d) => (d.tvs || []).find((x) => x.id === id));
+  function tvTile(t) {
+    const on = tvOn(t);
+    const send = async (what, value) => {
+      try { await api('/home/action', { method: 'POST', body: { action: `tv.${what}`, entity: t.id, ...(value === undefined ? {} : { value }) } }); } catch (err) { return toast('That didn\'t work', err.message, 'err'); }
+      if (what === 'louder' || what === 'quieter') return undefined;
+      load();
+      setTimeout(load, 1500);
+      return setTimeout(load, 5000);
+    };
+    const power = (on ? t.can.off : t.can.on) && t.state !== 'unavailable' ? h('button', { class: `btn small icon tv-power${on ? ' on' : ''}`, type: 'button', 'aria-label': `Turn ${on ? 'off' : 'on'} ${t.name}`, title: on ? 'Turn off' : 'Turn on', onclick: () => send(on ? 'off' : 'on') }, icon('power')) : null;
+    const face = h('span', { class: 'tv-face' }, icon(t.kind === 'speaker' ? 'music' : 'tv'));
+    if (on && t.image) { const img = h('img', { src: t.image, alt: '' }); img.addEventListener('error', () => img.remove()); face.append(img); }
+    const remote = t.state !== 'unavailable' && (t.brand || (on && t.apps.length)) ? h('button', { class: 'btn small tbtn', type: 'button', 'aria-label': `Remote for ${t.name}`, onclick: () => openRemote(t, findTv, load) }, icon('remote'), h('span', { text: t.brand ? 'Remote' : 'Inputs' })) : null;
+    return h('div', { class: `ha-tile ha-tv${on ? ' on' : ''}`, 'data-id': t.id },
+      h('div', { class: 'ha-line' }, face, h('span', { class: 'ha-tt grow' }, h('b', { class: 'ellipsis', text: t.name }), h('small', { class: 'ellipsis', text: tvState(t) })), power),
+      on || remote ? h('div', { class: 'tv-row' }, on ? tvButtons(t, send, (x) => { dimming = x; }) : null, remote) : null);
   }
   function row(title, state, color, btn) {
     return h('div', { class: 'ha-row' }, h('span', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: title }), sub(state, color)), btn);
@@ -2510,7 +2722,7 @@ async function paintHome(body) {
         // Smoke, CO, gas and leak sensors sit with the other chips: each by name when there are a few, or one
         // chip for all of them, and any that's going off always by name
         safetyChips(d.safety));
-      clear(openHa, open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
+      clear(openHa, h('button', { class: 'btn small', type: 'button', title: 'Choose which devices show, and in what order', text: 'Devices', onclick: pickHomeDevices }), open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
       const security = [
@@ -2535,10 +2747,15 @@ async function paintHome(body) {
       clear(body,
         h('div', { class: 'ha-grid' },
           security.length ? h('div', { class: 'ha-col', 'data-part': 'security' }, h('p', { class: 'lbl', text: 'Security' }), security) : null,
-          h('div', { class: 'ha-col', 'data-part': 'lights' }, h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
-            toggles.length ? h('div', { class: 'ha-toggles' }, toggles.map(toggleTile)) : h('p', { class: 'meta', text: 'No lights.' })),
-          h('div', { class: 'ha-col ha-more' }, d.climate.length ? h('div', { class: 'ha-col', 'data-part': 'climate' }, h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)) : null,
+          h('div', { class: `ha-col ha-mid${d.switches.length ? ' has-switches' : ''}${d.blinds.length ? ' has-blinds' : ''}` },
+            toggles.length || !(d.switches.length || d.blinds.length) ? h('div', { class: 'ha-col', 'data-part': 'lights' }, h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
+              toggles.length ? h('div', { class: 'ha-toggles' }, toggles.map(toggleTile)) : h('p', { class: 'meta', text: 'No lights.' })) : null,
+            d.switches.length ? h('div', { class: 'ha-col', 'data-part': 'switches' }, h('p', { class: 'lbl', text: `Switches & plugs · ${d.switches.filter((x) => x.on).length} on` }), h('div', { class: 'ha-toggles' }, d.switches.map(plugTile))) : null,
+            d.blinds.length ? h('div', { class: 'ha-col', 'data-part': 'blinds' }, h('p', { class: 'lbl', text: 'Blinds' }), d.blinds.map(blindBox)) : null),
+          h('div', { class: `ha-col ha-more${d.sensors.length ? ' has-sensors' : ''}` }, d.climate.length ? h('div', { class: 'ha-col', 'data-part': 'climate' }, h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)) : null,
+            d.sensors.length ? h('div', { class: 'ha-col', 'data-part': 'sensors' }, h('p', { class: 'lbl', text: 'Temperatures' }), h('div', { class: 'ha-doors' }, d.sensors.map((x) => h('div', { class: 'ha-door' }, h('b', { class: 'ellipsis', text: x.name }), h('span', { style: 'white-space:nowrap', text: [x.temp !== null ? `${x.temp}°` : null, x.humidity !== null ? `${Math.round(x.humidity)}%` : null].filter(Boolean).join(' · ') }))))) : null,
             h('div', { class: 'ha-col', 'data-part': 'activity' }, h('p', { class: 'lbl', style: d.climate.length ? 'margin-top:8px' : null, text: 'Recent activity' }), activity))),
+        d.tvs.length ? h('div', { 'data-part': 'tvs' }, h('p', { class: 'lbl', style: 'margin:18px 0 10px', text: d.tvs.every((t) => t.kind === 'tv') ? 'TVs' : 'TVs & speakers' }), h('div', { class: 'ha-tvs' }, d.tvs.map(tvTile))) : null,
         // Turned off: no pictures are loaded either (while editing they are, so the card can show them again)
         d.cameras.length && (S.dashEdit || !camsOff()) ? h('div', { 'data-part': 'cameras' }, h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Cameras' }),
           h('div', { class: 'ha-cams', style: `--cols:${Math.max(2, Math.min(4, d.cameras.length))}` }, d.cameras.map(cameraTile))) : null);
@@ -2546,6 +2763,7 @@ async function paintHome(body) {
       loadActivity();
     }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
   }
+  S.homeAgain = () => { actAt = 0; if (body.isConnected) load(); };
   every(10000, load);
   every(2500, () => { if (alarmFast) loadAlarms(); });
   every(5000, refreshCameras);
@@ -5508,6 +5726,11 @@ const ICON = {
   gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
   person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
   tv: 'M3 5h18v12H3zM5 7v8h14V7zM8 19h8v2H8z',
+  power: 'M10.9 3h2.2v9h-2.2zM7.1 5.4l1.3 1.8a6.3 6.3 0 1 0 7.2 0l1.3-1.8a8.5 8.5 0 1 1-9.8 0z',
+  remote: 'M9 2h6a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm3 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zm-2.5 7.5v2h2v-2zm3 0v2h2v-2zm-3 3.5v2h2v-2zm3 0v2h2v-2z',
+  rew: 'M11.5 5.5v13L3 12zM20.5 5.5v13L12 12z', ff: 'M12.5 5.5v13L21 12zM3.5 5.5v13L12 12z',
+  voldown: 'M4 9h4l5-4v14l-5-4H4zM15.5 11h6v2h-6z', volup: 'M4 9h4l5-4v14l-5-4H4zM15.5 11h2V9h2v2h2v2h-2v2h-2v-2h-2z',
+  up: 'M12 8l7 7-1.6 1.6L12 11.2l-5.4 5.4L5 15z', dn: 'M12 16l-7-7 1.6-1.6L12 12.8l5.4-5.4L19 9z',
   moon: 'M12.1 3a9 9 0 1 0 8.9 11.2A7.2 7.2 0 0 1 12.1 3z',
   cast: 'M3 4h18v15h-7v-2h5V6H5v3H3zM3 11a10 10 0 0 1 10 10h-2a8 8 0 0 0-8-8zM3 15a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4zM3 19a2 2 0 0 1 2 2H3z',
   airplay: 'M3 4h18v12h-3.5l-1.6-2H19V6H5v8h2.1l-1.6 2H3zM12 13l6 8H6z',
@@ -5539,7 +5762,7 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', ICON[name]);
-  if (['trailer', 'checked', 'trash', 'heartline', 'archive', 'unarchive'].includes(name)) p.setAttribute('fill-rule', 'evenodd');
+  if (['remote', 'trailer', 'checked', 'trash', 'heartline', 'archive', 'unarchive'].includes(name)) p.setAttribute('fill-rule', 'evenodd');
   s.append(p);
   return s;
 }
