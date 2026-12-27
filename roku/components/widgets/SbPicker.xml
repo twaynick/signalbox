@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- A pop-up list to pick one thing from, for lists too long for SbDialog's buttons (seasons, episodes).
+     A line is its text, or { title, value } to show a value at the end of it.
      The screen adds it, sets takeFocus, and watches selected / closed. -->
 <component name="SbPicker" extends="Group">
   <interface>

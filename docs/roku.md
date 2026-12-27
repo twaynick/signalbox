@@ -32,6 +32,8 @@ The first time each person uses a TV, it asks them to pick a profile picture, a 
 
 Press Left at the edge of Home, or any page you opened from the menu, to bring up the side menu. Pick another page and you go straight there. Back takes you Home.
 
+You can choose what's on Home under **Settings → Home rows**. Hide the rows you don't use and move the others up or down. Everyone has their own, so on a Shared TV the rows change with the profile, and you see the same ones on any other TV you use. You can also do it on the web, under **Account → Home on your TV**.
+
 Search looks through your movies and shows. If you've connected Navidrome, you can type an artist to get their page and their albums, and with Audiobookshelf it finds your audiobooks too.
 
 The **Library** has tabs for **Categories** (comedy, Christmas, horror and so on, see [Categories](/docs/categories/)), **Collections** (movies from the same series) and **Playlists** (the ones you've made). In a playlist, press **OK** on a title to play from there, or the star button to move it or take it out. [Collections and playlists](/docs/collections-and-playlists/) has more.
@@ -40,11 +42,19 @@ To watch something at the same time as a friend, press **Watch together** on its
 
 ## Captions and previews
 
-Every movie and show page has a **Subtitles** button that says whether there are any. For a show, it goes by the first episode you have. Press it to pick a language, turn subtitles off, or leave it to your TV's own caption setting. The TV remembers what you pick. While something's playing, you can press `*` to switch between text subtitles.
+Every movie and show page has a **Subtitles** button that says whether there are any. For a show, it goes by the first episode you have. Press it to pick a language, turn subtitles off, or leave it to your TV's own caption setting. The TV remembers what you pick. While something's playing, press **Down** to change them.
 
-Some Blu-ray and DVD rips only have picture subtitles. The app shows those too, but you can only turn them on or off from the movie or show page, not with `*`. The [video playback guide](/docs/video-playback/) explains where subtitles come from.
+Some Blu-ray and DVD rips only have picture subtitles. The app shows those too, but they aren't in the `*` menu, only on the movie or show page and under **Down**. The [video playback guide](/docs/video-playback/) explains where subtitles come from.
 
 You see small pictures of where you are when you fast-forward or rewind. Your server makes them the first time something plays, or [ahead of time for the whole library](/docs/video-playback/#fast-forward-previews-on-the-tv) if you turn that on.
+
+## Settings while something plays
+
+Press **Down** during a movie or episode to change the quality, the audio track, the subtitles (also their timing and size) or the sleep timer. You can also pause and choose **Settings** on the pause screen. The quality you pick stays on this TV, and it's under **Settings → Video quality** too. The [video playback guide](/docs/video-playback/#changing-the-quality-audio-and-subtitles-while-you-watch) explains what each one does.
+
+## Sleep timer
+
+Press **Down** while something plays and choose **Sleep timer** to make it stop after a while, or after the episode you're on. To set it before you start something, go to **Settings → Sleep timer**. The [video playback guide](/docs/video-playback/#sleep-timer) says what happens when the time is up.
 
 ## Trailers
 
@@ -52,7 +62,11 @@ If there's a trailer, the movie or show page has a **Trailer** button. You can a
 
 Roku can't play YouTube itself, so for a YouTube trailer your server downloads a copy first. That takes a few seconds the first time. If YouTube won't let it, the TV shows a QR code so you can watch on your phone. If you use [Trailarr](/docs/services/trailarr/), pressing the button on something without a trailer asks Trailarr to get one, which can take a minute. The [video playback guide](/docs/video-playback/) has the details.
 
-After a few seconds on a movie or show page, the trailer plays behind it once, with sound. Home does the same when you stay on a poster, if the trailer is already on your server. You can turn this off under **Settings → Playback → Trailer previews**.
+After a few seconds on a movie's page, the trailer plays behind it once, with sound. Home does the same when you stay on a poster, if the trailer is already on your server. You can turn this off under **Settings → Playback → Trailer previews**.
+
+## Theme music
+
+When you open a show, its theme plays quietly, once, if [your server has one](/docs/video-playback/#theme-music). If you have music or a book on, even paused, the theme stays off. To turn it off for good, go to **Settings → Playback → Theme music**.
 
 ## Your color
 

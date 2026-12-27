@@ -860,6 +860,9 @@ test('trailers for titles you don\'t have yet: Radarr for movies, Seerr for show
   // An owned show gets one on its page too (Sonarr has none of its own)
   const bear = (await mom.call('/api/library/show/10/extras')).data;
   assert.equal(bear.youtube, 'bearTrailer1');
+  // Only a movie's trailer starts by itself, also on Roku apps from before that
+  assert.equal(bear.previews, false);
+  assert.equal((await mom.call('/api/library/movie/2/extras')).data.previews, true);
   assert.equal((await mom.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'x'.repeat(32) } })).status, 403);
   assert.equal((await admin.call('/api/settings/trailers', { method: 'POST', body: { tmdbKey: 'bad key!' } })).status, 400);
   const strip = (d) => ({ hasKey: d.hasKey, fetch: d.fetch, fetchOff: d.fetchOff });

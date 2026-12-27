@@ -18,6 +18,7 @@ export function clear() {
   for (const uid of Object.keys(db.progress)) if (gone(uid)) { delete db.progress[uid]; out.progress++; }
   for (const uid of Object.keys(db.watch || {})) if (gone(uid)) delete db.watch[uid]; // what was synced with Plex and Jellyfin
   for (const uid of Object.keys(db.years || {})) if (gone(uid)) delete db.years[uid]; // older plays, for the year in review
+  for (const uid of Object.keys(db.ratings || {})) if (gone(uid)) delete db.ratings[uid]; // their stars
   const without = (list, owner) => list.filter((x) => !gone(x[owner]));
   for (const [key, owner] of [['requests', 'userId'], ['plays', 'u'], ['tvs', 'userId']]) {
     if (!Array.isArray(db[key])) continue;

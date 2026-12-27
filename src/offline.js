@@ -14,11 +14,32 @@ import * as store from './store.js';
 import * as transcode from './transcode.js';
 import { UpstreamError } from './util.js';
 
+/** Phones fetch a download in pieces this big, so one that's cut off goes on from the last whole piece. */
+export const PIECE = 16 * 1024 * 1024;
+/** Tells a phone whether the pieces it has are still of the same file */
+const version = (...bits) => createHash('sha1').update(bits.join('|')).digest('hex').slice(0, 16);
+
 export const HEIGHTS = [1080, 720, 480];
 const dir = () => join(store.configDir, 'cache', 'offline');
 export const capBytes = () => (Number(process.env.SB_OFFLINE_CACHE_MB) || 20 * 1024) * 1024 * 1024;
 const jobs = new Map(); // name → { state: 'queued'|'converting'|'failed', pct, error, marks, run() }
 const queue = [];
+
+// Who hears when a conversion is done: the device that asked, unless it still has SignalBox open and asks by itself.
+// job.tell: device → send(worked)
+const TELL = { ms: 10000 };
+export const _setTellWait = (ms) => { TELL.ms = ms; }; // tests
+const telling = new Map(); // "name|device" → timer
+const hush = (name, device) => { clearTimeout(telling.get(`${name}|${device}`)); telling.delete(`${name}|${device}`); };
+function tellAll(name, j, worked) {
+  for (const [device, send] of j.tell) {
+    hush(name, device);
+    const t = setTimeout(() => { telling.delete(`${name}|${device}`); send(worked); }, TELL.ms);
+    t.unref();
+    telling.set(`${name}|${device}`, t);
+  }
+}
+
 let running = null;
 
 const nameFor = (file, height, audio) => `${createHash('sha1').update(`${file.path}|${file.size}|${file.mtime}|${height}|${audio}`).digest('hex').slice(0, 20)}.mp4`;
@@ -51,21 +72,25 @@ export function pace(marks, duration, now = Date.now()) {
 
 /**
  * Where a download stands: ready (with its size, as-is or made), converting/queued (with pct, speed and time left), or failed.
- * `start` begins the conversion if it isn't made yet.
+ * `start` begins the conversion if it isn't made yet. `tell` ({ device, send }) is called once it's done, or not
+ * anymore with `quiet`.
  */
-export async function status(file, { height = 720, audio, start = false } = {}) {
+export async function status(file, { height = 720, audio, start = false, tell = null, quiet = false } = {}) {
   height = HEIGHTS.includes(Number(height)) ? Number(height) : 720;
   const p = await transcode.probe(file);
   if (!p.video) throw new UpstreamError('There\'s no video in this file', 400);
   const def = (p.audio.find((a) => a.default) || p.audio[0] || { n: 0 }).n;
   const track = p.audio.some((a) => a.n === Number(audio)) ? Number(audio) : def;
-  if (asIs(file, p, height, track)) return { state: 'ready', asIs: true, size: file.size, duration: p.duration, height: p.video.height };
+  if (asIs(file, p, height, track)) return { state: 'ready', asIs: true, v: version(file.path, file.size, file.mtime), piece: PIECE, size: file.size, duration: p.duration, height: p.video.height };
   const name = nameFor(file, height, track);
   const out = join(dir(), name);
+  const waiting = jobs.get(name);
+  if (tell) hush(name, tell.device); // it's asking, so it knows
+  if (tell && waiting) { if (quiet) waiting.tell.delete(tell.device); else waiting.tell.set(tell.device, tell.send); }
   try {
     const st = statSync(out);
     utimesSync(out, new Date(), st.mtime); // recently used: trimmed last
-    return { state: 'ready', asIs: false, size: st.size, duration: p.duration, height: Math.min(height, p.video.height), name };
+    return { state: 'ready', asIs: false, v: version(name, st.size, Math.floor(st.mtimeMs / 1000)), piece: PIECE, size: st.size, duration: p.duration, height: Math.min(height, p.video.height), name };
   } catch { /* not made yet */ }
   const job = jobs.get(name);
   if (job) return { state: job.state, pct: job.pct, error: job.error, ...pace(job.marks, p.duration), duration: p.duration, estimate: estimate(p, height) };
@@ -73,7 +98,7 @@ export async function status(file, { height = 720, audio, start = false } = {}) 
   const s = transcode.settings();
   if (!s.enabled) throw new UpstreamError('This file needs converting for a phone, and converting is turned off in Settings → Video playback', 409);
   if (!(await transcode.tools()).ffmpeg) throw new UpstreamError('ffmpeg isn\'t installed in this container', 501);
-  const j = { state: 'queued', pct: 0, error: null, marks: [] };
+  const j = { state: 'queued', pct: 0, error: null, marks: [], tell: new Map(tell && !quiet ? [[tell.device, tell.send]] : []) };
   j.run = () => convert(j, file, p, height, track, name);
   jobs.set(name, j);
   queue.push(name);
@@ -81,10 +106,11 @@ export async function status(file, { height = 720, audio, start = false } = {}) 
   return { state: j.state, pct: 0, duration: p.duration, estimate: estimate(p, height) };
 }
 
-/** The finished file to send: the original, or the one made for phones. */
-export async function fileToSend(file, { height = 720, audio } = {}) {
+/** The finished file to send: the original, or the one made for phones. With `v`, only if it's still that same file. */
+export async function fileToSend(file, { height = 720, audio, v } = {}) {
   const st = await status(file, { height, audio });
   if (st.state !== 'ready') throw new UpstreamError('That download isn\'t ready yet', 409);
+  if (v && v !== st.v) throw new UpstreamError('That file has changed, so the download starts over', 409);
   if (st.asIs) return file;
   const path = join(dir(), st.name);
   return { path, size: statSync(path).size, ext: '.mp4', mtime: 0 };
@@ -137,6 +163,7 @@ function convert(j, file, p, height, audio, name) {
     if (!r.ok) {
       rmSync(part, { force: true });
       j.state = 'failed';
+      tellAll(name, j, false);
       j.error = `Converting didn't work: ${(r.err || 'ffmpeg stopped').split('\n').filter(Boolean).slice(-1)[0].slice(0, 200)}`;
       setTimeout(() => jobs.delete(name), 10 * 60000).unref?.();
       return;
@@ -144,6 +171,7 @@ function convert(j, file, p, height, audio, name) {
     renameSync(part, join(dir(), name));
     jobs.delete(name);
     trim(name);
+    tellAll(name, j, true);
   })();
 }
 

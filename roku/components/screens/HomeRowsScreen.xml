@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings > Home rows: which rows are on Home and in what order. A line per row, with Shown/Hidden, Up and Down -->
+<component name="HomeRowsScreen" extends="Group">
+  <interface>
+    <field id="args" type="assocarray" />
+    <field id="nav" type="assocarray" alwaysNotify="true" />
+    <field id="takeFocus" type="boolean" alwaysNotify="true" onChange="onTakeFocus" />
+    <field id="resumed" type="boolean" alwaysNotify="true" onChange="onResumed" />
+    <field id="leaving" type="boolean" onChange="onLeaving" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/api.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/HomeRowsScreen.brs" />
+  <children>
+    <Label id="title" text="Home rows" translation="[180,56]" color="0xFFFFFFFF" />
+    <Label id="note" text="Pick what's on your Home and in what order. It's the same on every TV you use." translation="[180,142]" width="1500" color="0x8798ADFF" />
+    <Label id="status" translation="[180,240]" width="1500" wrap="true" color="0x8798ADFF" />
+    <Poster id="panel" uri="pkg:/images/card.9.png" translation="[180,200]" width="1400" visible="false" />
+    <Group id="lines" translation="[216,218]" />
+    <SbButton id="usual" text="Back to the usual rows" visible="false" />
+  </children>
+</component>

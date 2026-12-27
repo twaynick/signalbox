@@ -2,6 +2,7 @@
 // Used by the browser tests; handy for trying the UI too:  node tests/dev.js [--blank]
 // Prints one JSON line with the address when it's ready.
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -21,12 +22,17 @@ if (media && !process.env.SB_YTDLP) {
   process.env.SB_YTDLP = fileURLToPath(new URL('./fake-ytdlp.mjs', import.meta.url));
   process.env.SB_FAKE_YT_SRC = join(media.root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''), 'Trailers', 'Official Trailer.mp4');
 }
+// Theme music for both shows, long enough to walk around in
+if (media && process.env.SB_MOCK_THEMES === '1') {
+  for (const show of ['The Bear', 'Severance']) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=80', join(media.tv, show, 'theme.mp3')]);
+}
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
 // Severance S2 E3 and E4 in one file, for deleting files
 if (process.env.SB_MOCK_DOUBLE === '1') {
   mocks.state.episodes.find((e) => e.id === 404).episodeFileId = 4003;
   mocks.state.episodeFiles = mocks.state.episodeFiles.filter((f) => f.id !== 4004);
 }
+if (process.env.SB_MOCK_THEMES === '1') mocks.state.series.find((s) => s.title === 'Severance').path = '/data/tv/Severance';
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
 if (process.env.SB_MOCK_WATCH === '1') addWatch(mocks.state); // progress in Plex and Jellyfin, for pictures

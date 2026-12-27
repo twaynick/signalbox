@@ -11,6 +11,8 @@
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/api.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/together.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/sleep.brs" />
+  <script type="text/brightscript" uri="pkg:/components/screens/playmenu.brs" />
   <script type="text/brightscript" uri="pkg:/components/screens/PlayerScreen.brs" />
   <children>
     <Rectangle width="1920" height="1080" color="0x000000FF" />
@@ -39,6 +41,14 @@
       <Label id="upTitle" translation="[360,86]" width="450" height="90" wrap="true" maxLines="2" color="0xFFFFFFFF" />
       <Label id="upCount" translation="[360,178]" width="450" color="0x8798ADFF" />
     </Group>
+    <!-- The sleep timer stopped it -->
+    <Group id="sleepBox" visible="false" translation="[1100,680]">
+      <Poster uri="pkg:/images/panel.9.png" width="740" height="210" />
+      <Poster uri="pkg:/images/ring.9.png" width="740" height="210" blendColor="0x00E5FFFF" />
+      <Label id="sleepKicker" translation="[44,36]" width="650" text="SLEEP TIMER" color="0x00E5FFFF" />
+      <Label id="sleepTitle" translation="[44,80]" width="650" color="0xFFFFFFFF" />
+      <Label id="sleepHelp" translation="[44,142]" width="650" color="0x8798ADFF" />
+    </Group>
     <!-- Watching together: who's here and the code until it starts, then short notes at the top -->
     <Group id="tgPanel" visible="false" translation="[1220,150]">
       <Poster id="tgBg" uri="pkg:/images/panel.9.png" width="620" height="400" />
@@ -55,6 +65,7 @@
       <Label id="tgNoteText" translation="[40,0]" height="76" vertAlign="center" color="0xFFFFFFFF" />
     </Group>
     <Timer id="tgTimer" duration="0.2" repeat="true" />
+    <Timer id="sleepTimer" duration="1" repeat="true" />
     <Timer id="upTimer" duration="1" repeat="true" />
     <Timer id="picTimer" duration="0.15" repeat="true" />
   </children>

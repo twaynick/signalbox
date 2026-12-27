@@ -15,7 +15,7 @@ Why never time.sleep: the simulator loads images with synchronous requests from 
 pretend TMDB pictures are answered by a Playwright route in this process. Playwright only answers
 while one of its own calls is running, so a plain sleep freezes the app on the first poster.
 """
-import json, subprocess, time, urllib.request, os, threading, io, hashlib, re
+import json, zipfile, subprocess, time, urllib.request, os, threading, io, hashlib, re
 from urllib.parse import parse_qs, urlsplit
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from playwright.sync_api import sync_playwright
@@ -66,11 +66,13 @@ def strip_png(url):
 
 
 class TV:
-    def __init__(self, user='tanner', pw='correct-horse-battery'):
+    def __init__(self, user='tanner', pw='correct-horse-battery', edits=None):
+        """edits: { file in the app: [(old, new)] }, to make long waits short in a test"""
         env = dict(os.environ, SB_MOCK_ART='1')
         self.dev = subprocess.Popen(['node', 'tests/dev.js'], cwd=REPO, stdout=subprocess.PIPE, text=True, env=env)
         self.base = json.loads(self.dev.stdout.readline())['base']
         subprocess.run(['bash', 'roku/package.sh'], cwd=REPO, check=True, capture_output=True)
+        if edits: self._edit(edits)
         self.h = subprocess.Popen(['node', 'tests/roku/harness.mjs', self.base, MODULES, 'dist/signalbox-roku.zip', '0'], cwd=REPO, stdout=subprocess.PIPE, text=True)
         self.url = json.loads(self.h.stdout.readline())['url']
         tok = self._pair(user, pw)
@@ -89,6 +91,19 @@ class TV:
         self.pg.evaluate("(r)=>{for(const [k,v] of Object.entries(r)) localStorage.setItem(k,v)}", reg)
         self.pg.reload()
         self.pg.evaluate("()=>start({})")
+
+    def _edit(self, edits):
+        path = os.path.join(REPO, 'dist', 'signalbox-roku.zip')
+        with zipfile.ZipFile(path) as z:
+            files = {n: z.read(n) for n in z.namelist() if not n.endswith('/')}
+        for name, pairs in edits.items():
+            text = files[name].decode()
+            for old, new in pairs:
+                assert old in text, f'{old!r} is not in {name}'
+                text = text.replace(old, new)
+            files[name] = text.encode()
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            for n, body in files.items(): z.writestr(n, body)
 
     def _call(self, path, body=None, cookie=None):
         h = {'Content-Type': 'application/json', 'X-SignalBox': '1'}

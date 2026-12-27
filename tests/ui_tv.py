@@ -200,7 +200,7 @@ try:
         k("Enter")
         wait_js(p, f"{wl} && {wl}.textContent === 'Add to Watchlist' && {wl}.classList.contains('on')")
         wait_js(p, "!!document.querySelector('.details [data-key=trailer]')", 8000)
-        for _ in range(5):
+        for _ in range(8):
             if p.evaluate("(document.querySelector('.details .f.on') || {}).dataset?.key") == "trailer":
                 break
             k("ArrowRight")
@@ -482,11 +482,10 @@ try:
         wait_js(p, "[...document.querySelectorAll('.card .t')].some((x) => x.textContent === 'The Bear')", 8000)
         p.evaluate("(() => { const c = [...document.querySelectorAll('.card')].find((x) => x.querySelector('.t').textContent === 'The Bear'); c.click(); })()")
         wait_js(p, "!!document.querySelector('[data-key=releases]')", 8000)
-        # No trailer file for The Bear: the Trailer button and the muted preview use YouTube
+        # No trailer file for The Bear: the Trailer button uses YouTube, and nothing plays by itself on a show
         wait_js(p, "!!document.querySelector('.details [data-key=trailer]')", 8000)
-        wait_js(p, "(() => { const f = document.querySelector('.details .backdrop iframe.pvw'); return f && f.src.includes('/embed/bearTrailer1') && f.src.includes('mute=1'); })()", 9000)
-        check(True, "a show without a trailer file previews its YouTube trailer, muted")
-        p.wait_for_timeout(600)
+        p.wait_for_timeout(5500)
+        check(p.evaluate("!document.querySelector('.details .backdrop .pvw')"), "a show's trailer doesn't start by itself")
         k("ArrowUp", 3)
         check(p.evaluate("document.querySelector('.np').classList.contains('on')"), "a show's page has the now-playing card above its buttons")
         k("ArrowDown")

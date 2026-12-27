@@ -5,6 +5,7 @@ import { realpath, stat } from 'node:fs/promises';
 import { extname, sep } from 'node:path';
 import * as store from './store.js';
 import * as categories from './categories.js';
+import * as ratings from './ratings.js';
 import { client, poster, picture, clearCaches as arrClear, matchScore, rank } from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { cached, isInt, num, UpstreamError } from './util.js';
@@ -417,7 +418,7 @@ const showAdmin = (user, s, eps) => adminExtras(user, 'sonarr', s.slug ? `/serie
 /* ---------- More like this: other titles from your own library, nothing from outside ---------- */
 
 /** Scores how alike two titles are: shared genres most, then the same collection, studio or network, and how close the years are. */
-function likeness(a, b) {
+export function likeness(a, b) {
   const ga = new Set(a.allGenres.map((g) => g.toLowerCase()));
   const gb = b.allGenres.map((g) => g.toLowerCase());
   const shared = gb.filter((g) => ga.has(g)).length;
@@ -431,7 +432,8 @@ function likeness(a, b) {
   return s;
 }
 
-/** Up to 12 movies and shows on disk most like this one. Things you've finished go to the back. */
+/** Up to 12 movies and shows on disk most like this one. Things you've finished go to the back, and so does what you
+ *  rated low. Genres you rate high come a little earlier. */
 export async function similar(user, kind, id) {
   if (!isInt(id)) throw new UpstreamError('Bad id', 400);
   const [ms, ss] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
@@ -444,6 +446,7 @@ export async function similar(user, kind, id) {
 export async function likeThis(user, kind, me) {
   const [ms, ss] = await Promise.all([svc('radarr') ? allMovies() : [], svc('sonarr') ? allShows() : []]);
   const prog = progressMap(user);
+  const taste = ratings.taste(user);
   const pool = [
     ...ms.filter((m) => m.hasFile).map((m) => ({ ...m, kind: 'movie' })),
     ...ss.filter((s) => s.episodesOnDisk > 0).map((s) => ({ ...s, kind: 'show' })),
@@ -453,6 +456,7 @@ export async function likeThis(user, kind, me) {
     if (x.kind !== kind) s *= 0.8; // same kind first, but a show can suit a movie fan
     const p = x.kind === 'movie' ? progressOf(prog, `movie:${x.id}`) : null;
     if (p && p.done) s *= 0.5;
+    s *= ratings.tilt(taste, x.kind, x);
     return { x, s, p };
   }).filter((r) => r.s > 1).sort((a, b) => b.s - a.s || b.x.added - a.x.added).slice(0, 12);
   return {

@@ -19,6 +19,20 @@ sub show()
   t.width = c.w - c.pad * 2
   if c.big = true then t.font = fnt("regular", 30) else t.font = fnt("mono", 26)
   t.text = c.title
+  v = m.top.FindNode("value")
+  v.visible = orEmpty(c.value) <> ""
+  if v.visible then
+    v.font = fnt("regular", 26)
+    v.width = 520
+    v.translation = [c.w - c.pad - 520, 0]
+    v.text = c.value
+    t.width = c.w - c.pad * 2 - 540
+    if Len(c.value) < 12 then
+      t.width = c.w - c.pad * 2 - 160
+      v.width = 150
+      v.translation = [c.w - c.pad - 150, 0]
+    end if
+  end if
   onFocus()
 end sub
 
@@ -30,6 +44,8 @@ sub onFocus()
   m.top.FindNode("focus").opacity = on
   m.top.FindNode("here").visible = m.top.listHasFocus <> true and c.now = true
   t = m.top.FindNode("title")
+  v = m.top.FindNode("value")
+  if on > 0.5 then v.color = "0x0A0C10FF" else v.color = "0x8798ADFF"
   if on > 0.5 then
     t.color = "0x0A0C10FF"
   else if c.big = true then

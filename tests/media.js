@@ -117,6 +117,13 @@ export function longEpisode(n) {
     '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '120', '-crf', '32', '-c:a', 'aac', '-b:a', '48k', '-movflags', '+faststart'], join(CACHE, `long${n}.mp4`));
 }
 
+/** SB_MOCK_HD=1: Wicked in 1080p and a minute long, so there are lower qualities to pick. The same tracks as the small one. */
+export function hdMovie() {
+  const { eac3 } = sources();
+  return ff(['-f', 'lavfi', '-i', 'testsrc2=size=1920x1080:rate=24', '-stream_loop', '2', '-i', eac3, '-map', '0:v', '-map', '1:a', '-map', '1:s', '-t', '60',
+    '-c:v', 'libx264', '-preset', 'ultrafast', '-g', '48', '-crf', '34', '-pix_fmt', 'yuv420p', '-c:a', 'copy', '-c:s', 'copy'], join(CACHE, 'hd.mkv'));
+}
+
 export function makeMediaRoot() {
   const src = sources();
   const root = mkdtempSync(join(tmpdir(), 'sb-media-'));
@@ -134,7 +141,7 @@ export function makeMediaRoot() {
   copyFileSync(src.mp4, join(padDir, 'Paddington.in.Peru-featurette.mp4'));
   copyFileSync(src.mp4, join(padDir, 'sample.mp4'));
   place(MOVIE_FILES[5], src.avi);
-  place(MOVIE_FILES[6], src.eac3);
+  place(MOVIE_FILES[6], process.env.SB_MOCK_HD === '1' ? hdMovie() : src.eac3);
   copyFileSync(src.mp4, join(root, 'outside.mp4'));
   mkdirSync(join(root, 'movies/Linked (2020)'), { recursive: true });
   symlinkSync(join(root, 'outside.mp4'), join(root, 'movies/Linked (2020)/Linked.mp4'));

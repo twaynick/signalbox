@@ -172,7 +172,7 @@ async function boot() {
     st = await api('/state');
   } catch (err) {
     // No connection: what's downloaded on this device still plays
-    if (offlineList().length) { S.offline = true; window.addEventListener('hashchange', offlineRoute); offlineRoute(); return; }
+    if (offlineList().length || offStored().length) { S.offline = true; await offlineSettle().catch(() => {}); window.addEventListener('hashchange', offlineRoute); offlineRoute(); return; }
     clear(app, h('div', { class: 'gate' }, h('div', { class: 'card' }, h('h1', { text: 'Can\'t reach SignalBox' }), h('p', { class: 'sub', text: err.message }))));
     return;
   }
@@ -200,6 +200,7 @@ async function loadMe() {
   S.discover = d.discover !== false;
   S.dash = { order: [], hidden: [], cards: {}, guide: 'open', ...d.dashboard };
   setTheme(d.theme);
+  offlineResume();
 }
 
 // The colour theme is the person's own (their TV follows it too); kept locally as well so the page doesn't flash cyan first
@@ -283,6 +284,7 @@ function route(moved = false) {
 
 function openPage() {
   stopTimers();
+  themeFollow();
   S.cleanup.splice(0).forEach((fn) => { try { fn(); } catch { /* keep going */ } });
   // A phone that scanned the TV's QR code lands on /link?code=ABC-123
   if (location.pathname === '/link' && !location.hash.replace(/^#\/?/, '')) return renderLink(new URLSearchParams(location.search));
@@ -3875,11 +3877,11 @@ async function renderTitle(kind, extId) {
     m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
     m.similar.length ? h('section', { class: 'drow', 'aria-label': 'In your library' }, h('h2', { class: 'lbl', text: 'Like this, in your library' }), h('div', { class: 'row-scroll' }, m.similar.map((it) => pcard(`#/${it.kind}/${it.id}`, it.poster, it.title,
       it.kind === 'show' ? `Show · ${plural(it.episodes, 'episode')}` : (it.year ? String(it.year) : ''))))) : null);
-  // The trailer button and the muted preview, once there's a trailer to show
+  // The trailer button (and a movie's muted preview), once there's a trailer to show
   const trailer = (yt) => {
     if (!btns.isConnected || !yt) return;
     addBtn.after(ibtn('button', 'trailer', 'Trailer', { onclick: () => youtubeTrailer(yt) }));
-    preview(null, yt);
+    if (kind === 'movie') preview(null, yt);
   };
   if (m.trailer) trailer(m.trailer);
   else api(`/trailer/${kind}/${m.extId}${m.tmdbId ? `?tmdb=${m.tmdbId}` : ''}`).then((d) => trailer(d.youtube)).catch(() => {});
@@ -4910,7 +4912,7 @@ function settingsAccount(body) {
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
     part('You'), nameCard(), at('picture', avatarCard()),
-    part('How it looks'), themeCard(), barCard(),
+    part('How it looks'), themeCard(), barCard(), tvRowsCard(),
     part('Watching'), yearCard(), playCard(), at('notifications', pushCard()), plexCard(),
     part('Signing in'), h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form),
     twoFactorCard(), pinCard());
@@ -5059,6 +5061,42 @@ function barCard() {
   return sec;
 }
 
+/** Which rows are on their Home in the TV apps, and in what order. The TV has the same page under Settings. Saved as they go. */
+function tvRowsCard() {
+  const label = h('span', { class: 'lbl' });
+  const body = h('div');
+  let rows = [], custom = false, saving = Promise.resolve(), n = 0;
+  const save = (send) => {
+    const mine = ++n;
+    // One after another, so a slower earlier save can't land on top of a newer one
+    saving = saving.then(() => api('/me/tv-rows', { method: 'POST', body: send }))
+      .then((d) => { if (mine === n) { rows = d.rows; if (custom !== d.custom || send.reset) { custom = d.custom; paint(); } } })
+      .catch((err) => { toast('Couldn\'t save your rows', err.message, 'err'); if (mine === n) load(); });
+  };
+  const paint = (id, what) => {
+    label.textContent = custom ? 'Your own' : 'The usual';
+    const only = rows.filter((r) => r.on).length === 1;
+    const changed = (r, did) => { custom = true; save({ order: rows.map((x) => x.id), off: rows.filter((x) => !x.on).map((x) => x.id) }); paint(r.id, did); };
+    const swap = (i, d) => { const r = rows[i]; [rows[i], rows[i + d]] = [rows[i + d], rows[i]]; changed(r, d < 0 ? 'up' : 'down'); };
+    clear(body,
+      h('div', { class: 'bar-list' }, rows.map((r, i) => h('div', { class: `li bar-row${r.on ? '' : ' off'}`, 'data-row': r.id }, h('b', { class: 'grow', text: r.name }),
+        h('button', { class: 'btn small icon', type: 'button', 'data-do': 'up', 'aria-label': `Move ${r.name} up`, title: 'Move up', disabled: i === 0, text: '↑', onclick: () => swap(i, -1) }),
+        h('button', { class: 'btn small icon', type: 'button', 'data-do': 'down', 'aria-label': `Move ${r.name} down`, title: 'Move down', disabled: i === rows.length - 1, text: '↓', onclick: () => swap(i, 1) }),
+        h('button', { class: 'btn small bar-do', type: 'button', 'data-do': 'on', 'aria-label': `${r.on ? 'Hide' : 'Show'} ${r.name}`, disabled: r.on && only, text: r.on ? 'Hide' : 'Show', onclick: () => { r.on = !r.on; changed(r, 'on'); } })))),
+      custom ? h('div', { class: 'btns', style: 'margin-top:14px' }, h('button', { class: 'btn', type: 'button', text: 'Back to the usual rows', onclick: () => save({ reset: true }) })) : null);
+    const line = id && body.querySelector(`[data-row="${id}"]`);
+    const b = line && (line.querySelector(`[data-do="${what}"]:not(:disabled)`) || line.querySelector('button:not(:disabled)'));
+    if (b) b.focus();
+  };
+  const load = async () => {
+    try { ({ rows, custom } = await api('/me/tv-rows')); paint(); } catch (err) { clear(body, h('p', { class: 'err-line', text: err.message })); }
+  };
+  load();
+  return h('details', { class: 'card fold-card', id: 'tv-rows', style: 'margin-bottom:20px' },
+    h('summary', { class: 'card-head' }, h('h2', { text: 'Home on your TV' }), label),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'The rows on Home in the Roku app and the other TV apps, from top to bottom. It\'s the same on every TV you use, and you can change it on the TV too, under Settings.' }), body);
+}
+
 /** Connect Plex: they sign in on Plex's own page, and their own watch progress syncs both ways from then on. */
 function plexCard() {
   const box = h('section', { class: 'card', id: 'plex-link', style: 'margin-bottom:20px', hidden: true });
@@ -5158,6 +5196,8 @@ function deviceName() {
 }
 // Who turned it on in this browser, and what the server calls this device: { user, id }
 const pushMine = () => { try { return JSON.parse(localStorage.getItem('sb.push')) || null; } catch { return null; } };
+/** This device's id when notifications about downloads are on here */
+const pushOffline = () => { const p = pushMine(); return p && S.me && p.user === S.me.id && !S.noOfflinePush ? p.id : null; };
 const pushKeep = (v) => { try { if (v) localStorage.setItem('sb.push', JSON.stringify(v)); else localStorage.removeItem('sb.push'); } catch { /* private mode */ } };
 
 /** Give the server this browser's current address for notifications, making one if there's none (or it was made for another key). */
@@ -5188,6 +5228,7 @@ async function pushSync() {
   try {
     if (mine.user !== S.me.id || Notification.permission !== 'granted') { await pushDrop(); return; }
     const d = await api('/me/push');
+    S.noOfflinePush = !!d.prefs && d.prefs.offline === false;
     if (d.key) await pushRegister(d.key);
   } catch { /* next time */ }
 }
@@ -5243,7 +5284,7 @@ function pushCard() {
     const toggles = d.devices.length ? d.kinds.map((k) => {
       const box1 = h('input', { type: 'checkbox', checked: d.prefs[k.id] });
       box1.addEventListener('change', async () => {
-        try { d.prefs = (await api('/me/push/prefs', { method: 'POST', body: { [k.id]: box1.checked } })).prefs; msg(out, ''); } catch (err) { box1.checked = !box1.checked; msg(out, err.message); }
+        try { d.prefs = (await api('/me/push/prefs', { method: 'POST', body: { [k.id]: box1.checked } })).prefs; S.noOfflinePush = d.prefs.offline === false; msg(out, ''); } catch (err) { box1.checked = !box1.checked; msg(out, err.message); }
       });
       return h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: k.name }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: k.hint })), box1);
     }) : null;
@@ -5267,12 +5308,13 @@ function playCard() {
   const credits = h('select', { class: 'input', 'aria-label': 'Credits' }, skipOpts(p.skipCredits));
   const auto = h('input', { type: 'checkbox', checked: p.autoplay });
   const prev = h('input', { type: 'checkbox', checked: p.previews !== false });
+  const theme = h('input', { type: 'checkbox', checked: p.themeMusic !== false });
   const nextBook = h('input', { type: 'checkbox', checked: p.nextBook !== false });
   const ask = h('select', { class: 'input', 'aria-label': 'Ask if you are still watching' }, [[2, 'After 2 episodes'], [3, 'After 3 episodes'], [4, 'After 4 episodes'], [5, 'After 5 episodes'], [8, 'After 8 episodes'], [0, 'Never']].map(([k, t]) => h('option', { value: k, text: t, selected: k === p.askAfter })));
   const saveIt = async () => {
-    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value), previews: prev.checked, nextBook: nextBook.checked } })).play; msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
+    try { S.play = (await api('/me/play', { method: 'POST', body: { skipIntro: intro.value, skipCredits: credits.value, autoplay: auto.checked, askAfter: Number(ask.value), previews: prev.checked, themeMusic: theme.checked, nextBook: nextBook.checked } })).play; if (!theme.checked) themeStop(); msg(out, 'Saved. Your TVs follow it too.', 'ok'); } catch (err) { msg(out, err.message); }
   };
-  [intro, credits, auto, ask, prev, nextBook].forEach((el) => el.addEventListener('change', saveIt));
+  [intro, credits, auto, ask, prev, theme, nextBook].forEach((el) => el.addEventListener('change', saveIt));
   return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Playback' })),
     h('div', { class: 'form-grid' },
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Intros' }), intro),
@@ -5280,8 +5322,10 @@ function playCard() {
     h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play the next episode by itself' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'A short countdown when the credits start, then the next one plays.' })), auto),
     h('label', { class: 'f', style: 'margin-top:12px;max-width:320px' }, h('span', { class: 'lbl', text: 'Ask "Are you still watching?"' }), ask, h('p', { class: 'hint', text: 'Counts episodes that played one after another with no button pressed.' })),
-    h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play trailers behind movie and show pages' }),
+    h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play trailers behind movie pages' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Muted, after a few seconds on the page.' })), prev),
+    h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play theme music on show pages' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Quietly, once, on computers and TVs. Not while your own music or a book is playing.' })), theme),
     S.connected.audiobookshelf ? h('label', { class: 'switch', style: 'margin-top:12px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play the next book in a series by itself' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When an audiobook ends. On the web there\'s a short countdown first.' })), nextBook) : null,
     out);
@@ -5464,6 +5508,7 @@ const ICON = {
   gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',
   person: 'M12 3a4.25 4.25 0 1 1 0 8.5A4.25 4.25 0 0 1 12 3zM3.5 21a8.5 8.5 0 0 1 17 0z',
   tv: 'M3 5h18v12H3zM5 7v8h14V7zM8 19h8v2H8z',
+  moon: 'M12.1 3a9 9 0 1 0 8.9 11.2A7.2 7.2 0 0 1 12.1 3z',
   cast: 'M3 4h18v15h-7v-2h5V6H5v3H3zM3 11a10 10 0 0 1 10 10h-2a8 8 0 0 0-8-8zM3 15a6 6 0 0 1 6 6H7a4 4 0 0 0-4-4zM3 19a2 2 0 0 1 2 2H3z',
   airplay: 'M3 4h18v12h-3.5l-1.6-2H19V6H5v8h2.1l-1.6 2H3zM12 13l6 8H6z',
   heart: 'M12 20.6 4.1 12.9a5.1 5.1 0 0 1 7.2-7.2l.7.7.7-.7a5.1 5.1 0 0 1 7.2 7.2z',
@@ -5483,6 +5528,7 @@ const ICON = {
   shuffle: 'M16 4.4 20.6 8 16 11.6V9.15h-1.5L8.3 17.2H3v-2.3h4.2L13.4 6.85H16zM3 6.85h5.3l1.9 2.5-1.45 1.85L7.2 9.15H3zM13.4 17.2l-2.1-2.75 1.45-1.85 1.75 2.3H16v-2.45L20.6 16 16 19.65V17.2z',
   restart: 'M12 4a8 8 0 1 1-7.9 9.3h2.05A6 6 0 1 0 7.76 7.76L10.5 10.5H3.5v-7l2.85 2.85A7.96 7.96 0 0 1 12 4z',
   trailer: 'M4 10h16v8.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18.5zM3.4 8.6 2.9 6.7a1.5 1.5 0 0 1 1.05-1.84l12.6-3.37a1.5 1.5 0 0 1 1.84 1.06l.5 1.9zM6.6 4.7l3.2 2.9 2.4-.65-3.2-2.9zM12.4 3.15l3.2 2.9 2.4-.65-3.2-2.9z',
+  star: 'M12 2.8l2.83 5.74 6.33.92-4.58 4.46 1.08 6.3L12 17.24l-5.66 2.98 1.08-6.3-4.58-4.46 6.33-.92z',
   marked: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21.5L12 17.4 5.5 21.5V4.5A1.5 1.5 0 0 1 7 3z',
   bookmark: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21.5L12 17.4 5.5 21.5V4.5A1.5 1.5 0 0 1 7 3zm.5 2v12.9L12 15l4.5 2.9V5z',
   checked: 'M12 2.5a9.5 9.5 0 1 1 0 19 9.5 9.5 0 0 1 0-19zm5 6.2-1.4-1.4-5.1 5.1-2.6-2.6L6.5 11.2l4 4z', close: 'M6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6L19 6.4 17.6 5 12 10.6z',
@@ -5558,6 +5604,7 @@ function renderLibrary(q) {
     return;
   }
   const cw = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true }, h('div', { class: 'card-head' }, h('h2', { text: 'Continue watching' })), h('div', { class: 'row-scroll', id: 'cw' }));
+  const forYou = h('section', { class: 'card', style: 'margin-bottom:24px', hidden: true, 'aria-label': 'Picked for you' }, h('div', { class: 'card-head' }, h('h2', { text: 'Picked for you' })), h('div', { class: 'row-scroll picks' }));
   const segBtns = tabs.map(([k, label, ids]) => h('button', { type: 'button', class: 'seg-logo-btn', 'aria-pressed': k === tab ? 'true' : 'false', onclick: () => { tab = k; if (LISTS.includes(k)) cat = ''; segBtns.forEach((b, i) => b.setAttribute('aria-pressed', tabs[i][0] === tab ? 'true' : 'false')); syncUrl(); load(true); } }, ids.length ? h('span', { class: 'seg-logos', 'aria-hidden': 'true' }, logoRow(ids)) : null, h('span', { text: label })));
   let status = ['ondisk', 'partial', 'missing'].includes(q.get('status')) ? q.get('status') : 'ondisk';
   const STATUS_LABEL = { ondisk: 'On disk', partial: 'Partial', missing: 'Missing' };
@@ -5578,7 +5625,7 @@ function renderLibrary(q) {
   const showing = h('p', { class: 'lbl', id: 'lib-showing', style: 'margin:-6px 0 14px' });
   const counts = h('div', { class: 'seg counts', role: 'group', 'aria-label': 'On disk, partial or missing' }, statusBtns);
   const newList = h('button', { class: 'btn', type: 'button', text: 'New playlist', hidden: true, onclick: async () => { const id = await newPlaylist(); if (id) location.hash = `#/playlist/${id}`; } });
-  const cwBox = h('div', null, cw);
+  const cwBox = h('div', null, cw, forYou);
   add(main, cwBox, h('div', { class: 'toolbar lib-tools' }, tabs.length > 1 ? h('div', { class: 'seg libtabs', role: 'group', 'aria-label': 'What to show' }, segBtns) : null, counts, filter, catSel, sort, newList), showing, grid, more);
   const place = placeNow();
   let offset = 0;
@@ -5652,6 +5699,7 @@ function renderLibrary(q) {
   }
   load(true).then(async () => { while (was && offset < was.shown && !more.hidden && main.isConnected) { const n = offset; await load(false); if (offset === n) break; } });
   paintContinue(cw);
+  paintPicks(forYou);
   /** A poster in the grid: shows get an episode badge (70/110), and seasons and size underneath. */
   function libCard(it) {
     const kind = it.kind || (tab === 'movies' ? 'movie' : 'show');
@@ -5861,6 +5909,40 @@ function watchlistButton(kind, page) {
   return holder;
 }
 
+/** Five stars under a movie's or show's buttons. Pressing the one it has takes the rating off again. */
+function starRow(kind, page) {
+  const note = h('span', { class: 'hint' });
+  const btns = [1, 2, 3, 4, 5].map((n) => h('button', { type: 'button', class: 'star', 'aria-label': plural(n, 'star'), onclick: () => save(n === page.stars ? 0 : n) }, icon('star')));
+  const el = h('div', { class: 'stars', role: 'group', 'aria-label': 'Your rating' }, btns, note);
+  const paint = () => {
+    btns.forEach((b, i) => { b.classList.toggle('on', i < page.stars); b.setAttribute('aria-pressed', i + 1 === page.stars ? 'true' : 'false'); });
+    note.textContent = page.stars ? 'Your rating' : 'Rate it';
+  };
+  let busy_ = false;
+  async function save(n) {
+    if (busy_) return;
+    busy_ = true;
+    const was = page.stars;
+    page.stars = n;
+    paint();
+    try {
+      const r = await api(`/library/${kind}/${page.id}/rate`, { method: 'POST', body: { stars: n } });
+      if (n >= 4 && !was && r.rated === 1) toast('Your first rating', 'Picked for you, in the Library and on your TVs, gets better the more you rate.');
+    } catch (err) { page.stars = was; paint(); toast('Couldn\'t save your rating', err.message, 'err'); }
+    busy_ = false;
+  }
+  paint();
+  return el;
+}
+
+/** "Picked for you" in the Library, from their star ratings. Hidden until they've liked something. */
+async function paintPicks(section) {
+  let d;
+  try { d = await api('/picks'); } catch { return; }
+  section.hidden = !d.items.length;
+  clear(section.querySelector('.row-scroll'), d.items.map((x) => pcard(`#/${x.kind}/${x.id}`, x.poster, x.title, x.why || [x.year, x.kind === 'show' ? 'Show' : 'Movie'].filter(Boolean).join(' · '))));
+}
+
 async function renderMovie(id) {
   const main = loadingPage('/library');
   let m;
@@ -5908,6 +5990,7 @@ async function renderMovie(id) {
           ] }) },
           m.admin && (m.admin.open || m.admin.openRemote) ? { label: 'Open in Radarr ↗', href: pickUrl(m.admin.open, m.admin.openRemote) } : null,
         ])),
+      starRow('movie', m),
       p && !p.done && p.pos > 0 ? h('div', { class: 'dprog' }, bar(p.pct), h('span', { class: 'hint', text: `${p.pct}% watched · ${hoursMin(p.dur - p.pos)} left` })) : null),
     m.cast && m.cast.length ? h('section', { class: 'drow', 'aria-label': 'Cast' }, h('h2', { class: 'lbl', text: 'Cast' }), h('div', { class: 'row-scroll people' }, m.cast.map(personCard))) : null,
     collectionRow(m.id),
@@ -5929,7 +6012,7 @@ function extrasRow(kind, id, btns) {
       const menu = buttons.querySelector('.more') ? buttons.querySelector('.more').closest('.dbtns > *') : null;
       if (menu) buttons.insertBefore(tb, menu); else buttons.append(tb);
     }
-    preview(local, d.youtube);
+    if (kind === 'movie') preview(local, d.youtube);
     if (!d.items.length) return;
     clear(row, d.items.map((x) => h('a', { class: 'xcard', href: `#/watch/extra/${x.id}`, 'aria-label': `Play ${x.label}: ${x.title}` },
       h('div', { class: 'xthumb' }, h('img', { src: `/api/play/extra/${x.id}/thumb?t=20`, alt: '', loading: 'lazy', onerror: (e) => { e.currentTarget.remove(); } }), h('span', { class: 'go', text: '▶' })),
@@ -5939,7 +6022,7 @@ function extrasRow(kind, id, btns) {
   return sec;
 }
 
-/** After a few seconds on a movie or show page, the trailer plays muted behind the artwork, like Plex.
+/** After a few seconds on a movie's page (not a show's), the trailer plays muted behind the artwork, like Plex.
  *  A trailer file next to the movie comes first; YouTube's is the fallback. Off in Settings → Playback,
  *  and never when the device asks for less motion. It goes away with the page. */
 const PREVIEW_WAIT = 4000;
@@ -5968,9 +6051,50 @@ function preview(local, yt) {
   }, PREVIEW_WAIT);
 }
 
+/* A show's theme, quietly, when its page opens. It goes on into its seasons and episodes, and fades out anywhere else.
+   Not on phones and tablets: they'd stop whatever else you're listening to. */
+const TM = { el: null, show: null, fade: 0 };
+/** Another page: does the theme go on there? TM.show stays while you're in the same show, so it plays once per visit. */
+function themeFollow() {
+  if (TM.show == null) return;
+  const path = location.hash.replace(/^#/, '').split('?')[0];
+  const m = /^\/show\/(\d+)(\/|$)/.exec(path);
+  if (m ? m[1] === TM.show : /^\/episode\/\d+$/.test(path)) return;
+  themeStop();
+  if (!path.startsWith('/watch/')) TM.show = null; // back from an episode isn't a new visit
+}
+function themePlay(id) {
+  id = String(id);
+  if (TM.show === id) return;
+  themeStop();
+  TM.show = id;
+  const busyEl = (x) => !!x.el && !x.el.paused;
+  if ((S.play && S.play.themeMusic === false) || matchMedia('(pointer: coarse)').matches || busyEl(MU) || busyEl(A)) return;
+  api(`/library/show/${id}/theme`).then(({ url }) => {
+    if (!url || TM.show !== id || !/^#\/(show|episode)\//.test(location.hash) || document.hidden || busyEl(MU) || busyEl(A) || document.querySelector('.ytbox')) return;
+    themeStop();
+    TM.el = new Audio(url);
+    TM.el.play().catch(() => {}); // the browser wants a click first (a page opened straight from a bookmark)
+  }).catch(() => {});
+}
+function themeStop() {
+  const { el } = TM;
+  if (!el) return;
+  TM.el = null;
+  const t = setInterval(() => {
+    if (el.volume > 0.1 && !el.paused) { el.volume -= 0.1; return; }
+    clearInterval(t);
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  }, 50);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) themeStop(); });
+
 /** Radarr's trailer, from YouTube's privacy-friendly player, in a pop-up over the page. */
 function youtubeTrailer(ytId) {
   if (!/^[\w-]{6,20}$/.test(ytId || '')) return;
+  themeStop();
   const close = () => { box.remove(); document.removeEventListener('keydown', esc); };
   const esc = (e) => { if (e.key === 'Escape') close(); };
   const box = h('div', { class: 'ytbox', role: 'dialog', 'aria-label': 'Trailer', onclick: (e) => { if (e.target === box) close(); } },
@@ -6216,6 +6340,7 @@ async function renderShow(id) {
   let s;
   try { s = await api(`/library/show/${id}`); } catch (err) { failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
   document.title = `${s.title} · SignalBox`;
+  if (main.isConnected) themePlay(id);
   const start = startEpisode(s);
   const sp = start && start.ep.progress;
   const resuming = start && !start.again && sp && !sp.done && sp.pos > 30;
@@ -6253,6 +6378,7 @@ async function renderShow(id) {
           ] }) },
           s.admin && (s.admin.open || s.admin.openRemote) ? { label: 'Open in Sonarr ↗', href: pickUrl(s.admin.open, s.admin.openRemote) } : null,
         ])),
+      starRow('show', s),
       resuming ? h('div', { class: 'dprog' }, bar(sp.pct), h('span', { class: 'hint', text: `${epLabel(start.ep)} · ${start.ep.title} · ${hoursMin(sp.dur - sp.pos)} left` })) : null),
     seasons.length ? h('section', { class: 'drow', 'aria-label': 'Seasons' }, h('h2', { class: 'lbl', text: 'Seasons' }),
       h('div', { class: 'row-scroll seasons' }, seasons.map((x) => pcard(`#/show/${s.id}/season/${x.number}`, x.poster, `Season ${x.number}`,
@@ -6304,6 +6430,7 @@ async function renderEpisode(id) {
   let e;
   try { e = await api(`/library/episode/${id}`); } catch (err) { if (main.isConnected) failedPage(main, err, '#/library?tab=shows', 'Back to Library'); return; }
   if (!main.isConnected) return; // they've gone to another page already
+  if (TM.show != null && String(e.seriesId) !== TM.show) { themeStop(); TM.show = null; } // an episode of something else
   document.title = `${e.show} · ${epLabel(e)} · ${e.title} · SignalBox`;
   const p = e.progress;
   const done = !!(p && p.done);
@@ -6895,6 +7022,7 @@ async function renderWatch(kind, id, q) {
   const key = `${kind}:${info.id}`;
   const tgCode = isExtra ? null : q.get('together'); // watching together: src/together.js has the clock
   let tg = null;
+  let endTogether = null; // carries on alone
   let priming = false;
   const caps = browserCaps();
   let remote = null; // while this video plays on a Chromecast: { player, ctl, at(), seek(), detach() }
@@ -6922,6 +7050,8 @@ async function renderWatch(kind, id, q) {
   const tvWrap = h('div', { class: 'menu-wrap', hidden: true }, tvBtn, tvMenu);
   const nextBtn = info.next ? h('a', { class: 'vbtn', href: nextHref(), text: from ? 'Next ›' : 'Next episode ›' }) : null;
   const modeChip = h('span', { class: 'chip', style: 'margin-left:auto' });
+  let sleepReady = false; // the button is there before the video is
+  const zz = sleepMenu(isExtra ? '' : isEp ? 'episode' : 'movie', () => { if (sleepReady) sleepPicked(); else zz.paint(); });
   const overlay = h('div');
   const root = h('div', { class: 'watch', role: 'region', 'aria-label': 'Video player' }, video,
     h('div', { class: 'vtop' }, h('a', { class: 'vbtn', href: backHref, 'aria-label': 'Back' }, icon('back')), h('div', { style: 'min-width:0' }, h('h1', { class: 'ellipsis', text: title }), h('div', { class: 'sub', text: sub })), modeChip),
@@ -6929,7 +7059,7 @@ async function renderWatch(kind, id, q) {
       h('div', { class: 'vrow' }, playBtn,
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Back 10 seconds', text: '−10', onclick: () => seekTo(now() - 10) }),
         h('button', { class: 'vbtn', type: 'button', 'aria-label': 'Forward 30 seconds', text: '+30', onclick: () => seekTo(now() + 30) }),
-        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, capWrap, qualSel, tgCode ? null : speed, nextBtn, tgCode ? null : castBtn, airBtn, tgCode ? null : tvWrap, fullBtn)),
+        time, h('span', { class: 'grow' }), muteBtn, vol, audioSel, capSel, capWrap, qualSel, tgCode ? null : speed, zz.wrap, nextBtn, tgCode ? null : castBtn, airBtn, tgCode ? null : tvWrap, fullBtn)),
     capBox, capNoteBox, overlay);
   clear(app, root);
 
@@ -7358,7 +7488,7 @@ async function renderWatch(kind, id, q) {
 
   // Hide the controls while watching
   let idleT;
-  function poke() { root.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused && capMenu.hidden) root.classList.add('idle'); }, 3000); }
+  function poke() { root.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => { if (!video.paused && capMenu.hidden && !zz.open()) root.classList.add('idle'); }, 3000); }
   root.addEventListener('mousemove', poke);
   root.addEventListener('touchstart', poke, { passive: true });
   const keys = (e) => {
@@ -7376,6 +7506,7 @@ async function renderWatch(kind, id, q) {
     else if (e.key === 'm') video.muted = !video.muted;
     else if ((e.key === 'g' || e.key === 'h') && capOn && !e.ctrlKey && !e.metaKey && !e.altKey) { moveCaps(e.key === 'g' ? -0.1 : 0.1); capNote(`Subtitles: ${shiftText().toLowerCase()}`); }
     else if (e.key === 'Escape' && !capMenu.hidden) { closeCapMenu(); capBtn.focus(); }
+    else if (e.key === 'Escape' && zz.open()) zz.close(true);
     else if (e.key === 'Escape' && !document.fullscreenElement) location.hash = backHref;
     else return;
     poke();
@@ -7424,7 +7555,7 @@ async function renderWatch(kind, id, q) {
       if (skipBtn.textContent !== label) skipBtn.textContent = label;
       skipBtn.hidden = false;
     } else skipBtn.hidden = true;
-    if (info.next && !upShown && started && (creditsAt != null || d > 120) && t >= (creditsAt != null ? creditsAt : d - 20) && t < d - 1) { upShown = true; upNext(false); }
+    if (info.next && !upShown && !VS.end && started && (creditsAt != null || d > 120) && t >= (creditsAt != null ? creditsAt : d - 20) && t < d - 1) { upShown = true; upNext(false); }
   }
 
   // In a row with no button pressed: after a few, ask "Are you still watching?" instead of carrying on
@@ -7433,14 +7564,17 @@ async function renderWatch(kind, id, q) {
   root.addEventListener('pointerdown', touched);
   root.addEventListener('keydown', touched);
   const stillAsk = () => prefs.askAfter > 0 && chain() >= prefs.askAfter;
+  let upTick = null; // counting down to the next one
+  let onward = false; // leaving for the next episode, so "after this episode" goes along
   function goNext(auto) {
+    onward = true;
     sessionStorage.setItem('sb.chain', String(auto ? chain() + 1 : 0));
     if (tg) { tg.next(info.next.kind || 'episode', info.next.id); return; } // everyone goes along
     location.hash = nextHref();
   }
   function upNext(ended) {
     if (!info.next) return;
-    root.querySelector('.upnext')?.remove();
+    dropCard();
     const nx = info.next;
     if (stillAsk()) {
       // Only at the very end: it waits there, paused, until someone answers
@@ -7457,26 +7591,87 @@ async function renderWatch(kind, id, q) {
     let n = prefs.autoplay ? (ended ? 5 : Math.max(5, Math.min(15, Math.round(total() - now())))) : null;
     const count = h('span', { class: 'upcount' });
     const ring = h('div', { class: 'upring', style: n != null ? `--n:${n}s` : '' });
-    let tick;
     const card = h('div', { class: 'upnext', role: 'status' },
       h('div', { class: 'upimg' }, nx.still ? h('img', { src: nx.still, alt: '', loading: 'lazy' }) : null, n != null ? ring : null),
       h('div', { class: 'uptext' },
         h('div', { class: 'lbl' }, 'Up next', count),
         h('b', { class: 'upt', text: nx.label || `S${nx.season} · E${nx.number} · ${nx.title}` }),
         h('div', { class: 'btns' }, h('button', { class: 'btn primary', type: 'button', text: 'Play now', onclick: () => goNext(false) }),
-          h('button', { class: 'btn ghost', type: 'button', text: ended ? 'Cancel' : 'Watch credits', onclick: () => { clearInterval(tick); card.remove(); if (ended) location.hash = backHref; } }))));
+          h('button', { class: 'btn ghost', type: 'button', text: ended ? 'Cancel' : 'Watch credits', onclick: () => { dropCard(); if (ended) location.hash = backHref; } }))));
     root.append(card);
     if (n != null) {
       count.textContent = ` in ${n}`;
       ring.classList.add('go');
-      tick = setInterval(() => { n -= 1; count.textContent = ` in ${Math.max(0, n)}`; if (n <= 0) { clearInterval(tick); goNext(true); } }, 1000);
-      S.timers.push(tick);
+      upTick = setInterval(() => { n -= 1; count.textContent = ` in ${Math.max(0, n)}`; if (n <= 0) { clearInterval(upTick); upTick = null; goNext(true); } }, 1000);
+      S.timers.push(upTick);
     }
   }
+  function dropCard() { clearInterval(upTick); upTick = null; root.querySelector('.upnext')?.remove(); }
+
+  // Sleep timer: sleepMenu() has the choices, VS what was picked
+  let over = false; // this one has played to its end
+  let asleep = false;
+  let faded = false;
+  let warned = null; // the note a minute before
+  const nearEnd = () => { const d = total(); return !!d && now() >= (mk.credits ? mk.credits.start : d - 20); };
+  /** In the player itself, because a toast doesn't show in full screen */
+  function soon() {
+    root.querySelector('.resume-chip')?.remove();
+    warned = h('div', { class: 'resume-chip', role: 'status' }, h('span', { text: 'Stopping in a minute' }), h('button', { class: 'btn small', type: 'button', text: '15 more minutes', onclick: () => { VS.at += 15 * 60000; sleepPicked(); } }));
+    root.append(warned);
+  }
+  function sleepPicked() {
+    if (warned) warned.remove();
+    warned = null;
+    if (VS.end && upTick) { if (over) sleepStop(true); else dropCard(); }
+    sleepTick();
+    poke();
+  }
+  function sleepTick() {
+    zz.paint();
+    const left = VS.at ? (VS.at - Date.now()) / 1000 : Infinity;
+    if (faded && (left > 8 || video.paused)) { faded = false; video.volume = vol.value / 100; }
+    if (left > 60) return;
+    const runs = remote ? !remote.player.isPaused : moving == null && !video.paused;
+    if (left > 0) {
+      if (!warned && (runs || upTick)) { warned = true; soon(); }
+      if (left <= 8 && runs && !remote) { faded = true; video.volume = (vol.value / 100) * Math.max(0.05, left / 8); } // iPhones and iPads don't let a page do that
+      return;
+    }
+    if (upTick) sleepStop(over);
+    else if (runs) sleepStop(false);
+    // It ran out while they had it paused. Still loading, or waiting for the others, isn't that: then it stops once it plays.
+    else if (left < -60 || (started && moving == null && !(tg && tg.view() && !tg.view().paused))) { sleepOff(); sleepPicked(); }
+  }
+  function sleepStop(ended) {
+    sleepOff();
+    if (warned) warned.remove();
+    warned = null;
+    dropCard();
+    if (tg && endTogether) { tg.leave(); endTogether(); } // the others carry on
+    if (remote) { if (!ended) remote.ctl.playOrPause(); toast('Sleep timer', 'Paused on the TV.', 'ok'); sleepTick(); return; }
+    video.pause();
+    asleep = true;
+    upShown = true; // not over this card; it comes back when they keep watching
+    root.append(h('div', { class: 'upnext still', role: 'dialog', 'aria-label': 'Sleep timer' },
+      h('div', { class: 'lbl', text: 'Sleep timer' }),
+      h('b', { class: 'upt', text: ended ? `Stopped after this ${isEp ? 'episode' : 'movie'}` : `Paused at ${clock(now())}` }),
+      h('div', { class: 'btns' }, ended && !info.next ? null : h('button', { class: 'btn primary', type: 'button', text: ended ? 'Play the next one' : 'Keep watching', onclick: () => { if (ended) goNext(false); else { dropCard(); video.play().catch(() => {}); } } }),
+        h('a', { class: 'btn ghost', href: backHref, text: 'I\'m done' }))));
+    root.classList.remove('idle');
+    sleepTick();
+  }
+  video.addEventListener('playing', () => { over = false; if (asleep) { asleep = false; upShown = false; dropCard(); } });
+  sleepReady = true;
+  S.timers.push(setInterval(sleepTick, 250)); // not every(): that one stops in a tab they're only listening to
+  if (nextBtn) nextBtn.addEventListener('click', () => { onward = true; });
+  onLeave(() => { if (!onward) VS.end = false; zz.close(); });
   function endEarly() { if (tg) tg.leave(); video.pause(); endOfVideo(); } // without stopping it for the others
   function endOfVideo() {
     if (isExtra) { location.hash = backHref; return; }
     saveProgress(key, total(), total());
+    over = true;
+    if (VS.end) { sleepStop(true); return; }
     if (info.next) upNext(true); else if (mk.credits && prefs.skipCredits !== 'off' && now() < total() - 3) location.hash = backHref; else root.classList.remove('idle');
   }
   video.addEventListener('ended', () => {
@@ -7567,7 +7762,9 @@ async function renderWatch(kind, id, q) {
       if (wasPlaying && player.playerState === 'IDLE' && total() && last >= total() - 30) {
         wasPlaying = false;
         saveProgress(key, total(), total());
-        if (info.next && prefs.autoplay !== false && !isExtra) location.hash = nextHref(true);
+        const last = VS.end;
+        if (last) sleepOff();
+        if (info.next && prefs.autoplay !== false && !isExtra && !last) location.hash = nextHref(true);
         else location.hash = backHref;
       }
     };
@@ -7765,14 +7962,58 @@ async function renderWatch(kind, id, q) {
       on: {
         room: (v) => { sessionStorage.setItem(`sb.tg.${tgCode}`, v.me); paintRoom(v); },
         note: (text) => { flash = text; clearTimeout(flashT); flashT = setTimeout(() => { flash = ''; paintStatus(); }, 3500); paintStatus(); },
-        item: (v) => { location.hash = `#/watch/${v.kind}/${v.id}?together=${tgCode}`; },
+        item: (v) => {
+          // The others go on to the next one, but this one is to stop after the credits
+          if (VS.end && nearEnd()) { tg.leave(); endTogether(); toast('The others went on', 'It stops here after this one.', 'ok'); if (video.paused && !over) video.play().catch(() => {}); return; }
+          onward = true;
+          location.hash = `#/watch/${v.kind}/${v.id}?together=${tgCode}`;
+        },
         tap: (on) => { tapBox.hidden = !on; },
-        over: (text) => { toast('Watching together ended', text); tg = null; panel.hidden = true; status.hidden = true; btn.hidden = true; if (!loaded) load(startAt, true); },
+        over: (text) => { toast('Watching together ended', text); endTogether(); if (!loaded) load(startAt, true); },
       },
     });
+    endTogether = () => { tg = null; panel.hidden = true; status.hidden = true; btn.hidden = true; tapBox.hidden = true; };
     tg.begin().then((v) => { if (!v.started && v.people.length < 2) setOpen(true); }, (err) => { tg = null; showMsg('You can\'t join this one', err.message); });
     api('/together').then((d) => { friends = d.friends; home = d.home; paintPanel(); }).catch(() => {});
   }
+}
+
+/* ================= Sleep timer for videos ================= */
+
+/** { at } = a time of day to stop, { end } = after the one that's playing. The time carries on into the next episode. */
+const VS = { at: 0, end: false };
+function sleepOff() { VS.at = 0; VS.end = false; }
+
+/** The moon button and its menu. `what`: "episode" or "movie", or nothing for a trailer, which has no "after this one". */
+function sleepMenu(what, changed) {
+  const left = h('span', { class: 'zzleft' });
+  const btn = h('button', { class: 'vbtn zz', type: 'button', title: 'Sleep timer', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, icon('moon'), left);
+  const menu = h('div', { class: 'menu up zzmenu', role: 'menu', 'aria-label': 'Sleep timer', hidden: true });
+  const wrap = h('div', { class: 'menu-wrap' }, btn, menu);
+  const mins = () => Math.max(1, Math.ceil((VS.at - Date.now()) / 60000));
+  const outside = (e) => { if (!wrap.contains(e.target)) close(); };
+  function close(back) { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', outside, true); if (back) btn.focus(); }
+  const set = (at, end) => { VS.at = at; VS.end = end; close(true); changed(); };
+  const line = (text, fn, on = false) => h('button', { role: 'menuitem', type: 'button', onclick: fn }, h('span', { text }), on ? icon('check') : null);
+  btn.addEventListener('click', () => {
+    if (!menu.hidden) { close(); return; }
+    clear(menu, h('div', { class: 'lbl', text: VS.at ? `Stops in ${mins()} min` : 'Sleep timer' }),
+      VS.at ? line('15 more minutes', () => set(VS.at + 15 * 60000, false)) : null,
+      VS.at || VS.end ? line('Turn it off', () => set(0, false)) : null,
+      [15, 30, 45, 60, 90].map((n) => line(`${n} minutes`, () => set(Date.now() + n * 60000, false))),
+      what ? line(`After this ${what}`, () => set(0, true), VS.end) : null);
+    menu.hidden = false;
+    btn.setAttribute('aria-expanded', 'true');
+    document.addEventListener('click', outside, true);
+  });
+  const paint = () => {
+    const text = VS.at ? `${mins()} min` : VS.end && what ? 'At the end' : '';
+    if (left.textContent !== text) left.textContent = text;
+    btn.classList.toggle('on', !!text);
+    btn.setAttribute('aria-label', text ? `Sleep timer: ${text}` : 'Sleep timer');
+  };
+  paint();
+  return { wrap, paint, close, open: () => !menu.hidden };
 }
 
 /* ================= Watch together ================= */
@@ -7891,7 +8132,7 @@ function offlineButton(items, label = 'Download', small = false, aria = null) {
 /** "3.2 MB/s" */
 const offRate = (bps) => fmtSpeed(bps).join(' ');
 /** For the button on a movie or episode: "Converting 34%", "34% · 3.2 MB/s" */
-const offShort = (j) => (j.state === 'server' ? (j.pct ? `Converting ${j.pct}%` : j.note) : j.state === 'saving' && j.speed != null ? `${j.pct}% · ${offRate(j.speed)}` : j.state === 'saving' ? `${j.pct}%` : j.note);
+const offShort = (j) => (j.state === 'server' ? (j.pct ? `Converting ${j.pct}%` : j.note) : j.state === 'saving' && j.speed != null ? `${j.pct}% · ${offRate(j.speed)}` : j.state === 'saving' ? `${j.pct}%` : j.state === 'paused' ? `Paused · ${j.pct}%` : j.note);
 
 /** Pick a quality (sizes are estimates), then download one after another. */
 function offlineDialog(items) {
@@ -7905,7 +8146,8 @@ function offlineDialog(items) {
     h('h2', { text: items.length > 1 ? `Download ${plural(items.length, 'episode')}` : `Download ${items[0].title}` }),
     h('p', { class: 'muted', text: 'For watching with no connection, on this device. Files that don\'t play on phones as they are get converted first, which takes a while on the server.' }),
     h('div', { class: 'offq' }, radios),
-    h('p', { class: 'hint', text: 'Keep this page open while it downloads. Phones stop downloads that are left in the background.' }),
+    h('p', { class: 'hint', text: offBgCan() ? 'Once it\'s saving to this device, you can leave SignalBox and it goes on by itself. If your server has to convert it first, that has to be done before you leave, or it waits until you\'re back.' : 'Keep this page open while it downloads. If you leave it, the download stops, and goes on when you\'re back.' }),
+    S.canConvert && pushCan() ? h('p', { class: 'hint' }, pushOffline() ? 'You can leave while your server converts it. This device gets a notification when it\'s ready to save.' : ['Want to leave while your server converts it? ', h('a', { href: '#/account', text: 'Turn on notifications', onclick: () => dlg.close() }), ' and this device tells you when it\'s ready to save.']) : null,
     h('div', { class: 'btns', style: 'margin-top:16px' }, go, h('button', { class: 'btn', type: 'button', text: 'Cancel', onclick: () => dlg.close() })));
   const dlg = h('dialog', { class: 'sheet', style: 'max-width:480px', 'aria-label': 'Download for offline' }, form);
   form.addEventListener('submit', (e) => {
@@ -7913,7 +8155,7 @@ function offlineDialog(items) {
     const q = Number(form.querySelector('input[name=offq]:checked').value) || 720;
     localStorage.setItem('sb.offlineQ', String(q));
     dlg.close();
-    for (const x of items) OFF.jobs.set(offKey(x), { item: x, height: q, state: 'waiting', pct: 0, note: 'Waiting', ctl: new AbortController() });
+    for (const x of items) { const j = offNew(x, q); OFF.jobs.set(offKey(x), j); offKeep(j); }
     offPaint();
     offlineRun();
   });
@@ -7922,75 +8164,204 @@ function offlineDialog(items) {
   dlg.showModal();
 }
 
-let offRunning = false;
-async function offlineRun() {
-  if (offRunning) return;
-  offRunning = true;
-  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { /* best effort */ }
-  try {
-    for (;;) {
-      const next = [...OFF.jobs.values()].find((j) => j.state === 'waiting');
-      if (!next) break;
-      await offlineOne(next);
-    }
-  } finally { offRunning = false; }
+/* How a download works: the video comes in pieces (16 MB), each kept as soon as it's whole, so one that's cut off
+ * goes on from there. What's still to do is in localStorage (sb.offlineJobs) and starts again when SignalBox opens.
+ * Android's Chrome can fetch the pieces by itself (Background Fetch), also with SignalBox closed; see sw.js. */
+const offStored = () => { try { return JSON.parse(localStorage.getItem('sb.offlineJobs')) || []; } catch { return []; } };
+const offStore = (jobs) => { try { localStorage.setItem('sb.offlineJobs', JSON.stringify(jobs)); } catch { /* private mode */ } };
+const offKeep = (j) => { const row = { item: j.item, height: j.height, meta: j.meta || null }; const all = offStored(); const i = all.findIndex((r) => offKey(r.item) === offKey(j.item)); if (i >= 0) all[i] = row; else all.push(row); offStore(all); };
+const offUnkeep = (j) => offStore(offStored().filter((r) => offKey(r.item) !== offKey(j.item)));
+const offForget = (j) => { OFF.jobs.delete(offKey(j.item)); offUnkeep(j); };
+const offNew = (item, height, meta = null) => ({ item, height, meta, state: 'waiting', pct: 0, note: S.offline ? 'Waiting for the connection' : 'Waiting', more: '', speed: null, ctl: new AbortController() });
+const offBgCan = () => /Android/.test(navigator.userAgent) && 'BackgroundFetchManager' in window;
+const offBgId = (j) => `sb-${j.item.kind}-${j.item.id}-${j.meta.run}`; // a stopped one never gets mixed up with a new try
+const offFatal = (text) => Object.assign(new Error(text), { fatal: true });
+const offLost = (text) => Object.assign(new Error(text), { lost: true });
+/** Worth trying again: no connection, or the server is restarting */
+const offAgain = (err) => !err.fatal && (err.lost || err.name === 'TypeError' || err.name === 'AbortError' || [408, 429, 502, 503, 504].includes(err.status));
+
+const offName = (x) => `${x.title}${x.kind === 'episode' ? ` · ${x.sub.split(' · ').slice(0, 2).join(' · ')}` : ''}`;
+/** Ask the server for one (it starts converting if it has to), and to tell this device when it's done. stop: don't tell anymore. */
+const offAsk = (j, { tell = true, stop = false, keepalive = false } = {}) => {
+  const push = tell ? pushOffline() : null;
+  return api(`/offline/${j.item.kind}/${j.item.id}`, { method: 'POST', keepalive, body: { height: j.height, ...(push ? { push, name: offName(j.item) } : {}), ...(stop ? { stop: true } : {}) } });
+};
+// The next ones in line are converted too. This device only wants to hear about those while SignalBox isn't open.
+document.addEventListener('visibilitychange', () => {
+  if (!S.me || !pushOffline()) return;
+  for (const j of OFF.jobs.values()) if (j.asked && j.state === 'waiting') offAsk(j, { stop: !document.hidden, keepalive: true }).catch(() => {});
+});
+
+/** Everything kept for one movie or episode (not movie-12's when it's about movie-1) */
+async function offClear(x) {
+  const cache = await caches.open(OFF_CACHE);
+  const base = offBase(x);
+  for (const k of await cache.keys()) { const p = new URL(k.url).pathname; if (p.startsWith(`${base}.`) || p.startsWith(`${base}-`)) await cache.delete(k); }
+}
+/** The numbers of the pieces that are here */
+async function offHave(cache, x) {
+  const start = `${offBase(x)}.mp4/`;
+  const have = new Set();
+  for (const k of await cache.keys()) { const p = new URL(k.url).pathname; if (p.startsWith(start) && /^\d+$/.test(p.slice(start.length))) have.add(Number(p.slice(start.length))); }
+  return have;
+}
+const offCount = (m) => Math.ceil(m.size / m.piece);
+const offPieceSize = (m, n) => Math.min(m.piece, m.size - n * m.piece);
+const offBgSaid = async (cache, x) => { const r = await cache.match(`${offBase(x)}.mp4/bg`); return r ? r.json() : null; };
+
+/** The stored list and the one on screen are the same again (another tab may have changed it) */
+function offSync() {
+  const rows = offStored();
+  for (const r of rows) if (!OFF.jobs.has(offKey(r.item))) OFF.jobs.set(offKey(r.item), offNew(r.item, r.height, r.meta));
+  for (const [key, j] of [...OFF.jobs]) if (!rows.some((r) => offKey(r.item) === key)) { if (j.state === 'waiting') OFF.jobs.delete(key); else j.ctl.abort(); }
+  offPaint();
+}
+window.addEventListener('storage', (e) => { if (e.key === 'sb.offlineJobs' || e.key === 'sb.offline') { offSync(); if (S.me) offlineRun(); } });
+
+/** After opening SignalBox or signing in: go on with what wasn't finished */
+function offlineResume() {
+  if (!offlineCan()) return;
+  offSweep().catch(() => {});
+  if (!offStored().length) { if (navigator.locks) navigator.locks.request('sb-offline', { ifAvailable: true }, (l) => l && offTidy()).catch(() => {}); return; }
+  offSync();
+  offlineRun();
+}
+/** Deletes what belongs to no download, like the pieces of one that was stopped while SignalBox was closing */
+async function offTidy() {
+  if (!(await caches.has(OFF_CACHE))) return;
+  const mine = [...offlineList(), ...offStored().map((r) => r.item)].map(offBase);
+  const cache = await caches.open(OFF_CACHE);
+  for (const k of await cache.keys()) { const m = /^\/offline\/(?:movie|episode)-\d+/.exec(new URL(k.url).pathname); if (m && !mine.includes(m[0])) await cache.delete(k); }
+}
+/** With no connection: downloads that came in whole in the background are ready to watch */
+async function offlineSettle() {
+  if (!offlineCan()) return;
+  await offSweep();
+  offSync();
+  const cache = await caches.open(OFF_CACHE);
+  for (const j of [...OFF.jobs.values()]) if (j.meta && (await offHave(cache, j.item)).size >= offCount(j.meta)) await offFinish(j, cache);
 }
 
+async function offlineStop(j) {
+  const idle = j.state === 'waiting';
+  offUnkeep(j); // first, so it doesn't start again if SignalBox is closed right now
+  j.ctl.abort();
+  if (!idle) return; // whoever is working on it cleans up
+  offForget(j);
+  offPaint();
+  await offDrop(j);
+}
+/** Stops Chrome's own download too, and deletes the pieces */
+async function offDrop(j) {
+  if (!j.meta && S.me && pushOffline()) offAsk(j, { stop: true }).catch(() => {}); // no notification for this one anymore
+  if (offBgCan() && j.meta) {
+    try { const reg = await navigator.serviceWorker.ready; const bf = await reg.backgroundFetch.get(offBgId(j)); if (bf) await bf.abort(); } catch { /* it had finished */ }
+  }
+  await offClear(j.item);
+}
+
+let offRunning = false;
+let offWake = () => {};
+async function offlineRun() {
+  offWake();
+  if (offRunning || S.offline) return;
+  offRunning = true;
+  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch { /* best effort */ }
+  const work = async () => {
+    offSync(); // another tab may have finished some while this one waited
+    await offTidy().catch(() => {});
+    const busyNow = new Set();
+    while (S.me) {
+      const woken = new Promise((r) => { offWake = r; });
+      const waiting = [...OFF.jobs.values()].filter((j) => j.state === 'waiting');
+      if (!waiting.length && !busyNow.size) break;
+      if (!waiting.length) { await Promise.race([woken, ...busyNow]); continue; }
+      const job = waiting[0];
+      job.state = 'server';
+      // The server can already convert the next two, so they're ready sooner, also while the phone is away
+      for (const j of waiting.slice(1, 3)) if (!j.asked && !j.meta) { j.asked = true; offAsk(j, { tell: document.hidden }).catch(() => {}); }
+      // One at a time; but once Chrome has taken one over, the next can be handed to it as well
+      const handed = new Promise((r) => { job.handed = r; });
+      const p = offlineOne(job).finally(() => busyNow.delete(p));
+      busyNow.add(p);
+      await Promise.race([p, handed]);
+    }
+  };
+  // One tab does the work. The others wait here, and take over when it's closed.
+  try { await (navigator.locks ? navigator.locks.request('sb-offline', work) : work()); } finally { offRunning = false; }
+}
+
+/** One download, until it's done, stopped, or can't be done. A lost connection only makes it wait. */
 async function offlineOne(job) {
   const x = job.item;
-  const key = offKey(x);
-  const set = (state, pct, note, more = '', speed = null) => { Object.assign(job, { state, pct, note, more, speed }); offPaint(); };
-  let tick = null;
-  const base = offBase(x);
   const cache = await caches.open(OFF_CACHE);
-  try {
-    set('server', 0, 'Getting it ready');
-    let st = await api(`/offline/${x.kind}/${x.id}`, { method: 'POST', body: { height: job.height } });
-    while (st.state !== 'ready') {
-      if (job.ctl.signal.aborted) throw new Error('Stopped');
-      if (st.state === 'failed') throw new Error(st.error || 'Converting didn\'t work');
-      const pct = st.pct || 0;
-      if (st.state === 'queued') set('server', 0, 'Waiting its turn on the server');
-      else if (pct >= 99 && !st.speed) set('server', pct, 'Finishing the copy on the server');
-      else set('server', pct, `Converting on the server · ${pct}%`, st.speed ? [`${st.speed.toFixed(1)}× speed`, st.left != null ? `${fmtLeft(st.left)} left` : null].filter(Boolean).join(' · ') : '');
-      await new Promise((r) => setTimeout(r, 3000));
-      st = await api(`/offline/${x.kind}/${x.id}?height=${job.height}`);
-      // SignalBox restarted and forgot about it: ask again
-      if (st.state === 'none') st = await api(`/offline/${x.kind}/${x.id}`, { method: 'POST', body: { height: job.height } });
+  let tries = 0;
+  for (;;) {
+    const before = job.got || 0;
+    try {
+      await offTry(job, cache);
+      await offFinish(job, cache);
+      return;
+    } catch (err) {
+      const stop = job.ctl.signal.aborted;
+      if (!stop && !S.me) { Object.assign(job, { state: 'waiting', note: 'Waiting', more: '', speed: null }); return; } // signed out: goes on after signing in
+      if (stop || !offAgain(err)) {
+        offForget(job);
+        offPaint();
+        await offDrop(job);
+        if (!stop) toast(`Couldn't download ${x.title}`, err.name === 'QuotaExceededError' ? 'There\'s not enough room on this device.' : err.message, 'err');
+        return;
+      }
+      tries = (job.got || 0) > before ? 0 : tries + 1;
+      Object.assign(job, { state: 'paused', note: `Waiting for the connection${job.pct ? ` · ${job.pct}%` : ''}`, more: 'It goes on by itself', speed: null });
+      offPaint();
+      await offPause(job, Math.min(60000, 1000 * 2 ** Math.min(tries, 6)));
     }
-    if (navigator.storage && navigator.storage.estimate) {
-      const e = await navigator.storage.estimate();
-      if (e.quota && e.quota - e.usage < st.size * 1.05) throw new Error(`Not enough room on this device: it needs ${fmtBytes(st.size)} and there's ${fmtBytes(e.quota - e.usage)} free`);
-    }
-    // Subtitle tracks and a picture go along with it
+  }
+}
+/** Waits, but not once the connection or the person is back, or Stop is pressed */
+function offPause(job, ms) {
+  return new Promise((r) => {
+    const done = () => { clearTimeout(t); window.removeEventListener('online', done); document.removeEventListener('visibilitychange', seen); job.ctl.signal.removeEventListener('abort', done); r(); };
+    const seen = () => { if (!document.hidden) done(); };
+    const t = setTimeout(done, ms);
+    window.addEventListener('online', done);
+    document.addEventListener('visibilitychange', seen);
+    job.ctl.signal.addEventListener('abort', done);
+  });
+}
+
+async function offTry(job, cache) {
+  const x = job.item;
+  const base = offBase(x);
+  const set = (state, pct, note, more = '', speed = null) => { Object.assign(job, { state, pct, note, more, speed }); offPaint(); };
+  const stopped = () => { if (job.ctl.signal.aborted) throw new Error('Stopped'); };
+  // It may have come in whole while SignalBox was closed
+  if (job.meta && (await offBackSettled(job, cache)) && (await offHave(cache, x)).size >= offCount(job.meta)) return;
+  stopped();
+  const ask = () => offAsk(job);
+  if (!job.meta) set('server', 0, 'Getting it ready');
+  let st = await ask();
+  while (st.state !== 'ready') {
+    stopped();
+    if (st.state === 'failed') throw offFatal(st.error || 'Converting didn\'t work');
+    const pct = st.pct || 0;
+    if (st.state === 'queued') set('server', 0, 'Waiting its turn on the server');
+    else if (pct >= 99 && !st.speed) set('server', pct, 'Finishing the copy on the server');
+    else set('server', pct, `Converting on the server · ${pct}%`, st.speed ? [`${st.speed.toFixed(1)}× speed`, st.left != null ? `${fmtLeft(st.left)} left` : null].filter(Boolean).join(' · ') : '');
+    await offPause(job, 3000);
+    stopped();
+    const push = pushOffline();
+    st = await api(`/offline/${x.kind}/${x.id}?${new URLSearchParams({ height: job.height, ...(push ? { push, name: offName(x) } : {}) })}`);
+    // SignalBox restarted and forgot about it: ask again
+    if (st.state === 'none') st = await ask();
+  }
+  if (!job.meta || job.meta.v !== st.v) {
+    if (job.meta) await offDrop(job); // the file on the server is another one now
+    // Subtitles and a picture come first, so nothing is missing once the last piece is in
+    const subs = [];
     let plan = null;
     try { plan = await api(`/play/${x.kind}/${x.id}?${new URLSearchParams(browserCaps())}`); } catch { /* the video still downloads */ }
-    set('saving', 0, 'Saving to this device · 0%');
-    const res = await fetch(`/api/offline/${x.kind}/${x.id}/file?height=${job.height}`, { credentials: 'same-origin', signal: job.ctl.signal });
-    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
-    const total = Number(res.headers.get('content-length')) || st.size || 1;
-    let got = 0;
-    // Speed over the last 5 seconds, once a second, so it also drops when the connection stalls
-    const marks = [{ at: Date.now(), got: 0 }];
-    const show = () => {
-      const now = Date.now();
-      marks.push({ at: now, got });
-      while (marks.length > 2 && now - marks[0].at > 5500) marks.shift();
-      const speed = (got - marks[0].got) / Math.max(0.5, (now - marks[0].at) / 1000);
-      const pct = Math.min(100, Math.floor((got / total) * 100));
-      set('saving', pct, `Saving to this device · ${pct}%`, [offRate(speed), `${fmtBytes(got)} of ${fmtBytes(total)}`, speed > 0 && got < total ? `${fmtLeft((total - got) / speed)} left` : null].filter(Boolean).join(' · '), speed);
-    };
-    tick = setInterval(show, 1000);
-    const counted = res.body.pipeThrough(new TransformStream({
-      transform(chunk, c) {
-        got += chunk.byteLength;
-        c.enqueue(chunk);
-      },
-    }));
-    await cache.put(`${base}.mp4`, new Response(counted, { headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(total) } }));
-    clearInterval(tick);
-    set('saving', 100, 'Saving to this device · 100%');
-    const subs = [];
     for (const t of (plan && plan.subtitles) || []) {
       if (t.picture) continue; // the phone's own player only shows text
       try {
@@ -8006,25 +8377,177 @@ async function offlineOne(job) {
       const r = await fetch(`/api/play/${x.kind}/${x.id}/thumb?t=${at}`, { credentials: 'same-origin' });
       if (r.ok) { await cache.put(`${base}.jpg`, new Response(await r.blob(), { headers: { 'Content-Type': 'image/jpeg' } })); picture = true; }
     } catch { /* a title card instead */ }
-    const list = offlineList().filter((y) => offKey(y) !== key);
-    list.unshift({ ...x, height: job.height, size: got, duration: st.duration || x.duration, subs, picture, savedAt: Date.now() });
-    offlineSave(list);
-    OFF.jobs.delete(key);
-    toast('Downloaded', `${x.title}${x.kind === 'episode' ? ` · ${x.sub.split(' · ').slice(0, 2).join(' · ')}` : ''} is ready to watch offline.`);
-  } catch (err) {
-    clearInterval(tick);
-    OFF.jobs.delete(key);
-    for (const k of await cache.keys()) if (new URL(k.url).pathname.startsWith(base)) await cache.delete(k);
-    if (!job.ctl.signal.aborted) toast(`Couldn't download ${x.title}`, err.message, 'err');
+    stopped();
+    const end = plan && plan.markers && plan.markers.credits;
+    job.meta = { credits: end && end.start > 60 ? end.start : null, run: Date.now().toString(36), v: st.v, size: st.size, piece: st.piece, duration: st.duration || x.duration, subs, picture };
+    await cache.put(`${base}.mp4/meta`, new Response(JSON.stringify({ run: job.meta.run, v: st.v, size: st.size, piece: st.piece, title: x.title }), { headers: { 'Content-Type': 'application/json' } }));
+    offKeep(job);
   }
+  const m = job.meta;
+  const have = await offHave(cache, x);
+  const need = Array.from({ length: offCount(m) }, (_, n) => n).filter((n) => !have.has(n));
+  const todo = need.reduce((a, n) => a + offPieceSize(m, n), 0);
+  let bg = offBgCan() && !job.noBg;
+  if (navigator.storage && navigator.storage.estimate) {
+    const e = await navigator.storage.estimate();
+    const free = e.quota ? e.quota - e.usage : Infinity;
+    if (free < todo * 1.05) throw offFatal(`Not enough room on this device: it needs ${fmtBytes(todo)} and there's ${fmtBytes(free)} free`);
+    if (free < todo * 2.1) bg = false; // Chrome hands the pieces over at the end, and they're there twice for a moment
+  }
+  // Speed over the last 5 seconds, once a second, so it also drops when the connection stalls
+  const url = (n) => `/api/offline/${x.kind}/${x.id}/file?height=${job.height}&v=${m.v}&part=${n}`;
+  let got = m.size - todo;
+  let live = 0;
+  const marks = [{ at: Date.now(), got }];
+  const show = () => {
+    const now = Date.now();
+    const sum = Math.min(m.size, got + live);
+    marks.push({ at: now, got: sum });
+    while (marks.length > 2 && now - marks[0].at > 5500) marks.shift();
+    const speed = Math.max(0, (sum - marks[0].got) / Math.max(0.5, (now - marks[0].at) / 1000));
+    const pct = Math.min(100, Math.floor((sum / m.size) * 100));
+    job.got = got;
+    set('saving', pct, `Saving to this device · ${pct}%`, [offRate(speed), `${fmtBytes(sum)} of ${fmtBytes(m.size)}`, speed > 0 && sum < m.size ? `${fmtLeft((m.size - sum) / speed)} left` : null].filter(Boolean).join(' · '), speed);
+  };
+  set('saving', Math.floor((got / m.size) * 100), `Saving to this device · ${Math.floor((got / m.size) * 100)}%`);
+  const tick = setInterval(show, 1000);
+  try {
+    if (bg && await offInBackground(job, cache, need, todo, url, (n) => { live = n; })) return;
+    stopped();
+    for (const n of need) {
+      if ((await cache.match(`${base}.mp4/${n}`))) { got += offPieceSize(m, n); continue; }
+      const piece = await offPiece(job, url(n), offPieceSize(m, n), (b) => { live = b; });
+      await cache.put(`${base}.mp4/${n}`, new Response(piece, { headers: { 'Content-Type': 'video/mp4' } }));
+      live = 0;
+      got += offPieceSize(m, n);
+      job.got = got;
+      stopped();
+    }
+  } finally { clearInterval(tick); }
+}
+
+/** One piece. Gives up when nothing arrives for 30 seconds, or right away when the person is back and it had stopped. */
+async function offPiece(job, url, size, count) {
+  const ctl = new AbortController();
+  const end = () => ctl.abort();
+  let last = Date.now();
+  const seen = () => { if (!document.hidden && Date.now() - last > 4000) end(); };
+  const dog = setInterval(() => { if (Date.now() - last > 30000) end(); }, 2000);
+  job.ctl.signal.addEventListener('abort', end);
+  document.addEventListener('visibilitychange', seen);
+  try {
+    const res = await fetch(url, { credentials: 'same-origin', signal: ctl.signal });
+    if (res.status === 401 || res.status === 409) throw offLost('The server has to be asked again'); // signed out, or another file now
+    if (!res.ok) throw Object.assign(new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`), { status: res.status });
+    const parts = [];
+    let got = 0;
+    const r = res.body.getReader();
+    for (;;) {
+      const { done, value } = await r.read();
+      if (done) break;
+      last = Date.now();
+      parts.push(value);
+      got += value.byteLength;
+      count(got);
+    }
+    if (got !== size) throw offLost('The connection was cut off');
+    return new Blob(parts);
+  } catch (err) {
+    count(0);
+    if (ctl.signal.aborted) throw offLost('The connection was lost');
+    throw err;
+  } finally {
+    clearInterval(dog);
+    job.ctl.signal.removeEventListener('abort', end);
+    document.removeEventListener('visibilitychange', seen);
+  }
+}
+
+/** Lets Android's Chrome fetch the pieces, so it goes on with SignalBox closed. False: do it here instead. */
+async function offInBackground(job, cache, need, todo, url, count) {
+  const x = job.item;
+  let bf;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    bf = await reg.backgroundFetch.get(offBgId(job));
+    if (!bf) {
+      await cache.delete(`${offBase(x)}.mp4/bg`);
+      bf = await reg.backgroundFetch.fetch(offBgId(job), need.map((n) => new Request(url(n), { credentials: 'same-origin' })), {
+        title: offName(x), icons: [{ src: '/icon-192.png', sizes: '192x192', type: 'image/png' }], downloadTotal: todo,
+      });
+    }
+  } catch { job.noBg = true; return false; } // not allowed by this person, or by this browser
+  job.handed();
+  const stop = () => { bf.abort().catch(() => {}); };
+  job.ctl.signal.addEventListener('abort', stop);
+  if (job.ctl.signal.aborted) stop();
+  await new Promise((r) => {
+    const look = () => { count(bf.downloaded); if (bf.result) { clearInterval(t); bf.removeEventListener('progress', look); r(); } };
+    const t = setInterval(look, 1000);
+    bf.addEventListener('progress', look);
+    look();
+  });
+  job.ctl.signal.removeEventListener('abort', stop);
+  if (job.ctl.signal.aborted) throw new Error('Stopped');
+  await offBackSettled(job, cache, true);
+  if ((await offHave(cache, x)).size >= offCount(job.meta)) return true;
+  job.noBg = true; // what's missing comes the ordinary way
+  count(0);
+  throw offLost('The download in the background didn\'t finish');
+}
+/** Waits while sw.js copies what Chrome fetched. True when Chrome isn't busy with this one. Stopped in Android's notification: stopped here too. */
+async function offBackSettled(job, cache, ended = false) {
+  if (!offBgCan()) return true;
+  if (!ended) {
+    try { const reg = await navigator.serviceWorker.ready; if (await reg.backgroundFetch.get(offBgId(job))) return false; } catch { return true; }
+  }
+  const since = Date.now();
+  for (;;) {
+    const said = await offBgSaid(cache, job.item);
+    if (said && said.state === 'aborted') { job.ctl.abort(); throw new Error('Stopped'); }
+    if (said && said.state === 'failure') job.noBg = true;
+    if (said ? said.state !== 'copying' || Date.now() - said.at > 90000 : !ended || Date.now() - since > 15000) return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}
+
+async function offFinish(job, cache) {
+  const x = job.item;
+  const m = job.meta;
+  await cache.delete(`${offBase(x)}.mp4/bg`);
+  await cache.delete(`${offBase(x)}.mp4`); // the same one, saved before 0.104.0
+  const list = offlineList().filter((y) => offKey(y) !== offKey(x));
+  list.unshift({ ...x, height: job.height, size: m.size, duration: m.duration, subs: m.subs, picture: m.picture, ...(m.credits ? { credits: m.credits } : {}), savedAt: Date.now() });
+  offlineSave(list);
+  offForget(job);
   offPaint();
+  toast('Downloaded', `${offName(x)} is ready to watch offline.`);
+}
+
+/* Delete after watching: this device's own choice (sb.offlineWatched = '1'), off until someone turns it on. A download is marked
+   when it's watched to the end here with that on, and goes when the player closes, or the next time SignalBox opens. */
+const offAuto = () => { try { return localStorage.getItem('sb.offlineWatched') === '1'; } catch { return false; } };
+// Later than what counts as watched on the server (93%): with no connection, a deleted video can't be had back
+const offSeen = (x, pos, dur) => dur > 0 && (pos >= (x.credits || dur * 0.97) || dur - pos < Math.min(90, dur * 0.05));
+function offMark(x, pos, dur) {
+  const watched = offAuto() && offSeen(x, pos, dur);
+  const list = offlineList();
+  const row = list.find((y) => offKey(y) === offKey(x));
+  if (!row || !!row.watched === watched) return;
+  if (watched) row.watched = true; else delete row.watched;
+  offlineSave(list);
+}
+async function offSweep() {
+  const gone = offAuto() ? offlineList().filter((x) => x.watched) : [];
+  if (!gone.length) return;
+  for (const x of gone) await offlineRemove(x);
+  offPaint();
+  toast('Deleted after watching', gone.length === 1 ? `${offName(gone[0])} is off this device.` : `${gone.length} downloads are off this device.`);
 }
 
 async function offlineRemove(x) {
-  const cache = await caches.open(OFF_CACHE);
-  const base = offBase(x);
-  for (const k of await cache.keys()) { const pth = new URL(k.url).pathname; if (pth === `${base}.mp4` || pth === `${base}.jpg` || pth.startsWith(`${base}-`)) await cache.delete(k); }
   offlineSave(offlineList().filter((y) => offKey(y) !== offKey(x)));
+  await offClear(x);
 }
 
 /** Places reached while offline, sent to the server once it's back (newest wins). */
@@ -8055,7 +8578,10 @@ function offlineRoute() {
 function renderOffline() {
   document.title = 'Offline · SignalBox';
   const box = h('div');
-  const head = h('div', { class: 'title-row' }, h('h1', { text: 'Offline' }), h('span', { class: 'lbl', id: 'off-space' }));
+  const auto = h('input', { type: 'checkbox', checked: offAuto(), onchange: () => { try { localStorage.setItem('sb.offlineWatched', auto.checked ? '1' : '0'); } catch { /* private mode */ } } });
+  const head = [h('div', { class: 'title-row' }, h('h1', { text: 'Offline' }), h('span', { class: 'lbl', id: 'off-space' })),
+    offlineCan() ? h('section', { class: 'card offset' }, h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Delete after watching' }),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When you\'ve watched a download to the end here, it\'s deleted from this device. The one on your server stays.' })), auto)) : null];
   const main = S.offline
     ? (clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/offline', 'aria-label': 'SignalBox' }, logo(), wordmark())), h('main', { class: 'page', id: 'main' }, h('div', { class: 'offbanner' }, icon('saved'), h('span', { text: 'You\'re offline. Your downloads still play.' }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => location.reload() })), head, box)), app)
     : shell('/offline', head, box);
@@ -8065,7 +8591,7 @@ function renderOffline() {
     const track = h('div');
     const row = h('div', { class: 'offjob' },
       h('div', { class: 'grow' }, h('b', { class: 'ellipsis', text: j.item.title }), j.item.kind === 'episode' ? h('div', { class: 'muted ellipsis', text: j.item.sub }) : null, note, more, track),
-      h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => { j.ctl.abort(); if (j.state === 'waiting') { OFF.jobs.delete(offKey(j.item)); offPaint(); } } }));
+      h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => offlineStop(j) }));
     row._show = () => { note.textContent = j.note; more.textContent = j.more || ''; more.hidden = !j.more; clear(track, bar(j.pct)); };
     row._show();
     return row;
@@ -8079,6 +8605,7 @@ function renderOffline() {
     // Same downloads as before: only the numbers change, so Stop and Delete can be pressed while they do
     const now = JSON.stringify([jobs.map((j) => offKey(j.item)), list.map((x) => [offKey(x), x.savedAt])]);
     if (now === drawn) { for (const r of rows) r._show(); return; }
+    if (drawn) space().catch(() => {});
     drawn = now;
     rows = jobs.map(jobRow);
     clear(box,
@@ -8091,7 +8618,7 @@ function renderOffline() {
           h('a', { class: 'offplay', href: `#/offline/${x.kind}/${x.id}`, 'aria-label': `Play ${x.title}${x.kind === 'episode' ? `, ${x.sub}` : ''}` }, pic,
             h('div', { class: 'etext' }, h('b', { class: 'etitle', text: x.title }), h('div', { class: 'muted', text: x.sub }),
               h('div', { class: 'hint', text: [`${x.height}p`, fmtBytes(x.size), x.subs.length ? `Subtitles: ${x.subs.map((t) => t.label).join(', ')}` : null].filter(Boolean).join(' · ') }))),
-          h('button', { class: 'btn small ghost', type: 'button', text: 'Delete', 'aria-label': `Delete ${x.title} ${x.sub} from this device`, onclick: async () => { await offlineRemove(x); paint(); space(); } }));
+          h('button', { class: 'btn small ghost', type: 'button', text: 'Delete', 'aria-label': `Delete ${x.title} ${x.sub} from this device`, onclick: async () => { await offlineRemove(x); paint(); } }));
       })) : (!jobs.length ? h('section', { class: 'card empty' }, h('b', { text: 'Nothing downloaded on this device' }),
         h('span', { class: 'muted', text: offlineCan() ? 'Press Download on a movie or a season to watch it with no connection, on a plane or on the road.' : 'Downloads need SignalBox open over https (and a browser that supports it, like Safari or Chrome).' })) : null));
   };
@@ -8133,14 +8660,15 @@ function renderOfflineWatch(kind, id) {
     if (!video.duration) return;
     const key = offKey(x);
     offlineProgress(key, Math.floor(video.currentTime), Math.floor(video.duration));
+    offMark(x, video.currentTime, video.duration);
     if (!S.offline) offlineSync();
   };
   const t = setInterval(() => { if (!video.paused) save(); }, 10000);
   video.addEventListener('pause', save);
   video.addEventListener('ended', save);
-  const stop = () => { clearInterval(t); save(); window.removeEventListener('hashchange', stop); };
+  const stop = () => { clearInterval(t); save(); window.removeEventListener('hashchange', stop); offSweep().catch(() => {}); };
   if (S.offline) window.addEventListener('hashchange', stop);
-  else onLeave(() => { clearInterval(t); save(); });
+  else onLeave(stop);
 }
 
 /* ================= Music (from Navidrome) ================= */
@@ -8295,7 +8823,7 @@ function musicPlay(songs, i = 0, { shuffle = false } = {}) {
     MU.el.preload = 'auto';
     MU.el.addEventListener('ended', () => { musicTell(true); if (MU.i < MU.queue.length - 1) musicLoad(MU.i + 1); else paintMusicBar(); });
     MU.el.addEventListener('timeupdate', () => { paintMusicBar(); if (!MU.told && MU.el.currentTime > Math.min(240, (MU.el.duration || 0) / 2)) musicTell(true); });
-    MU.el.addEventListener('play', paintMusicBar);
+    MU.el.addEventListener('play', () => { themeStop(); paintMusicBar(); });
     MU.el.addEventListener('pause', paintMusicBar);
     MU.el.addEventListener('error', () => { if (MU.cur) toast('That song didn\'t play', 'Navidrome didn\'t send the audio. Check that it\'s running.', 'err'); });
   }
@@ -8544,7 +9072,7 @@ function playBook(book, startSec = 0) {
       } else { const asleep = !!(A.sleep && A.sleep.end); if (asleep) A.sleep = null; saveProgress(`book:${A.book.id}`, A.book.durationSec, A.book.durationSec, false, { now: true }); paintBook(); if (!asleep) bookEnded(); }
     });
     A.el.addEventListener('timeupdate', () => { sleepCheck(); lookAhead(); paintBook(); });
-    A.el.addEventListener('play', () => { tellPosition(); paintBook(); });
+    A.el.addEventListener('play', () => { themeStop(); tellPosition(); paintBook(); });
     A.el.addEventListener('pause', () => { A.pausedAt = Date.now(); paintBook(); if (A.book && !A.el.ended) saveBook({ now: true }); });
     A.el.addEventListener('error', () => { if (A.book) toast('That book didn\'t play', 'Audiobookshelf didn\'t send the audio. Check that it\'s running.', 'err'); });
     A.pos = () => (!A.book ? 0 : A.want !== null ? A.want : A.book.tracks[A.track].start + (A.el.currentTime || 0));

@@ -144,7 +144,15 @@ sub tgTake(r as object)
     tg.noted = 0
   end if
   if v.key <> tgKey() then
+    if not tg.moving and m.global.sleepEnd = true and nearEnd() then
+      ' The others go on to the next one, but this one is to stop after the credits
+      tgLeave()
+      showToast("The others went on", "It stops here after this one")
+      if m.video.state = "paused" then m.video.control = "resume"
+      return
+    end if
     if not tg.moving then
+      m.onward = true
       tg.moving = true
       go("PlayerScreen", { kind: v.kind, id: v.id.ToStr(), from: -1, together: m.top.args.together, tgme: tg.me }, true)
     end if

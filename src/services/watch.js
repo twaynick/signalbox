@@ -246,6 +246,12 @@ const jellyfin = {
   },
 };
 
+/** Plex's number for a show, or null */
+export async function plexShow(show) {
+  const hit = (await plexTitles(null, 2)).find((x) => same(x, show));
+  return hit && /^\d+$/.test(hit.ref) ? hit.ref : null;
+}
+
 export const SERVERS = { plex, jellyfin };
 
 /* ---------- What was watched when, for the year in review (src/history.js) ----------

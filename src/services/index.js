@@ -60,6 +60,7 @@ import * as recent from '../recent.js';
 import * as discover from '../discover.js';
 import * as collections from '../collections.js';
 import * as books from '../books.js';
+import * as themes from '../themes.js';
 
 const TESTS = {
   radarr: (c) => arr.test('movie', c),
@@ -165,6 +166,7 @@ export function clearAllCaches() {
   library.clearCaches();
   collections.clearCaches();
   books.clearCaches();
+  themes.clear();
   synced.clearCaches();
   watch.clearCaches();
   discover.clearCaches();

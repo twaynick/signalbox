@@ -25,6 +25,8 @@ const blank = () => ({
   playback: { mappings: {} },
   // Each person's place in movies, episodes and books: { [userId]: { 'movie:12': { pos, dur, at, done } } }
   progress: {},
+  // Star ratings: { [userId]: { 'movie:603': { s: 4, at, title, genres … } } }, by TMDB or TVDB number (src/ratings.js)
+  ratings: {},
   // What was watched in SignalBox, one entry per play, for the stats card (src/stats.js)
   plays: [],
   // Older plays, packed small per person and year, for the year in review (src/year.js)

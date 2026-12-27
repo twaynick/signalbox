@@ -14,6 +14,7 @@ These set how much of the config folder each kind of kept file can use, in megab
 
 - `SB_BIF_CACHE_MB=2048` is for the fast-forward previews on TVs. You can also pick this one in **Settings → Video playback**, and then that's the one that counts.
 - `SB_TRAILER_CACHE_MB=2048` is for YouTube trailers kept for Roku TVs.
+- `SB_THEME_CACHE_MB=500` is for the quiet copies of shows' [theme music](/docs/video-playback/#theme-music).
 - `SB_PHOTO_CACHE_MB=4096` is for the smaller copies of your [photos](/docs/photos/).
 - `SB_OFFLINE_CACHE_MB=20480` is for videos converted so phones can save them.
 
@@ -42,8 +43,8 @@ The last few are about converting video:
 
 **Settings → TVs** lists your Roku TVs. You can link one, remove one, or make it a shared TV.
 
-**Settings → Cached files** shows how much space SignalBox is using for trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles and books. SignalBox cleans up every 6 hours by itself, so you may never need this page. If you do want the space back, you can empty each kind here, or change how long unused files stay (60 days by default).
+**Settings → Cached files** shows how much space SignalBox is using for trailers, phone downloads, fast-forward previews, photo thumbnails, subtitles, theme music and books. SignalBox cleans up every 6 hours by itself, so you may never need this page. If you do want the space back, you can empty each kind here, or change how long unused files stay (60 days by default).
 
 **Settings → Backup** makes a [backup](/docs/updates-and-backups/) of everything SignalBox remembers, and restores one.
 
-**Account** has your own name, picture, colors and password, and it's where you turn on [two-factor sign-in](/docs/two-factor/) or sign out. You can get there from your picture at the top right of any page. If you use SignalBox on a phone, Account is also where you choose the buttons in the bottom bar. You can press and hold that bar, slide to a button and let go to open it.
+**Account** has your own name, picture, colors and password, and it's where you turn on [two-factor sign-in](/docs/two-factor/) or sign out. **Home on your TV** is for choosing which rows you see on Home in the TV apps, and in what order. You can get there from your picture at the top right of any page. If you use SignalBox on a phone, Account is also where you choose the buttons in the bottom bar. You can press and hold that bar, slide to a button and let go to open it.

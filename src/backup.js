@@ -132,7 +132,7 @@ export async function open(file, password, app) {
   return { data: checked(data), at: Number(head.at) || null, app: from || null, by: String(head.by || '') || null };
 }
 
-const OBJECTS = ['services', 'requestSettings', 'playback', 'progress', 'trailers', 'watch', 'push', 'photos', 'cache', 'backup', 'years'];
+const OBJECTS = ['services', 'requestSettings', 'playback', 'progress', 'trailers', 'watch', 'push', 'photos', 'cache', 'backup', 'years', 'ratings'];
 const LISTS = ['requests', 'tvs', 'plays', 'added'];
 
 /** Data SignalBox can start with and someone can sign in to, or an error. What an older version didn't have yet is fine:

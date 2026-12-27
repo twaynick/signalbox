@@ -15,6 +15,8 @@ You need your Plex token first.
 
 What you started in Plex is in Continue watching here, and what you watch in SignalBox goes back to Plex. This works for your account right away. Other people have to connect their Plex account first, and [People and requests](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin) explains how.
 
+If Plex has a theme for a show, it plays quietly on [the show's page](/docs/video-playback/#theme-music) here too.
+
 You also see your Plex watchlist on your Watchlist in SignalBox. The token only covers one account, so to get everyone's watchlist, connect [Pulsarr](/docs/services/pulsarr/). For play history and stats, connect [Tautulli](/docs/services/tautulli/).
 
 ## Docker Compose

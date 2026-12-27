@@ -64,13 +64,13 @@ function traces(id) {
   const db = store.get();
   return Object.entries({
     user: db.users.some((u) => u.id === id), session: Object.values(db.sessions).some((s) => s.userId === id),
-    progress: id in db.progress, watch: id in (db.watch || {}), plays: db.plays.some((p) => p.u === id), years: id in (db.years || {}), added: (db.added || []).some((x) => x.u === id),
+    progress: id in db.progress, watch: id in (db.watch || {}), plays: db.plays.some((p) => p.u === id), years: id in (db.years || {}), ratings: id in (db.ratings || {}), added: (db.added || []).some((x) => x.u === id),
     met: db.users.some((u) => (u.watchedWith || []).includes(id)),
     requests: db.requests.some((r) => r.userId === id || r.decidedBy === id),
     tvs: (db.tvs || []).some((t) => t.userId === id || t.immichFor === id || (t.profileKeys && id in t.profileKeys)),
   }).filter(([, v]) => v).map(([k]) => k);
 }
-const all = ['user', 'session', 'progress', 'watch', 'plays', 'years', 'added', 'met', 'requests', 'tvs'];
+const all = ['user', 'session', 'progress', 'watch', 'plays', 'years', 'ratings', 'added', 'met', 'requests', 'tvs'];
 function fill(id) {
   const db = store.get();
   const met = [...db.users].reverse().find((u) => u.id !== id && (u.id === 1 || id === 1));
@@ -79,6 +79,7 @@ function fill(id) {
   (db.watch ||= {})[id] = { hidden: {} };
   db.plays.push({ u: id, key: 'movie:2', at: Date.now(), end: Date.now(), sec: 300, pos: 300, done: false, title: 'Dune' });
   (db.years ||= {})[id] = { 2025: { titles: {}, on: [], plays: [] } };
+  (db.ratings ||= {})[id] = { 'movie:438631': { s: 4, at: Date.now(), title: 'Dune', genres: [] } };
   (db.added ||= []).push({ u: id, type: 'movie', extId: 5000, at: Date.now() });
   db.requests.push({ id: store.nextId(), userId: id, type: 'movie', extId: 5000 + id, title: 'Old wish', status: 'pending', createdAt: Date.now(), decidedBy: null });
   (db.tvs ||= []).push({ id: store.nextId(), name: 'Theirs', userId: id, shared: false, lastSeen: 0 });
@@ -131,7 +132,7 @@ test('something still running when they\'re removed doesn\'t bring any of it bac
 test('at start: what older versions left behind goes, everyone who is still here keeps theirs', async () => {
   const ghost = 77777;
   fill(ghost);
-  assert.deepEqual(traces(ghost), ['progress', 'watch', 'plays', 'years', 'added', 'met', 'requests', 'tvs']);
+  assert.deepEqual(traces(ghost), ['progress', 'watch', 'plays', 'years', 'ratings', 'added', 'met', 'requests', 'tvs']);
   const before = traces(1);
   gone.tidy();
   assert.deepEqual(traces(ghost), []);

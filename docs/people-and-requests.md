@@ -22,7 +22,7 @@ Anyone can also turn on [two-factor sign-in](/docs/two-factor/) for their own ac
 
 ## Removing someone
 
-**Settings → People → Remove** deletes the account and everything SignalBox kept for it: watch progress and history, requests, the Watchlist, playlists and settings. TVs that person linked have to be linked again, including a Shared TV if they're the one who set it up. There's no undo, so [make a backup](/docs/updates-and-backups/) first if you might want any of it back.
+**Settings → People → Remove** deletes the account and everything SignalBox kept for it: watch progress and history, star ratings, requests, the Watchlist, playlists and settings. TVs that person linked have to be linked again, including a Shared TV if they're the one who set it up. There's no undo, so [make a backup](/docs/updates-and-backups/) first if you might want any of it back.
 
 The movies and shows they asked for stay in Radarr and Sonarr, and in your library. Plex, Jellyfin, Seerr and Pulsarr also keep what they have about that person. If you want that gone too, delete it there.
 
@@ -36,7 +36,7 @@ Under **Settings → People → Can watch**, you can set the highest rating a me
 - **Kids**: up to PG and TV-PG
 - **Little kids**: G, TV-Y7 and TV-G
 
-Anything above that disappears for them: the Library, Home, Continue watching, More like this, Recently added, the calendar and search. If they open a link to it, SignalBox won't play the file. Ratings come from Radarr and Sonarr, and number ratings from other countries (like 12 or FSK 16) work too. If a title has no rating, SignalBox can't tell whether it's OK, so it hides that one as well.
+Anything above that disappears for them: the Library, Home, Continue watching, More like this, Picked for you, Recently added, the calendar and search. If they open a link to it, SignalBox won't play the file. Ratings come from Radarr and Sonarr, and number ratings from other countries (like 12 or FSK 16) work too. If a title has no rating, SignalBox can't tell whether it's OK, so it hides that one as well.
 
 Someone with a limit can only request titles within it. Those requests always wait for an admin, even if automatic approval is on. You can't put a limit on an admin.
 
@@ -80,6 +80,14 @@ You can also put things on your Watchlist that are already in the library, so yo
 
 On the web, press the tick next to an episode, **Mark season watched** on a season, or **Mark watched** on a movie or show. On a TV, movies have **Mark watched** and shows have **Watched…**. This only changes your own history, not anyone else's.
 
+## Star ratings and Picked for you
+
+Give a movie or show one to five stars on its page. On the web they're under the buttons, and on a TV it's the star button (**Rate it**). To take a rating off, press the same star again, or pick **Remove my rating** on a TV. On a Roku, go left past the first star until it says **No rating**.
+
+Once you've given something four or five stars, you get a **Picked for you** row in the Library and on your TV's Home. It has things from your own library that you haven't started or rated yet, and usually says which title it's based on. SignalBox looks at the genres you rate high and low, and at the series, studio or network. One or two stars push similar things away. **More like this** takes your ratings into account too. The more you rate, the better it gets.
+
+Your ratings are your own: they don't change what anyone else gets, and other people don't see them. They stay on your server, and aren't sent to Plex or Jellyfin. If you delete a movie, SignalBox remembers what you thought of it. Kids' limits apply here as well.
+
 ## Cast
 
 Movies, shows and episodes have a **Cast** row, and an episode's page also lists its guest stars. Pick someone to see what you already have with them in it, then other movies and shows they've been in, with the best known first. You can open any of those and add it to your Watchlist. Profiles with a rating limit only see titles within it.
@@ -94,7 +102,7 @@ The **Trending** row on Home has popular movies and shows, on the web and in the
 
 This works without connecting anything extra. Movies come from Radarr, which knows what's trending on TMDB. Sonarr has no list like that, so shows come from Seerr, or from TMDB if you saved a key under **Settings → Video playback**. If you have neither, SignalBox asks [TVmaze](https://www.tvmaze.com) for popular shows with new episodes this week. Seerr or a TMDB key also gets you the cast on pages for movies you don't have.
 
-If you don't want the row, turn off **Show a Trending row on Home** under **Settings → Requests**. SignalBox then stops looking any of this up.
+If only you don't want the row on your TV, hide it under **Settings → Home rows** there. To turn it off for everyone, turn off **Show a Trending row on Home** under **Settings → Requests**. SignalBox then stops looking any of this up.
 
 ## Watchlists from Plex and Jellyfin
 

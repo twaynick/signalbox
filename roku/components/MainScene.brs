@@ -1,7 +1,7 @@
 ' The app's root: decides the first screen, moves between screens, and shows pop-up notes.
 
 sub init()
-  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", toast: {}, alertsSeen: "", launched: false, splash: true, menuOpen: false, npUp: false, launchToPlayer: false, autoChain: 0 })
+  m.global.AddFields({ server: "", token: "", mediaKey: "", profileId: "", profileName: "", shared: false, canDownloads: false, canReleases: false, canRename: false, releasesWhy: "", serverVersion: "", canMusic: false, canBooks: false, canPhotos: false, immich: "", theme: "cyan", avatar: "", avatarBg: "", userColor: "", toast: {}, alertsSeen: "", launched: false, splash: true, menuOpen: false, npUp: false, launchToPlayer: false, autoChain: 0, sleepAt: 0, sleepEnd: false, audioLang: "" })
   m.reg = CreateObject("roRegistrySection", "signalbox")
   m.global.server = readReg("server")
   m.global.token = readReg("token")
@@ -195,6 +195,7 @@ sub push(name as string, args as object)
   if node.HasField("fanart") then node.ObserveField("fanart", "paintMenu")
   if node.HasField("asking") then node.ObserveField("asking", "paintMenu")
   if m.stack.Count() > 0 then m.stack.Peek().visible = false
+  followTheme(node)
   m.screens.AppendChild(node)
   m.stack.Push(node)
   paintMenu()
@@ -261,6 +262,7 @@ sub pop()
   node.leaving = true
   m.screens.RemoveChild(node)
   top = m.stack.Peek()
+  followTheme(top)
   top.visible = true
   paintMenu()
   fadeIn(top)
@@ -269,6 +271,7 @@ sub pop()
 end sub
 
 sub clearStack()
+  followTheme(invalid)
   while m.stack.Count() > 0
     n = m.stack.Pop()
     n.leaving = true
@@ -636,7 +639,9 @@ end sub
 sub onMusicCmd()
   c = m.global.musicCmd
   if c = invalid then return
-  if c.stop = true then
+  if c.theme <> invalid then
+    playTheme(c.theme, c.show)
+  else if c.stop = true then
     stopMusic()
   else if c.book <> invalid then
     playBook(c.book, c.at)
@@ -653,6 +658,7 @@ end sub
 
 sub playSong(i as integer)
   if i < 0 or i >= m.queue.Count() then return
+  m.themeShow = invalid
   m.qi = i
   s = m.queue[i]
   cn = CreateObject("roSGNode", "ContentNode")
@@ -668,6 +674,7 @@ end sub
 
 sub stopMusic()
   if m.book <> invalid then stopBook(true)
+  m.themeShow = invalid
   m.audio.control = "stop"
   m.queue = []
   m.global.nowPlaying = {}
@@ -683,6 +690,38 @@ sub paintNp(how as string)
   m.global.nowPlaying = { id: s.id, album: s.album, paused: how = "Paused" }
   showNp()
 end sub
+
+' ---------- A show's theme ----------
+
+' Quietly, once, when a show's page opens. A Roku plays one sound at a time, so it uses the same player as the
+' music, and never starts while there's a song or a book (not even a paused one).
+sub playTheme(url as string, show as string)
+  if m.queue.Count() > 0 or m.book <> invalid or m.stack.Count() = 0 then return
+  if m.themeShow = show then return
+  if not inShow(m.stack.Peek(), show) then return ' they've gone on already
+  cn = CreateObject("roSGNode", "ContentNode")
+  cn.url = mediaUrl(url)
+  cn.streamFormat = "mp3"
+  m.audio.control = "stop"
+  m.audio.content = cn
+  m.audio.control = "play"
+  m.themeShow = show
+end sub
+
+' Another page came up (invalid: none): the theme goes on in the show's own seasons and episodes, and stops anywhere else
+sub followTheme(node as object)
+  if m.themeShow = invalid then return
+  if node <> invalid and inShow(node, m.themeShow) then return
+  m.themeShow = invalid
+  m.audio.control = "stop"
+end sub
+
+function inShow(node as object, show as string) as boolean
+  page = node.subtype()
+  if page = "SeasonScreen" then return idText(node.args.showId) = show
+  if page <> "DetailsScreen" then return false
+  return node.args.kind = "episode" or (node.args.kind = "show" and idText(node.args.id) = show)
+end function
 
 ' ---------- The now-playing card ----------
 

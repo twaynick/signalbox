@@ -134,8 +134,9 @@ test('ffmpeg can be kept from reading faster than a limit', { skip: skip || proc
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=10:duration=9', '-pix_fmt', 'yuv420p', '-y', raw]);
   const mb = (statSync(raw).size * 30) / 1048576; // about 900
   const time = async (o) => { const t = Date.now(); assert.equal((await transcode.ffmpeg(['-stream_loop', '29', '-i', raw, '-f', 'null', '-'], 30000, o)).ok, true); return Date.now() - t; };
-  const paced = await time({ maxRead: 400 * 1048576 });
-  assert.ok(paced > (mb / 400) * 700, `${Math.round(mb)} MB took ${paced} ms`);
+  // Half the exact time is enough: what it reads between two looks isn't held back, and that's a lot on a fast machine
+  const paced = await time({ maxRead: 250 * 1048576 });
+  assert.ok(paced > (mb / 250) * 500, `${Math.round(mb)} MB took ${paced} ms`);
 });
 
 test('background ffmpeg runs at the lowest CPU priority', { skip }, async () => {

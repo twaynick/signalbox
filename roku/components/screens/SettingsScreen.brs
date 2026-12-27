@@ -59,15 +59,24 @@ sub init()
   list.Push({ text: "Playback", id: "playback" })
   list.Push({ text: "Picture", id: "picture" })
   if m.global.canRename then list.Push({ text: "Name", id: "name" })
+  list.Push({ text: "Home rows", id: "rows" })
+  list.Push({ text: "Video quality", id: "quality" })
+  list.Push({ text: "Sleep timer", id: "sleep" })
   list.Push({ text: "Your year", id: "year" })
   if m.global.shared then list.Push({ text: "Switch profile", id: "profiles" })
   list.Push({ text: "Unlink this TV", id: "unlink" })
   list.Push({ text: "Change server", id: "changeServer" })
   x = 0
+  y = 0
   for each b in list
     n = m.top.FindNode("actions").CreateChild("SbButton")
     n.text = b.text
-    n.translation = [x, 0]
+    ' What doesn't fit goes on a second line
+    if x > 0 and x + n.width > 1680 then
+      x = 0
+      y = 96
+    end if
+    n.translation = [x, y]
     x = x + n.width + 20
     m.btns.Push(n)
     m.choices.Push(b.id)
@@ -135,14 +144,24 @@ function onKeyEvent(key as string, press as boolean) as boolean
       m.btnIndex = m.btnIndex - 1
     else if key = "right" and m.btnIndex < m.btns.Count() - 1 then
       m.btnIndex = m.btnIndex + 1
+    else if key = "up" and otherLine(-1) >= 0 then
+      m.btnIndex = otherLine(-1)
     else if key = "up" then
       m.zone = "themes"
+    else if key = "down" and otherLine(1) >= 0 then
+      m.btnIndex = otherLine(1)
     else if key = "OK" then
       choice = m.choices[m.btnIndex]
       if choice = "playback" then
         apiCall("me", "GET", "/api/tv/me")
       else if choice = "picture" then
         go("WelcomeScreen", { pic: true, fromSettings: true, avatar: orEmpty(m.global.avatar), avatarBg: orEmpty(m.global.avatarBg), color: m.global.userColor })
+      else if choice = "rows" then
+        go("HomeRowsScreen", {})
+      else if choice = "sleep" then
+        openSleepList()
+      else if choice = "quality" then
+        openQualityList()
       else if choice = "year" then
         go("YearScreen", {})
       else if choice = "name" then
@@ -160,6 +179,25 @@ function onKeyEvent(key as string, press as boolean) as boolean
   end if
   paint()
   return true
+end function
+
+' The button nearest to this one on the line above (-1) or below (1), or -1 when there's no such line
+function otherLine(dir as integer) as integer
+  here = m.btns[m.btnIndex]
+  mid_ = here.translation[0] + here.width / 2
+  best = -1
+  bestGap = 99999
+  for i = 0 to m.btns.Count() - 1
+    b = m.btns[i]
+    if (b.translation[1] - here.translation[1]) * dir > 0 then
+      gap = Abs(b.translation[0] + b.width / 2 - mid_)
+      if gap < bestGap then
+        best = i
+        bestGap = gap
+      end if
+    end if
+  end for
+  return best
 end function
 
 ' Their own name, typed with Roku's keyboard. The username they sign in with stays the same.
@@ -238,6 +276,11 @@ function playLines() as object
   pv = "On"
   if previewsOff() then pv = "Off"
   lines = ["Intros: " + skip[m.play.skipIntro], "Credits: " + skip[m.play.skipCredits], "Next episode: " + auto, "Are you still watching? " + ask, "Trailer previews: " + pv]
+  if hasTheme() then
+    th = "Off"
+    if m.play.themeMusic then th = "On"
+    lines.Push("Theme music: " + th)
+  end if
   if hasNextBook() then
     book = "Wait for me"
     if m.play.nextBook then book = "Plays by itself"
@@ -250,6 +293,11 @@ end function
 ' Only with Audiobookshelf connected. Old servers don't send nextBook at all.
 function hasNextBook() as boolean
   return m.global.canBooks = true and GetInterface(m.play.nextBook, "ifBoolean") <> invalid
+end function
+
+' Old servers don't send themeMusic at all
+function hasTheme() as boolean
+  return GetInterface(m.play.themeMusic, "ifBoolean") <> invalid
 end function
 
 ' Old servers don't send previews at all
@@ -300,7 +348,9 @@ sub onPlayPicked()
   if i = 2 then body.autoplay = not (m.play.autoplay = true)
   if i = 3 then body.askAfter = nextOf([3, 4, 5, 8, 0, 2], m.play.askAfter)
   if i = 4 then body.previews = previewsOff()
-  if i = 5 then body.nextBook = not m.play.nextBook
+  if i >= 5 then
+    if i = 5 and hasTheme() then body.themeMusic = not m.play.themeMusic else body.nextBook = not m.play.nextBook
+  end if
   apiCall("play", "POST", "/api/tv/play", body)
 end sub
 
@@ -311,4 +361,80 @@ sub closePlayback()
   m.top.asking = false
   m.playRow = 0
   m.top.SetFocus(true)
+end sub
+
+' Sleep timer: for what plays next on this TV. While something plays, Down opens the same list (screens/sleep.brs).
+sub openSleepList()
+  if m.dialog <> invalid then return
+  title = "When should it stop?"
+  names = []
+  m.sleepMins = []
+  if sleepLeft() > 0 then
+    title = "Stops in " + minutesWord(sleepMinutes())
+    names.Push("Turn it off")
+    m.sleepMins.Push(0)
+  end if
+  for each n in [15, 30, 45, 60, 90]
+    names.Push(n.ToStr() + " minutes")
+    m.sleepMins.Push(n)
+  end for
+  p = m.top.CreateChild("SbPicker")
+  paintAccent(p)
+  p.kicker = "SLEEP TIMER"
+  p.title = title
+  p.items = names
+  p.ObserveField("selected", "onSleepListPicked")
+  p.ObserveField("closed", "closePlayback")
+  m.dialog = p
+  m.top.asking = true
+  p.takeFocus = true
+end sub
+
+' Video quality on this TV. While something plays, the settings there change the same thing (screens/playmenu.brs).
+sub openQualityList()
+  if m.dialog <> invalid then return
+  m.heights = ["", "2160", "1080", "720", "480"]
+  names = [{ title: "Original", value: "" }, { title: "4K", value: "" }, { title: "1080p", value: "" }, { title: "720p", value: "" }, { title: "480p", value: "" }]
+  if Instr(1, m.global.caps, "maxHeight=2160") = 0 then ' what a TV gets anyway isn't a choice
+    m.heights.Delete(1)
+    names.Delete(1)
+  end if
+  at = 0
+  for i = 0 to m.heights.Count() - 1
+    if m.heights[i] = regGet("quality") then at = i
+  end for
+  names[at].value = "Now"
+  p = m.top.CreateChild("SbPicker")
+  paintAccent(p)
+  p.kicker = "VIDEO QUALITY ON THIS TV"
+  p.title = "A lower one needs less Wi-Fi"
+  p.items = names
+  p.current = at
+  p.ObserveField("selected", "onQualityListPicked")
+  p.ObserveField("closed", "closePlayback")
+  m.dialog = p
+  m.top.asking = true
+  p.takeFocus = true
+end sub
+
+sub onQualityListPicked()
+  if m.dialog = invalid then return
+  pick = m.heights[m.dialog.selected]
+  closePlayback()
+  if pick <> invalid then regSet("quality", pick)
+end sub
+
+sub onSleepListPicked()
+  if m.dialog = invalid then return
+  mins = m.sleepMins[m.dialog.selected]
+  closePlayback()
+  if mins = invalid then return
+  m.global.sleepEnd = false
+  if mins = 0 then
+    m.global.sleepAt = 0
+    showToast("Sleep timer is off")
+  else
+    m.global.sleepAt = sleepNow() + mins * 60
+    showToast("Sleep timer", "Stops in " + minutesWord(mins))
+  end if
 end sub

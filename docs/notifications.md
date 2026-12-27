@@ -33,6 +33,7 @@ You choose what you want on the same card, and your choices apply to all your de
 - **New episodes** is for shows on your Watchlist. If a whole season arrives at once, you get one notification for it.
 - **Answers to your requests** tells you when an admin approves or declines something you asked for.
 
+- **Offline downloads** tells you when your server has finished converting a video you're [downloading](/docs/video-playback/), so you can save it. Only the device you're downloading on gets it, and not while you have SignalBox open there.
 - **Watch together** is for when someone asks you to [watch something with them](/docs/watch-together/).
 
 Admins don't need the one about answers, so they have two others:

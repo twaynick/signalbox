@@ -21,6 +21,7 @@ export const KINDS = [
   { id: 'ready', name: 'Something is ready to watch', hint: 'A movie or a new show on your Watchlist finished downloading.' },
   { id: 'episodes', name: 'New episodes', hint: 'For shows on your Watchlist.' },
   { id: 'together', name: 'Watch together', hint: 'Someone wants to watch something with you right now.' },
+  { id: 'offline', name: 'Offline downloads', hint: 'Your server finished converting a video you\'re downloading, so it can be saved to this device.' },
   { id: 'answers', name: 'Answers to your requests', hint: 'An admin approved or declined something you asked for.', member: true },
   { id: 'requests', name: 'Requests waiting for you', hint: 'Someone asked for something that needs your OK.', admin: true },
   { id: 'alerts', name: 'Server problems', hint: 'A service stops answering or comes back, a disk is almost full, or there\'s a new SignalBox version.', admin: true },
@@ -203,11 +204,12 @@ async function post(u, d, m, again = true) {
   return { ok: false, status };
 }
 
-/** m: { title, body, page: '#/movie/5', tag }. A newer one with the same tag takes the older one's place. Gives back how many devices got it. */
-export async function notify(userId, kind, m) {
+/** m: { title, body, page: '#/movie/5', tag }. A newer one with the same tag takes the older one's place.
+ *  only: one device's id, when the others have nothing to do with it. Gives back how many devices got it. */
+export async function notify(userId, kind, m, only = null) {
   const u = userById(userId);
   if (!wants(u, kind)) return 0;
-  const done = await Promise.all(devicesOf(u).map((d) => post(u, d, m)));
+  const done = await Promise.all(devicesOf(u).filter((d) => !only || d.id === only).map((d) => post(u, d, m)));
   return done.filter((r) => r.ok).length;
 }
 

@@ -19,7 +19,7 @@ export const jfCall = (path, conn, opts = {}) => {
   return request(`${s.url}${path}`, { ...opts, service: 'Jellyfin', headers: jfHeaders(s) });
 };
 // Emby speaks almost the same API as Jellyfin (they share a past), under /emby, with X-Emby-Token
-const embyCall = (path, conn, opts = {}) => {
+export const embyCall = (path, conn, opts = {}) => {
   const s = conn || svc('emby');
   const base = String(s.url || '').replace(/\/emby\/?$/i, '');
   return request(`${base}/emby${path}`, { ...opts, service: 'Emby', headers: { 'X-Emby-Token': s.key || '' } });
@@ -139,7 +139,9 @@ export const nowPlaying = remember(3000, async () => {
 /* ---------- What each media server added lately (src/recent.js makes one list of it, with Radarr and Sonarr) ---------- */
 
 const plexIds = (m) => Object.fromEntries((m.Guid || []).map((g) => /^(tmdb|tvdb|imdb):\/\/(\w+)$/.exec(g.id || '')).filter(Boolean).map((x) => [x[1], x[2]]));
-const jfIds = (it) => Object.fromEntries(Object.entries(it.ProviderIds || {}).map(([k, v]) => [k.toLowerCase(), v]).filter(([k, v]) => v && ['tmdb', 'tvdb', 'imdb'].includes(k)));
+/** Jellyfin's or Emby's, which answer alike */
+export const mbCall = (server) => (server === 'emby' ? embyCall : jfCall);
+export const jfIds = (it) => Object.fromEntries(Object.entries(it.ProviderIds || {}).map(([k, v]) => [k.toLowerCase(), v]).filter(([k, v]) => v && ['tmdb', 'tvdb', 'imdb'].includes(k)));
 
 export async function recentItems() {
   const plex = svc('plex');

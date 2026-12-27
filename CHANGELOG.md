@@ -1,5 +1,81 @@
 # Changelog
 
+## 0.110.0 · 2026-12-27
+Settings while something plays on your TV, like in Plex. Press **Down** during a movie or episode.
+- **Quality:** Original, 1080p, 720p or 480p, as far as the file goes. Your server converts the video for the lower ones, and it goes on from the same place. The TV remembers what you pick, and it's also in the TV's own Settings.
+- **Audio:** pick another track, like the original language or a commentary. The next episode starts in the same language.
+- **Subtitles:** pick a track or turn them off. If they're early or late, you can move them by up to 12 seconds, and there are three sizes. The TV remembers the timing for each title.
+- **Sleep timer** is in the same list now.
+- The top line says what you're getting: the file as it is, or converted by your server.
+- On the Roku, there's also a **Settings** button on the pause screen.
+- If your server is already converting as many videos as it's allowed to, the TV plays the original instead of a lower quality, if it can.
+- Fixed: a converted video could hang for up to 45 seconds when the player started over or skipped around quickly.
+- Fixed: a file whose main audio track isn't the first one was converted for no reason.
+- Roku app version 0.110.0. Update both the server and the Roku app.
+
+## 0.109.0 · 2026-12-27
+A sleep timer for movies and shows.
+- Pick 15, 30, 45, 60 or 90 minutes, or **After this episode**. When it's time, the video pauses and remembers your place, and nothing plays after it.
+- **On the Roku and the other TV apps,** press **Down** while something plays. On the Roku you can also set the minutes beforehand, under **Settings → Sleep timer**.
+- **On the web,** it's the moon button in the player. The sound fades out in the last few seconds, except on iPhones and iPads.
+- The minutes carry on into the next episode. A minute before it stops, it tells you, and you can add 15 more.
+- If you're watching together, it only stops for you. The others keep watching.
+- Roku app version 0.109.0. Update both the server and the Roku app.
+
+## 0.108.0 · 2026-12-27
+A show's theme plays quietly on its page, like in Plex.
+- It plays once when you open the show, on computers, the Roku and the other TV apps. It goes on while you look through the seasons and episodes, and stops when you play something or leave the show.
+- If you have music or an audiobook playing, that keeps going and the theme stays off. On a TV, that's also the case while it's paused.
+- The themes come from what you already have: a `theme.mp3` in the show's folder, or else your Plex, Jellyfin or Emby server. A show without one is just quiet.
+- Your server makes a quiet copy of each theme, so they're all about as loud. It needs a moment for that the first time. **Settings → Cached files** shows how much space they take.
+- Phones and tablets don't play themes, because that would stop whatever else you're listening to.
+- To turn it off, go to **Account → Playback** on the web, or **Settings → Playback → Theme music** on a TV. Everyone has their own switch.
+- Roku app version 0.108.0. Update the server and the Roku app both.
+
+## 0.107.0 · 2026-12-27
+You choose the rows on your TV's Home screen.
+- On the TV, go to **Settings → Home rows**. You can hide a row, or move it up or down. It's in the Roku app and in the Android TV, Fire TV, LG and Samsung apps.
+- On the web it's under **Account → Home on your TV**.
+- Everyone has their own rows, and they're the same on every TV you use. On a Shared TV they change with the profile.
+- **Back to the usual rows** puts everything back.
+- If you don't change anything, Home stays the way it was. When a friend wants to watch something together with you, that's still the first row.
+- A TV app that hasn't been updated yet already leaves out the rows you hide, but it keeps the old order.
+- On the Roku, the buttons in Settings now go on a second line when they don't fit.
+- Roku app version 0.107.0. Update the server first, then the Roku app.
+
+## 0.106.0 · 2026-12-27
+Rate movies and shows with stars, and get suggestions from your own library.
+- **Stars** on every movie and show page, on the web, the Roku and the other TV apps. On a TV, it's the star button, **Rate it**. Everyone's ratings are their own, and other people don't see them.
+- **Picked for you**, a new row in the Library and on your TV's Home. It shows up once you've given something 4 or 5 stars, with things you have but haven't started yet, and it usually says why: "Because you liked Dune".
+- Low stars count too: you'll see less of what's like it.
+- **More like this** puts the kinds of things you rate high a little earlier, and what you didn't like further back.
+- Your ratings stay on your server, are part of your backups, and are deleted when a person is removed. The privacy policy says so too.
+- For the stars and the new row on a Roku, update the Roku app as well as your server.
+
+## 0.105.1 · 2026-12-27
+Trailers don't start by themselves on TV shows anymore.
+- Show, season and episode pages stay quiet, on the web and in every TV app. If you want to see a show's trailer, press **Trailer** on its page.
+- Movies still play theirs after a few seconds. The switch in your **Playback** settings is now called **Play trailers behind movie pages**.
+- With Trailarr, opening a show on a Roku no longer makes it download a trailer. It only does that when you press **Trailer**.
+- Updating your server is enough to stop them on the Roku too, for shows in your library.
+
+## 0.105.0 · 2026-12-27
+Offline downloads tell you when they're ready, and can delete themselves after you've watched them.
+- **A notification when it's ready to save.** You can close SignalBox while your server converts a video for your phone. When it's done, that phone gets a notification, and the saving starts when you open SignalBox. You need notifications turned on for the phone, on your **Account** page. You can turn this kind off there too.
+- **Delete after watching**, a new switch on the **Offline** page. When you've watched a download to the end, it's deleted from that device. It's off until you turn it on, and the video on your server stays.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.104.0 · 2026-12-26
+Downloads for watching offline go on where they stopped, and on Android they keep going in the background.
+- **Every phone and computer:** if you leave SignalBox or lose your connection, the download picks up where it was when you're back. It used to start over, or fail.
+- **Android with Chrome:** once a video is saving to your phone, you can close SignalBox and it goes on. It shows in your notifications, and you can stop it there. If Chrome can't do it, SignalBox downloads it the ordinary way.
+- iPhones and iPads can't download in the background, because Apple doesn't let web apps do that. There, it goes on as soon as you open SignalBox again.
+- When you download a season, your server already converts the next two episodes while the first one saves.
+- Videos you downloaded before still play. New ones are kept in small pieces, which also takes less memory while you watch.
+- Fixed: when a download failed or was stopped, it could delete another one whose number starts the same.
+- Fixed: the test that made the 0.103.12 build fail on GitHub. SignalBox checks more often how fast it reads a video for the fast-forward previews, so it stays closer to its limit on a fast disk.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.103.12 · 2026-12-26
 Downloads for watching offline show their speed and the time left.
 - While a video saves to your phone or computer, the **Offline** page shows the download speed, how much of the file is there, and about how long it still takes.

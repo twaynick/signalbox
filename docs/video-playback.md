@@ -37,6 +37,16 @@ Sometimes only the audio needs converting: DTS, TrueHD, or Dolby Digital in Chro
 
 iPhones and iPads get MKVs and converted video as an HLS stream. It starts at 720p and goes up if the connection is fast enough. You can also pick the quality yourself in the player on a phone.
 
+## Changing the quality, audio and subtitles while you watch
+
+In the web player, the lists for these are next to the volume. On a TV, press **Down** while the video plays. On a Roku you can also pause and choose **Settings** on the pause screen.
+
+- **Quality** goes from Original down to 480p. Anything below Original means your server has to convert the video, so without a graphics chip it keeps the CPU busy. It helps when the Wi-Fi at the TV is weak or you're away from home. The TV or browser remembers what you pick, so set it back to Original when you don't need it any more. On a TV it's also under **Settings**.
+- **Audio** lists the tracks in the file. On the Roku, the TV switches tracks itself if it can. Otherwise your server converts the video with the track you want. The next episode starts in the same language, until you leave the player.
+- **Subtitles** has every track, and [timing and size](/docs/video-playback/#timing-and-size) once they're on.
+
+If your server is already converting as many videos as you allow, a TV plays the original instead of the lower quality, as long as it can play that file.
+
 ## Using your graphics chip (Intel Quick Sync, AMD)
 
 If your server has an Intel or AMD graphics chip, it can take over most of the converting. SignalBox uses it through VA-API.
@@ -83,6 +93,8 @@ If the subtitles are early or late, press **Aa** next to the Subtitles menu in t
 
 You can change the size there too, from 60% to 200%. That applies to everything you watch on the device. Both settings work for text and picture subtitles.
 
+On a TV, press **Down** while the video plays. **Subtitle timing** moves them in half seconds, up to 12 seconds either way, and **Subtitle size** has Small, Normal and Large. On a Roku, Normal follows the TV's own caption settings, and changing the timing of text subtitles makes the video load again for a moment.
+
 ### Where they're kept
 
 SignalBox keeps subtitles from inside your files in `cache/subs` in the config folder, up to 600 MB. Picture subtitles take around 5 to 30 MB a movie. It reads the files next to your videos fresh each time, so if Bazarr fixes one, you get the new version right away.
@@ -111,6 +123,16 @@ Everyone can set these for themselves, under **Account → Playback** on the web
 - **Play the next episode by itself** is on by default. If you turn it off, Up next waits until you press Play now.
 - **Ask "Are you still watching?"** pauses before the next episode after 3 in a row, or after 2, 4, 5 or 8, or never. It only counts episodes that played one after another without anyone pressing a button.
 
+## Sleep timer
+
+If you tend to fall asleep with something on, you can have it stop by itself after 15, 30, 45, 60 or 90 minutes, or after the episode or movie you're watching. On the web, press the moon button in the player. On a TV, press **Down** on the remote while the video plays and choose **Sleep timer**. On a Roku, you can also set the minutes before you start something, under **Settings → Sleep timer**.
+
+The minutes keep counting when the next episode starts. You get a message a minute before the end, and you can add 15 more minutes from there. In a browser, the sound also fades out over the last few seconds, but iPhones and iPads don't allow that. Then the video pauses and stays where it is, so you can go on from the same spot the next day. If the time runs out while you have the video paused yourself, the timer just turns off.
+
+With **After this episode**, the credits play to the end and the Up next card doesn't come. If you leave the player before that, it's off again.
+
+When you're [watching together](/docs/watch-together/), the timer is only yours. It takes you out when the time is up, and the others keep watching. Videos you've downloaded for offline don't have a sleep timer yet.
+
 ## Downloads for watching offline
 
 You can save movies and episodes on a phone, tablet or computer and watch them on a plane, or anywhere else without a connection. Press **Download** on a movie, the small download button next to an episode, or **Download season**, which gets the episodes you haven't watched. They're all under **Offline** in the menu, with how much space they take. If you open SignalBox without a connection, it goes straight to that page.
@@ -119,7 +141,16 @@ You need to have SignalBox open over **https**. On a plain `http://192.168.x.x:1
 
 You can pick Best (1080p), Good (720p) or Small (480p). An hour of video is about 1.8 GB at 720p and half that at 480p, but the sizes you see are estimates.
 
-**Keep the page open while something downloads.** Phones pause web pages in the background, and the download stops too.
+**If you leave SignalBox while something downloads:**
+
+- **On an iPhone or iPad,** the download stops, because Apple doesn't let web apps download in the background. It goes on from where it was when you open SignalBox again. Computers do the same if you close the page.
+- **On Android with Chrome,** it goes on by itself once it's saving to your phone, even with SignalBox closed. You see it in your notifications, and you can stop it from there. While your server is still converting the video, keep SignalBox open, because the saving can only start from there.
+
+A lost connection isn't a problem either. The download waits and goes on by itself. Your server keeps converting while you're away.
+
+If you've turned on [notifications](/docs/notifications/) on a device, you can close SignalBox while your server converts. The device gets a notification when the video is ready to save, and saving starts when you open SignalBox.
+
+**Delete after watching** on the Offline page keeps downloads from filling up your phone. It's off until you turn it on, and it only counts for that device. When you've watched a download to the end there, it's deleted from the device once you close the player. For most videos that means the last few minutes, or the credits if SignalBox knows where they start. The video on your server stays.
 
 If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), your server converts it to an MP4 first, one file at a time. It keeps that copy, so the next download of it starts right away, even on another phone. These copies can take up to 20 GB on the server, and `SB_OFFLINE_CACHE_MB` changes that.
 
@@ -165,9 +196,11 @@ There's also a **Trailer** button in search results, on your Watchlist and on Re
 
 ### Previews behind the page
 
-If you stay on a movie or show page for a few seconds, its trailer starts playing behind the artwork, like it does in Plex and Netflix. On the web and the TV page it's muted, because browsers don't allow sound until you press something. A Roku plays it once with sound, and also does this on Home when a poster is highlighted.
+If you stay on a movie's page for a few seconds, its trailer starts playing behind the artwork, like it does in Plex and Netflix. On the web and the TV page it's muted, because browsers don't allow sound until you press something. A Roku plays it once with sound, and also does this on Home when a poster is highlighted.
 
-SignalBox uses a trailer file next to the movie if there is one, and YouTube if there isn't. With [Trailarr](/docs/services/trailarr/) connected, a Roku asks it for a trailer when a page doesn't have one, and the preview starts once it's there.
+Trailers don't start by themselves on show, season and episode pages. Press **Trailer** on the show's page if you want to see it.
+
+SignalBox uses a trailer file next to the movie if there is one, and YouTube if there isn't. With [Trailarr](/docs/services/trailarr/) connected, a Roku asks it for a trailer when a movie doesn't have one, and the preview starts once it's there.
 
 You can turn previews off under **Settings → Account → Playback** on the web, or **Settings → Playback** on a TV. Devices set to reduce motion don't show them.
 
@@ -175,7 +208,7 @@ You can turn previews off under **Settings → Account → Playback** on the web
 
 The easiest way to have trailers on every TV is [Trailarr](/docs/services/trailarr/). It downloads one for everything in Radarr and Sonarr and saves it next to the movie or show, so it starts right away. If something doesn't have one yet, a Roku asks Trailarr for it when you press **Trailer**.
 
-You may not use Trailarr, and it can't help with things that aren't in Radarr or Sonarr, like search results and requests. Those trailers have to come from YouTube, which a Roku can't play. So your server downloads the trailer with [yt-dlp](https://github.com/yt-dlp/yt-dlp) the first time someone presses **Trailer**, and the Roku plays the copy. It takes a few seconds that first time. If you have previews on and don't use Trailarr, your server starts downloading as soon as a movie or show page opens.
+You may not use Trailarr, and it can't help with things that aren't in Radarr or Sonarr, like search results and requests. Those trailers have to come from YouTube, which a Roku can't play. So your server downloads the trailer with [yt-dlp](https://github.com/yt-dlp/yt-dlp) the first time someone presses **Trailer**, and the Roku plays the copy. It takes a few seconds that first time. If you have previews on and don't use Trailarr, your server starts downloading as soon as a movie's page opens.
 
 SignalBox gets yt-dlp from its GitHub page the first time it needs it, and keeps it in your config folder under `bin/`. It also keeps it updated, because YouTube changes often and old versions stop working. You don't have to install anything else, since yt-dlp uses SignalBox's own Node.js to solve the puzzles YouTube sets for every download. The trailers go in `cache/trailers`, up to 2 GB, and the oldest are deleted first. `SB_TRAILER_CACHE_MB` changes that limit.
 
@@ -191,6 +224,24 @@ If YouTube asks the server to "confirm you're not a bot", you can give it cookie
 2. Name the file `youtube-cookies.txt` and put it in SignalBox's config folder. SignalBox uses it from the next trailer on.
 
 Use an account you wouldn't mind losing, because YouTube can block accounts used this way.
+
+## Theme music
+
+When you open a show's page, its theme plays quietly, once. It goes on while you look through the seasons and episodes, and stops when you play something or leave the show. If you already have music or an audiobook on, that keeps playing and the theme stays off.
+
+It works on computers and in all the TV apps. Phones and tablets stay quiet, because a theme would stop whatever else you're listening to on them.
+
+SignalBox looks for a theme in these places and uses the first one it finds:
+
+1. An audio file in the show's folder called `theme`, like `Severance/theme.mp3`, or any audio file in a folder called `theme-music` there. Plex and Jellyfin use the same names.
+2. [Plex](/docs/services/plex/), if it's connected. Plex gets a theme for a lot of shows by itself.
+3. [Jellyfin](/docs/services/jellyfin/) or [Emby](/docs/services/emby/), if they have one.
+
+If none of them has it, the page is just quiet. Themes aren't downloaded from anywhere else, so for a show that's missing one, put your own `theme.mp3` in its folder.
+
+Your server makes a quiet copy of each theme, at most 90 seconds long, so they're all about as loud. That needs a moment the first time someone opens the page. The copies take up to 500 MB, and `SB_THEME_CACHE_MB` changes that.
+
+Everyone can turn it off for themselves under **Account → Playback** on the web, or **Settings → Playback → Theme music** on a TV.
 
 ## Audiobooks
 

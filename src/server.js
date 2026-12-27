@@ -11,6 +11,7 @@ import * as store from './store.js';
 import * as backup from './backup.js';
 import * as auth from './auth.js';
 import * as gone from './gone.js';
+import * as homerows from './homerows.js';
 import * as services from './services/index.js';
 import * as catalog from './services/catalog.js';
 import * as arr from './services/arr.js';
@@ -68,6 +69,7 @@ import * as library from './library.js';
 import * as books from './books.js';
 import * as collections from './collections.js';
 import * as categories from './categories.js';
+import * as ratings from './ratings.js';
 import * as playlists from './playlists.js';
 import * as progress from './progress.js';
 import * as together from './together.js';
@@ -79,6 +81,7 @@ import * as glass from './glass.js';
 import * as tv from './tv.js';
 import * as markers from './markers.js';
 import * as extras from './extras.js';
+import * as themes from './themes.js';
 import * as trailers from './trailers.js';
 import * as discover from './discover.js';
 import * as people from './people.js';
@@ -258,6 +261,8 @@ const routes = [
   }],
   ['POST', /^\/api\/me\/plex\/cancel$/, ANY, (_m, _b, _q, u) => plexlink.cancel(u)],
   ['POST', /^\/api\/me\/plex\/disconnect$/, ANY, async (_m, _b, _q, u) => { const r = plexlink.disconnect(u); await watchsync.relinked(u); return r; }],
+  ['GET', /^\/api\/me\/tv-rows$/, ANY, (_m, _b, _q, u) => homerows.get(u)],
+  ['POST', /^\/api\/me\/tv-rows$/, ANY, (_m, b, _q, u) => homerows.set(u, b)],
   ['POST', /^\/api\/me\/bar$/, ANY, (_m, b, _q, u) => auth.setBar(u, b.bar)],
   ['POST', /^\/api\/me\/play$/, ANY, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // Notifications on their phone or computer, each device turned on from that device
@@ -505,11 +510,16 @@ const routes = [
   ['GET', /^\/api\/releases\/job\/([\w-]{1,20})$/, ADMIN, (m) => releases.get(m[1])],
   ['POST', /^\/api\/releases\/grab$/, ADMIN, (_m, b) => releases.grab(b)],
   ['GET', /^\/api\/library\/(movie|show)\/(\d+)\/similar$/, ANY, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
+  // Star ratings, and what they suggest
+  ['POST', /^\/api\/library\/(movie|show)\/(\d{1,10})\/rate$/, ANY, (m, b, _q, u) => ratings.rate(u, m[1], m[2], b)],
+  ['GET', /^\/api\/picks$/, ANY, (_m, _b, _q, u) => ratings.picks(u)],
   // Who's in it. Apart from the page itself, which doesn't wait for it
   ['GET', /^\/api\/library\/(show|episode)\/(\d{1,10})\/cast$/, ANY, (m, _b, _q, u) => (m[1] === 'show' ? credits.forShow(u, m[2]) : credits.forEpisode(u, m[2]))],
   ['GET', /^\/api\/library\/episode\/(\d+)$/, ANY, async (m, _b, q, u) => fromList(u, q, 'episode', await library.episodePage(u, m[1]))],
   // Trailers and extras next to the files (and Radarr's YouTube trailer, for the web)
   ['GET', /^\/api\/library\/(movie|show)\/(\d{1,10})\/extras$/, ANY, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
+  // The show's theme, as { url } (null: none, or turned off for them)
+  ['GET', /^\/api\/library\/show\/(\d{1,10})\/theme$/, ANY, (m, _b, _q, u) => themeOf(u, m[1])],
   // A trailer for anything, owned or not (search results, requests): m[2] is the TMDB id (movies) or TVDB id (shows)
   ['GET', /^\/api\/trailer\/(movie|show)\/(\d{1,10})$/, ANY, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
   ['GET', /^\/api\/settings\/trailers$/, ADMIN, () => trailers.settings()],
@@ -521,11 +531,11 @@ const routes = [
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
   ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
-    return offline.status(await library.fileFor(m[1], m[2]), { height: q.get('height'), audio: q.get('audio') });
+    return offline.status(await library.fileFor(m[1], m[2]), { height: q.get('height'), audio: q.get('audio'), tell: offlineTell(u, q.get('push'), q.get('name')) });
   }],
   ['POST', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, b, _q, u) => {
     await library.guard(u, m[1], m[2]);
-    return offline.status(await library.fileFor(m[1], m[2]), { height: b.height, audio: b.audio, start: true });
+    return offline.status(await library.fileFor(m[1], m[2]), { height: b.height, audio: b.audio, start: !b.stop, quiet: !!b.stop, tell: offlineTell(u, b.push, b.name) });
   }],
   // Play on a Roku: the TVs this person can send something to, and sending it
   ['GET', /^\/api\/cast\/tvs$/, ANY, (_m, _b, _q, u) => ({ tvs: tv.castTargets(u) })],
@@ -660,7 +670,11 @@ const routes = [
 ];
 
 /** A movie or show page, plus whether it's on this person's Watchlist (for its button) */
-const withWatchlist = async (u, kind, page) => ({ ...page, watchlist: await synced.onList(u, kind, page.id).catch(() => null) });
+/** A movie or show page with what's this person's own: whether it's on their Watchlist, and the stars they gave it */
+const withWatchlist = async (u, kind, page) => {
+  const [watchlist, stars] = await Promise.all([synced.onList(u, kind, page.id).catch(() => null), ratings.of(u, kind, page.id).catch(() => 0)]);
+  return { ...page, watchlist, stars };
+};
 
 /* ---------- The TV app's API (Authorization: Bearer sbtv_…) ---------- */
 
@@ -796,6 +810,9 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/play$/, true, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // The colour theme, picked on the TV: the person's own, so the web app follows it too
   ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
+  // Which rows are on Home in the TV apps, and in what order
+  ['GET', /^\/api\/tv\/rows$/, true, (_m, _b, _q, u) => homerows.get(u)],
+  ['POST', /^\/api\/tv\/rows$/, true, (_m, b, _q, u) => homerows.set(u, b)],
   // Their own name, on their own TV only (on a Shared TV anyone could rename anyone)
   ['POST', /^\/api\/tv\/name$/, true, (_m, b, _q, u, t) => {
     if (t.shared) throw new UpstreamError('On a Shared TV names can\'t be changed. Do it under Account on the web.', 403);
@@ -808,17 +825,25 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/unlink$/, false, (_m, _b, _q, _u, t) => tv.remove({ role: 'admin' }, t.id)],
   ['GET', /^\/api\/tv\/home$/, true, async (_m, _b, _q, u, t) => {
     const c = services.connected();
-    const [cont, list, movies, shows, songs, trending, listening] = await Promise.all([
-      section(() => watchsync.fresh(u).then(() => progress.continueWatching(u))),
-      section(() => synced.myList(u)),
-      c.radarr ? library.allMovies().catch(() => []) : [],
-      c.sonarr ? library.allShows().catch(() => []) : [],
-      c.navidrome ? music.albums(0, 20, 'newest').then((d) => d.items).catch(() => []) : [],
+    // A row they hid is sent empty and isn't looked up, so it's also gone in TV apps from before they could choose
+    const rows = homerows.shown(u.id);
+    const on = (id) => rows.includes(id);
+    const [cont, list, movies, shows, songs, trending, listening, picked] = await Promise.all([
+      on('continue') ? section(() => watchsync.fresh(u).then(() => progress.continueWatching(u))) : {},
+      on('list') ? section(() => synced.myList(u)) : {},
+      c.radarr && on('movies') ? library.allMovies().catch(() => []) : [],
+      c.sonarr && on('shows') ? library.allShows().catch(() => []) : [],
+      c.navidrome && on('music') ? music.albums(0, 20, 'newest').then((d) => d.items).catch(() => []) : [],
       // Not ready yet (just after a restart)? Home doesn't wait for it: the TV asks again soon
-      discover.forUser(u, { wait: 1500, limit: 30 }).then((d) => d.items).catch(() => []),
-      c.audiobookshelf ? booksync.fresh(u).then(() => progress.continueListening(u)).then((d) => d.items).catch(() => []) : [],
+      on('trending') ? discover.forUser(u, { wait: 1500, limit: 30 }).then((d) => d.items).catch(() => []) : [],
+      c.audiobookshelf && on('listening') ? booksync.fresh(u).then(() => progress.continueListening(u)).then((d) => d.items).catch(() => []) : [],
+      on('picked') ? ratings.picks(u).then((d) => d.items).catch(() => []) : [],
     ]);
     return {
+      // From their star ratings (empty until they've liked something)
+      picked,
+      // Their rows, top to bottom (by id, src/homerows.js)
+      rows,
       // People to watch together with right now
       together: (await together.list(u, false).catch(() => ({ rooms: [] }))).rooms,
       // Audiobooks they started, on the web or on a TV
@@ -883,6 +908,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/title\/(movie|show)\/(\d{1,10}|tmdb-\d{1,10})$/, true, (m, _b, _q, u) => discover.title(u, m[1], m[2])],
   ['GET', /^\/api\/tv\/person\/(\d{1,10}|tvmaze-\d{1,10})$/, true, (m, _b, _q, u) => people.person(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d+)\/similar$/, true, (m, _b, _q, u) => library.similar(u, m[1], m[2])],
+  ['POST', /^\/api\/tv\/(movie|show)\/(\d{1,10})\/rate$/, true, (m, b, _q, u) => ratings.rate(u, m[1], m[2], b)],
   // Picture subtitles around `at` seconds (the TV gets the pictures with its media key)
   ['GET', /^\/api\/tv\/subs\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/(e\d{1,3})$/, true, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
@@ -893,6 +919,7 @@ const tvRoutes = [
   ['GET', /^\/api\/tv\/(show|episode)\/(\d{1,10})\/cast$/, true, (m, _b, _q, u) => (m[1] === 'show' ? credits.forShow(u, m[2]) : credits.forEpisode(u, m[2]))],
   ['GET', /^\/api\/tv\/episode\/(\d+)$/, true, (m, _b, _q, u) => library.episodePage(u, m[1])],
   ['GET', /^\/api\/tv\/(movie|show)\/(\d{1,10})\/extras$/, true, (m, _b, _q, u) => extrasOf(u, m[1], m[2])],
+  ['GET', /^\/api\/tv\/show\/(\d{1,10})\/theme$/, true, (m, _b, _q, u) => themeOf(u, m[1])],
   ['GET', /^\/api\/tv\/trailer\/(movie|show)\/(\d{1,10})$/, true, (m, _b, q) => trailers.find(m[1], m[2], q.get('tmdb'))],
   ['GET', /^\/api\/tv\/extra\/([ms]\d{1,10}-[0-9a-f]{12})$/, true, (m, _b, _q, u) => extraInfo(u, m[1])],
   // Same list as the web: their requests plus their Plex / Jellyfin watchlist
@@ -964,7 +991,20 @@ async function nextPreviews(kind, next) {
   try { await bif.start(await library.fileFor(next.kind || kind, next.id), { later: true }); } catch { /* no file, or ffmpeg can't read it (bif.js logs that) */ }
 }
 
-/** How a TV plays a movie, episode or extra (m[1] kind, m[2] id): the file as it is, or converted HLS */
+/** What a TV's player can pick from: 0 is as good as this TV gets it, then every quality below that */
+function tvQualities(plain, v, caps, conv) {
+  if (!v || !conv.enabled) return [];
+  const top = plain.mode === 'direct' ? v.height : plain.height;
+  const lower = transcode.HEIGHTS.filter((x) => x <= conv.maxHeight && x <= caps.maxHeight && x < top - 8);
+  return lower.length ? [{ height: 0, label: plain.mode === 'direct' ? 'Original' : `Best (${top}p)` }, ...lower.map((x) => ({ height: x, label: `${x}p · ${transcode.MBPS[x]} Mbps` }))] : [];
+}
+
+/** 1920×800 is what people call 1080p */
+const sizeName = (v) => (v.width >= 3200 || v.height >= 1700 ? '4K' : v.width >= 1800 || v.height >= 1000 ? '1080p' : v.width >= 1200 || v.height >= 700 ? '720p' : `${v.height}p`);
+
+/** How a TV plays a movie, episode or extra (m[1] kind, m[2] id): the file as it is, or converted HLS.
+ *  q: height = a lower quality they picked, audio = the track they picked, alang = the language they picked in the episode
+ *  before this one, tracks=1 = the TV can switch audio tracks itself */
 async function tvPlay(m, q, u) {
     await library.guard(u, m[1], m[2]);
   const file = await library.fileFor(m[1], m[2]);
@@ -978,10 +1018,24 @@ async function tvPlay(m, q, u) {
   const fmt = ext === 'mkv' ? 'mkv' : 'mp4';
   if (!tl.ffmpeg) return { mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt, resume, duration: 0, why: [], title, next: info.next || null, markers: null, prefs: auth.playPrefsOf(u.id) };
   const p = await transcode.probe(file);
-  let d = transcode.decide(p, caps, { audio: q.get('audio') });
+  const conv = transcode.settings();
+  const def = p.audio.find((a) => a.default) || p.audio[0];
+  let audio = p.audio.some((a) => String(a.n) === q.get('audio')) ? Number(q.get('audio')) : null;
+  if (audio == null && q.get('alang') && (caps.tracks || conv.enabled)) {
+    const same = def && def.language === q.get('alang') ? def : p.audio.find((a) => a.language === q.get('alang'));
+    if (same) audio = same.n;
+  }
+  const plain = transcode.decide(p, caps, { audio });
+  const wanted = conv.enabled && transcode.HEIGHTS.includes(Number(q.get('height'))) ? Math.min(Number(q.get('height')), caps.maxHeight) : 0;
+  let d = wanted ? transcode.decide(p, caps, { audio, height: wanted }) : plain;
+  // No room to convert it now, and it plays fine as it is: rather that than an error
+  const busy = plain.mode === 'direct' && d.mode === 'full' && q.get('force') !== '1' && transcode.activeSessions().filter((x) => x.userId !== u.id).length >= conv.maxSessions;
+  if (busy) d = plain;
   // The TV tried the file as it is and couldn't play it: convert, whatever the decision said
-  if (q.get('force') === '1' && d.mode === 'direct') d = { ...d, mode: 'full', why: ['This TV couldn\'t play the file as it is'], height: Math.min(caps.maxHeight, transcode.settings().maxHeight, (p.video && p.video.height) || 1080) };
+  if (q.get('force') === '1' && d.mode === 'direct') d = { ...d, mode: 'full', why: ['This TV couldn\'t play the file as it is'], height: Math.min(wanted || caps.maxHeight, conv.maxHeight, (p.video && p.video.height) || 1080) };
   if (d.mode === 'none') throw new UpstreamError(d.why.join('. '), 422);
+  const forced = q.get('force') === '1' && plain.mode === 'direct';
+  const qualities = tvQualities(forced ? { mode: 'full', height: Math.min(caps.maxHeight, conv.maxHeight, p.video.height) } : plain, p.video, caps, conv);
   // Captions follow the TV's own caption setting; previews show while fast-forwarding (made in the background the first time)
   const all = await subs.tracks(file, p);
   const subtitles = all.filter((t) => !t.picture).map((t) => ({ url: `/api/play/${m[1]}/${m[2]}/subs/${t.id}.vtt`, language: t.language, label: t.label, forced: t.forced }));
@@ -989,11 +1043,13 @@ async function tvPlay(m, q, u) {
   const pictures = all.filter((t) => t.picture).map((t) => ({ url: `/api/tv/subs/${m[1]}/${m[2]}/${t.id}`, base: `/api/play/${m[1]}/${m[2]}/subs/${t.id}/`, language: t.language, label: t.label, forced: t.forced }));
   const previews = bif.ready(file) ? `/api/play/${m[1]}/${m[2]}/bif` : null;
   nextPreviews(m[1], info.next);
-  const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), default: a.default })), next: info.next || null, from: info.from || null, subtitles, pictures, previews };
-  if (d.mode === 'direct') return { ...base, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
+  const base = { markers: markersFor(m[1], m[2], file), prefs: auth.playPrefsOf(u.id), duration: p.duration, resume, why: d.why, audio: d.audio, title, audioTracks: p.audio.map((a) => ({ n: a.n, label: transcode.audioLabel(a), language: a.language, default: a.default })), next: info.next || null, from: info.from || null, subtitles, pictures, previews,
+    qualities, quality: qualities.some((x) => x.height === wanted) && !busy ? wanted : 0, busy };
+  // audioSwitch: the TV has to switch to track `audio` itself once it plays
+  if (d.mode === 'direct') return { ...base, now: `${sizeName(p.video)} ${transcode.nice(p.video.codec)}, played as it is`, audioSwitch: caps.tracks && audio != null, mode: 'direct', url: `/api/stream/${m[1]}/${m[2]}`, streamFormat: fmt };
   if (!transcode.settings().enabled) throw new UpstreamError('This file needs converting for the TV, and converting is turned off in Settings → Video playback', 409);
   const qs = new URLSearchParams({ audio: String(d.audio), height: String(d.height || 1080) });
-  return { ...base, mode: 'hls', height: d.height, url: `/api/play/${m[1]}/${m[2]}/hls/index.m3u8?${qs}`, streamFormat: 'hls' };
+  return { ...base, now: `Your server converts it to ${d.height}p`, mode: 'hls', height: d.height, url: `/api/play/${m[1]}/${m[2]}/hls/index.m3u8?${qs}`, streamFormat: 'hls' };
 }
 
 async function homePreview(kind, id, q, u) {
@@ -1058,8 +1114,20 @@ async function extrasOf(u, kind, id) {
   let youtube = x.trailer || null;
   const extId = kind === 'movie' ? x.tmdbId : x.tvdbId;
   if (!youtube && extId) youtube = (await Promise.race([trailers.find(kind, extId, x.tmdbId).catch(() => ({})), new Promise((r) => { setTimeout(() => r({}), 4000).unref?.(); })])).youtube || null;
-  // previews: this person's "play trailers behind the page" choice, so a TV needn't ask separately
-  return { items, youtube, thumbs: true, previews: auth.playPrefsOf(u.id).previews, trailarr: !!catalog.svc('trailarr') };
+  // previews: this person's "play trailers behind the page" choice, so a TV needn't ask separately. Only movies do that
+  return { items, youtube, thumbs: true, previews: kind === 'movie' && auth.playPrefsOf(u.id).previews, trailarr: !!catalog.svc('trailarr') };
+}
+
+async function showOn(u, id) {
+  const x = (await library.allShows()).find((y) => y.id === Number(id));
+  if (!x) throw new UpstreamError('That show isn\'t in Sonarr', 404);
+  if (!library.ratingOk(u, x.rating)) throw new UpstreamError('That one isn\'t available on this profile', 403);
+  return x;
+}
+async function themeOf(u, id) {
+  const x = await showOn(u, id);
+  if (!auth.playPrefsOf(u.id).themeMusic) return { url: null };
+  return themes.forShow({ id: x.id, title: x.title, year: x.year, ids: { tvdb: x.tvdbId, tmdb: x.tmdbId, imdb: x.imdbId } });
 }
 
 const asked = new Map(); // "movie:12" → when we asked Trailarr for it
@@ -1282,7 +1350,7 @@ async function tvDownloads() {
 
 function tvCaps(q) {
   const on = (k) => q.get(k) === '1';
-  return { client: 'roku', hevc: on('hevc'), hevc10: on('hevc10'), vp9: on('vp9'), av1: on('av1'), ac3: on('ac3'), eac3: on('eac3'), dts: on('dts'), maxHeight: Number(q.get('maxHeight')) || 1080 };
+  return { client: 'roku', hevc: on('hevc'), hevc10: on('hevc10'), vp9: on('vp9'), av1: on('av1'), ac3: on('ac3'), eac3: on('eac3'), dts: on('dts'), tracks: on('tracks'), maxHeight: Number(q.get('maxHeight')) || 1080 };
 }
 
 async function pipeImage(res, upstream) {
@@ -1452,11 +1520,13 @@ async function api(req, res, url) {
   const off = /^\/api\/offline\/(movie|episode)\/(\d{1,10})\/file$/.exec(p);
   if (off && (req.method === 'GET' || req.method === 'HEAD')) {
     await library.guard(user, off[1], off[2]);
-    const f = await offline.fileToSend(await library.fileFor(off[1], off[2]), { height: url.searchParams.get('height'), audio: url.searchParams.get('audio') });
-    return streamFile(req, res, f);
+    const f = await offline.fileToSend(await library.fileFor(off[1], off[2]), { height: url.searchParams.get('height'), audio: url.searchParams.get('audio'), v: url.searchParams.get('v') });
+    return streamFile(req, res, f, { part: url.searchParams.get('part') });
   }
   const ytv = /^\/api\/stream\/yt\/([\w-]{6,20})$/.exec(p);
   if (ytv && (req.method === 'GET' || req.method === 'HEAD')) return streamFile(req, res, ytfetch.file(ytv[1]), { cache: 'private, max-age=86400' });
+  const thm = /^\/api\/stream\/theme\/(\d{1,10})\/([0-9a-f]{20})$/.exec(p);
+  if (thm && (req.method === 'GET' || req.method === 'HEAD')) { await showOn(user, thm[1]); return streamFile(req, res, themes.file(thm[2]), { cache: 'private, max-age=86400' }); }
   const vid = /^\/api\/stream\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})$/.exec(p);
   if (vid && (req.method === 'GET' || req.method === 'HEAD')) { await library.guard(user, vid[1], vid[2]); return streamFile(req, res, await library.fileFor(vid[1], vid[2])); }
   const hls = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/hls\/(master\.m3u8|index\.m3u8|(\d{1,6})\.ts)$/.exec(p);
@@ -1508,11 +1578,12 @@ async function api(req, res, url) {
     res.writeHead(200, headers({ 'Content-Type': 'image/png', 'Content-Length': String(body.length), 'Cache-Control': 'private, max-age=604800' }));
     return res.end(body);
   }
-  // Subtitles as WebVTT. `shift` moves every cue (the web player's converted streams start partway into the file).
+  // Subtitles as WebVTT. `shift` moves every cue (the web player's converted streams start partway into the file, and a
+  // Roku can't move them itself when they're early or late).
   const sub = /^\/api\/play\/(movie|episode|extra)\/(\d{1,10}|[ms]\d{1,10}-[0-9a-f]{12})\/subs\/([ex]\d{1,3})\.vtt$/.exec(p);
   if (sub && req.method === 'GET') {
     await library.guard(user, sub[1], sub[2]);
-    const shift = Math.max(-172800, Math.min(0, Number(url.searchParams.get('shift')) || 0));
+    const shift = Math.max(-172800, Math.min(60, Number(url.searchParams.get('shift')) || 0));
     const text = subs.shiftVtt(await subs.vtt(await library.fileFor(sub[1], sub[2]), sub[3]), shift);
     const body = Buffer.from(text);
     res.writeHead(200, headers({ 'Content-Type': 'text/vtt; charset=utf-8', 'Content-Length': String(body.length), 'Cache-Control': 'private, max-age=3600' }));
@@ -1625,13 +1696,23 @@ async function api(req, res, url) {
 }
 
 const VIDEO_TYPE = {
+  '.mp3': 'audio/mpeg',
   '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/quicktime', '.mkv': 'video/x-matroska', '.webm': 'video/webm',
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif',
   '.heic': 'image/heic', '.heif': 'image/heif', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.bmp': 'image/bmp',
 };
 
+/** How a phone hears that its download can be saved: `device` is its id on the Account page, `name` what's being downloaded. */
+function offlineTell(user, device, name) {
+  if (typeof device !== 'string' || !/^[\w-]{4,64}$/.test(device)) return null;
+  const what = typeof name === 'string' && name.trim() ? name : 'Your download';
+  return { device: `${user.id}:${device}`, send: (worked) => push.notify(user.id, 'offline', worked
+    ? { title: `${what} is ready to save`, body: 'Open SignalBox to save it to this device.', page: '#/offline', tag: 'offline' }
+    : { title: `${what} couldn't be converted`, body: 'Open SignalBox to try again.', page: '#/offline', tag: 'offline' }, device).catch(() => {}) };
+}
+
 /** Sends a file with byte ranges, so the player can seek without downloading everything. */
-function streamFile(req, res, file, { cache = 'private, no-store', download = null } = {}) {
+function streamFile(req, res, file, { cache = 'private, no-store', download = null, part = null } = {}) {
   const type = VIDEO_TYPE[file.ext] || 'application/octet-stream';
   const disp = download ? `attachment; filename="${String(download).replace(/[^\w .()-]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(download)}` : 'inline';
   const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': disp };
@@ -1652,6 +1733,14 @@ function streamFile(req, res, file, { cache = 'private, no-store', download = nu
     }
     status = 206;
     base['Content-Range'] = `bytes ${start}-${end}/${file.size}`;
+  }
+  if (part != null) { // one piece of a download, as a file of its own: browsers don't keep "206" answers
+    start = /^\d{1,6}$/.test(part) ? Number(part) * offline.PIECE : file.size;
+    if (start >= file.size) throw new UpstreamError('There\'s no such piece', 404);
+    end = Math.min(start + offline.PIECE, file.size) - 1;
+    status = 200;
+    delete base['Accept-Ranges'];
+    delete base['Content-Range'];
   }
   res.writeHead(status, { ...base, 'Content-Length': String(end - start + 1) });
   if (req.method === 'HEAD') return res.end();

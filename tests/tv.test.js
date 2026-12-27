@@ -3,14 +3,14 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMocks, KEYS } from './mock.js';
-import { makeMediaRoot, hasFfmpeg } from './media.js';
+import { makeMediaRoot, hasFfmpeg, hdMovie, MOVIE_FILES } from './media.js';
 
 const skip = !hasFfmpeg() && 'ffmpeg is needed';
 process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-tv-'));
@@ -204,6 +204,52 @@ test('a TV can also sign in on the TV itself with a username and password', { sk
   assert.equal((await call('/api/tv/pair/password', { method: 'POST', body: { ...poll, username: 'mom', password: 'mom-password-1' } })).status, 410, 'used once');
   const mine = (await call('/api/tvs', { cookie: momCookie })).data.tvs.find((t) => t.name === 'Bedroom TV');
   assert.equal((await call(`/api/tvs/${mine.id}/remove`, { method: 'POST', cookie: momCookie })).status, 200);
+});
+
+test('everyone picks the rows on their TV home screen, on the TV or on the web', async () => {
+  const get = async () => (await tvGet('/api/tv/rows', personal.token)).data;
+  const post = (body) => call('/api/tv/rows', { method: 'POST', headers: { Authorization: `Bearer ${personal.token}` }, body });
+  const home = async () => (await tvGet('/api/tv/home', personal.token)).data;
+  const usual = ['continue', 'movies', 'shows', 'list', 'picked', 'listening', 'trending', 'music'];
+  assert.deepEqual((await home()).rows, usual, 'the usual order until they pick');
+  const first = await get();
+  assert.equal(first.custom, false);
+  assert.ok(first.rows.every((r) => r.on && r.name));
+  const offered = first.rows.map((r) => r.id);
+  assert.deepEqual(offered, usual.filter((x) => offered.includes(x)));
+  assert.ok(!offered.includes('music'), 'no Navidrome here, so no music row to pick');
+
+  const order = ['shows', ...offered.filter((x) => x !== 'shows')];
+  const saved = await post({ order, off: ['movies'] });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(saved.data.rows.map((r) => r.id), order);
+  assert.deepEqual(saved.data.rows.filter((r) => !r.on).map((r) => r.id), ['movies']);
+  const h = await home();
+  assert.equal(h.rows[0], 'shows');
+  assert.ok(!h.rows.includes('movies'));
+  assert.ok(h.rows.includes('music'), 'a row that wasn\'t offered stays on for when it can be');
+  assert.equal(h.rows.at(-1), 'music', 'and keeps its place');
+  assert.deepEqual(h.movies, [], 'empty too, so a TV app from before this hides it as well');
+  assert.ok(h.shows.length);
+
+  for (const bad of [{}, { order: [], off: [] }, { order: ['nope'], off: [] }, { order, off: 'movies' }, { order, off: order }, { order: 'shows', off: [] }]) assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await home()).rows[0], 'shows', 'a bad one changes nothing');
+
+  // The web has the same rows for the same person, and nobody else's
+  const store = await import('../src/store.js');
+  const mine = store.get().users.find((u) => u.tvRows);
+  assert.ok(mine, 'kept with the person, so it goes when they\'re removed');
+  const other = await call('/api/me/tv-rows', { cookie: mine.username === 'mom' ? adminCookie : momCookie });
+  assert.equal(other.data.custom, false);
+
+  // A row from a later version goes after the one it usually follows
+  mine.tvRows = { order: ['trending', 'list', 'continue', 'gone'], off: [] };
+  assert.deepEqual((await home()).rows, ['trending', 'music', 'list', 'picked', 'listening', 'continue', 'movies', 'shows']);
+
+  const reset = await post({ reset: true });
+  assert.equal(reset.data.custom, false);
+  assert.deepEqual((await home()).rows, usual);
+  assert.equal((await call('/api/me/tv-rows')).status, 401);
 });
 
 test('the TV API: home rails, details and how to play each file', { skip }, async () => {
@@ -884,4 +930,59 @@ test('music and photos on the TV: albums with play addresses, and photo lists wi
   const alb = await tvGet(`/api/tv/photos/album/${ph.data.albums[0].id}`, personal.token);
   assert.deepEqual(alb.data.dirs.map((d) => d.name), ['Family', 'Holidays']);
   assert.ok(alb.data.dirs[0].coverUrl.startsWith('/api/photos/thumb/'));
+});
+
+test('a TV can pick a lower quality, another audio track and move the subtitles', { skip }, async () => {
+  copyFileSync(hdMovie(), join(media.movies, MOVIE_FILES[6].replace('/data/movies/', '')));
+  const plan = async (more = '') => (await tvGet(`/api/tv/play/movie/6?${ROKU}${more}`, personal.token)).data;
+  const plain = await plan();
+  assert.equal(plain.mode, 'direct');
+  assert.equal(plain.now, '1080p H.264, played as it is');
+  assert.deepEqual(plain.qualities.map((q) => [q.height, q.label]), [[0, 'Original'], [720, '720p · 4 Mbps'], [480, '480p · 2 Mbps']]);
+  assert.equal(plain.quality, 0);
+  const low = await plan('&height=480');
+  assert.equal(low.mode, 'hls');
+  assert.equal(low.quality, 480);
+  assert.equal(low.now, 'Your server converts it to 480p');
+  assert.match(low.url, /height=480/);
+  assert.equal((await plan('&height=1080')).mode, 'direct', 'nothing to lower: as it is');
+  assert.equal((await plan('&height=333')).mode, 'direct', 'not one of the qualities');
+  const forced = await plan('&force=1&height=720');
+  assert.deepEqual([forced.mode, forced.quality, forced.height, forced.qualities[0].label], ['hls', 720, 720, 'Best (1080p)']);
+
+  // Another audio track: converted, unless the TV can switch itself
+  assert.equal((await plan('&audio=1')).mode, 'hls');
+  const own = await plan('&audio=1&tracks=1');
+  assert.deepEqual([own.mode, own.audio, own.audioSwitch], ['direct', 1, true]);
+  assert.equal(plain.audioSwitch, false, 'with nothing picked, the TV keeps deciding');
+  // The language picked in the last episode goes along
+  assert.equal((await plan('&alang=spa&tracks=1')).audio, 1);
+  assert.equal((await plan('&alang=eng')).mode, 'direct');
+  assert.equal((await plan('&alang=jpn')).mode, 'direct', 'not in this file');
+
+  const conv = (body) => call('/api/settings/convert', { method: 'POST', body, cookie: adminCookie });
+  const vtt = async (shift) => (await call(`${plain.subtitles[0].url}?k=${personal.mediaKey}${shift}`, { raw: true })).text();
+  assert.match(await vtt(''), /00:00:05\.\d+ -->/);
+  assert.match(await vtt('&shift=1.5'), /00:00:06\.5\d+ -->/);
+  assert.match(await vtt('&shift=-2'), /00:00:03\.\d+ -->/);
+
+  // Someone else's video already takes the only spot: it plays as it is instead of failing
+  assert.equal((await call('/api/play/movie/5/hls/0.ts?audio=0&height=270', { cookie: adminCookie, raw: true })).status, 200);
+  assert.equal((await conv({ maxSessions: 1 })).status, 200);
+  const full = await plan('&height=480');
+  assert.deepEqual([full.mode, full.quality, full.busy], ['direct', 0, true]);
+  await conv({ maxSessions: 2 });
+
+  // With converting off there's nothing to pick, and a quality picked before doesn't stop it from playing
+  assert.equal((await conv({ enabled: false })).status, 200);
+  const off = await plan('&height=480');
+  assert.deepEqual([off.mode, off.qualities.length], ['direct', 0]);
+  await conv({ enabled: true });
+});
+
+test('converted parts asked for all at once, out of order, all come', { skip }, async () => {
+  const part = (n) => call(`/api/play/movie/6/hls/${n}.ts?k=${personal.mediaKey}&audio=1&height=480`, { raw: true });
+  // What a player does when it starts over in the middle: the first part, the place itself, and what's around it
+  const got = await Promise.all([0, 7, 1, 8, 0].map(async (n, i) => { await new Promise((r) => setTimeout(r, i * 30)); return (await part(n)).status; }));
+  assert.deepEqual(got, [200, 200, 200, 200, 200]);
 });

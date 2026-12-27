@@ -364,6 +364,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .bar-row svg { width: 20px; height: 20px; fill: var(--muted); flex: none; }
 #bar-in .bar-row svg { fill: var(--cyan); }
 .bar-row b { color: var(--white); }
+.bar-row.off b { color: var(--muted); }
 .bar-do { min-width: 84px; justify-content: center; }
 .bar-row .btn:disabled { opacity: .35; cursor: default; }
 #bar-card { scroll-margin-top: 84px; }
@@ -569,6 +570,16 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .btn.ib.seen { color: var(--cyan); }
 .btn.ib.more { padding: 0 13px; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .btn.ib, .btn.ib .bl { transition: none; } }
+.stars { display: flex; align-items: center; margin-left: -8px; }
+.star { background: none; border: 0; padding: 8px 6px; min-height: 44px; min-width: 38px; color: rgba(255,255,255,.28); cursor: pointer; border-radius: 12px; transition: color .15s; }
+.star svg { width: 26px; height: 26px; fill: currentColor; display: block; }
+.star.on { color: var(--amber); }
+@media (hover: hover) {
+  .stars:has(.star:hover) .star { color: var(--amber); }
+  .stars .star:hover ~ .star { color: rgba(255,255,255,.28); }
+}
+.stars .hint { margin: 0 0 0 10px; }
+.picks .pcard .d { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .dprog { display: flex; align-items: center; gap: 14px; max-width: 560px; }
 .dprog .trk { flex: 1; }
 .dprog .hint { margin: 0; white-space: nowrap; }
@@ -705,6 +716,14 @@ input.range.vvol { width: 100px; flex: none; }
 .capval { color: var(--bright); font-family: var(--mono); font-size: 14px; }
 .capmenu .hint { margin: 0 0 6px; max-width: 236px; }
 .vbtn:disabled { opacity: .4; cursor: default; }
+.vbtn.zz { grid-auto-flow: column; gap: 6px; }
+.vbtn.zz .zzleft:empty { display: none; }
+.vbtn.zz.on { padding: 0 12px; }
+.menu.up.zzmenu { min-width: 210px; max-height: calc(100vh - 150px); overflow-y: auto; }
+.zzmenu > * { flex: none; }
+.zzmenu .lbl { padding: 6px 12px; }
+.zzmenu [role=menuitem] span { flex: 1; }
+@media (max-width: 760px) { .menu.up.zzmenu { position: fixed; top: 76px; left: auto; right: 14px; bottom: auto; max-height: calc(100vh - 90px); } }
 @media (max-height: 500px) { .menu.up.capmenu { gap: 4px; padding: 10px 14px; } .capmenu .hint { display: none; } }
 @media (max-width: 760px) { .menu.up.capmenu { position: fixed; top: 76px; right: 14px; bottom: auto; max-height: calc(100vh - 90px); } } /* above the film, so the subtitles stay in sight */
 .vcap .cue-i { font-style: italic; } .vcap .cue-b { font-weight: 700; } .vcap .cue-u { text-decoration: underline; }
@@ -1407,6 +1426,7 @@ a.meal-name:hover { color: var(--cyan); }
 .offjobs { margin-bottom: 20px; display: flex; flex-direction: column; gap: 14px; }
 .offjob { display: flex; align-items: center; gap: 14px; }
 .offjob .grow { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.offset { margin-bottom: 20px; padding-top: 6px; padding-bottom: 6px; }
 .offmore { margin-top: 0; font-variant-numeric: tabular-nums; }
 .offlist { display: flex; flex-direction: column; }
 .offrow { display: flex; align-items: center; gap: 14px; padding: 14px 0; border-top: 1px solid var(--line2); }

@@ -441,3 +441,33 @@ function nowMs() as longinteger
   d = CreateObject("roDateTime")
   return d.AsSeconds() * 1000& + d.GetMilliseconds()
 end function
+
+' An id as words, whether it came as text or a number
+function idText(v as dynamic) as string
+  if GetInterface(v, "ifString") <> invalid then return v
+  if GetInterface(v, "ifInt") <> invalid or GetInterface(v, "ifFloat") <> invalid then return Int(v).ToStr()
+  return ""
+end function
+
+' ---------- Sleep timer (screens/sleep.brs, and Settings > Sleep timer) ----------
+
+function sleepNow() as integer
+  return CreateObject("roDateTime").AsSeconds()
+end function
+
+' Seconds until it stops
+function sleepLeft() as integer
+  if m.global.sleepAt = 0 then return 0
+  return m.global.sleepAt - sleepNow()
+end function
+
+function sleepMinutes() as integer
+  n = Int((sleepLeft() + 59) / 60)
+  if n < 1 then n = 1
+  return n
+end function
+
+function minutesWord(n as integer) as string
+  if n = 1 then return "1 minute"
+  return n.ToStr() + " minutes"
+end function

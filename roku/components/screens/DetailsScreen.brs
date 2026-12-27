@@ -313,6 +313,14 @@ sub setButtons(given as object)
   else if (given.Count() > 0 or noFile) and (m.youtube <> invalid or m.trailarr = true) then
     list.Push({ text: "Trailer", icon: "trailer", action: { yt: true } })
   end if
+  ' Movies and shows get stars (servers before 0.106 don't say)
+  if m.data <> invalid and m.top.args.kind <> "episode" and m.data.stars <> invalid then
+    if m.data.stars > 0 then
+      list.Push({ text: "Your rating: " + Int(m.data.stars).ToStr() + " of 5", icon: "starred", action: { rate: true } })
+    else
+      list.Push({ text: "Rate it", icon: "star", action: { rate: true } })
+    end if
+  end if
   if given.Count() > 0 and m.data <> invalid then list.Push({ text: "Add to playlist", icon: "playlist", action: { playlist: true } })
   if m.top.args.kind <> "show" and m.data <> invalid and m.data.file <> invalid then list.Push({ text: "Watch together", icon: "together", action: { together: true } })
   if given.Count() > 0 then list.Push({ text: subsText(), icon: "cc", action: { subs: true } })
@@ -372,6 +380,11 @@ sub handleApi(id as string, r as object)
     showCast(r)
     return
   end if
+  if id = "theme" then
+    ' Servers from before themes answer 404. A trailer that's playing already has its own sound.
+    if r.ok and r.data <> invalid and orEmpty(r.data.url) <> "" and m.top.visible and not m.preview.visible and m.qrBox = invalid then m.global.musicCmd = { theme: r.data.url, show: idText(m.top.args.id) }
+    return
+  end if
   if id = "similar" then
     showSimilar(r)
     return
@@ -402,6 +415,10 @@ sub handleApi(id as string, r as object)
     if m.lastButtons <> invalid then setButtons(m.lastButtons)
     return
   end if
+  if id = "rate" then
+    onRated(r)
+    return
+  end if
   if id = "wlAdd" or id = "wlRemove" then
     onWatchlist(id = "wlAdd", r)
     return
@@ -430,6 +447,10 @@ sub handleApi(id as string, r as object)
   m.data = d
   isShow = m.top.args.kind = "show"
   isEp = m.top.args.kind = "episode"
+  if isShow and m.themeAsked <> true then
+    m.themeAsked = true
+    if not soundOn() then apiCall("theme", "GET", "/api/tv/show/" + idText(m.top.args.id) + "/theme")
+  end if
   m.top.FindNode("title").text = d.title
   bd = m.top.FindNode("backdrop")
   if d.fanart <> invalid and d.fanart <> "" then
@@ -707,6 +728,7 @@ sub showExtras(r as object)
   ' The preview behind the page: only from a trailer file, and only if this person wants it
   wants = true
   if GetInterface(r.data.previews, "ifBoolean") <> invalid then wants = r.data.previews
+  if m.top.args.kind <> "movie" then wants = false ' shows only play theirs from the Trailer button
   m.wantsPreview = wants
   m.trailarr = (GetInterface(r.data.trailarr, "ifBoolean") <> invalid and r.data.trailarr = true)
   if m.trailer <> invalid and wants then
@@ -838,6 +860,8 @@ sub runAction(a as object)
     apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(a.body))
   else if a.watchedMenu = true then
     watchedMenu()
+  else if a.rate = true then
+    openStars()
   else if a.playlist = true then
     playlistButton()
   else if a.together = true then
@@ -853,6 +877,53 @@ sub runAction(a as object)
   else
     go("PlayerScreen", { kind: a.kind, id: a.id, from: a.from })
   end if
+end sub
+
+' ---------- Star ratings ----------
+
+sub openStars()
+  if m.starBox <> invalid or m.rating = true then return
+  stopPreview()
+  p = m.top.CreateChild("StarPicker")
+  p.title = m.data.title
+  p.stars = Int(m.data.stars)
+  p.ObserveField("picked", "onStars")
+  p.ObserveField("closed", "closeStars")
+  m.starBox = p
+  p.takeFocus = true
+end sub
+
+sub closeStars()
+  if m.starBox = invalid then return
+  m.top.RemoveChild(m.starBox)
+  m.starBox = invalid
+  focusZone("buttons")
+end sub
+
+sub onStars()
+  n = m.starBox.picked
+  closeStars()
+  if n = Int(m.data.stars) then return
+  m.rating = true
+  apiCall("rate", "POST", "/api/tv/" + m.top.args.kind + "/" + idText(m.top.args.id) + "/rate", { stars: n })
+end sub
+
+sub onRated(r as object)
+  m.rating = false
+  if not r.ok then
+    showToast("Couldn't save your rating", errorText(r))
+    return
+  end if
+  n = Int(r.data.stars)
+  m.data.stars = n
+  if n >= 4 and r.data.rated = 1 then
+    showToast("Your first rating", "Picked for you, on Home, gets better the more you rate.")
+  else if n > 0 then
+    showToast("You gave it " + n.ToStr() + " star" + plural(n), m.data.title)
+  else
+    showToast("Rating removed", m.data.title)
+  end if
+  if m.lastButtons <> invalid then setButtons(m.lastButtons)
 end sub
 
 ' ---------- Watch together: who to ask, where to start, then the player, which waits for them ----------
@@ -1085,9 +1156,3 @@ sub onMarkPicked()
   closeSubs()
   apiCall("mark", "POST", "/api/tv/progress/mark", keepCase(body))
 end sub
-
-function idText(v as dynamic) as string
-  if GetInterface(v, "ifString") <> invalid then return v
-  if GetInterface(v, "ifInt") <> invalid or GetInterface(v, "ifFloat") <> invalid then return Int(v).ToStr()
-  return ""
-end function

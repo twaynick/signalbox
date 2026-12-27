@@ -26,6 +26,8 @@ sub init()
   m.pics = invalid
   m.picTimer = m.top.FindNode("picTimer")
   m.picTimer.ObserveField("fire", "onPicTick")
+  menuBegin()
+  sleepBegin()
 end sub
 
 sub onTakeFocus()
@@ -46,6 +48,7 @@ sub onResumed()
 end sub
 
 sub onLeaving()
+  sleepLeaving()
   sendProgress(true)
   tgLeave()
   m.upTimer.control = "stop"
@@ -55,6 +58,7 @@ end sub
 
 sub requestPlan()
   q = m.global.caps
+  q = q + menuQuery()
   if m.forced then q = q + "&force=1"
   ' Playing from a playlist or a collection: what's next comes from there
   if orEmpty(m.top.args.list) <> "" then
@@ -76,13 +80,26 @@ sub handleApi(id as string, r as object)
   end if
   if id = "plan" then
     if not r.ok then
-      showMessage("This can't play right now", errorText(r))
+      if m.swap <> invalid then swapFailed(errorText(r)) else showMessage("This can't play right now", errorText(r))
       return
     end if
+    swapping = m.swap
+    m.swap = invalid
+    ' Asked for while it played, and by now it's over, or the sleep timer stopped it
+    if swapping <> invalid and (m.video.state = "finished" or m.top.FindNode("sleepBox").visible) then return
+    same = swapping <> invalid and swapping.again <> true and m.plan <> invalid and m.plan.url = r.data.url
     m.plan = r.data
+    if m.plan.busy = true then showToast("The server is busy", "It's converting for someone else, so this plays as it is")
+    m.audioDue = (m.plan.audioSwitch = true)
+    m.audioClock = CreateObject("roTimespan")
+    if same then return
     start = 0
     if m.tg <> invalid then
       start = tgTarget() ' the others say where
+      if swapping <> invalid then tgLand(start)
+    else if swapping <> invalid then
+      start = m.video.position
+      m.restartAt = start
     else if m.restartAt <> invalid then
       start = m.restartAt
     else if m.top.args.from = invalid or m.top.args.from < 0 then
@@ -102,15 +119,20 @@ sub handleApi(id as string, r as object)
     if m.pics = invalid and m.plan.subtitles <> invalid and m.plan.subtitles.Count() > 0 then
       tracks = []
       for each t in m.plan.subtitles
-        tracks.Push({ Language: t.language, TrackName: mediaUrl(t.url), Description: t.label })
+        tracks.Push({ Language: t.language, TrackName: subAddress(t), Description: t.label })
       end for
       c.SubtitleTracks = tracks
     end if
+    m.textIn = c.SubtitleTracks <> invalid and c.SubtitleTracks.Count() > 0
+    m.video.suppressCaptions = false
     m.subPick = ""
     pref = subsPref()
-    if pref <> "" and pref <> "off" and m.plan.subtitles <> invalid then
+    if m.textIn and pref <> "off" then
       for each t in m.plan.subtitles
-        if m.subPick = "" and t.language = pref and t.forced <> true then m.subPick = mediaUrl(t.url)
+        if t.url = m.subUrl then m.subPick = subAddress(t)
+      end for
+      for each t in m.plan.subtitles
+        if pref <> "" and m.subPick = "" and t.language = pref and t.forced <> true then m.subPick = subAddress(t)
       end for
     end if
     ' Pictures while fast-forwarding and rewinding (made on the server the first time something plays)
@@ -126,6 +148,7 @@ sub handleApi(id as string, r as object)
       m.video.notificationInterval = 0.2
       m.video.seekMode = "accurate" ' to the picture itself, not the nearest place that's quick to find
     end if
+    if swapping <> invalid then m.video.control = "stop"
     m.video.content = c
     ' The choice from the movie or show page; with none, the TV's own caption setting decides
     if m.subPick <> "" then
@@ -136,7 +159,12 @@ sub handleApi(id as string, r as object)
     end if
     if m.tg <> invalid then tgLand(start)
     m.video.control = "play"
-    if not m.top.FindNode("tgPanel").visible then m.video.SetFocus(true)
+    if m.slPicker <> invalid then return
+    if swapping <> invalid then
+      giveKeys()
+    else if not m.top.FindNode("tgPanel").visible then
+      m.video.SetFocus(true)
+    end if
   end if
 end sub
 
@@ -146,12 +174,23 @@ end sub
 ' Picks a picture track when the chosen language has no text one. With no choice made on this TV, the TV's own
 ' caption setting and language decide, like for text ones.
 sub pickPictures()
-  m.pics = invalid
-  m.picTimer.control = "stop"
-  clearPics()
+  dropPics()
   if m.plan.pictures = invalid or m.plan.pictures.Count() = 0 then return
   pref = subsPref()
   if pref = "off" then return
+  if m.subUrl <> "" then ' picked while it played
+    for each t in m.plan.pictures
+      if t.url = m.subUrl then
+        startPics(t)
+        return
+      end if
+    end for
+    if m.plan.subtitles <> invalid then
+      for each t in m.plan.subtitles
+        if t.url = m.subUrl then return
+      end for
+    end if
+  end if
   want = pref
   if pref = "" then
     di = CreateObject("roDeviceInfo")
@@ -168,9 +207,20 @@ sub pickPictures()
     if found = invalid and t.language = want and t.forced <> true then found = t
   end for
   if found = invalid and pref = "" then found = m.plan.pictures[0]
-  if found = invalid then return
+  if found <> invalid then startPics(found)
+end sub
+
+sub dropPics()
+  m.pics = invalid
+  m.picTimer.control = "stop"
+  clearPics()
+end sub
+
+sub startPics(found as object)
+  dropPics()
   m.pics = { track: found, cues: [], since: 0, until: -1, size: invalid, box: invalid, dar: 1.7778, askedAt: -100, asked: 0 }
   m.picClock = CreateObject("roTimespan")
+  m.video.notificationInterval = 0.2
   m.picTimer.control = "start"
 end sub
 
@@ -204,7 +254,7 @@ sub onPicTick()
     clearPics()
     return
   end if
-  t = m.video.position
+  t = m.video.position - subShift()
   ' Ask for the next stretch before this one runs out; every few seconds while the server is still reading the file
   edge = p.until
   if p.until < 1000000 then edge = p.until - 60
@@ -213,7 +263,7 @@ sub onPicTick()
   if (t < p.since or t > edge) and m.picClock.TotalSeconds() - p.askedAt >= every then
     p.asked = p.asked + 1
     p.askedAt = m.picClock.TotalSeconds()
-    apiCall("pics", "GET", p.track.url + "?at=" + Int(t).ToStr())
+    apiCall("pics", "GET", p.track.url + "?at=" + atLeast0(t).ToStr())
   end if
   cur = invalid
   coming = invalid
@@ -261,17 +311,28 @@ function drawPics(c as object) as object
   sy = vh * p.box[3] / p.size.h
   g = m.top.FindNode("pics").CreateChild("Group")
   g.opacity = 0
+  ' Another size: they grow or shrink from the middle of the screen's width and the lowest line
+  k = m.picScale
+  low = 0.0
+  for each i in c.pics
+    if y0 + (i[1] + i[3]) * sy > low then low = y0 + (i[1] + i[3]) * sy
+  end for
   for each i in c.pics
     one = g.CreateChild("Poster")
-    one.width = i[2] * sx
-    one.height = i[3] * sy
-    top = y0 + i[1] * sy
+    one.width = i[2] * sx * k
+    one.height = i[3] * sy * k
+    top = low - (low - (y0 + i[1] * sy)) * k
     if top + one.height > 1060 then top = 1060 - one.height
     if top < 0 then top = 0
-    one.translation = [x0 + i[0] * sx, top]
+    one.translation = [960 - (960 - (x0 + i[0] * sx)) * k, top]
     one.uri = mediaUrl(p.track.base + i[4])
   end for
   return { at: c.s, node: g }
+end function
+
+function atLeast0(t as float) as integer
+  if t < 0 then return 0
+  return Int(t)
 end function
 
 function duration() as float
@@ -301,6 +362,7 @@ sub onPosition()
   if m.video.notificationInterval < 1 and Int(m.video.position) = m.lastTick then return
   m.lastTick = Int(m.video.position)
   sendProgress(false)
+  audioTick()
   checkMarkers()
 end sub
 
@@ -332,7 +394,7 @@ end sub
 ' Skip intro / Skip credits while they're on screen, and Up next when the credits start
 ' (or 20 seconds before the end when SignalBox found no credits)
 sub checkMarkers()
-  if m.plan = invalid then return
+  if m.plan = invalid or m.slPicker <> invalid then return
   askMarkers()
   t = m.video.position
   d = duration()
@@ -365,7 +427,7 @@ sub checkMarkers()
     m.top.FindNode("skipText").text = "Skip credits"
   end if
   showSkip(m.skipTo >= 0)
-  if m.plan.next <> invalid and not m.upShown and (creditsAt >= 0 or d > 120) then
+  if m.plan.next <> invalid and not m.upShown and m.global.sleepEnd <> true and (creditsAt >= 0 or d > 120) then
     at = d - 20
     if creditsAt >= 0 then at = creditsAt
     if t >= at and t < d - 1 then
@@ -404,7 +466,10 @@ sub endIt()
   m.video.control = "pause"
   key = m.top.args.kind + ":" + m.top.args.id
   if m.top.args.kind <> "extra" and m.top.args.kind <> "yt" then apiCall("done", "POST", "/api/tv/progress", { key: key, pos: duration(), dur: duration() })
-  if m.plan.next <> invalid then
+  closeSleep()
+  if m.global.sleepEnd = true then
+    sleepStop(true)
+  else if m.plan.next <> invalid then
     startUpNext(true)
   else
     go("back")
@@ -420,6 +485,7 @@ sub onState()
   end if
   if s = "paused" and (m.tg = invalid or m.tg.want <> "pause") then sendProgress(true)
   tgOnState(s)
+  if s = "playing" and m.top.FindNode("sleepBox").visible then sleepAwake()
   if s = "finished" then
     endIt()
   else if s = "error" then
@@ -439,6 +505,8 @@ sub onState()
 end sub
 
 sub showMessage(title as string, text as string)
+  closeSleep()
+  if m.restartAt <> invalid and m.lastTick > m.restartAt then m.restartAt = m.lastTick ' OK goes on from here
   m.top.FindNode("message").visible = true
   m.top.FindNode("msgTitle").text = title
   m.top.FindNode("msgText").text = text + Chr(10) + Chr(10) + "Press OK to try again, or Back to return."
@@ -505,6 +573,7 @@ end sub
 
 sub playNext(auto = false as boolean)
   m.upTimer.control = "stop"
+  m.onward = true
   if auto then m.global.autoChain = m.global.autoChain + 1 else m.global.autoChain = 0
   n = m.plan.next
   if m.tg <> invalid then ' it opens for everyone
@@ -536,6 +605,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
   if not press then return false
   m.global.autoChain = 0 ' someone's there
   if tgKeyPress(key) then return true
+  if m.top.FindNode("sleepBox").visible then return sleepKeyPress(key)
   if m.top.FindNode("upNext").visible then
     if key = "OK" or key = "play" then
       playNext(false)
@@ -545,6 +615,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
       closeUpNext()
       return true
     end if
+    return true
+  end if
+  if key = "down" and m.plan <> invalid and not m.top.FindNode("message").visible then
+    m.mnAt = invalid
+    openMenu()
     return true
   end if
   if m.skipBox.visible then

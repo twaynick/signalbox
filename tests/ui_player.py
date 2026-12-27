@@ -413,6 +413,16 @@ try:
         page.goto(base + "/#/movie/2")
         expect(page.get_by_role("region", name="More like this").locator(".pcard").filter(has_text="Back to the Future")).to_have_attribute("href", "#/movie/5")
         # Trailers and extras from the movie's folder: a Trailer button and a row
+        wait_js(page, "!!document.querySelector('.dback video.pvw')", 9000)
+        check(True, "a movie's trailer starts behind its page")
+        for path in ("show/10", "title/show/397424"):
+            page.goto(base + "/#/" + path)
+            expect(page.locator(".dhero h1")).not_to_have_text("Paddington in Peru")
+            page.wait_for_timeout(5500)
+            check(page.locator(".pvw").count() == 0, f"nothing starts by itself on {path}")
+        page.goto(base + "/#/show/10")
+        expect(page.locator(".dbtns").get_by_role("button", name="Trailer")).to_be_visible()
+        page.goto(base + "/#/movie/2")
         extras = page.get_by_role("region", name="Trailers and extras")
         expect(extras.locator(".xcard")).to_have_count(2)
         expect(extras.locator(".xcard").first).to_contain_text("Official Trailer")
@@ -786,7 +796,7 @@ try:
             if turns["n"] < 4:
                 route.fulfill(json={"state": "converting", "pct": 34, "speed": 2.4, "left": 720, "duration": 2400})
             else:
-                route.fallback()
+                route.fulfill(json={"state": "ready", "size": 90000000, "piece": 16777216, "v": "x", "duration": 2400})
         page.route(re.compile(r"/api/offline/movie/6(\?.*)?$"), slow)
         # Slow enough to watch: the file arrives in small pieces, and Stop stays the same button meanwhile
         page.evaluate("""() => { const real = window.fetch; window.fetch = async (u, o) => {

@@ -560,6 +560,10 @@ function jfHandler(state) {
       return json(res, 200, { Items: items, TotalRecordCount: items.length });
     }
     if (state.watch.jellyfinDown) return json(res, 500, {});
+    if (state.themes && url.pathname === '/Items' && url.searchParams.get('IncludeItemTypes') === 'Series' && !url.searchParams.get('userId')) return json(res, 200, { Items: [{ Type: 'Series', Name: 'Pluribus', ProductionYear: 2025, Id: '5'.repeat(32), ProviderIds: { Tvdb: '450001' } }, { Type: 'Series', Name: 'The Bear', ProductionYear: 2022, Id: 'd'.repeat(32), ProviderIds: { Tvdb: '422598' } }] });
+    const song = /^\/Items\/([0-9a-f]{32})\/ThemeSongs$/.exec(url.pathname);
+    if (song) return json(res, 200, { OwnerId: song[1], TotalRecordCount: 1, Items: song[1][0] === 'd' ? [{ Id: '6'.repeat(32), Name: 'theme', Type: 'Audio' }] : [] });
+    if (url.pathname === `/Audio/${'6'.repeat(32)}/stream` && url.searchParams.get('static') === 'true') return sound(state, res, 'jellyfin');
     if (await watchJellyfin(state, req, res, url)) return undefined;
     const im = /^\/Items\/([a-f0-9]{32})\/Images\/Primary$/.exec(url.pathname);
     if (im) return png(res, im[1]);
@@ -693,6 +697,7 @@ function plexHandler(state) {
       return json(res, 200, { MediaContainer: { Metadata: state.plexShows.filter((x) => want.includes(x.ratingKey)).map((x) => (url.searchParams.get('includeGuids') === '1' ? x : { ...x, Guid: undefined })) } });
     }
     if (watchPlex(state, req, res, url, friend ? state.watch.plexMom : state.watch.plex)) return undefined;
+    if (state.themes && url.pathname === '/library/metadata/910/theme/1700000000') return sound(state, res, 'plex');
     if (url.pathname === '/library/recentlyAdded') return json(res, 200, { MediaContainer: { Metadata: state.plexRecent || [] } });
     return json(res, 404, {});
   };
@@ -865,6 +870,14 @@ function bazarrHandler(state) {
     }
     return json(res, 404, {});
   };
+}
+
+/** A show's theme from a media server: state.themes says which file, and counts who asked */
+function sound(state, res, who) {
+  state.themes.asked.push(who);
+  const b = readFileSync(state.themes.file);
+  res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': String(b.length) });
+  res.end(b);
 }
 
 function embyHandler() {
@@ -1071,8 +1084,8 @@ function navidromeHandler() {
     if (m[1] === 'search3') { const t = String(q.get('query') || '').toLowerCase(); const as = ALB.filter((a) => `${a[1]} ${a[2]}`.toLowerCase().includes(t)); const ar = [...new Map(ALB.filter((a) => a[2].toLowerCase().includes(t)).map((a) => [a[3], { id: a[3], name: a[2], albumCount: ALB.filter((x) => x[3] === a[3]).length, coverArt: a[3] }])).values()]; return sub({ searchResult3: { artist: ar, album: as.map(albumOf), song: as.flatMap(songsOf).filter((x) => x.title.toLowerCase().includes(t)) } }); }
     if (m[1] === 'scrobble') { (navidromeHandler.scrobbles = navidromeHandler.scrobbles || []).push(`${q.get('id')}:${q.get('submission')}`); return sub({}); }
     if (m[1] === 'stream') {
-      // One second of a quiet tone, as WAV (or "MP3" when asked to convert: the test only checks the format was asked for)
-      const rate = 8000; const n = rate; const data = Buffer.alloc(n * 2);
+      // A quiet tone as WAV, one second or SB_MOCK_SONG_S (or "MP3" when asked to convert: the test only checks the format was asked for)
+      const rate = 8000; const n = rate * (Number(process.env.SB_MOCK_SONG_S) || 1); const data = Buffer.alloc(n * 2);
       for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.sin(i / 8) * 2000), i * 2);
       const hdr = Buffer.alloc(44); hdr.write('RIFF', 0); hdr.writeUInt32LE(36 + data.length, 4); hdr.write('WAVEfmt ', 8); hdr.writeUInt32LE(16, 16); hdr.writeUInt16LE(1, 20); hdr.writeUInt16LE(1, 22); hdr.writeUInt32LE(rate, 24); hdr.writeUInt32LE(rate * 2, 28); hdr.writeUInt16LE(2, 32); hdr.writeUInt16LE(16, 34); hdr.write('data', 36); hdr.writeUInt32LE(data.length, 40);
       res.writeHead(200, { 'Content-Type': 'audio/wav', 'X-Format': q.get('format') || '' });

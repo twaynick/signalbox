@@ -81,11 +81,12 @@ sub handleApi(id as string, r as object)
   if sig = m.lastSig then return
   m.lastSig = sig
   root = CreateObject("roSGNode", "ContentNode")
-  m.rowKinds = []
+  ids = [] ' which row is which, to find the one they were on again
   ' Someone's waiting to watch with them: first on the page (servers before 0.99 don't send it)
   together = d.together <> invalid and d.together.Count() > 0
   if together then
     row = root.CreateChild("ContentNode")
+    ids.Push("together")
     row.title = "WATCH TOGETHER"
     for each x in d.together
       sub_ = x.who + " asked you"
@@ -93,6 +94,68 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "together", playKind: x.kind, sid: x.id.ToStr(), code: x.code, pct: 0, fanart: orEmpty(x.fanart), text: "Play it at the same time, each on your own TV. When one of you pauses, it pauses for everyone.", kicker: "WATCH TOGETHER" })
     end for
   end if
+  ' The rest in this person's order, without the rows they hid (servers before that was possible don't send it)
+  order = d.rows
+  usual = ["continue", "movies", "shows", "list", "picked", "listening", "trending", "music"]
+  if order = invalid then order = usual
+  for each id_ in order
+    had = root.GetChildCount()
+    addHomeRow(root, id_, d)
+    if root.GetChildCount() > had then ids.Push(id_)
+  end for
+  ' Keep the focus on the row it was on, wherever that is now (Watch together can come and go above it)
+  focus = m.rows.rowItemFocused
+  orderSig = FormatJson(order)
+  if m.orderSig <> invalid and m.orderSig <> orderSig then
+    if ids.Count() > 0 then focus = [0, 0] ' they just changed their rows: show them from the top
+  else if focus <> invalid and focus.Count() = 2 and m.rowIds <> invalid and focus[0] < m.rowIds.Count() then
+    was = m.rowIds[focus[0]]
+    if was <> ids[focus[0]] then
+      focus = invalid
+      for i = 0 to ids.Count() - 1
+        if ids[i] = was then focus = [i, m.rows.rowItemFocused[1]]
+      end for
+      ' That row is gone: from the top again
+      if focus = invalid and ids.Count() > 0 then focus = [0, 0]
+    end if
+  end if
+  m.orderSig = orderSig
+  m.rowIds = ids
+  m.rows.content = root
+  if focus <> invalid and focus.Count() = 2 and focus[0] < root.GetChildCount() then m.rows.jumpToRowItem = focus
+  empty = m.top.FindNode("empty")
+  if root.GetChildCount() = 0 then
+    empty.text = "Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back."
+    if order.Count() < usual.Count() then empty.text = "There's nothing in the rows you picked right now. You can turn on more under Settings > Home rows."
+    if mayFocus() and m.global.splash <> true then m.top.SetFocus(true)
+  else
+    empty.text = ""
+    if mayFocus() and m.global.splash <> true and not m.rows.IsInFocusChain() then m.rows.SetFocus(true)
+  end if
+end sub
+
+' One row of Home, if there's anything in it. The ids are SignalBox's (src/homerows.js); one this app doesn't know is skipped.
+sub addHomeRow(root as object, id as string, d as object)
+  if id = "continue" then
+    addContinue(root, d)
+  else if id = "movies" then
+    addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
+  else if id = "shows" then
+    addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
+  else if id = "list" then
+    addWatchlist(root, d)
+  else if id = "picked" then
+    addPicked(root, d)
+  else if id = "listening" then
+    addListening(root, d)
+  else if id = "trending" then
+    addTrending(root, d)
+  else if id = "music" then
+    addMusic(root, d)
+  end if
+end sub
+
+sub addContinue(root as object, d as object)
   if d.continue.Count() > 0 then
     row = root.CreateChild("ContentNode")
     row.title = "CONTINUE WATCHING"
@@ -112,9 +175,9 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "play", playKind: x.kind, sid: x.id.ToStr(), pageKind: pageKind, pageId: pageId, pct: x.pct, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
     end for
   end if
-  addRow(root, "RECENTLY ADDED MOVIES", d.movies, "movie")
-  addRow(root, "RECENTLY ADDED SHOWS", d.shows, "show")
-  ' Your Watchlist after what's new (Tanner: Continue watching, then the two Recently added rows, then Watchlist)
+end sub
+
+sub addWatchlist(root as object, d as object)
   if d.myList.Count() > 0 then
     row = root.CreateChild("ContentNode")
     row.title = "WATCHLIST"
@@ -124,6 +187,25 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: x.label, kind: "list", sid: x.id.ToStr(), pct: x.pct, badge: x.label, badgeColor: stateColor(x.state), fanart: "", text: orEmpty(x.why), kicker: kick })
     end for
   end if
+end sub
+
+sub addPicked(root as object, d as object)
+  ' From their star ratings (servers before 0.106 don't send it, and it's empty until they've liked something)
+  if d.picked <> invalid and d.picked.Count() > 0 then
+    row = root.CreateChild("ContentNode")
+    row.title = "PICKED FOR YOU"
+    for each x in d.picked
+      sub_ = "Movie"
+      if x.kind = "show" then sub_ = "Show"
+      if x.year <> invalid then sub_ = x.year.ToStr() + " · " + sub_
+      kick = "PICKED FOR YOU"
+      if orEmpty(x.why) <> "" then kick = UCase(x.why)
+      item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: x.kind, sid: x.id.ToStr(), pct: 0, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: kick })
+    end for
+  end if
+end sub
+
+sub addListening(root as object, d as object)
   ' Audiobooks they've started, here or on the web (servers before 0.85 don't send them)
   if d.listening <> invalid and d.listening.Count() > 0 then
     row = root.CreateChild("ContentNode")
@@ -134,6 +216,9 @@ sub handleApi(id as string, r as object)
       bookTile(row, x, { kind: "book", fanart: "", text: left_, kicker: "CONTINUE LISTENING", square: true })
     end for
   end if
+end sub
+
+sub addTrending(root as object, d as object)
   ' Popular right now, in the library or not (servers before 0.64 don't send it)
   if d.trending <> invalid and d.trending.Count() > 0 then
     row = root.CreateChild("ContentNode")
@@ -155,6 +240,9 @@ sub handleApi(id as string, r as object)
       item(row, { title: x.title, HDPosterUrl: mediaUrl(x.poster), ShortDescriptionLine1: sub_, kind: "trend", mkind: x.type, ext: x.extId.ToStr(), lib: orEmpty(x.libraryId), badge: badge, badgeColor: badgeColor, pct: 0, fanart: orEmpty(x.fanart), text: orEmpty(x.overview), kicker: "TRENDING" })
     end for
   end if
+end sub
+
+sub addMusic(root as object, d as object)
   ' Newest albums (when Navidrome is connected): square covers, OK opens the album
   if d.music <> invalid and d.music.Count() > 0 then
     row = root.CreateChild("ContentNode")
@@ -164,23 +252,6 @@ sub handleApi(id as string, r as object)
       if a.year <> invalid and a.year > 0 then sub_ = sub_ + " · " + a.year.ToStr()
       item(row, { title: a.title, HDPosterUrl: mediaUrl(a.cover), ShortDescriptionLine1: sub_, kind: "album", sid: a.id, pct: 0, fanart: "", text: "", kicker: "NEW MUSIC", square: true })
     end for
-  end if
-  ' Keep the focus where it was when only the numbers changed
-  focus = m.rows.rowItemFocused
-  ' The Watch together row came or went, so everything under it moved
-  if focus <> invalid and focus.Count() = 2 and m.hadTogether <> invalid and m.hadTogether <> together then
-    if together then focus = [focus[0] + 1, focus[1]] else if focus[0] > 0 then focus = [focus[0] - 1, focus[1]]
-  end if
-  m.hadTogether = together
-  m.rows.content = root
-  if focus <> invalid and focus.Count() = 2 and focus[0] < root.GetChildCount() then m.rows.jumpToRowItem = focus
-  empty = m.top.FindNode("empty")
-  if root.GetChildCount() = 0 then
-    empty.text = "Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back."
-    if mayFocus() and m.global.splash <> true then m.top.SetFocus(true)
-  else
-    empty.text = ""
-    if mayFocus() and m.global.splash <> true and not m.rows.IsInFocusChain() then m.rows.SetFocus(true)
   end if
 end sub
 

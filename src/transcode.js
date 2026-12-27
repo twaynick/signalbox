@@ -19,7 +19,7 @@ const FFPROBE = process.env.SB_FFPROBE || 'ffprobe';
 const DRI = process.env.SB_DRI_DEVICE || '/dev/dri/renderD128';
 export const METHODS = ['software', 'vaapi', 'nvenc', 'qsv'];
 export const HEIGHTS = [2160, 1080, 720, 480];
-const MBPS = { 2160: 20, 1080: 8, 720: 4, 480: 2 };
+export const MBPS = { 2160: 20, 1080: 8, 720: 4, 480: 2 };
 
 const run = (cmd, args, timeout = 20000, low = false, maxRead = 0) => new Promise((resolve) => {
   let stopPacing = () => {};
@@ -38,7 +38,7 @@ function pace(p, maxRead) {
     try { read = Number(/rchar: (\d+)/.exec(readFileSync(`/proc/${p.pid}/io`, 'utf8'))[1]); } catch { read = 0; } // can't tell: let it run
     const ahead = read > ((Date.now() - from) / 1000) * maxRead;
     if (ahead !== paused) { paused = ahead; p.kill(ahead ? 'SIGSTOP' : 'SIGCONT'); }
-  }, 100);
+  }, 25); // often: between two looks it reads as fast as the disk can
   return () => clearInterval(t);
 }
 
@@ -161,7 +161,8 @@ export function audioLabel(a) {
 }
 
 /**
- * caps: what the asking browser said it can play ({ hevc, ac3, eac3 } as booleans).
+ * caps: what the asking browser said it can play ({ hevc, ac3, eac3 } as booleans), and tracks: it can switch audio tracks
+ *   itself, so another one than the file's own doesn't need converting.
  * want: { audio: n } to pick a different audio track, { height } to cap the picture.
  */
 export function decide(p, caps = {}, wantIn = {}) {
@@ -170,7 +171,7 @@ export function decide(p, caps = {}, wantIn = {}) {
   const why = [];
   if (!v) return { mode: 'none', why: ['There\'s no video in this file'] };
   const def = (p.audio.find((a) => a.default) || p.audio[0] || { n: 0 });
-  const track = p.audio.find((a) => a.n === Number(want.audio)) || def;
+  const track = (want.audio == null || want.audio === '' ? null : p.audio.find((a) => a.n === Number(want.audio))) || def;
   const tv = caps.client === 'roku';
   // Browsers: H.264/VP9/AV1 (+HEVC if they say so). Roku: H.264 always, the rest if the TV says it can.
   const videoOk = (v.codec === 'h264' && v.bitDepth === 8)
@@ -186,7 +187,7 @@ export function decide(p, caps = {}, wantIn = {}) {
   if (!videoOk) why.push(v.codec === 'h264' ? '10-bit H.264 doesn\'t play in browsers' : v.codec === 'hevc' ? 'This browser can\'t play HEVC video' : `Browsers can't play ${nice(v.codec)} video`);
   if (!containerOk) why.push(noMkv ? 'This browser can\'t open MKV files' : `Browsers can't open ${p.container || 'this kind of'} files`);
   if (!audioOk(track)) why.push(`This browser can't play ${nice(track.codec)} audio`);
-  const pickedOther = track.n !== def.n;
+  const pickedOther = track.n !== def.n && !caps.tracks;
   if (pickedOther) why.push('A different audio track was picked');
 
   const tooBig = tv && Number(want.height) && v.height > Number(want.height) + 8;
@@ -451,6 +452,7 @@ async function startHls(key, { user, file, p, n, audio, height, title }) {
   for (const [id, x] of active) if (x.userId === user.id) { x.kill(); active.delete(id); }
   if (hlsSessions.size + active.size >= s.maxSessions) throw new UpstreamError(`The server is already converting ${s.maxSessions} video${s.maxSessions === 1 ? '' : 's'}. Try again in a bit.`, 503);
   const tl = await tools();
+  stopHls(key); // another request may have started one in the meantime
   const dir = mkdtempSync(join(HLS_ROOT, 'sb-hls-'));
   const start = n * SEG;
   const run1 = (method) => {
@@ -474,7 +476,7 @@ async function startHls(key, { user, file, p, n, audio, height, title }) {
   };
   let method = s.method;
   let r = run1(method);
-  const sess = { dir, proc: r.proc, start: n, last: Date.now(), userId: user.id, title, ended: false, error: '' };
+  const sess = { dir, proc: r.proc, start: n, last: Date.now(), userId: user.id, title, ended: false, error: '', wanted: [] };
   hlsSessions.set(key, sess);
   const watch = (rr) => rr.proc.on('close', (code) => {
     if (hlsSessions.get(key) !== sess || sess.proc !== rr.proc) return;
@@ -494,7 +496,7 @@ async function startHls(key, { user, file, p, n, audio, height, title }) {
 }
 
 /** Sends part n, starting or moving ffmpeg when needed. */
-export async function hlsSegment(req, res, { key, user, file, p, n, audio, height, title }) {
+export async function hlsSegment(req, res, { key, user, file, p, n, audio, height, title }, deadline = Date.now() + 45000) {
   const total = Math.max(1, Math.ceil((p.duration || 0) / SEG));
   if (!Number.isInteger(n) || n < 0 || n >= total) throw new UpstreamError('No such part', 404);
   if (!settings().enabled) throw new UpstreamError('Converting is turned off in Settings → Video playback', 409);
@@ -511,19 +513,30 @@ export async function hlsSegment(req, res, { key, user, file, p, n, audio, heigh
   s.last = Date.now();
   if (s.paused && furthestOf(s) - n < AHEAD / 2) pauseHls(s, false);
   const path = join(s.dir, `${n}.ts`);
-  const deadline = Date.now() + 45000;
-  while (true) {
-    try { if (statSync(path).size > 0) break; } catch { /* not yet */ }
-    if (s.ended && s.error) throw new UpstreamError(`Converting didn't work: ${s.error.slice(0, 200)}`, 500);
-    if (s.ended) throw new UpstreamError('That part wasn\'t made', 500);
-    if (Date.now() > deadline) throw new UpstreamError('Converting is taking too long on this server', 504);
-    if (req.destroyed) return;
-    await new Promise((r) => setTimeout(r, 150));
-  }
+  s.wanted.push(n);
+  try {
+    while (true) {
+      try { if (statSync(path).size > 0) break; } catch { /* not yet */ }
+      if (s.ended && s.error) throw new UpstreamError(`Converting didn't work: ${s.error.slice(0, 200)}`, 500);
+      if (s.ended) throw new UpstreamError('That part wasn\'t made', 500);
+      if (Date.now() > deadline) throw new UpstreamError('Converting is taking too long on this server', 504);
+      if (req.destroyed) return;
+      // Another request moved ffmpeg elsewhere (a player starting over asks for a few places at once), so nobody makes
+      // this part any more. The newest one goes first: ask again once that has what it wants.
+      const now = hlsSessions.get(key);
+      if (!now && [...hlsSessions.values()].some((x) => x.userId === user.id)) throw new UpstreamError('The player went on to another video or quality', 503);
+      if (now !== s && (!now || !now.wanted.length || (n >= now.start && n <= furthestOf(now) + 4))) {
+        await hlsSegment(req, res, { key, user, file, p, n, audio, height, title }, deadline);
+        return;
+      }
+      await new Promise((r) => setTimeout(r, 150));
+    }
+  } finally { s.wanted.splice(s.wanted.indexOf(n), 1); }
   const waited = Date.now() - t0;
   if (waited > 4000) console.log(`[signalbox] HLS: part ${n} of "${title || 'a video'}" took ${(waited / 1000).toFixed(1)} s to convert`);
-  // Older parts aren't needed again unless the viewer seeks back (then ffmpeg restarts), so keep the folder small
-  for (const k of produced(s)) if (k < n - 3) { try { rmSync(join(s.dir, `${k}.ts`)); } catch { /* fine */ } }
+  // Older parts aren't needed again unless the viewer seeks back (then ffmpeg restarts), so keep the folder small.
+  // Not the ones another request is waiting for.
+  for (const k of produced(s)) if (k < n - 3 && !s.wanted.includes(k)) { try { rmSync(join(s.dir, `${k}.ts`)); } catch { /* fine */ } }
   if (furthestOf(s) - n >= AHEAD) pauseHls(s, true);
   const size = statSync(path).size;
   res.writeHead(200, { 'Content-Type': 'video/mp2t', 'Content-Length': String(size), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });

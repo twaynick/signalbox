@@ -46,6 +46,8 @@ const ICON = {
   back: { s: 'M15 5l-7 7 7 7' },
   plus: { s: 'M12 5v14M5 12h14' },
   restart: { s: 'M4.5 12.5A7.5 7.5 0 1 0 7 6.6M4.5 3.5v4h4' },
+  star: { s: 'M12 2.8l2.83 5.74 6.33.92-4.58 4.46 1.08 6.3L12 17.24l-5.66 2.98 1.08-6.3-4.58-4.46 6.33-.92z' },
+  starred: { f: 'M12 2.8l2.83 5.74 6.33.92-4.58 4.46 1.08 6.3L12 17.24l-5.66 2.98 1.08-6.3-4.58-4.46 6.33-.92z' },
   marked: { f: 'M7 3h10a1.5 1.5 0 0 1 1.5 1.5V21l-6.5-4.2L5.5 21V4.5A1.5 1.5 0 0 1 7 3z' },
   checked: { s: 'M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM8 12.3l2.8 2.7L16.2 9.6' },
   episodes: { s: 'M4.5 6.5h15M4.5 12h15M4.5 17.5h9' },
@@ -316,6 +318,7 @@ function show(make, ...args) {
   stage.append(sc.el);
   current = null;
   make(sc, ...args);
+  themeFollow();
   return sc;
 }
 function replace(make, ...args) {
@@ -335,10 +338,12 @@ function back() {
   prev.el.hidden = false;
   current = null;
   npFit();
+  themeFollow();
   if (prev.focusWas && prev.focusWas.isConnected) focus(prev.focusWas); else focus(focusables()[0]);
   if (prev.resume) prev.resume();
 }
 function clearScreens() {
+  themeStop();
   while (layers.length) closeLayer();
   for (const s of screens) { if (s.close) s.close(); s.el.remove(); }
   screens.length = 0;
@@ -870,6 +875,8 @@ async function startTogether(kind, id, title, at) {
 
 /* ---------- Home ---------- */
 
+const HOME_ROWS = ['continue', 'movies', 'shows', 'list', 'picked', 'listening', 'trending', 'music']; // servers from before people could choose don't send theirs
+
 function homeSection(main, sec) {
   const bd = h('div', { class: 'backdrop' });
   const kicker = h('div', { class: 'kicker' }), title = h('h1'), facts = h('div', { class: 'facts' }), text = h('div', { class: 'text' });
@@ -891,37 +898,42 @@ function homeSection(main, sec) {
     }, 250);
   };
   const paint = (d) => {
-    const was = current && rows.contains(current) ? { row: current.closest('.row') && current.closest('.row').querySelector('h2').textContent, i: [...current.parentNode.children].indexOf(current) } : null;
-    const list = [];
+    const was = current && rows.contains(current) ? { row: current.closest('.row') && current.closest('.row').querySelector('h2').textContent, n: [...rows.children].indexOf(current.closest('.row')), i: [...current.parentNode.children].indexOf(current) } : null;
+    const made = {}; // by the row's id, then shown in this person's order
     // Someone's waiting: first thing on the page
-    list.push(row('Watch together', (d.together || []).map((x) => card(x, {
+    const waiting = row('Watch together', (d.together || []).map((x) => card(x, {
       sub: x.people.length ? `With ${x.who}` : `${x.who} asked you`,
       onclick: () => play(x.kind, x.id, { together: x.code }),
       onfocus: () => hero({ title: x.title, facts: x.detail, fanart: x.fanart, text: 'Play it at the same time, each on your own screen. When one of you pauses, it pauses for everyone.' }, x.joined ? 'Watch together' : `${x.who} wants to watch with you`),
-    }))));
-    list.push(row('Continue watching', (d.continue || []).map((x) => card(x, {
+    })));
+    made.continue = row('Continue watching', (d.continue || []).map((x) => card(x, {
       sub: x.detail, pct: x.pct,
       // OK opens the movie or episode's page (like Plex); Play/Pause on the remote plays it straight away
       onclick: () => show(detailsScreen, x.kind, x.id),
       onplay: () => play(x.kind, x.id),
       onfocus: () => hero({ title: x.title, facts: x.up ? `Up next · ${x.detail}` : x.detail, fanart: x.fanart, text: x.overview }, x.up ? 'Up next' : 'Continue watching'),
-    }))));
-    for (const [t, items] of [['Recently added movies', d.movies], ['Recently added shows', d.shows]]) {
-      list.push(row(t, (items || []).map((x) => card(x, {
+    })));
+    for (const [id, t] of [['movies', 'Recently added movies'], ['shows', 'Recently added shows']]) {
+      made[id] = row(t, (d[id] || []).map((x) => card(x, {
         onclick: () => openItem(x),
         onfocus: () => hero({ title: x.title, facts: x.year ? String(x.year) : '', fanart: x.fanart, text: x.overview }, t),
-      }))));
+      })));
     }
-    // Your Watchlist after what's new (Tanner: Continue watching, then the two Recently added rows, then Watchlist)
-    list.push(row('Watchlist', (d.myList || []).map((x) => card(x, {
+    made.list = row('Watchlist', (d.myList || []).map((x) => card(x, {
       sub: x.label, badge: { text: x.label, color: STATE_COLOR[x.state] || 'cyan' }, pct: x.state === 'downloading' ? x.pct : 0,
       onclick: () => { if (x.state === 'ready' || x.state === 'partial') listOpen(x); },
       onfocus: () => hero({ title: x.title, facts: x.label, text: x.why }, x.from ? `On your ${x.from}` : 'On your Watchlist'),
-    }))));
+    })));
+    // From their star ratings (nothing until they've liked something)
+    made.picked = row('Picked for you', (d.picked || []).map((x) => card(x, {
+      sub: [x.year, x.kind === 'show' ? 'Show' : 'Movie'].filter(Boolean).join(' · '),
+      onclick: () => openItem(x),
+      onfocus: () => hero({ title: x.title, facts: x.why || (x.year ? String(x.year) : ''), fanart: x.fanart, text: x.overview }, 'Picked for you'),
+    })));
     // Audiobooks you've started, here or on the web: OK opens the book on Resume
-    list.push(row('Continue listening', (d.listening || []).map((b) => bookCard(b, () => hero({ title: b.title, facts: [b.author, b.left ? `${mins(Math.max(1, Math.round(b.left / 60)))} left` : ''].filter(Boolean).join(' · ') }, 'Continue listening'))), 'sq'));
+    made.listening = row('Continue listening', (d.listening || []).map((b) => bookCard(b, () => hero({ title: b.title, facts: [b.author, b.left ? `${mins(Math.max(1, Math.round(b.left / 60)))} left` : ''].filter(Boolean).join(' · ') }, 'Continue listening'))), 'sq');
     // Popular right now, in the library or not: what you have opens its page, the rest can go on your Watchlist
-    list.push(row('Trending', (d.trending || []).map((x) => {
+    made.trending = row('Trending', (d.trending || []).map((x) => {
       const what = [x.year, x.type === 'movie' ? 'Movie' : 'Show'].filter(Boolean).join(' · ');
       return card(x, {
         sub: what,
@@ -929,20 +941,25 @@ function homeSection(main, sec) {
         onclick: () => (x.libraryId ? show(detailsScreen, x.type, x.libraryId) : show(titleScreen, x.type, x.extId)),
         onfocus: () => hero({ title: x.title, facts: [what, x.rating].filter(Boolean).join(' · '), fanart: x.fanart, text: x.overview }, 'Trending'),
       });
-    })));
+    }));
     // Newest albums too (like Plex's Recently added in Music): OK opens the album
-    list.push(row('Recently added music', (d.music || []).map((a) => card({ title: a.title, poster: a.cover }, {
+    made.music = row('Recently added music', (d.music || []).map((a) => card({ title: a.title, poster: a.cover }, {
       sub: [a.artist, a.year].filter(Boolean).join(' · '),
       onclick: () => show(albumScreen, a.id),
       onfocus: () => hero({ title: a.title, facts: [a.artist, a.year].filter(Boolean).join(' · ') }, 'New music'),
-    })), 'sq'));
-    rows.replaceChildren(...list.filter(Boolean));
-    if (!rows.children.length) rows.append(h('p', { class: 'empty', text: 'Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back.' }));
+    })), 'sq');
+    // The usual order: Continue watching, what's new, then the Watchlist (Tanner). Each person can change it (src/homerows.js)
+    rows.replaceChildren(...[waiting, ...(d.rows || HOME_ROWS).map((id) => made[id])].filter(Boolean));
+    if (!rows.children.length) {
+      rows.append(h('p', { class: 'empty', text: (d.rows || HOME_ROWS).length < HOME_ROWS.length
+        ? 'There\'s nothing in the rows you picked right now. You can turn on more under Settings > Home rows.'
+        : 'Nothing here yet. Connect Radarr and Sonarr in SignalBox on the web, then come back.' }));
+    }
     // Keep the highlight where it was when only the numbers changed
     if (was) {
       const r = [...rows.querySelectorAll('.row')].find((x) => x.querySelector('h2').textContent === was.row);
       const cards = r ? r.querySelectorAll('.card') : [];
-      focus(cards[Math.min(was.i, cards.length - 1)] || focusables(rows)[0], { scroll: false });
+      focus(cards[Math.min(was.i, cards.length - 1)] || focusables(rows)[0], { scroll: !r || [...rows.children].indexOf(r) !== was.n });
     }
     alerts(d.alerts);
   };
@@ -1006,7 +1023,7 @@ function youtubeScreen(sc, yt) {
   f.addEventListener('load', () => { if (document.activeElement === f) f.blur(); });
 }
 
-/** After a few seconds on a movie or show page, its trailer plays muted behind the artwork (a trailer file first, then YouTube).
+/** After a few seconds on a movie's page (not a show's), its trailer plays muted behind the artwork (a trailer file first, then YouTube).
  *  Off under Settings → Playback. Gone when the player opens or the page closes. */
 function startPreview(sc, bd, local, yt) {
   if ((S.me.play && S.me.play.previews === false) || bd.querySelector('.pvw') || (!local && !YT_ID.test(yt || ''))) return;
@@ -1029,6 +1046,35 @@ function startPreview(sc, bd, local, yt) {
     bd.append(v);
   }, 4000);
 }
+/* A show's theme, quietly, once, when its page opens. It goes on into its episodes' pages and stops anywhere else.
+   Some TVs can only play one sound, so it never starts while there's music or a book, not even paused. */
+const TH = { el: null, id: null, sc: null };
+function themePlay(sc, id) {
+  if (S.me.play && S.me.play.themeMusic === false) return;
+  if (TH.el && TH.id === id) { TH.sc = sc; return; } // back on this show from one of its episodes
+  api(`/api/tv/show/${id}/theme`).then(({ url }) => {
+    if (!url || sc !== screens[screens.length - 1] || document.hidden || muCur() || BK.book) return;
+    themeStop();
+    Object.assign(TH, { el: new Audio(media(url)), id, sc });
+    TH.el.addEventListener('ended', themeStop);
+    TH.el.play().catch(() => {});
+  }).catch(() => {}); // a server from before themes
+}
+function themeStop() {
+  const { el } = TH;
+  if (!el) return;
+  TH.el = TH.id = TH.sc = null;
+  el.pause();
+  el.removeAttribute('src');
+  el.load();
+}
+/** Another page came up: does the theme go on there? */
+function themeFollow() {
+  const top = screens[screens.length - 1];
+  if (TH.el && top !== TH.sc && !(screens.includes(TH.sc) && top.episode)) themeStop();
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) themeStop(); });
+
 /** The picture stays up while its trailer plays. The page is marked too, so the menu over it stops blurring (tv.css). */
 function playing(bd, on) {
   bd.classList.toggle('pv-in', on);
@@ -1190,7 +1236,7 @@ function titleScreen(sc, kind, extId) {
     if (yt) return;
     const q = info.tmdbId ? `?tmdb=${info.tmdbId}` : '';
     yt = info.trailer || await api(`/api/tv/trailer/${kind}/${info.extId}${q}`).then((d) => d.youtube, () => null);
-    if (yt && sc.el.isConnected) { trailerButton(); startPreview(sc, bd, null, yt); }
+    if (yt && sc.el.isConnected) { trailerButton(); if (kind === 'movie') startPreview(sc, bd, null, yt); }
   };
   const trailerButton = () => {
     const a = vs.querySelector('.actions');
@@ -1718,6 +1764,7 @@ function muLoad(i) {
     MU.el.addEventListener('play', muBar);
     MU.el.addEventListener('pause', muBar);
   }
+  themeStop();
   bkStop(); // one thing plays at a time
   MU.i = i;
   const s = muCur();
@@ -1950,6 +1997,7 @@ function bkGo(at, play = true) {
 }
 function bkPlay(book, at = 0, after = false) {
   if (!book.tracks.length) return;
+  themeStop();
   muStop();
   bkEl();
   if (BK.book && BK.book.id !== book.id) { if (!after) bkSave(); BK.el.pause(); BK.el.removeAttribute('src'); }
@@ -2355,6 +2403,7 @@ function settingsSection(main) {
     ['Next episode', () => (pf.autoplay ? 'Plays by itself' : 'Waits for me'), () => ({ autoplay: !pf.autoplay })],
     ['Still watching?', () => (pf.askAfter ? `Ask after ${pf.askAfter}` : 'Never ask'), () => ({ askAfter: nextOf([3, 4, 5, 8, 0, 2], pf.askAfter) })],
     ['Trailer previews', () => (pf.previews !== false ? 'On' : 'Off'), () => ({ previews: pf.previews === false })],
+    ['Theme music', () => (pf.themeMusic !== false ? 'On' : 'Off'), () => ({ themeMusic: pf.themeMusic === false })],
     ...(me.books ? [['Next book in a series', () => (pf.nextBook !== false ? 'Plays by itself' : 'Waits for me'), () => ({ nextBook: pf.nextBook === false })]] : []),
   ];
   const playBtns = lines.map(([name, val, change]) => {
@@ -2365,6 +2414,13 @@ function settingsSection(main) {
     });
     return b;
   });
+  // Kept on this TV, and the settings in the player change the same thing
+  const quality = () => { const x = localStorage.getItem('sbtv.quality') || ''; return QUALITIES[x] ? x : ''; };
+  const qv = h('b', { text: QUALITIES[quality()] });
+  playBtns.unshift(h('button', { class: 'btn f qualbtn', type: 'button', onclick: () => {
+    localStorage.setItem('sbtv.quality', nextOf(['', ...(caps().get('maxHeight') === '2160' ? ['2160'] : []), '1080', '720', '480'], quality()));
+    qv.textContent = QUALITIES[quality()];
+  } }, 'Video quality on this TV: ', qv));
   main.append(h('div', { class: 'vs' },
     h('div', { class: 'head' }, h('h1', { text: 'Settings' })),
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Color' }), h('div', { class: 'themes', 'data-group': 'themes' }, themeBtns)) : null,
@@ -2372,6 +2428,7 @@ function settingsSection(main) {
       me.user.rename ? h('button', { class: 'btn f namebtn', type: 'button', onclick: () => show(nameScreen) }, 'Name: ', h('b', { text: me.user.name })) : null,
       h('button', { class: 'btn f picbtn', type: 'button', onclick: () => replace(welcomeScreen, 'pic') }, face(me.user, 'wav'), me.user.avatar ? 'Change picture' : 'Pick a picture'))) : null,
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Playback' }), h('div', { class: 'themes', 'data-group': 'play' }, playBtns)) : null,
+    me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Home' }), h('div', { class: 'themes', 'data-group': 'homerows' }, h('button', { class: 'btn f rowsbtn', type: 'button', text: 'Home rows', onclick: () => show(homeRowsScreen) }))) : null,
     me.user ? h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'Year in review' }), h('div', { class: 'themes', 'data-group': 'year' }, h('button', { class: 'btn f yearbtn', type: 'button', text: 'See your year', onclick: () => show(yearScreen) }))) : null,
     h('div', { class: 'panel' }, h('div', { class: 'lbl', text: 'This TV' }),
       h('dl', { class: 'kv' },
@@ -2382,6 +2439,52 @@ function settingsSection(main) {
     h('div', { class: 'actions', style: 'margin:0 64px' },
       shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null,
       h('button', { class: 'btn danger f', type: 'button', text: 'Unlink this TV', onclick: unlink }))));
+}
+
+/** Settings → Home rows: which rows are on Home, and in what order. Saved as they go, for this person on every TV. */
+function homeRowsScreen(sc) {
+  const list = h('div', { class: 'hr-list' });
+  const usual = h('button', { class: 'btn f', type: 'button', text: 'Back to the usual rows', onclick: () => save({ reset: true }, true) });
+  const foot = h('div', { class: 'actions' }, usual);
+  sc.el.append(h('div', { class: 'screen' }, h('div', { class: 'vs' },
+    h('div', { class: 'head' }, h('h1', { text: 'Home rows' })),
+    h('p', { class: 'hr-note', text: 'Pick what\'s on your Home and in what order. It\'s the same on every TV you use.' }), list, foot)));
+  let rows = [];
+  let saving = Promise.resolve();
+  let n = 0;
+  const save = (body, all) => {
+    const mine = ++n;
+    // One after another, so a slower earlier save can't land on top of a newer one
+    saving = saving.then(async () => {
+      try {
+        const d = await api('/api/tv/rows', { method: 'POST', body });
+        if (mine === n && sc.el.isConnected && all) { rows = d.rows; paint(); }
+      } catch (err) { if (sc.el.isConnected) { toast('Couldn\'t save your rows', err.message, 'bad'); if (mine === n) load(); } }
+    });
+  };
+  const changed = (id, what) => {
+    save({ order: rows.map((r) => r.id), off: rows.filter((r) => !r.on).map((r) => r.id) });
+    paint(id, what);
+  };
+  const paint = (id, what) => {
+    const only = rows.filter((r) => r.on).length === 1;
+    const at = (r, i, d) => h('button', { class: `btn f hr-${d < 0 ? 'up' : 'down'}`, type: 'button', disabled: !rows[i + d], text: d < 0 ? 'Up' : 'Down', onclick: () => { [rows[i], rows[i + d]] = [rows[i + d], rows[i]]; changed(r.id, d < 0 ? 'up' : 'down'); } });
+    list.replaceChildren(...rows.map((r, i) => h('div', { class: `hr${r.on ? '' : ' off'}`, 'data-id': r.id },
+      h('b', { text: r.name }),
+      h('button', { class: `btn f hr-on${r.on ? ' sel' : ''}`, type: 'button', text: r.on ? 'Shown' : 'Hidden', onclick: () => {
+        if (r.on && only) { toast('Keep at least one row', 'Home would be empty without it.', 'warn'); return; }
+        r.on = !r.on; changed(r.id, 'on');
+      } }), at(r, i, -1), at(r, i, 1))));
+    const line = id && list.querySelector(`[data-id="${id}"]`);
+    // At the top or bottom the button they pressed is off now: the other one takes over
+    if (!sc.el.hidden) focus((line && (line.querySelector(`.hr-${what}:not([disabled])`) || line.querySelector(what === 'up' ? '.hr-down' : '.hr-up'))) || focusables(list)[0]);
+  };
+  const load = async () => {
+    try { rows = (await api('/api/tv/rows')).rows; if (sc.el.isConnected) paint(); } catch (err) {
+      if (sc.el.isConnected) { list.replaceChildren(h('p', { class: 'empty', text: err.message })); focus(usual); }
+    }
+  };
+  load();
 }
 
 // Settings → Name: what everyone here sees; the username they sign in with stays the same
@@ -2419,10 +2522,13 @@ function detailsScreen(sc, kind, id) {
   sc.el.append(h('div', { class: 'screen details' }, bd, h('div', { class: 'shade' }), vs));
   vs.append(h('div', { class: 'boot' }, rolling()));
   let info = null;
+  let themed = kind !== 'show';
+  sc.episode = kind === 'episode';
   let people = null; // who's in a show or episode: it comes a moment after the page, and is kept for when it's drawn again
   const load = async () => {
     try {
       info = await api(`/api/tv/${kind}/${id}`);
+      if (!themed) { themed = true; themePlay(sc, Number(id)); }
     } catch (err) {
       vs.replaceChildren(h('div', { class: 'hero' }, h('h1', { text: 'Couldn\'t open this' }), h('p', { class: 'facts', text: err.message }),
         h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: 'Try again', onclick: load }))));
@@ -2493,6 +2599,8 @@ function detailsScreen(sc, kind, id) {
     } else if (kind === 'show' && (info.episodes || []).length) {
       actions.append(ibtn('checked', 'Watched…', { 'data-key': 'watched', onclick: watchedMenu }));
     }
+    // Movies and shows get stars (servers before they had them don't say)
+    if (!isEp && info.stars != null) actions.append(ibtn(info.stars ? 'starred' : 'star', info.stars ? `Your rating: ${info.stars} of 5` : 'Rate it', { class: info.stars ? 'rated' : '', 'data-key': 'rate', onclick: rate }));
     if (info.file || (info.episodes || []).length) actions.append(ibtn('playlist', 'Add to playlist', { 'data-key': 'playlist', onclick: addToPlaylist }));
     if ((kind === 'movie' || isEp) && info.file) {
       const p = info.progress;
@@ -2564,7 +2672,7 @@ function detailsScreen(sc, kind, id) {
       const trailer = items.find((x) => x.type === 'trailer');
       const yt = YT_ID.test(d.youtube || '') ? d.youtube : null;
       if ((trailer || yt) && !actions.querySelector('[data-key="trailer"]')) actions.append(ibtn('movie', 'Trailer', { 'data-key': 'trailer', onclick: () => (trailer ? play('extra', trailer.id) : show(youtubeScreen, yt)) }));
-      startPreview(sc, bd, trailer, yt);
+      if (kind === 'movie') startPreview(sc, bd, trailer, yt);
       if (!items.length) return;
       const r = row('Trailers and extras', items.map((x) => {
         const el = card({ title: x.title, poster: `/api/play/extra/${x.id}/thumb?t=20` }, { sub: x.season ? `${x.label} · Season ${x.season}` : x.label, onclick: () => play('extra', x.id) });
@@ -2636,6 +2744,16 @@ function detailsScreen(sc, kind, id) {
     }
     playlistMenu({ kind, id: info.id }, kind === 'episode' ? `${info.show} · S${info.season} · E${info.number}` : info.title);
   };
+  const rate = async () => {
+    const n = await pickStars(info.title, info.stars);
+    if (n < 0 || n === info.stars) return;
+    try {
+      const r = await api(`/api/tv/${kind}/${info.id}/rate`, { method: 'POST', body: { stars: n } });
+      if (n >= 4 && r.rated === 1) toast('Your first rating', 'Picked for you, on Home, gets better the more you rate.');
+      else toast(n ? `You gave it ${n} star${n === 1 ? '' : 's'}` : 'Rating removed', info.title);
+      await load();
+    } catch (err) { toast('Couldn\'t save your rating', err.message, 'bad'); }
+  };
   const watchedMenu = async () => {
     const eps = info.episodes || [];
     const n = season != null ? season : eps[0].season;
@@ -2669,11 +2787,32 @@ function detailsScreen(sc, kind, id) {
 /* ---------- Find releases (an admin's own TV; the server checks that too) ---------- */
 
 /** A pop-up list to pick one thing from (seasons, episodes); resolves with the index, or -1 for Back */
+/** Five stars in a row: they fill up to the one the remote is on. Resolves with 1 to 5, 0 to take the rating off, or -1 for Back. */
+function pickStars(title, stars) {
+  return new Promise((resolve) => {
+    const was = current;
+    const done = (n) => { closeLayer(); resolve(n); };
+    const btns = [1, 2, 3, 4, 5].map((n) => h('button', { class: 'star f', type: 'button', 'aria-label': `${n} star${n === 1 ? '' : 's'}`, onclick: () => done(n) }, icon('starred')));
+    const fill = (n) => btns.forEach((b, i) => b.classList.toggle('lit', i < n));
+    btns.forEach((b, i) => b.addEventListener('focused', () => fill(i + 1)));
+    const off = stars ? h('button', { class: 'btn f', type: 'button', text: 'Remove my rating', onclick: () => done(0) }) : null;
+    if (off) off.addEventListener('focused', () => fill(0));
+    const el = h('div', { class: 'dialog', role: 'dialog' }, h('div', { class: 'box' }, h('div', { class: 'kicker', text: 'Your rating' }), h('h2', { text: title }),
+      h('div', { class: 'starline', 'data-group': 'stars' }, btns), off ? h('div', { class: 'list' }, off) : null));
+    el._resolve = () => resolve(-1);
+    el._was = was;
+    stage.append(el);
+    layers.push(el);
+    current = null;
+    fill(stars || 3);
+    focus(btns[(stars || 3) - 1]);
+  });
+}
 function pick({ kicker = '', title, items, start = 0 }) {
   return new Promise((resolve) => {
     const was = current;
     const done = (i) => { closeLayer(); resolve(i); };
-    const btns = items.map((t, i) => h('button', { class: `btn f${i === start ? ' sel' : ''}`, type: 'button', onclick: () => done(i) }, t.text || t, t.on ? icon('check') : null));
+    const btns = items.map((t, i) => h('button', { class: `btn f${i === start ? ' sel' : ''}`, type: 'button', onclick: () => done(i) }, t.text || t, t.value ? h('span', { class: 'val', text: t.value }) : null, t.on ? icon('check') : null));
     btns.forEach((b) => b.addEventListener('focused', () => { if (b.scrollIntoView) b.scrollIntoView({ block: 'nearest' }); }));
     const el = h('div', { class: 'dialog', role: 'dialog' }, h('div', { class: 'box' },
       kicker ? h('div', { class: 'kicker', text: kicker }) : null, h('h2', { text: title }), h('div', { class: 'list picklist' }, btns)));
@@ -2894,6 +3033,15 @@ function parseVtt(text) {
 
 // Episodes that played one after another with nobody pressing a key (for "Are you still watching?")
 let autoChain = 0;
+// Sleep timer: { at } = a time of day to stop, { end } = after the one that's playing. The time carries on into the next episode.
+const VS = { at: 0, end: false };
+
+// The audio language they picked. It goes along to the next episode, and is forgotten when they leave the player.
+let audioLang = '';
+const QUALITIES = { '': 'Original', 2160: '4K', 1080: '1080p', 720: '720p', 480: '480p' }; // kept on this TV (sbtv.quality)
+const CAP_SIZES = { small: 'Small', '': 'Normal', large: 'Large' };
+const CAP_SCALE = { small: 0.75, '': 1, large: 1.35 };
+const savedShifts = () => { try { return JSON.parse(localStorage.getItem('sbtv.capshift')) || {}; } catch { return {}; } };
 
 function playerScreen(sc, kind, id, opts = {}) {
   soundOff(); // a video stops the music, and a book keeps its place
@@ -2901,7 +3049,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   const title = h('h1'), sub = h('div', { class: 'mono' });
   const buf = h('div', { class: 'buf' }), pos = h('div', { class: 'pos' }), knob = h('div', { class: 'knob' });
   const tNow = h('span', { text: '0:00' }), tEnd = h('span', { text: '' });
-  const hint = h('div', { class: 'hint', text: 'OK pause · ◀ ▶ skip · ▲ subtitles · Back to leave' });
+  const hint = h('div', { class: 'hint' });
   const state = h('div', { class: 'state', hidden: true });
   const osd = h('div', { class: 'osd' }, h('div', { class: 'top' }, title, sub), state,
     h('div', { class: 'bottom' }, h('div', { class: 'track' }, buf, pos, knob), h('div', { class: 'times' }, tNow, tEnd), hint));
@@ -2910,8 +3058,11 @@ function playerScreen(sc, kind, id, opts = {}) {
   const waitEl = h('div', { class: 'wait' }, rolling());
   sc.el.append(h('div', { class: 'player' }, video, picBox, osd, cap, waitEl));
   let hls = null, plan = null, duration = 0, osdTimer = 0, saveTimer = 0, tried = false, seekTo = null, seekTimer = 0, cues = [], pics = null, picTick = 0, upNext = null, ended = false;
-  let tg = null, loaded = false, heading = null, tgFlash = '', tgFlashT = 0; // watching together (../together.js); heading: where the video is on its way to
+  let tg = null, endTogether = null, loaded = false, heading = null, tgFlash = '', tgFlashT = 0; // watching together (../together.js); heading: where the video is on its way to
   const key = `${kind}:${id}`;
+  let audioPick = null, subPick = null, subOn = null, swapping = false; // what they picked in the settings (▼); subOn: the track on screen
+  let capShift = Number(savedShifts()[key]) || 0; // seconds later than the file says, for this title
+  const capSize = () => { const s = localStorage.getItem('sbtv.capsize') || ''; return CAP_SIZES[s] ? s : ''; };
   const dur = () => duration || (Number.isFinite(video.duration) ? video.duration : 0);
 
   const showOsd = (stay = false) => {
@@ -2928,7 +3079,8 @@ function playerScreen(sc, kind, id, opts = {}) {
     tNow.textContent = clock(at);
     tEnd.textContent = d ? `-${clock(d - at)}` : '';
     if (cues.length) {
-      const c = cues.find((x) => video.currentTime >= x.start && video.currentTime <= x.end);
+      const t = video.currentTime - capShift;
+      const c = cues.find((x) => t >= x.start && t <= x.end);
       cap.hidden = !c;
       if (c && capLine.textContent !== c.text) capLine.textContent = c.text;
     }
@@ -2936,7 +3088,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   const save = (extra = {}) => {
     const d = dur();
     if (!d || ended || kind === 'extra') return Promise.resolve();
-    return api('/api/tv/progress', { method: 'POST', body: { key, pos: Math.floor(video.currentTime), dur: Math.floor(d), mode: plan ? plan.mode : 'direct', paused: video.paused, ...extra } }).catch(() => {});
+    return api('/api/tv/progress', { method: 'POST', body: { key, pos: Math.floor(heading != null ? heading : video.currentTime), dur: Math.floor(d), mode: plan ? plan.mode : 'direct', paused: video.paused, ...extra } }).catch(() => {});
   };
   const fail = (msg) => {
     waitEl.hidden = true;
@@ -2952,13 +3104,13 @@ function playerScreen(sc, kind, id, opts = {}) {
     me.asked += 1;
     me.askedAt = Date.now();
     try {
-      const d = await api(`${me.track.url}?at=${t.toFixed(1)}`);
+      const d = await api(`${me.track.url}?at=${Math.max(0, t).toFixed(1)}`);
       Object.assign(me, { box: d.box, size: d.size, dar: d.dar, since: d.since, until: d.until, cues: d.cues });
     } catch { me.askedAt = Date.now() + 10000; } finally { me.asking = false; }
   };
   function paintPics() {
     if (!pics) return;
-    const t = video.currentTime;
+    const t = video.currentTime - capShift;
     if (t < pics.since || t > pics.until - (pics.until < 1e6 ? 60 : 0)) askPics(t);
     let c = null, next = null;
     for (const x of pics.cues) { if (x.s > t) { next = x; break; } if (t < x.e) c = x; }
@@ -2973,15 +3125,19 @@ function playerScreen(sc, kind, id, opts = {}) {
     const vw = Math.min(W, H * dar), vh = vw / dar;
     const [bx, by, bw, bh] = pics.box;
     const sx = (vw * bw) / pics.size.w, sy = (vh * bh) / pics.size.h, left = (W - vw) / 2 + bx * vw, top = (H - vh) / 2 + by * vh;
+    // Another size: they grow or shrink from the middle of the screen's width and the lowest line
+    const k = CAP_SCALE[capSize()], low = Math.max(...c.pics.map((p) => top + (p[1] + p[3]) * sy));
     picBox.replaceChildren(...c.pics.map(([x, y, w, hh, name]) => h('img', { src: media(pics.track.base + name), alt: '',
-      style: `left:${left + x * sx}px;top:${Math.max(0, Math.min(top + y * sy, H - hh * sy - 20))}px;width:${w * sx}px;height:${hh * sy}px` })));
+      style: `left:${W / 2 - (W / 2 - left - x * sx) * k}px;top:${Math.max(0, Math.min(low - (low - top - y * sy) * k, H - hh * sy * k - 20))}px;width:${w * sx * k}px;height:${hh * sy * k}px` })));
   }
   const loadSubs = async () => {
     const want = localStorage.getItem('sbtv.subs') || '';
     const tracks = subTracks();
-    const t = want === 'off' ? null : tracks.find((x) => x.language === want && !x.forced) || tracks.find((x) => x.language === want) || (want === '' ? tracks.find((x) => x.forced) : null);
+    const t = want === 'off' ? null : tracks.find((x) => x.url === subPick) || tracks.find((x) => x.language === want && !x.forced) || tracks.find((x) => x.language === want) || (want === '' ? tracks.find((x) => x.forced) : null);
+    subOn = t || null;
     cues = [];
     cap.hidden = true;
+    capLine.style.fontSize = `${Math.round(44 * CAP_SCALE[capSize()])}px`;
     pics = null;
     picBox.replaceChildren();
     picBox.dataset.at = '';
@@ -2992,33 +3148,54 @@ function playerScreen(sc, kind, id, opts = {}) {
   };
   const pickSubs = async () => {
     const tracks = subTracks();
-    const names = ['Off', ...tracks.map((t) => t.label)];
-    const was = !video.paused;
-    const i = await ask({ kicker: 'Subtitles', title: tracks.length ? 'Pick subtitles' : 'No subtitles for this one', buttons: tracks.length ? names : ['OK'] });
-    if (tracks.length && i >= 0) {
-      localStorage.setItem('sbtv.subs', i === 0 ? 'off' : tracks[i - 1].language);
-      await loadSubs();
-    }
-    if (was) video.play().catch(() => {});
+    if (!tracks.length) { toast('No subtitles for this one'); return true; }
+    const i = await pick({ kicker: 'Subtitles', title: 'Which ones do you want?', items: ['Off', ...tracks.map((t) => t.label)].map((text, n) => ({ text, on: n === tracks.indexOf(subOn) + 1 })), start: tracks.indexOf(subOn) + 1 });
+    if (i < 0 || !here()) return false;
+    localStorage.setItem('sbtv.subs', i === 0 ? 'off' : tracks[i - 1].language);
+    subPick = i === 0 ? null : tracks[i - 1].url;
+    await loadSubs();
+    return true;
   };
-  const start = async (force = false) => {
-    waitEl.hidden = false;
-    let p;
-    try {
-      const q = caps();
-      if (force) q.set('force', '1');
-      if (opts.list) { q.set('list', opts.list); if (opts.seed) q.set('seed', opts.seed); } // so what's next comes from the playlist or collection
-      p = await api(`/api/tv/play/${kind}/${id}?${q}`);
-    } catch (err) { fail(err.message); return; }
+  /** How to play it, with what they picked in the settings */
+  const askPlan = (force) => {
+    const q = caps();
+    if (force) q.set('force', '1');
+    const want = localStorage.getItem('sbtv.quality');
+    if (want) q.set('height', want);
+    if (audioPick != null) q.set('audio', audioPick); else if (audioLang) q.set('alang', audioLang);
+    if (opts.list) { q.set('list', opts.list); if (opts.seed) q.set('seed', opts.seed); } // so what's next comes from the playlist or collection
+    return api(`/api/tv/play/${kind}/${id}?${q}`);
+  };
+  const take = (p) => {
     plan = p;
     duration = p.duration || 0;
     title.textContent = kind === 'movie' ? p.title : String(p.title).split(' · ')[0];
     sub.textContent = kind === 'movie' ? (p.mode === 'hls' ? 'CONVERTING' : '') : String(p.title).split(' · ').slice(1).join(' · ') + (p.mode === 'hls' ? ' · CONVERTING' : '');
     if (p.from) sub.textContent = [sub.textContent, `${p.from.title}, ${p.from.n} of ${p.from.total}`].filter(Boolean).join(' · ');
+    if (p.busy) toast('The server is busy', 'It\'s converting for someone else, so this plays as it is.');
+  };
+  const start = async (force = false) => {
+    waitEl.hidden = false;
+    let p;
+    try { p = await askPlan(force); } catch (err) { fail(err.message); return; }
+    take(p);
     loadSubs();
     if (opts.together && !tg) { together(); return; } // the others say where it starts
     attach(tg ? heading || video.currentTime || 0 : opts.start != null ? opts.start : p.resume || 0);
   };
+  /** Another quality or audio track: the old one plays on until the server says how, then the new one takes over from there */
+  async function swap(undo) {
+    if (swapping) { undo(); return; }
+    swapping = true;
+    let p;
+    try { p = await askPlan(tried); } catch (err) { undo(); toast('Couldn\'t change it', err.message, 'bad'); return; } finally { swapping = false; }
+    if (sc.closed || ended || (upNext && upNext.classList.contains('zz'))) return; // over by now, or the sleep timer stopped it
+    const same = p.url === plan.url;
+    take(p);
+    if (same) return;
+    waitEl.hidden = false;
+    attach(heading != null ? heading : video.currentTime || 0);
+  }
   function attach(at) {
     loaded = true;
     heading = at;
@@ -3058,7 +3235,6 @@ function playerScreen(sc, kind, id, opts = {}) {
     const note = h('div', { class: 'tgnote', hidden: true });
     let tap = false;
     sc.el.querySelector('.player').append(panel, note);
-    hint.textContent = 'OK pause · ◀ ▶ skip · ▲ subtitles · ▼ ask someone · Back to leave';
     const word = (p) => (p.state === 'loading' ? 'Loading' : p.state === 'away' ? 'Put the phone away' : p.state === 'ended' ? 'Finished' : 'Ready');
     const paintRoom = () => {
       const v = tg && tg.view();
@@ -3087,11 +3263,18 @@ function playerScreen(sc, kind, id, opts = {}) {
       on: {
         room: paintRoom,
         note: (text) => { tgFlash = text; clearTimeout(tgFlashT); tgFlashT = setTimeout(() => { tgFlash = ''; paintRoom(); }, 3500); paintRoom(); showOsd(); },
-        item: (v) => { const me = v.me; tg.stop(); tg = null; clearInterval(upTick); replace(playerScreen, v.kind, v.id, { together: opts.together, me }); },
+        item: (v) => {
+          // The others go on to the next one, but this one is to stop after the credits
+          if (VS.end && nearEnd()) { tg.leave(); endTogether(); toast('The others went on', 'It stops here after this one.'); if (video.paused && !video.ended) video.play().catch(() => {}); return; }
+          onward = true;
+          const me = v.me; tg.stop(); tg = null; clearInterval(upTick); replace(playerScreen, v.kind, v.id, { together: opts.together, me });
+        },
         tap: (on) => { tap = on; paintRoom(); },
-        over: (text) => { tg = null; panel.remove(); note.remove(); toast('Watching together ended', text); if (!loaded) attach(0); },
+        over: (text) => { endTogether(); toast('Watching together ended', text); if (!loaded) attach(0); },
       },
     });
+    endTogether = () => { tg = null; panel.remove(); note.remove(); paintHint(); };
+    paintHint();
     tg.begin().then(paintRoom, (err) => { tg = null; fail(err.message); });
   }
   const askMore = async () => {
@@ -3114,7 +3297,7 @@ function playerScreen(sc, kind, id, opts = {}) {
     skipTo = null;
   };
   video.addEventListener('timeupdate', () => {
-    if (!plan || seekTo != null) return;
+    if (!plan || seekTo != null || layers.length) return; // not under a list they have open
     askMarkers();
     const mk = plan.markers || {}, pf = prefs(), t = video.currentTime, d = dur();
     const intro = mk.intro && pf.skipIntro !== 'off' && t >= mk.intro.start && t < mk.intro.end - 1 ? mk.intro : null;
@@ -3123,7 +3306,7 @@ function playerScreen(sc, kind, id, opts = {}) {
     if (credits && pf.skipCredits === 'auto' && !autoSkipped) { autoSkipped = true; video.pause(); finish(); return; }
     skipTo = intro ? intro.end : credits ? 'end' : null;
     if (skipTo != null) { skipBtn.textContent = intro ? 'Skip intro' : 'Skip credits'; skipBtn.hidden = false; } else skipBtn.hidden = true;
-    if (plan.next && !upShown && d && (mk.credits || d > 120) && t >= (mk.credits ? mk.credits.start : d - 20) && t < d - 1) { upShown = true; showUpNext(false); }
+    if (plan.next && !upShown && !VS.end && d && (mk.credits || d > 120) && t >= (mk.credits ? mk.credits.start : d - 20) && t < d - 1) { upShown = true; showUpNext(false); }
   });
   // The server may still have been looking for the intro and credits when this started: ask again now and then
   let markAt = Date.now(), markWait = 30;
@@ -3136,6 +3319,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   }
   const nextName = (n) => n.label || `S${n.season} · E${n.number} · ${n.title || ''}`;
   const goNext = (auto) => {
+    onward = true;
     clearInterval(upTick);
     autoChain = auto ? autoChain + 1 : 0;
     if (tg) { tg.next(plan.next.kind || 'episode', plan.next.id); return; } // it opens for everyone
@@ -3145,8 +3329,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   function showUpNext(atEnd) {
     const next = plan && plan.next;
     if (!next) return;
-    clearInterval(upTick);
-    if (upNext) upNext.remove();
+    dropCard();
     const pf = prefs();
     if (pf.askAfter > 0 && autoChain >= pf.askAfter) {
       if (!atEnd) { upNext = null; return; }
@@ -3164,13 +3347,13 @@ function playerScreen(sc, kind, id, opts = {}) {
       h('div', { class: 'upimg' }, next.still ? h('img', { src: next.still, alt: '' }) : null, bar),
       h('div', { class: 'uptext' }, h('div', { class: 'kicker' }, 'Up next', count), h('h3', { text: nextName(next) }),
         h('div', { class: 'actions', style: 'margin:0' }, h('button', { class: 'btn primary f', type: 'button', text: 'Play now', onclick: () => goNext(false) }),
-          h('button', { class: 'btn f', type: 'button', text: atEnd ? 'Back' : 'Watch credits', onclick: () => { clearInterval(upTick); if (atEnd) back(); else { upNext.remove(); upNext = null; } } }))));
+          h('button', { class: 'btn f', type: 'button', text: atEnd ? 'Back' : 'Watch credits', onclick: () => { dropCard(); if (atEnd) back(); } }))));
     sc.el.querySelector('.player').append(upNext);
     focus(upNext.querySelector('.btn'));
     if (n != null) {
       count.textContent = ` in ${n}`;
       upTick = setInterval(() => {
-        if (!upNext || !upNext.isConnected || screens[screens.length - 1] !== sc) { clearInterval(upTick); return; }
+        if (!upNext || !upNext.isConnected || screens[screens.length - 1] !== sc) { clearInterval(upTick); upTick = 0; return; }
         n -= 1; count.textContent = ` in ${Math.max(0, n)}`;
         if (n <= 0) goNext(true);
       }, 1000);
@@ -3179,11 +3362,141 @@ function playerScreen(sc, kind, id, opts = {}) {
   async function finish() {
     await save({ pos: Math.floor(dur()), done: true });
     ended = true;
+    while (layers.length) closeLayer();
+    if (VS.end) { sleepStop(true); return; }
     const next = plan && plan.next;
     if (!next) { back(); return; }
     showUpNext(true);
   }
   video.addEventListener('ended', finish);
+
+  /* ----- Sleep timer ----- */
+  let onward = false, warned = false, faded = false; // onward: leaving for the next episode, so "after this episode" goes along
+  function dropCard() { clearInterval(upTick); upTick = 0; if (upNext) upNext.remove(); upNext = null; }
+  const nearEnd = () => { const d = dur(), mk = (plan && plan.markers) || {}; return !!d && video.currentTime >= (mk.credits ? mk.credits.start : d - 20); };
+  const sleepMins = () => Math.max(1, Math.ceil((VS.at - Date.now()) / 60000));
+  const here = () => screens[screens.length - 1] === sc && !ended;
+  const last = kind === 'episode' || kind === 'movie' ? `After this ${kind}` : '';
+  function paintHint() {
+    const on = VS.at ? ` (stops in ${sleepMins()} min)` : VS.end && last ? ` (stops ${last.toLowerCase()})` : '';
+    const text = `OK pause · ◀ ▶ skip · ▲ subtitles · ▼ settings${on} · Back to leave`;
+    if (hint.textContent !== text) hint.textContent = text;
+  }
+  /* ----- Settings (▼) ----- */
+  // Each of these opens a list, and says whether something was picked: with Back it returns to the settings
+  async function pickQuality() {
+    const i = await pick({ kicker: 'Quality', title: 'A lower one needs less Wi-Fi', items: plan.qualities.map((x) => ({ text: x.label, on: x.height === plan.quality })), start: Math.max(0, plan.qualities.findIndex((x) => x.height === plan.quality)) });
+    const x = plan.qualities[i];
+    if (!x || !here()) return false;
+    const was = localStorage.getItem('sbtv.quality') || '';
+    localStorage.setItem('sbtv.quality', x.height || '');
+    if (x.height !== plan.quality) swap(() => localStorage.setItem('sbtv.quality', was));
+    return true;
+  }
+  async function pickAudio() {
+    const list = plan.audioTracks;
+    const i = await pick({ kicker: 'Audio', title: 'Which one do you want to hear?', items: list.map((x) => ({ text: x.label, on: x.n === plan.audio })), start: Math.max(0, list.findIndex((x) => x.n === plan.audio)) });
+    if (!list[i] || !here()) return false;
+    if (list[i].n === plan.audio) return true;
+    const was = [audioPick, audioLang];
+    audioPick = list[i].n;
+    audioLang = list[i].language || '';
+    swap(() => { [audioPick, audioLang] = was; });
+    return true;
+  }
+  const shiftWord = (s) => (s ? `${Math.abs(s)} second${Math.abs(s) === 1 ? '' : 's'} ${s > 0 ? 'later' : 'earlier'}` : 'As they are');
+  async function pickShift() {
+    const all = Array.from({ length: 49 }, (_x, n) => (n - 24) / 2);
+    const i = await pick({ kicker: 'Subtitle timing', title: 'Early or late? Move them', items: all.map((s) => ({ text: shiftWord(s), on: s === capShift })), start: Math.max(0, all.indexOf(capShift)) });
+    if (i < 0 || !here()) return false;
+    capShift = all[i];
+    const { [key]: _old, ...rest } = savedShifts();
+    localStorage.setItem('sbtv.capshift', JSON.stringify(Object.fromEntries([...(capShift ? [[key, capShift]] : []), ...Object.entries(rest)].slice(0, 200))));
+    picBox.dataset.at = '';
+    paint();
+    return true;
+  }
+  async function pickSize() {
+    const ids = Object.keys(CAP_SIZES).sort((a, b) => CAP_SCALE[a] - CAP_SCALE[b]);
+    const i = await pick({ kicker: 'Subtitle size', title: 'How big should they be?', items: ids.map((x) => ({ text: CAP_SIZES[x], on: x === capSize() })), start: ids.indexOf(capSize()) });
+    if (i < 0 || !here()) return false;
+    localStorage.setItem('sbtv.capsize', ids[i]);
+    capLine.style.fontSize = `${Math.round(44 * CAP_SCALE[ids[i]])}px`;
+    picBox.dataset.at = '';
+    return true;
+  }
+  async function menu() {
+    for (let at = ''; plan && here() && !upNext;) { // upNext: the sleep timer stopped it under this
+      const track = plan.audioTracks && plan.audioTracks.find((x) => x.n === plan.audio);
+      const lines = [
+        plan.qualities && plan.qualities.length > 1 ? ['Quality', (plan.qualities.find((x) => x.height === plan.quality) || plan.qualities[0]).label, pickQuality] : null,
+        plan.audioTracks && plan.audioTracks.length > 1 ? ['Audio', track ? track.label : '', pickAudio] : null,
+        subTracks().length ? ['Subtitles', subOn ? subOn.label : 'Off', pickSubs] : null,
+        subOn ? ['Subtitle timing', shiftWord(capShift), pickShift] : null,
+        subOn ? ['Subtitle size', CAP_SIZES[capSize()], pickSize] : null,
+        ['Sleep timer', VS.at ? `${sleepMins()} min` : VS.end && last ? last : 'Off', sleepMenu],
+        tg && tg.view() ? ['Ask someone to watch along', '', async () => { await askMore(); return true; }] : null,
+      ].filter(Boolean);
+      if (lines.length === 1) { sleepMenu(); return; } // nothing else to set for this one
+      const i = await pick({ kicker: plan.now || 'While it plays', title: 'Settings', items: lines.map(([text, value]) => ({ text, value })), start: Math.max(0, lines.findIndex((l) => l[0] === at)) });
+      if (!lines[i] || !here()) return;
+      at = lines[i][0];
+      if (await lines[i][2]()) return;
+    }
+  }
+  async function sleepMenu() {
+    const set = (at, end) => () => {
+      VS.at = at; VS.end = end; warned = false;
+      paintHint();
+      showOsd(video.paused);
+      toast(at ? `Stops in ${sleepMins()} minutes` : end ? `Stops ${last.toLowerCase()}` : 'Sleep timer is off');
+    };
+    const lines = [
+      VS.at ? ['15 more minutes', () => set(VS.at + 15 * 60000, false)()] : null,
+      VS.at || VS.end ? ['Turn it off', set(0, false)] : null,
+      ...[15, 30, 45, 60, 90].map((n) => [`${n} minutes`, () => set(Date.now() + n * 60000, false)()]),
+      last ? [last, set(0, true)] : null,
+    ].filter(Boolean);
+    const i = await pick({ kicker: 'Sleep timer', title: VS.at ? `Stops in ${sleepMins()} min` : VS.end && last ? `Stops ${last.toLowerCase()}` : 'When should it stop?', items: lines.map((l) => l[0]) });
+    if (!lines[i] || !here()) return false;
+    lines[i][1]();
+    return true;
+  }
+  function sleepTick() {
+    paintHint();
+    const left = VS.at ? (VS.at - Date.now()) / 1000 : Infinity;
+    if (faded && (left > 8 || video.paused)) { faded = false; video.volume = 1; }
+    if (left > 60) return;
+    if (left > 0) {
+      if (!warned && (!video.paused || upTick)) { warned = true; toast('Stopping in a minute', 'The sleep timer is under Settings (press down).'); }
+      if (left <= 8 && !video.paused) { faded = true; video.volume = Math.max(0.05, left / 8); }
+      return;
+    }
+    if (upTick || !video.paused) sleepStop(ended);
+    // It ran out while they had it paused. Still loading, or waiting for the others, isn't that: then it stops once it plays.
+    else if (left < -60 || (loaded && heading == null && !(tg && tg.view() && !tg.view().paused))) { VS.at = 0; }
+  }
+  function sleepStop(atEnd) {
+    VS.at = 0;
+    VS.end = false;
+    dropCard();
+    while (layers.length) closeLayer();
+    if (tg && endTogether) { tg.leave(); endTogether(); } // the others carry on
+    video.pause();
+    upShown = true; // not over this card; it comes back when they keep watching
+    const next = plan && plan.next;
+    // It stays here: on the page behind this, a trailer would start
+    upNext = h('div', { class: 'upnext zz' }, h('div', { class: 'uptext' }, h('div', { class: 'kicker', text: 'Sleep timer' }), h('h3', { text: atEnd ? `Stopped ${last.toLowerCase()}` : `Paused at ${clock(video.currentTime)}` }),
+      h('div', { class: 'actions', style: 'margin:0' },
+        atEnd && !next ? null : h('button', { class: 'btn primary f', type: 'button', text: atEnd ? 'Play the next one' : 'Keep watching', onclick: () => { if (atEnd) goNext(false); else { dropCard(); video.play().catch(() => {}); } } }),
+        h('button', { class: 'btn f', type: 'button', text: 'I\'m done', onclick: () => back() }))));
+    sc.el.querySelector('.player').append(upNext);
+    focus(upNext.querySelector('.btn'));
+    paintHint();
+  }
+  video.addEventListener('playing', () => { if (upNext && upNext.classList.contains('zz')) { dropCard(); upShown = false; } });
+  if (VS.at && VS.at < Date.now() - 60000) VS.at = 0; // ran out while nothing was playing
+  const sleepTimer = setInterval(sleepTick, 250);
   const skip = (by) => {
     const d = dur();
     if (!d) return;
@@ -3204,11 +3517,14 @@ function playerScreen(sc, kind, id, opts = {}) {
     if (k === 'left' || k === 'rew') { skip(-10); return true; }
     if (k === 'right' || k === 'ff') { skip(30); return true; }
     if (k === 'up') { pickSubs(); return true; }
-    if (k === 'down') { if (tg && tg.view()) askMore(); else showOsd(); return true; }
+    if (k === 'down') { if (tg && tg.view() && !tg.view().started) askMore(); else menu(); return true; }
     return false;
   };
   sc.back = () => { save(); return false; };
   sc.close = () => {
+    sc.closed = true;
+    if (!onward) { VS.end = false; audioLang = ''; }
+    clearInterval(sleepTimer);
     clearInterval(saveTimer); clearInterval(picTick); clearTimeout(osdTimer); clearTimeout(seekTimer); clearInterval(upTick);
     clearTimeout(tgFlashT);
     if (tg) tg.leave();
@@ -3218,6 +3534,7 @@ function playerScreen(sc, kind, id, opts = {}) {
     try { video.load(); } catch { /* ignore */ }
   };
   saveTimer = setInterval(() => { if (!video.paused) save(); }, 10000);
+  paintHint();
   showOsd(true);
   start();
 }

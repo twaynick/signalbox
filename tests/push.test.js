@@ -124,8 +124,8 @@ test('setup', async () => {
 test('nobody gets anything until they turn it on', async () => {
   const s = (await mom('/api/me/push')).data;
   assert.deepEqual(s.devices, []);
-  assert.deepEqual(s.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'answers'], 'members only see what is theirs');
-  assert.deepEqual((await admin('/api/me/push')).data.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'requests', 'alerts']);
+  assert.deepEqual(s.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'offline', 'answers'], 'members only see what is theirs');
+  assert.deepEqual((await admin('/api/me/push')).data.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'offline', 'requests', 'alerts']);
   assert.equal(Buffer.from(s.key, 'base64url').length, 65);
   assert.equal((await mom('/api/list', { type: 'movie', extId: 693134 })).data.request.status, 'pending');
   await look();
@@ -243,7 +243,7 @@ test('a show: ready once, then its new episodes, and a season is one notificatio
 
 test('people choose what they hear about, and can\'t choose what isn\'t theirs', async () => {
   const p = (await jake('/api/me/push/prefs', { episodes: false, alerts: true })).data.prefs;
-  assert.deepEqual(p, { ready: true, episodes: false, together: true, answers: true });
+  assert.deepEqual(p, { ready: true, episodes: false, together: true, offline: true, answers: true });
   const req = store.get().requests.find((x) => x.extId === 397424);
   mocks.state.series.find((s) => s.id === req.libraryId).statistics.episodeFileCount = 7;
   await look(Date.now() + 5 * 3600000);
@@ -290,6 +290,21 @@ test('signing out, a new password or another person on that device stops them', 
   await jake('/api/logout', {});
   assert.deepEqual(userOf('jake').push.devices, []);
   assert.equal(await push.notify(userOf('jake').id, 'ready', { title: 'Hi', body: '' }), 0);
+});
+
+test('a download that\'s converted tells only the device that wants it, unless that one is looking already', async () => {
+  await jake('/api/login', { username: 'jake', password: 'jake-password-1' });
+  await admin('/api/me/push/on', { subscription: phones.admin.sub, name: 'phone' });
+  const tablet = device('tablet');
+  const id = (await admin('/api/me/push/on', { subscription: tablet.sub, name: 'tablet' })).data.id;
+  phones.admin.inbox();
+  tablet.inbox();
+  assert.equal(await push.notify(userOf('tanner').id, 'offline', { title: 'Wicked is ready to save', body: 'x', page: '#/offline' }, id), 1);
+  assert.equal(phones.admin.inbox().length, 0);
+  assert.match(tablet.inbox()[0].navigate, /#\/offline$/);
+  await admin('/api/me/push/prefs', { offline: false });
+  assert.equal(await push.notify(userOf('tanner').id, 'offline', { title: 'x', body: '' }, id), 0);
+  await admin('/api/me/push/prefs', { offline: true });
 });
 
 test('a shared demo account can\'t turn it on', async () => {

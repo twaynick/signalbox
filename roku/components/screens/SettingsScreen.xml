@@ -26,7 +26,7 @@
       <Label id="themeHint" text="Your color, on the TV and the web." translation="[44,90]" width="600" color="0x8798ADFF" />
       <Group id="swatches" translation="[44,170]" />
     </Group>
-    <Group id="actions" translation="[180,800]" />
-    <Label id="foot" translation="[180,960]" width="1620" color="0x5B6B7FFF" text="To remove this TV from SignalBox, use Settings > TVs on the web, or Unlink here. Privacy policy and terms: signalbox.site" />
+    <Group id="actions" translation="[180,784]" />
+    <Label id="foot" translation="[180,984]" width="1620" color="0x5B6B7FFF" text="To remove this TV from SignalBox, use Settings > TVs on the web, or Unlink here. Privacy policy and terms: signalbox.site" />
   </children>
 </component>

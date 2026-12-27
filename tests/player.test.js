@@ -271,6 +271,10 @@ test('each file gets the lightest way to play: as it is, audio converted, or eve
   const big = hlsMaster({ video: { width: 1920, height: 1080 } }, 'audio=0');
   assert.deepEqual([...big.matchAll(/height=(\d+)/g)].map((m) => m[1]), ['720', '1080', '480'], '720p first, so it starts quickly');
   assert.equal((await kid.call('/api/play/movie/6?hevc=0&ac3=1&eac3=1&audio=1')).data.mode, 'audio', 'picking the Spanish track means converting');
+  const two = { container: '.mkv', video: { codec: 'h264', bitDepth: 8, height: 1080 }, audio: [{ n: 0, codec: 'aac' }, { n: 1, codec: 'aac', default: true }] };
+  const { decide } = await import('../src/transcode.js');
+  for (const audio of [undefined, null, '']) assert.equal(decide(two, {}, { audio }).mode, 'direct', 'a file whose own track isn\'t the first one plays as it is');
+  assert.equal(decide(two, {}, { audio: '0' }).mode, 'audio');
 
   const old = await kid.call(`/api/play/movie/5?${CHROME}`);
   assert.equal(old.data.mode, 'full');
@@ -538,10 +542,10 @@ test('fast-forward previews can be made ahead for the whole library, one file at
 test('each person picks how intros, credits and the next episode work; the player gets it with the plan', { skip }, async () => {
   const before = await kid.call('/api/play/episode/301');
   assert.equal(before.status, 200);
-  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3, previews: true, nextBook: true });
+  assert.deepEqual(before.data.prefs, { skipIntro: 'button', skipCredits: 'button', autoplay: true, askAfter: 3, themeMusic: true, previews: true, nextBook: true });
   assert.ok('markers' in before.data, 'markers are part of the plan (null until the season has been looked at)');
   const saved = await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'auto', autoplay: false, askAfter: 0 } });
-  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0, previews: true, nextBook: true });
+  assert.deepEqual(saved.data.play, { skipIntro: 'auto', skipCredits: 'button', autoplay: false, askAfter: 0, themeMusic: true, previews: true, nextBook: true });
   assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { skipIntro: 'sometimes' } })).status, 400);
   assert.equal((await kid.call('/api/me/play', { method: 'POST', body: { askAfter: 7 } })).status, 400);
   assert.equal((await kid.call('/api/me')).data.play.skipIntro, 'auto');
@@ -658,6 +662,15 @@ test('downloads for offline: an MP4 goes as it is, anything else is made into on
   assert.equal(got.status, 200);
   assert.equal(Number(got.headers.get('content-length')), real.length);
   await got.arrayBuffer();
+  // In pieces, each a file of its own, as long as it's still the same file
+  const { PIECE } = await import('../src/offline.js');
+  assert.equal(mp4.data.piece, PIECE);
+  const piece = await kid.call(`/api/offline/movie/2/file?height=720&v=${mp4.data.v}&part=0`, { raw: true });
+  assert.equal(piece.status, 200);
+  assert.deepEqual(Buffer.from(await piece.arrayBuffer()), real.subarray(0, PIECE));
+  assert.equal((await kid.call(`/api/offline/movie/2/file?height=720&v=${mp4.data.v}&part=1`, { raw: true })).status, 404);
+  assert.equal((await kid.call(`/api/offline/movie/2/file?height=720&v=${mp4.data.v}&part=x`, { raw: true })).status, 404);
+  assert.equal((await kid.call('/api/offline/movie/2/file?height=720&v=old&part=0', { raw: true })).status, 409);
 
   // The Bear is MKV: nothing yet, then converting, then ready
   assert.equal((await kid.call('/api/offline/episode/301?height=480')).data.state, 'none');
@@ -683,6 +696,24 @@ test('downloads for offline: an MP4 goes as it is, anything else is made into on
   assert.match(info.format.format_name, /mp4/);
   // A second phone asking gets the same copy straight away
   assert.equal((await admin.call('/api/offline/episode/301', { method: 'POST', body: { height: 480 } })).data.state, 'ready');
+
+  // Who hears that it's done: devices that asked and aren't looking anymore. Not one that asks again, or stopped.
+  const off = await import('../src/offline.js');
+  const lib = await import('../src/library.js');
+  off._setTellWait(400);
+  const file = await lib.fileFor('episode', 301);
+  const heard = [];
+  const from = (device) => ({ device, send: (ok) => heard.push(`${device} ${ok}`) });
+  await off.status(file, { height: 720, start: true, tell: from('away') });
+  await off.status(file, { height: 720, tell: from('open') });
+  await off.status(file, { height: 720, tell: from('stopped') });
+  await off.status(file, { height: 720, tell: from('stopped'), quiet: true });
+  for (let i = 0; i < 300; i++) {
+    if ((await off.status(file, { height: 720, tell: from('open') })).state === 'ready') break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 700));
+  assert.deepEqual(heard, ['away true']);
 
   // How fast a conversion goes, and how long it still takes
   const { pace } = await import('../src/offline.js');

@@ -4,7 +4,7 @@ There are SignalBox apps for Android TV, Google TV, Fire TV, LG and Samsung TVs.
 
 These apps aren't in the TV makers' stores yet, so you have to install them yourself for now.
 
-They work much like the Roku app. The [Roku guide](/docs/roku/) covers setup codes, Shared TVs, captions, color themes, music, books, photos, the admin Downloads screen and Find releases, and all of that is the same here.
+They work much like the Roku app. The [Roku guide](/docs/roku/) covers setup codes, the settings you get with **Down** while something plays, Shared TVs, captions, color themes, music, books, photos, choosing your Home rows, the admin Downloads screen and Find releases, and all of that is the same here.
 
 ## Fire TV
 
@@ -36,9 +36,13 @@ Next, link the TV with the setup code, the QR code or **Sign in on the TV**. If 
 
 ## Trailers
 
-Movie and show pages have a **Trailer** button. If you stay on a page for a few seconds, the trailer also starts playing behind it without sound. You can turn that off under **Settings → Playback**.
+Movie and show pages have a **Trailer** button. If you stay on a movie's page for a few seconds, the trailer also starts playing behind it without sound. You can turn that off under **Settings → Playback**.
 
 YouTube trailers play full screen. Use **Play/Pause** to pause and **Back** to close. If you pick something you don't have yet, from Trending, Search or your Watchlist, its page has **Add to Watchlist** and **Trailer**.
+
+## Theme music
+
+A show's page plays the show's theme quietly, once, if [your server has one](/docs/video-playback/#theme-music). You can turn that off under **Settings → Playback** too.
 
 ## Updating
 

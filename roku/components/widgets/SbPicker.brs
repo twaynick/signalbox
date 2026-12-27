@@ -12,7 +12,12 @@ sub layout()
   n = 0
   if m.top.items <> invalid then
     for each t in m.top.items
-      item(root, { title: t, w: 944, pad: 28, big: true, now: false })
+      v = ""
+      if GetInterface(t, "ifAssociativeArray") <> invalid then
+        v = t.value
+        t = t.title
+      end if
+      item(root, { title: t, value: v, w: 944, pad: 28, big: true, now: false })
       n = n + 1
     end for
   end if

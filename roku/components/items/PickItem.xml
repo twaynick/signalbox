@@ -14,5 +14,6 @@
     <Poster id="here" uri="pkg:/images/btn.9.png" width="300" height="72" visible="false" />
     <Poster id="focus" uri="pkg:/images/btn_focus.9.png" width="300" height="72" opacity="0" />
     <Label id="title" height="72" vertAlign="center" />
+    <Label id="value" height="72" vertAlign="center" horizAlign="right" visible="false" />
   </children>
 </component>
