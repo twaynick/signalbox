@@ -123,6 +123,7 @@ export function run({ now = Date.now() } = {}) {
     }
     fit(kept, a.cap(), tally);
   }
+  for (const r of [offline.dropHalfMade(), offline.makeRoom()]) { tally.files += r.files; tally.bytes += r.bytes; }
   immichlib.sweep(now); // uploads to Immich that stopped halfway
   tempLeftovers(tally, now);
   bif.pruneMissing(tally);
@@ -157,6 +158,7 @@ export function status() {
   return {
     areas,
     converting: live,
+    disk: offline.diskSpace(),
     total: areas.reduce((x, a) => x + a.bytes, 0) + live,
     days: c.days,
     choices: DAYS,
@@ -182,6 +184,7 @@ export function clear(id) {
   const tally = { files: 0, bytes: 0 };
   for (const a of areas) {
     a.before?.();
+    if (a.id === 'offline') { const r = offline.dropHalfMade(); tally.files += r.files; tally.bytes += r.bytes; }
     for (const f of list(a.dir())) if (a.keep.test(f.n) && !HALF_MADE.test(f.n)) rm(f.p, tally);
   }
   console.log(`[signalbox] Cached files: emptied ${id === 'all' ? 'every cache' : areas[0].label} (${tally.files} file${tally.files === 1 ? '' : 's'}, ${(tally.bytes / 1048576).toFixed(1)} MB)`);

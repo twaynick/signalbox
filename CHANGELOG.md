@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.110.3 · 2026-12-27
+Offline downloads can't fill up your server's disk anymore.
+- Your server keeps the videos it converts for phones, up to 20 GB. The Proxmox installer makes an 8 GB disk by default, so those copies could fill it, and then conversions and updates failed. Now SignalBox always leaves 2 GB free: it deletes the oldest copies first, and stops a conversion that doesn't fit.
+- If there really isn't enough room, the download says **Your server's disk is full** and how much is free.
+- Half-made files from a conversion that was cut off by a restart are deleted right away. They used to stay for up to 7 hours.
+- **Settings → Cached files** shows how much is free on the disk SignalBox is on, and admins get a warning under the bell when it's almost full.
+- Fixed: if a conversion couldn't even start, the ones after it waited forever.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.110.2 · 2026-12-27
 Offline downloads don't disappear anymore.
 - Fixed: an episode's download could disappear while your server was converting it. Your phone checks every few seconds, and each time SignalBox asked Sonarr where the file is. When Sonarr didn't answer in time, SignalBox said there was no file, and your phone dropped the download. Now it remembers the file and goes on.

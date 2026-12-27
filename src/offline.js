@@ -4,11 +4,12 @@
 // one, at or under the quality asked for, the page saves the file as it is. Otherwise SignalBox makes
 // one in the background (one at a time, the rest wait their turn) and keeps it in
 // config/cache/offline, so a second phone or a second try doesn't convert again. The cache is
-// trimmed, oldest first, past SB_OFFLINE_CACHE_MB (default 20 GB).
+// trimmed, oldest first, past SB_OFFLINE_CACHE_MB (default 20 GB), and sooner on a small disk: 2 GB always stay free
+// (SB_KEEP_FREE_MB), because accounts, settings and updates need that disk too.
 
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readdirSync, renameSync, rmSync, statSync, utimesSync } from 'node:fs';
+import { mkdirSync, readdirSync, renameSync, rmSync, statfsSync, statSync, utimesSync } from 'node:fs';
 import { join } from 'node:path';
 import * as store from './store.js';
 import * as transcode from './transcode.js';
@@ -22,6 +23,43 @@ const version = (...bits) => createHash('sha1').update(bits.join('|')).digest('h
 export const HEIGHTS = [1080, 720, 480];
 const dir = () => join(store.configDir, 'cache', 'offline');
 export const capBytes = () => (Number(process.env.SB_OFFLINE_CACHE_MB) || 20 * 1024) * 1024 * 1024;
+
+/** The disk with the config folder: { free, total } in bytes, or null when the system doesn't say */
+let look = () => { try { const s = statfsSync(store.configDir); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; } };
+export const _setDisk = (fn) => { const was = look; look = fn; return () => { look = was; }; }; // tests
+export const diskSpace = () => look();
+const keepFree = () => (Number(process.env.SB_KEEP_FREE_MB) || 2048) * 1024 * 1024;
+const gb = (n) => (n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
+const fullText = () => { const d = look(); return `Your server's disk is full${d ? ` (${gb(d.free)} free)` : ''}. Make room on it, for example in Settings → Cached files, and try again.`; };
+
+/** Deletes converted copies, least recently used first, until this much is free. Never one a phone is fetching right now. */
+export function makeRoom(bytes = keepFree()) {
+  const removed = { files: 0, bytes: 0 };
+  let d = look();
+  if (d && d.free < bytes) {
+    for (const f of copies().sort((a, b) => a.t - b.t)) {
+      if (Date.now() - f.t < 30 * 60000) continue;
+      rmSync(join(dir(), f.n), { force: true });
+      removed.files++;
+      removed.bytes += f.size;
+      d = look();
+      if (!d || d.free >= bytes) break;
+    }
+  }
+  return { ...removed, ok: !d || d.free >= bytes, free: d ? d.free : Infinity };
+}
+/** Half-made files of conversions that aren't running: SignalBox was restarted in the middle of one */
+export function dropHalfMade() {
+  const removed = { files: 0, bytes: 0 };
+  let names = [];
+  try { names = readdirSync(dir()); } catch { return removed; }
+  for (const n of names) {
+    if (!n.endsWith('.part') || n === `${running}.part`) continue;
+    try { removed.bytes += statSync(join(dir(), n)).size; rmSync(join(dir(), n), { force: true }); removed.files++; } catch { /* gone already */ }
+  }
+  return removed;
+}
+
 const jobs = new Map(); // name → { state: 'queued'|'converting'|'failed', pct, error, marks, run() }
 const queue = [];
 
@@ -160,7 +198,17 @@ function next() {
   if (!j) return next();
   running = name;
   j.state = 'converting';
-  j.run().finally(() => { running = null; next(); });
+  Promise.resolve().then(j.run).catch((err) => { // like a disk so full that not even the folder can be made
+    console.error(`[signalbox] converting for a phone: ${err.message}`);
+    if (!j.stopped) fail(name, j, err.code === 'ENOSPC' ? fullText() : `Converting didn't work: ${err.message}`);
+  }).finally(() => { running = null; next(); });
+}
+
+function fail(name, j, why) {
+  j.state = 'failed';
+  j.error = why;
+  tellAll(name, j, false);
+  setTimeout(() => { if (jobs.get(name) === j) jobs.delete(name); }, 10 * 60000).unref?.();
 }
 
 function convert(j, file, p, height, audio, name) {
@@ -192,36 +240,50 @@ function convert(j, file, p, height, audio, name) {
     });
     proc.stderr.on('data', (d) => { if (err.length < 4000) err += d; });
     proc.on('error', (e) => resolve({ ok: false, err: e.message }));
-    proc.on('close', (code) => resolve({ ok: code === 0, err: err.trim() }));
+    // The estimate can be off, and other things use this disk too: stop before it's really full
+    const watch = setInterval(() => {
+      if (makeRoom(keepFree() / 2).ok) return;
+      j.full = true;
+      proc.kill('SIGKILL');
+    }, 2000);
+    watch.unref();
+    proc.on('close', (code) => { clearInterval(watch); resolve({ ok: code === 0, err: err.trim() }); });
   });
   return (async () => {
+    dropHalfMade();
+    const need = estimate(p, height);
+    const room = makeRoom(keepFree() + need);
+    // The estimate is on the high side, so a bit less room is worth a try
+    if (!room.ok && room.free - keepFree() < need / 3) { console.error(`[signalbox] not converting ${file.path} for a phone: ${gb(room.free)} free, about ${gb(need)} needed`); fail(name, j, fullText()); return; }
     const tl = await transcode.tools();
     const method = transcode.settings().method;
     let r = await attempt(method, tl);
-    if (!r.ok && method !== 'software') r = await attempt('software', tl);
+    const noRoom = () => j.full || /No space left/i.test(r.err || '');
+    if (!r.ok && !noRoom() && method !== 'software') r = await attempt('software', tl);
     if (j.stopped) { rmSync(part, { force: true }); return; }
     if (!r.ok) {
       rmSync(part, { force: true });
-      j.state = 'failed';
-      tellAll(name, j, false);
-      j.error = `Converting didn't work: ${(r.err || 'ffmpeg stopped').split('\n').filter(Boolean).slice(-1)[0].slice(0, 200)}`;
-      console.error(`[signalbox] converting ${file.path} for a phone: ${r.err || 'ffmpeg stopped'}`);
-      setTimeout(() => { if (jobs.get(name) === j) jobs.delete(name); }, 10 * 60000).unref?.();
+      console.error(`[signalbox] converting ${file.path} for a phone: ${j.full ? 'stopped, the disk is almost full' : r.err || 'ffmpeg stopped'}`);
+      fail(name, j, noRoom() ? fullText() : `Converting didn't work: ${(r.err || 'ffmpeg stopped').split('\n').filter(Boolean).slice(-1)[0].slice(0, 200)}`);
       return;
     }
     renameSync(part, join(dir(), name));
     jobs.delete(name);
     trim(name);
+    makeRoom();
     tellAll(name, j, true);
   })();
 }
 
+/** The finished copies, with when each was last used */
+function copies() {
+  try {
+    return readdirSync(dir()).filter((n) => n.endsWith('.mp4')).map((n) => { const st = statSync(join(dir(), n)); return { n, size: st.size, t: Math.max(st.atimeMs, st.mtimeMs) }; });
+  } catch { return []; }
+}
 /** Oldest first, until the cache fits (never the one just made). */
 function trim(keep) {
-  let files = [];
-  try {
-    files = readdirSync(dir()).filter((n) => n.endsWith('.mp4')).map((n) => { const st = statSync(join(dir(), n)); return { n, size: st.size, t: Math.max(st.atimeMs, st.mtimeMs) }; });
-  } catch { return; }
+  const files = copies();
   let total = files.reduce((a, f) => a + f.size, 0);
   for (const f of files.sort((a, b) => a.t - b.t)) {
     if (total <= capBytes()) break;

@@ -156,7 +156,7 @@ A download that can't be finished stays in the list with the reason. Press **Try
 
 **Delete after watching** on the Offline page keeps downloads from filling up your phone. It's off until you turn it on, and it only counts for that device. When you've watched a download to the end there, it's deleted from the device once you close the player. For most videos that means the last few minutes, or the credits if SignalBox knows where they start. The video on your server stays.
 
-If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), your server converts it to an MP4 first, one file at a time. It keeps that copy, so the next download of it starts right away, even on another phone. These copies can take up to 20 GB on the server, and `SB_OFFLINE_CACHE_MB` changes that.
+If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), your server converts it to an MP4 first, one file at a time. It keeps that copy, so the next download of it starts right away, even on another phone. These copies can take up to 20 GB on the server, and `SB_OFFLINE_CACHE_MB` changes that. On a smaller disk they take less, because SignalBox always leaves 2 GB free there. It deletes the oldest copies to make room, and if that isn't enough, the download tells you the disk is full. You can see how much is left in **Settings → Cached files**.
 
 The **Offline** page shows how each download is going. While your server converts the file, you see how fast that goes and how much time is left. `2.0× speed` means an hour of video takes half an hour. While the file saves to your device, you see the download speed, how much of it is there, and the time left.
 

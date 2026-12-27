@@ -10407,6 +10407,7 @@ async function settingsCache(body, note) {
   clear(body,
     h('section', { class: 'card' },
       h('div', { class: 'card-head' }, h('h2', { text: 'Cached files' }), h('span', { class: 'lbl', text: `${fmtBytes(d.total)} in all` })),
+      d.disk ? h('p', { class: d.disk.free < 1.5 * 1024 ** 3 ? 'err-line' : 'hint', style: 'margin-bottom:8px', text: `The disk SignalBox is on has ${fmtBytes(d.disk.free)} free of ${fmtBytes(d.disk.total)}.` }) : null,
       h('p', { class: 'muted', text: 'SignalBox keeps some files so it doesn\'t have to make or download them again. Each kind has a size limit, and the oldest go first when it\'s full. Every 6 hours SignalBox also removes half-made files left by a restart and anything nobody has used in a while. Your own media, photos and books are never touched.' }),
       h('div', { class: 'stack', style: 'margin-top:8px' }, rows),
       d.converting ? h('p', { class: 'hint', style: 'margin-top:14px', text: `Videos being converted right now use ${fmtBytes(d.converting)}. That goes away when they stop.` }) : null,

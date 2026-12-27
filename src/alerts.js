@@ -7,6 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { byId, links, svc } from './services/catalog.js';
 import * as services from './services/index.js';
+import * as offline from './offline.js';
 import * as arr from './services/arr.js';
 import * as downloads from './services/downloads.js';
 import * as store from './store.js';
@@ -85,6 +86,11 @@ async function gather() {
     if (!level || seen.has(where)) continue;
     seen.add(where);
     add({ key: `disk:${where}`, kind: 'disk', level, title: `Disk almost full: ${where}`, detail: `${fmtGB(d.free)} free${d.total ? ` of ${fmtGB(d.total)}` : ''} (from ${d.by}). New downloads will stop when it's full.`, href: '#/library?sort=size' });
+  }
+  // The disk SignalBox itself is on (often a small container disk): updates and conversions fail when it's full
+  const own = offline.diskSpace();
+  if (own && own.free < 1.5 * GB) {
+    add({ key: 'disk:signalbox', kind: 'disk', level: own.free < 0.75 * GB ? 'bad' : 'warn', title: 'SignalBox\'s own disk is almost full', detail: `${fmtGB(own.free)} free of ${fmtGB(own.total)}. Updates and downloads for your phone stop working when it's full. Empty some cached files or make the disk bigger.`, href: '#/settings/cache' });
   }
   if (dl && dl.freeBytes != null && dl.freeBytes < 10 * GB) {
     add({ key: 'disk:downloads', kind: 'disk', level: dl.freeBytes < 2 * GB ? 'bad' : 'warn', title: 'Download folder almost full', detail: `${fmtGB(dl.freeBytes)} free where SABnzbd downloads to.`, href: '#/downloads' });

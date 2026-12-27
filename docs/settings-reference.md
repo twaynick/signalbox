@@ -16,7 +16,8 @@ These set how much of the config folder each kind of kept file can use, in megab
 - `SB_TRAILER_CACHE_MB=2048` is for YouTube trailers kept for Roku TVs.
 - `SB_THEME_CACHE_MB=500` is for the quiet copies of shows' [theme music](/docs/video-playback/#theme-music).
 - `SB_PHOTO_CACHE_MB=4096` is for the smaller copies of your [photos](/docs/photos/).
-- `SB_OFFLINE_CACHE_MB=20480` is for videos converted so phones can save them.
+- `SB_OFFLINE_CACHE_MB=20480` is for videos converted so phones can save them. They stay under it by themselves on a small disk.
+- `SB_KEEP_FREE_MB` is how much stays free on the disk with the config folder. By default, converting for phones leaves 2 GB and making previews ahead of time leaves 1 GB.
 
 And these control what SignalBox gets from the internet:
 

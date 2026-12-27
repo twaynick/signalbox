@@ -749,6 +749,37 @@ test('downloads for offline: an MP4 goes as it is, anything else is made into on
   assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 10000, done: 30 }], 90, 25000), { speed: null, left: null }, 'ffmpeg went quiet');
   assert.deepEqual(pace([], 90), { speed: null, left: null });
 
+  // A small disk: old copies make room, what a phone is fetching stays, and a full disk is said plainly
+  const { utimesSync, existsSync, readdirSync } = await import('node:fs');
+  const store2 = await import('../src/store.js');
+  const cdir = join(store2.configDir, 'cache', 'offline');
+  const GBs = 1024 ** 3;
+  const oldCopy = join(cdir, 'old.mp4');
+  writeFileSync(oldCopy, 'x'.repeat(1000));
+  utimesSync(oldCopy, new Date(Date.now() - 864e5), new Date(Date.now() - 864e5));
+  writeFileSync(join(cdir, 'cut.mp4.part'), 'half');
+  let undo = off._setDisk(() => ({ free: existsSync(oldCopy) ? GBs : 9 * GBs, total: 16 * GBs }));
+  const before = readdirSync(cdir).filter((n) => n.endsWith('.mp4')).length;
+  await at(480, { start: true, who: 'phone' });
+  for (let i = 0; i < 40 && existsSync(oldCopy); i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(existsSync(oldCopy), false, 'the oldest copy made room');
+  assert.equal(readdirSync(cdir).filter((n) => n.endsWith('.mp4')).length, before - 1, 'and only that one');
+  assert.equal(existsSync(join(cdir, 'cut.mp4.part')), false, 'half-made leftovers go too');
+  assert.equal((await at(480)).state, 'converting');
+  undo();
+  undo = off._setDisk(() => ({ free: 0.3 * GBs, total: 8 * GBs })); // something else fills the disk meanwhile
+  let end;
+  for (let i = 0; i < 60; i++) { end = await at(480); if (end.state === 'failed') break; await new Promise((r) => setTimeout(r, 100)); }
+  assert.match(end.error, /^Your server's disk is full \(307 MB free\)/);
+  assert.equal(readdirSync(cdir).filter((n) => n.endsWith('.part')).length, 0, 'nothing half-made is left');
+  await at(1080, { start: true, who: 'phone' });
+  await new Promise((r) => setTimeout(r, 200));
+  assert.match((await at(1080)).error, /disk is full/, 'it says so before converting for nothing');
+  const bell = (await admin.call('/api/settings/cache')).data.disk;
+  assert.deepEqual(bell, { free: 0.3 * GBs, total: 8 * GBs });
+  undo();
+  off._jobs.clear();
+
   // Sonarr is busy for a moment: that isn't "no file", and a download that's going keeps going
   mocks.state.sonarrBusy = true;
   off._forgetFiles(120000);
