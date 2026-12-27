@@ -531,11 +531,11 @@ const routes = [
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
   ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
-    return offline.status(await library.fileFor(m[1], m[2]), { height: q.get('height'), audio: q.get('audio'), tell: offlineTell(u, q.get('push'), q.get('name')) });
+    return offline.status(await offline.fileOf(m[1], m[2], library.fileFor), { height: q.get('height'), audio: q.get('audio'), who: offlineWho(u, q.get('me')), tell: offlineTell(u, q.get('push'), q.get('name')) });
   }],
   ['POST', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, b, _q, u) => {
     await library.guard(u, m[1], m[2]);
-    return offline.status(await library.fileFor(m[1], m[2]), { height: b.height, audio: b.audio, start: !b.stop, quiet: !!b.stop, tell: offlineTell(u, b.push, b.name) });
+    return offline.status(await offline.fileOf(m[1], m[2], library.fileFor), { height: b.height, audio: b.audio, start: !b.stop, again: b.again === true, quiet: !!b.stop, drop: b.stop === true && b.drop === true, who: offlineWho(u, b.me), tell: offlineTell(u, b.push, b.name) });
   }],
   // Play on a Roku: the TVs this person can send something to, and sending it
   ['GET', /^\/api\/cast\/tvs$/, ANY, (_m, _b, _q, u) => ({ tvs: tv.castTargets(u) })],
@@ -1520,7 +1520,7 @@ async function api(req, res, url) {
   const off = /^\/api\/offline\/(movie|episode)\/(\d{1,10})\/file$/.exec(p);
   if (off && (req.method === 'GET' || req.method === 'HEAD')) {
     await library.guard(user, off[1], off[2]);
-    const f = await offline.fileToSend(await library.fileFor(off[1], off[2]), { height: url.searchParams.get('height'), audio: url.searchParams.get('audio'), v: url.searchParams.get('v') });
+    const f = await offline.fileToSend(await offline.fileOf(off[1], off[2], library.fileFor), { height: url.searchParams.get('height'), audio: url.searchParams.get('audio'), v: url.searchParams.get('v') });
     return streamFile(req, res, f, { part: url.searchParams.get('part') });
   }
   const ytv = /^\/api\/stream\/yt\/([\w-]{6,20})$/.exec(p);
@@ -1701,6 +1701,9 @@ const VIDEO_TYPE = {
   '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.gif': 'image/gif', '.avif': 'image/avif',
   '.heic': 'image/heic', '.heif': 'image/heif', '.tif': 'image/tiff', '.tiff': 'image/tiff', '.bmp': 'image/bmp',
 };
+
+/** Which device wants a download: its own made-up id, or just the person for a page from before 0.110.1 */
+const offlineWho = (user, me) => `${user.id}:${typeof me === 'string' && /^[\w-]{6,40}$/.test(me) ? me : ''}`;
 
 /** How a phone hears that its download can be saved: `device` is its id on the Account page, `name` what's being downloaded. */
 function offlineTell(user, device, name) {

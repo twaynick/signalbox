@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.110.2 · 2026-12-27
+Offline downloads don't disappear anymore.
+- Fixed: an episode's download could disappear while your server was converting it. Your phone checks every few seconds, and each time SignalBox asked Sonarr where the file is. When Sonarr didn't answer in time, SignalBox said there was no file, and your phone dropped the download. Now it remembers the file and goes on.
+- If something else goes wrong, your phone tries a few more times. A download that really can't be done stays on the **Offline** page with the reason, and you can press **Try again** or **Remove**.
+- After a failed conversion, trying again right away really starts it again. It used to give the same error for 10 minutes. The reason is in the container log too.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.110.1 · 2026-12-27
+Stopping an offline download also stops the conversion on your server.
+- Fixed: **Stop** only took the download off your phone. Your server kept converting the video, so the next download said "Waiting its turn on the server" until that was done. Now the conversion stops too, unless another phone is waiting for the same one.
+- If you download the same video again in another size, the old conversion stops as well.
+- While a download waits its turn, the **Offline** page says how many videos are before it.
+- Fixed: behind Cloudflare, restarting your server could make a download fail. Now it waits and goes on.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.110.0 · 2026-12-27
 Settings while something plays on your TV, like in Plex. Press **Down** during a movie or episode.
 - **Quality:** Original, 1080p, 720p or 480p, as far as the file goes. Your server converts the video for the lower ones, and it goes on from the same place. The TV remembers what you pick, and it's also in the TV's own Settings.

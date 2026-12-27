@@ -248,6 +248,9 @@ export function ratingOk(user, rating) {
 const okFor = (user) => (x) => ratingOk(user, x.rating);
 const blocked = () => new UpstreamError('That one isn\'t available on this profile', 403);
 
+/** null when Sonarr says there's no such episode. A Sonarr that's slow or restarting is an error, not "no file". */
+const sonarrEpisode = (id) => client('show').call(`/episode/${id}`).catch((err) => { if (err.status === 404) return null; throw err; });
+
 /** Throws unless this person may play this movie or episode (checked on every file, preview and subtitle they fetch). */
 const guardCache = new Map();
 export async function guard(user, kind, id) {
@@ -262,7 +265,7 @@ export async function guard(user, kind, id) {
     rating = ((await (m[1] === 'm' ? allMovies() : allShows())).find((x) => x.id === Number(m[2])) || {}).rating;
   } else if (kind === 'movie') rating = ((await allMovies()).find((x) => x.id === Number(id)) || {}).rating;
   else {
-    const e = await client('show').call(`/episode/${id}`).catch(() => null);
+    const e = await sonarrEpisode(id);
     rating = e ? ((await allShows()).find((x) => x.id === e.seriesId) || {}).rating : '';
   }
   const ok = ratingOk(user, rating);
@@ -663,7 +666,7 @@ export async function fileFor(kind, id) {
     const m = await findMovie(id);
     file = m && m.file;
   } else {
-    const e = await client('show').call(`/episode/${id}`).catch(() => null);
+    const e = await sonarrEpisode(id);
     file = e && e.hasFile ? (await episodesOf(e.seriesId)).find((x) => x.id === e.id)?.file : null;
     if (e && e.hasFile && !file) {
       episodesOf.clear(); // Sonarr just got it; the cached episode list doesn't know yet

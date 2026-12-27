@@ -73,17 +73,21 @@ export function pace(marks, duration, now = Date.now()) {
 /**
  * Where a download stands: ready (with its size, as-is or made), converting/queued (with pct, speed and time left), or failed.
  * `start` begins the conversion if it isn't made yet. `tell` ({ device, send }) is called once it's done, or not
- * anymore with `quiet`.
+ * anymore with `quiet`. `who` is the device asking: a conversion goes on until every device that wanted it has
+ * stopped it (`drop`), or has asked for the same video in another size. `again`: somebody pressed a button, so one
+ * that failed is tried once more.
  */
-export async function status(file, { height = 720, audio, start = false, tell = null, quiet = false } = {}) {
+export async function status(file, { height = 720, audio, start = false, tell = null, quiet = false, who = null, drop = false, again = false } = {}) {
   height = HEIGHTS.includes(Number(height)) ? Number(height) : 720;
   const p = await transcode.probe(file);
   if (!p.video) throw new UpstreamError('There\'s no video in this file', 400);
   const def = (p.audio.find((a) => a.default) || p.audio[0] || { n: 0 }).n;
   const track = p.audio.some((a) => a.n === Number(audio)) ? Number(audio) : def;
+  if (who) for (const [n, o] of [...jobs]) if (o.who.has(who) && o.path === file.path && (drop ? n === nameFor(file, height, track) : start && n !== nameFor(file, height, track))) leave(n, o, who);
   if (asIs(file, p, height, track)) return { state: 'ready', asIs: true, v: version(file.path, file.size, file.mtime), piece: PIECE, size: file.size, duration: p.duration, height: p.video.height };
   const name = nameFor(file, height, track);
   const out = join(dir(), name);
+  if (again && start && jobs.get(name)?.state === 'failed') jobs.delete(name);
   const waiting = jobs.get(name);
   if (tell) hush(name, tell.device); // it's asking, so it knows
   if (tell && waiting) { if (quiet) waiting.tell.delete(tell.device); else waiting.tell.set(tell.device, tell.send); }
@@ -93,17 +97,18 @@ export async function status(file, { height = 720, audio, start = false, tell = 
     return { state: 'ready', asIs: false, v: version(name, st.size, Math.floor(st.mtimeMs / 1000)), piece: PIECE, size: st.size, duration: p.duration, height: Math.min(height, p.video.height), name };
   } catch { /* not made yet */ }
   const job = jobs.get(name);
-  if (job) return { state: job.state, pct: job.pct, error: job.error, ...pace(job.marks, p.duration), duration: p.duration, estimate: estimate(p, height) };
-  if (!start) return { state: 'none', duration: p.duration, estimate: estimate(p, height) };
+  if (job && who && !drop) job.who.add(who);
+  if (job) return { state: job.state, ...(job.state === 'queued' ? { ahead: queue.indexOf(name) + (running ? 1 : 0) } : {}), pct: job.pct, error: job.error, ...pace(job.marks, p.duration), duration: p.duration, estimate: estimate(p, height) };
+  if (!start || drop) return { state: 'none', duration: p.duration, estimate: estimate(p, height) };
   const s = transcode.settings();
   if (!s.enabled) throw new UpstreamError('This file needs converting for a phone, and converting is turned off in Settings → Video playback', 409);
   if (!(await transcode.tools()).ffmpeg) throw new UpstreamError('ffmpeg isn\'t installed in this container', 501);
-  const j = { state: 'queued', pct: 0, error: null, marks: [], tell: new Map(tell && !quiet ? [[tell.device, tell.send]] : []) };
+  const j = { state: 'queued', pct: 0, error: null, marks: [], path: file.path, who: new Set(who ? [who] : []), tell: new Map(tell && !quiet ? [[tell.device, tell.send]] : []) };
   j.run = () => convert(j, file, p, height, track, name);
   jobs.set(name, j);
   queue.push(name);
   next();
-  return { state: j.state, pct: 0, duration: p.duration, estimate: estimate(p, height) };
+  return { state: j.state, ...(j.state === 'queued' ? { ahead: queue.indexOf(name) + (running ? 1 : 0) } : {}), pct: 0, duration: p.duration, estimate: estimate(p, height) };
 }
 
 /** The finished file to send: the original, or the one made for phones. With `v`, only if it's still that same file. */
@@ -115,6 +120,38 @@ export async function fileToSend(file, { height = 720, audio, v } = {}) {
   const path = join(dir(), st.name);
   return { path, size: statSync(path).size, ext: '.mp4', mtime: 0 };
 }
+
+/** One device doesn't want it anymore. When nobody does, the conversion stops and the next in line can start. */
+function leave(name, j, who) {
+  j.who.delete(who);
+  if (j.who.size || !['queued', 'converting'].includes(j.state)) return;
+  j.stopped = true;
+  jobs.delete(name);
+  const i = queue.indexOf(name);
+  if (i >= 0) queue.splice(i, 1);
+  if (j.proc) j.proc.kill('SIGKILL');
+}
+
+// Phones ask every few seconds while a video is converted, and for each piece. The file is looked up once a minute, and a
+// Radarr or Sonarr that's busy or restarting meanwhile doesn't end a download that's going well.
+const found = new Map(); // "episode/5" → { file, at }
+export async function fileOf(kind, id, look) {
+  const key = `${kind}/${id}`;
+  const was = found.get(key);
+  // Still the same file, going by its size and date? (gone or replaced: ask where it is now)
+  const same = () => { try { const st = statSync(was.file.path); return st.size === was.file.size && st.mtimeMs === was.file.mtime; } catch { return false; } };
+  if (was && Date.now() - was.at < 60000 && same()) return was.file;
+  let file;
+  try { file = await look(kind, id); } catch (err) {
+    if (was && !(err.status < 500) && same()) return was.file;
+    throw err;
+  }
+  found.delete(key);
+  found.set(key, { file, at: Date.now() });
+  if (found.size > 200) found.delete(found.keys().next().value);
+  return file;
+}
+export const _forgetFiles = (age = 0) => { for (const x of found.values()) x.at -= age; }; // tests
 
 function next() {
   if (running || !queue.length) return;
@@ -130,11 +167,13 @@ function convert(j, file, p, height, audio, name) {
   mkdirSync(dir(), { recursive: true });
   const part = join(dir(), `${name}.part`);
   const attempt = (method, tl) => new Promise((resolve) => {
+    if (j.stopped) { resolve({ ok: false, err: '' }); return; }
     const v = transcode.videoArgs(method, height, p, tl);
     const args = ['-hide_banner', '-loglevel', 'error', '-nostdin', '-y', ...v.pre, '-i', file.path,
       '-map', '0:v:0', '-map', `0:a:${audio}?`, '-sn', '-dn', '-map_metadata', '-1', '-map_chapters', '-1',
       ...v.args, '-c:a', 'aac', '-ac', '2', '-b:a', '160k', '-movflags', '+faststart', '-f', 'mp4', '-progress', 'pipe:1', '-nostats', part];
     const proc = spawn(transcode.FFMPEG, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    j.proc = proc;
     let err = '';
     let buf = '';
     j.pct = 0; // a second try starts over
@@ -160,12 +199,14 @@ function convert(j, file, p, height, audio, name) {
     const method = transcode.settings().method;
     let r = await attempt(method, tl);
     if (!r.ok && method !== 'software') r = await attempt('software', tl);
+    if (j.stopped) { rmSync(part, { force: true }); return; }
     if (!r.ok) {
       rmSync(part, { force: true });
       j.state = 'failed';
       tellAll(name, j, false);
       j.error = `Converting didn't work: ${(r.err || 'ffmpeg stopped').split('\n').filter(Boolean).slice(-1)[0].slice(0, 200)}`;
-      setTimeout(() => jobs.delete(name), 10 * 60000).unref?.();
+      console.error(`[signalbox] converting ${file.path} for a phone: ${r.err || 'ffmpeg stopped'}`);
+      setTimeout(() => { if (jobs.get(name) === j) jobs.delete(name); }, 10 * 60000).unref?.();
       return;
     }
     renameSync(part, join(dir(), name));

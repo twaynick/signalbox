@@ -424,6 +424,7 @@ function arrHandler(state, kind) {
         x.seasons = b.seasons;
         return json(res, 202, x);
       }
+      if (state.sonarrBusy) return json(res, 503, { message: 'busy' });
       if (p === '/episode/monitor' && req.method === 'PUT') {
         const b = JSON.parse(await body(req));
         if (state.monitorFails) return json(res, 500, { message: 'database is locked' });

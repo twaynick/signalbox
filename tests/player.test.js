@@ -715,12 +715,48 @@ test('downloads for offline: an MP4 goes as it is, anything else is made into on
   await new Promise((r) => setTimeout(r, 700));
   assert.deepEqual(heard, ['away true']);
 
+  // Stopping one stops ffmpeg and lets the next start, but not while another device wants it
+  const long = join(mkdtempSync(join(tmpdir(), 'sb-long-')), 'long.mkv');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1920x1080:r=30:d=60', '-c:v', 'mpeg4', '-q:v', '3', '-y', long]);
+  const big = { path: long, size: 1, mtime: 1, ext: '.mkv' };
+  const at = (height, o) => off.status(big, { height, ...o });
+  assert.equal((await at(1080, { start: true, who: 'phone' })).state, 'converting');
+  const second = await off.status({ ...big, mtime: 2 }, { height: 480, start: true, who: 'other' });
+  assert.equal(second.state, 'queued');
+  assert.equal(second.ahead, 1);
+  await at(1080, { start: true, who: 'tablet' });
+  assert.equal((await at(1080, { who: 'phone', drop: true })).state, 'converting', 'the tablet still wants it');
+  const proc = [...off._jobs.values()].find((x) => x.state === 'converting').proc;
+  assert.equal((await at(1080, { who: 'tablet', drop: true })).state, 'none');
+  await new Promise((r) => { if (proc.signalCode) r(); else proc.on('close', r); });
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal((await off.status({ ...big, mtime: 2 }, { height: 480 })).state, 'converting', 'the next one starts');
+  assert.equal((await off.status({ ...big, mtime: 2 }, { height: 480, who: 'other', drop: true })).state, 'none');
+  // Another size of the same video: the old one makes room by itself, also when the phone never got to say stop
+  await at(1080, { start: true, who: 'phone' });
+  await at(480, { start: true, who: 'phone' });
+  assert.equal((await at(1080)).state, 'none');
+  for (let i = 0; i < 50 && (await at(480)).state !== 'converting'; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal((await at(480)).state, 'converting');
+  assert.equal((await at(480, { who: 'phone', drop: true })).state, 'none');
+  await new Promise((r) => setTimeout(r, 300));
+  assert.deepEqual([...off._jobs.keys()], []);
+
   // How fast a conversion goes, and how long it still takes
   const { pace } = await import('../src/offline.js');
   assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 10000, done: 30 }], 90, 10000), { speed: 3, left: 20 });
   assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 1000, done: 30 }], 90, 1000), { speed: null, left: null }, 'too early to say');
   assert.deepEqual(pace([{ at: 0, done: 0 }, { at: 10000, done: 30 }], 90, 25000), { speed: null, left: null }, 'ffmpeg went quiet');
   assert.deepEqual(pace([], 90), { speed: null, left: null });
+
+  // Sonarr is busy for a moment: that isn't "no file", and a download that's going keeps going
+  mocks.state.sonarrBusy = true;
+  off._forgetFiles(120000);
+  assert.equal((await kid.call('/api/offline/episode/301?height=480')).data.state, 'ready');
+  const unknown = await kid.call('/api/offline/episode/302?height=480');
+  assert.ok(unknown.status >= 502, `the phone waits and asks again (${unknown.status} ${unknown.data.error})`);
+  mocks.state.sonarrBusy = false;
+  assert.equal((await kid.call('/api/offline/episode/302?height=480')).status, 200);
 
   // Kids' limits cover downloads too
   const jake = (await admin.call('/api/people')).data.people.find((x) => x.username === 'jake');

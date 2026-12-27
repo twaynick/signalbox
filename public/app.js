@@ -8108,13 +8108,13 @@ function offlineButton(items, label = 'Download', small = false, aria = null) {
     const xs = list();
     const keys = xs.map(offKey);
     const have = offlineList().filter((x) => keys.includes(offKey(x))).length;
-    const busyN = keys.filter((k) => OFF.jobs.has(k)).length;
+    const busyN = keys.filter((k) => OFF.jobs.has(k) && OFF.jobs.get(k).state !== 'failed').length;
     const job = keys.length === 1 ? OFF.jobs.get(keys[0]) : null;
-    const text = !xs.length ? 'All downloaded' : busyN ? (job ? offShort(job) : `Downloading ${busyN}…`) : have === xs.length ? 'Downloaded' : label;
+    const text = !xs.length ? 'All downloaded' : busyN ? (job ? offShort(job) : `Downloading ${busyN}…`) : have === xs.length ? 'Downloaded' : job ? 'Didn\'t work' : label;
     const now = `${text}|${have === xs.length}|${job ? job.pct : ''}`;
     if (now === drawn) return; // this runs every second: leave a button alone that someone may be pressing
     drawn = now;
-    if (small) { clear(b, icon('saved')); b.title = text; b.classList.toggle('on', have === xs.length && !!xs.length); b.dataset.pct = job ? `${job.pct}%` : ''; }
+    if (small) { clear(b, icon('saved')); b.title = text; b.classList.toggle('on', have === xs.length && !!xs.length); b.dataset.pct = job ? (job.state === 'failed' ? '!' : `${job.pct}%`) : ''; }
     else { clear(b, icon(have === xs.length && xs.length ? 'saved' : 'down'), h('span', { class: 'bl', 'aria-hidden': 'true', text })); b.setAttribute('aria-label', text === label ? aria || label : text); b.classList.toggle('busy', !!busyN); }
   };
   b.addEventListener('click', (e) => {
@@ -8155,7 +8155,7 @@ function offlineDialog(items) {
     const q = Number(form.querySelector('input[name=offq]:checked').value) || 720;
     localStorage.setItem('sb.offlineQ', String(q));
     dlg.close();
-    for (const x of items) { const j = offNew(x, q); OFF.jobs.set(offKey(x), j); offKeep(j); }
+    for (const x of items) { const j = offNew(x, q); j.again = true; OFF.jobs.set(offKey(x), j); offKeep(j); }
     offPaint();
     offlineRun();
   });
@@ -8167,24 +8167,35 @@ function offlineDialog(items) {
 /* How a download works: the video comes in pieces (16 MB), each kept as soon as it's whole, so one that's cut off
  * goes on from there. What's still to do is in localStorage (sb.offlineJobs) and starts again when SignalBox opens.
  * Android's Chrome can fetch the pieces by itself (Background Fetch), also with SignalBox closed; see sw.js. */
-const offStored = () => { try { return JSON.parse(localStorage.getItem('sb.offlineJobs')) || []; } catch { return []; } };
-const offStore = (jobs) => { try { localStorage.setItem('sb.offlineJobs', JSON.stringify(jobs)); } catch { /* private mode */ } };
-const offKeep = (j) => { const row = { item: j.item, height: j.height, meta: j.meta || null }; const all = offStored(); const i = all.findIndex((r) => offKey(r.item) === offKey(j.item)); if (i >= 0) all[i] = row; else all.push(row); offStore(all); };
+// (when this browser won't store it, it's kept here until SignalBox is closed)
+const offStored = () => { if (OFF.kept) return OFF.kept; try { return JSON.parse(localStorage.getItem('sb.offlineJobs')) || []; } catch { return []; } };
+const offStore = (jobs) => { try { localStorage.setItem('sb.offlineJobs', JSON.stringify(jobs)); OFF.kept = null; } catch { OFF.kept = jobs; } };
+const offKeep = (j) => { const row = { item: j.item, height: j.height, meta: j.meta || null, ...(j.state === 'failed' ? { failed: j.more } : {}) }; const all = offStored(); const i = all.findIndex((r) => offKey(r.item) === offKey(j.item)); if (i >= 0) all[i] = row; else all.push(row); offStore(all); };
 const offUnkeep = (j) => offStore(offStored().filter((r) => offKey(r.item) !== offKey(j.item)));
 const offForget = (j) => { OFF.jobs.delete(offKey(j.item)); offUnkeep(j); };
-const offNew = (item, height, meta = null) => ({ item, height, meta, state: 'waiting', pct: 0, note: S.offline ? 'Waiting for the connection' : 'Waiting', more: '', speed: null, ctl: new AbortController() });
+const offNew = (item, height, meta = null, failed = '') => ({ item, height, meta, state: failed ? 'failed' : 'waiting', pct: 0, note: failed ? OFF_FAILED : S.offline ? 'Waiting for the connection' : 'Waiting', more: failed, speed: null, ctl: new AbortController() });
+const OFF_FAILED = 'This download didn\'t work';
 const offBgCan = () => /Android/.test(navigator.userAgent) && 'BackgroundFetchManager' in window;
 const offBgId = (j) => `sb-${j.item.kind}-${j.item.id}-${j.meta.run}`; // a stopped one never gets mixed up with a new try
 const offFatal = (text) => Object.assign(new Error(text), { fatal: true });
 const offLost = (text) => Object.assign(new Error(text), { lost: true });
 /** Worth trying again: no connection, or the server is restarting */
-const offAgain = (err) => !err.fatal && (err.lost || err.name === 'TypeError' || err.name === 'AbortError' || [408, 429, 502, 503, 504].includes(err.status));
+const offAgain = (err) => !err.fatal && (err.lost || err.name === 'TypeError' || err.name === 'AbortError' || [408, 429, 502, 503, 504].includes(err.status) || (err.status >= 520 && err.status <= 530)); // the last ones are Cloudflare's
 
 const offName = (x) => `${x.title}${x.kind === 'episode' ? ` · ${x.sub.split(' · ').slice(0, 2).join(' · ')}` : ''}`;
-/** Ask the server for one (it starts converting if it has to), and to tell this device when it's done. stop: don't tell anymore. */
-const offAsk = (j, { tell = true, stop = false, keepalive = false } = {}) => {
+/** This device, so the server knows when nobody wants a conversion anymore */
+const offMe = () => {
+  if (!OFF.me) {
+    try { OFF.me = localStorage.getItem('sb.offlineMe'); } catch { /* private mode */ }
+    if (!OFF.me) { OFF.me = [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join(''); try { localStorage.setItem('sb.offlineMe', OFF.me); } catch { /* until it's closed */ } }
+  }
+  return OFF.me;
+};
+/** Ask the server for one (it starts converting if it has to), and to tell this device when it's done. stop: don't tell anymore.
+ *  drop: this device doesn't want it at all, so the server can stop converting it. again: try one that failed once more. */
+const offAsk = (j, { tell = true, stop = false, drop = false, again = false, keepalive = false } = {}) => {
   const push = tell ? pushOffline() : null;
-  return api(`/offline/${j.item.kind}/${j.item.id}`, { method: 'POST', keepalive, body: { height: j.height, ...(push ? { push, name: offName(j.item) } : {}), ...(stop ? { stop: true } : {}) } });
+  return api(`/offline/${j.item.kind}/${j.item.id}`, { method: 'POST', keepalive, body: { height: j.height, me: offMe(), ...(push ? { push, name: offName(j.item) } : {}), ...(stop ? { stop: true } : {}), ...(drop ? { drop: true } : {}), ...(again ? { again: true } : {}) } });
 };
 // The next ones in line are converted too. This device only wants to hear about those while SignalBox isn't open.
 document.addEventListener('visibilitychange', () => {
@@ -8212,8 +8223,9 @@ const offBgSaid = async (cache, x) => { const r = await cache.match(`${offBase(x
 /** The stored list and the one on screen are the same again (another tab may have changed it) */
 function offSync() {
   const rows = offStored();
-  for (const r of rows) if (!OFF.jobs.has(offKey(r.item))) OFF.jobs.set(offKey(r.item), offNew(r.item, r.height, r.meta));
-  for (const [key, j] of [...OFF.jobs]) if (!rows.some((r) => offKey(r.item) === key)) { if (j.state === 'waiting') OFF.jobs.delete(key); else j.ctl.abort(); }
+  for (const r of rows) if (!OFF.jobs.has(offKey(r.item))) OFF.jobs.set(offKey(r.item), offNew(r.item, r.height, r.meta, r.failed));
+    else if (!r.failed && OFF.jobs.get(offKey(r.item)).state === 'failed') OFF.jobs.set(offKey(r.item), offNew(r.item, r.height, r.meta)); // tried again in another tab
+  for (const [key, j] of [...OFF.jobs]) if (!rows.some((r) => offKey(r.item) === key)) { if (['waiting', 'failed'].includes(j.state)) OFF.jobs.delete(key); else j.ctl.abort(); }
   offPaint();
 }
 window.addEventListener('storage', (e) => { if (e.key === 'sb.offlineJobs' || e.key === 'sb.offline') { offSync(); if (S.me) offlineRun(); } });
@@ -8243,7 +8255,7 @@ async function offlineSettle() {
 }
 
 async function offlineStop(j) {
-  const idle = j.state === 'waiting';
+  const idle = ['waiting', 'failed'].includes(j.state);
   offUnkeep(j); // first, so it doesn't start again if SignalBox is closed right now
   j.ctl.abort();
   if (!idle) return; // whoever is working on it cleans up
@@ -8251,9 +8263,19 @@ async function offlineStop(j) {
   offPaint();
   await offDrop(j);
 }
+/** After one that didn't work. It goes on from the pieces that are here. */
+function offlineRetry(j) {
+  const fresh = offNew(j.item, j.height, j.meta);
+  fresh.again = true;
+  OFF.jobs.set(offKey(j.item), fresh);
+  offKeep(fresh);
+  offPaint();
+  offlineRun();
+}
 /** Stops Chrome's own download too, and deletes the pieces */
 async function offDrop(j) {
-  if (!j.meta && S.me && pushOffline()) offAsk(j, { stop: true }).catch(() => {}); // no notification for this one anymore
+  // The server stops converting it, unless another device wants it too, and sends no notification
+  if (!j.meta && S.me) offAsk(j, { stop: true, drop: true, keepalive: true }).catch(() => {});
   if (offBgCan() && j.meta) {
     try { const reg = await navigator.serviceWorker.ready; const bf = await reg.backgroundFetch.get(offBgId(j)); if (bf) await bf.abort(); } catch { /* it had finished */ }
   }
@@ -8291,11 +8313,13 @@ async function offlineRun() {
   try { await (navigator.locks ? navigator.locks.request('sb-offline', work) : work()); } finally { offRunning = false; }
 }
 
-/** One download, until it's done, stopped, or can't be done. A lost connection only makes it wait. */
+/** One download, until it's done, stopped, or can't be done. A lost connection only makes it wait, anything else is tried a few
+ *  more times. One that can't be done stays in the list with the reason: only Stop, Remove and Delete take something away. */
 async function offlineOne(job) {
   const x = job.item;
   const cache = await caches.open(OFF_CACHE);
   let tries = 0;
+  let odd = 0; // problems other than the connection
   for (;;) {
     const before = job.got || 0;
     try {
@@ -8305,17 +8329,26 @@ async function offlineOne(job) {
     } catch (err) {
       const stop = job.ctl.signal.aborted;
       if (!stop && !S.me) { Object.assign(job, { state: 'waiting', note: 'Waiting', more: '', speed: null }); return; } // signed out: goes on after signing in
-      if (stop || !offAgain(err)) {
+      if (stop) {
         offForget(job);
         offPaint();
         await offDrop(job);
-        if (!stop) toast(`Couldn't download ${x.title}`, err.name === 'QuotaExceededError' ? 'There\'s not enough room on this device.' : err.message, 'err');
         return;
       }
-      tries = (job.got || 0) > before ? 0 : tries + 1;
-      Object.assign(job, { state: 'paused', note: `Waiting for the connection${job.pct ? ` · ${job.pct}%` : ''}`, more: 'It goes on by itself', speed: null });
+      const why = err.name === 'QuotaExceededError' ? 'There\'s not enough room on this device.' : err.message || 'Something went wrong';
+      const lost = offAgain(err);
+      if ((job.got || 0) > before) { tries = 0; odd = 0; } else if (lost) tries += 1;
+      if (!lost && (err.fatal || err.name === 'QuotaExceededError' || err.status === 403 || (odd += 1) > 5)) {
+        Object.assign(job, { state: 'failed', note: OFF_FAILED, more: why, speed: null });
+        offKeep(job);
+        offPaint();
+        toast(`Couldn't download ${offName(x)}`, why, 'err');
+        return;
+      }
+      if (lost) Object.assign(job, { state: 'paused', note: `Waiting for the connection${job.pct ? ` · ${job.pct}%` : ''}`, more: 'It goes on by itself', speed: null });
+      else Object.assign(job, { state: 'paused', note: 'Trying again in a moment', more: why, speed: null });
       offPaint();
-      await offPause(job, Math.min(60000, 1000 * 2 ** Math.min(tries, 6)));
+      await offPause(job, Math.min(60000, 1000 * 2 ** Math.min(lost ? tries : odd, 6)));
     }
   }
 }
@@ -8339,20 +8372,20 @@ async function offTry(job, cache) {
   // It may have come in whole while SignalBox was closed
   if (job.meta && (await offBackSettled(job, cache)) && (await offHave(cache, x)).size >= offCount(job.meta)) return;
   stopped();
-  const ask = () => offAsk(job);
+  const ask = async () => { const r = await offAsk(job, { again: !!job.again }); job.again = false; return r; };
   if (!job.meta) set('server', 0, 'Getting it ready');
   let st = await ask();
   while (st.state !== 'ready') {
     stopped();
     if (st.state === 'failed') throw offFatal(st.error || 'Converting didn\'t work');
     const pct = st.pct || 0;
-    if (st.state === 'queued') set('server', 0, 'Waiting its turn on the server');
+    if (st.state === 'queued') set('server', 0, 'Waiting its turn on the server', st.ahead ? `${plural(st.ahead, 'video')} before it` : '');
     else if (pct >= 99 && !st.speed) set('server', pct, 'Finishing the copy on the server');
     else set('server', pct, `Converting on the server · ${pct}%`, st.speed ? [`${st.speed.toFixed(1)}× speed`, st.left != null ? `${fmtLeft(st.left)} left` : null].filter(Boolean).join(' · ') : '');
     await offPause(job, 3000);
     stopped();
     const push = pushOffline();
-    st = await api(`/offline/${x.kind}/${x.id}?${new URLSearchParams({ height: job.height, ...(push ? { push, name: offName(x) } : {}) })}`);
+    st = await api(`/offline/${x.kind}/${x.id}?${new URLSearchParams({ height: job.height, me: offMe(), ...(push ? { push, name: offName(x) } : {}) })}`);
     // SignalBox restarted and forgot about it: ask again
     if (st.state === 'none') st = await ask();
   }
@@ -8591,8 +8624,10 @@ function renderOffline() {
     const track = h('div');
     const row = h('div', { class: 'offjob' },
       h('div', { class: 'grow' }, h('b', { class: 'ellipsis', text: j.item.title }), j.item.kind === 'episode' ? h('div', { class: 'muted ellipsis', text: j.item.sub }) : null, note, more, track),
-      h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => offlineStop(j) }));
-    row._show = () => { note.textContent = j.note; more.textContent = j.more || ''; more.hidden = !j.more; clear(track, bar(j.pct)); };
+      j.state === 'failed'
+        ? h('div', { class: 'offacts' }, h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => offlineRetry(j) }), h('button', { class: 'btn small ghost', type: 'button', text: 'Remove', onclick: () => offlineStop(j) }))
+        : h('button', { class: 'btn small', type: 'button', text: 'Stop', onclick: () => offlineStop(j) }));
+    row._show = () => { note.textContent = j.note; more.textContent = j.more || ''; more.hidden = !j.more; more.classList.toggle('mono', j.state === 'saving' || j.state === 'server'); row.classList.toggle('bad', j.state === 'failed'); track.hidden = j.state === 'failed'; clear(track, bar(j.pct)); };
     row._show();
     return row;
   };
@@ -8603,7 +8638,7 @@ function renderOffline() {
     const jobs = [...OFF.jobs.values()];
     const list = offlineList();
     // Same downloads as before: only the numbers change, so Stop and Delete can be pressed while they do
-    const now = JSON.stringify([jobs.map((j) => offKey(j.item)), list.map((x) => [offKey(x), x.savedAt])]);
+    const now = JSON.stringify([jobs.map((j) => [offKey(j.item), j.state === 'failed']), list.map((x) => [offKey(x), x.savedAt])]);
     if (now === drawn) { for (const r of rows) r._show(); return; }
     if (drawn) space().catch(() => {});
     drawn = now;

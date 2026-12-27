@@ -150,6 +150,10 @@ A lost connection isn't a problem either. The download waits and goes on by itse
 
 If you've turned on [notifications](/docs/notifications/) on a device, you can close SignalBox while your server converts. The device gets a notification when the video is ready to save, and saving starts when you open SignalBox.
 
+If it says **Waiting its turn on the server**, your server is converting something else first, maybe for another phone. Pressing **Stop** on a download also stops the conversion, unless someone else is waiting for the same one.
+
+A download that can't be finished stays in the list with the reason. Press **Try again** once you've fixed it, and it goes on from what's already on your device.
+
 **Delete after watching** on the Offline page keeps downloads from filling up your phone. It's off until you turn it on, and it only counts for that device. When you've watched a download to the end there, it's deleted from the device once you close the player. For most videos that means the last few minutes, or the credits if SignalBox knows where they start. The video on your server stays.
 
 If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), your server converts it to an MP4 first, one file at a time. It keeps that copy, so the next download of it starts right away, even on another phone. These copies can take up to 20 GB on the server, and `SB_OFFLINE_CACHE_MB` changes that.

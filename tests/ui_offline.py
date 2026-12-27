@@ -247,6 +247,66 @@ try:
         left = page.evaluate("caches.open('sb-offline').then((c) => c.keys()).then((k) => k.length)")
         check(left == 0, f"stopped while closing: nothing left behind ({left})")
 
+        # ---------- Stop while the server converts: the server hears it, and the next size is asked for by the same device ----------
+        sent = []
+        def converting(route):
+            if route.request.method == "POST":
+                sent.append(route.request.post_data_json)
+            route.fulfill(json={"state": "queued", "pct": 0, "ahead": 1})
+        ctx.route(re.compile(r"/api/offline/movie/6(\?.*)?$"), converting)
+        for q in ["Best (1080p)", "Small (480p)"]:
+            page.evaluate("location.hash = '#/movie/6'")
+            page.get_by_role("button", name="Download", exact=True).click()
+            dlg = page.get_by_role("dialog", name="Download for offline")
+            dlg.get_by_text(q).click()
+            dlg.get_by_role("button", name="Download").click()
+            page.evaluate("location.hash = '#/offline'")
+            expect(page.locator(".offjob")).to_contain_text("1 video before it")
+            page.screenshot(path=str(OUT / "offline-turn.png"))
+            page.get_by_role("button", name="Stop", exact=True).click()
+            expect(page.locator(".offjob")).to_have_count(0)
+        page.wait_for_timeout(300)
+        what = [(x["height"], x.get("drop", False)) for x in sent]
+        check(what == [(1080, False), (1080, True), (480, False), (480, True)], f"Stop reaches the server ({what})")
+        check(len({x["me"] for x in sent}) == 1 and len(sent[0]["me"]) == 24, "always as the same device")
+
+        # ---------- Nothing disappears by itself ----------
+        ctx.unroute(re.compile(r"/api/offline/movie/6(\?.*)?$"))
+        say = {"n": 0, "again": []}
+        def rough(route):
+            say["n"] += 1
+            if route.request.method == "POST" and not route.request.post_data_json.get("drop"):
+                say["again"].append(route.request.post_data_json.get("again", False))
+            if say.get("bad"):
+                return route.fulfill(json={"state": "failed", "error": say["bad"]})
+            if say["n"] in (2, 3):  # what an older server said when Sonarr was slow for a moment
+                return route.fulfill(status=404, json={"error": "There's no file for that yet."})
+            route.fulfill(json={"state": "converting", "pct": 40, "speed": 2.0, "left": 300})
+        ctx.route(re.compile(r"/api/offline/movie/6(\?.*)?$"), rough)
+        page.evaluate("location.hash = '#/movie/6'")
+        page.get_by_role("button", name="Download", exact=True).click()
+        page.get_by_role("dialog", name="Download for offline").get_by_role("button", name="Download").click()
+        page.evaluate("location.hash = '#/offline'")
+        expect(page.locator(".offjob")).to_contain_text("There's no file for that yet", timeout=10000)
+        expect(page.locator(".offjob")).to_contain_text("Converting on the server · 40%", timeout=15000)
+        check(True, "a wrong answer in between doesn't end the download")
+        say["bad"] = "Converting didn't work: No space left on device"
+        expect(page.locator(".offjob")).to_contain_text("This download didn't work", timeout=10000)
+        page.screenshot(path=str(OUT / "offline-failed.png"))
+        page.reload()
+        expect(page.locator(".offjob")).to_contain_text("No space left on device")
+        check(True, "one that can't be done stays, with the reason, also after opening SignalBox again")
+        say["bad"] = None
+        page.get_by_role("button", name="Try again").click()
+        expect(page.locator(".offjob")).to_contain_text("Converting on the server · 40%", timeout=10000)
+        check(say["again"][0] is True and say["again"][-1] is True, f"pressing Download or Try again starts a failed one over ({say['again']})")
+        say["bad"] = "Nope"
+        page.get_by_role("button", name="Remove", exact=True).click(timeout=10000)
+        expect(page.locator(".offjob")).to_have_count(0)
+        page.reload()
+        page.wait_for_timeout(700)
+        check(page.locator(".offjob").count() == 0, "Remove takes it away for good")
+
         # ---------- Saved before 0.104.0: one whole file ----------
         page.evaluate("""async () => {
           const body = await (await fetch('/api/offline/movie/5/file?height=480').catch(() => null) || new Response('')).blob();
