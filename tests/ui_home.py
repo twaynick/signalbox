@@ -44,6 +44,14 @@ try:
         expect(home.locator(".ha-tv")).to_have_count(6)
         check(home.get_by_text("Pixel phone").count() == 0, "a phone that's a player isn't on the card by itself")
         expect(home.locator('[data-part="sensors"]')).to_contain_text("70.6° · 45%")
+        # Idle speakers all look the same, also when Home Assistant doesn't know the volume
+        dot = home.locator(".ha-tv").filter(has_text="Den Dot")
+        check("quiet" in dot.get_attribute("class") and " on" not in dot.get_attribute("class"), "an idle speaker with no known volume takes one line too")
+        vol = dot.get_by_label("Den Dot volume")
+        check(vol.get_attribute("aria-valuetext") == "Not known yet", "its slider says the volume isn't known")
+        with page.expect_request(lambda r: r.url.endswith("/api/home/action")) as asked:
+            vol.evaluate("(e) => { e.value = 40; e.dispatchEvent(new Event('input')); e.dispatchEvent(new Event('change')); }")
+        check(asked.value.post_data_json == {"action": "tv.volume", "entity": "media_player.den_dot", "value": 40}, "and it still sets the volume")
         # A TV that's off: only power and the remote
         off = home.locator(".ha-tv").filter(has_text="Bedroom TV")
         expect(off).to_contain_text("Off")

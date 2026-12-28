@@ -1143,12 +1143,13 @@ span.np-srv { width: 22px; height: 22px; }
 .ha-tv .btn svg, .tv-sheet .btn svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
 .ha-tv.quiet { padding: 8px 12px; justify-content: center; }
 .ha-tv.quiet .tv-face { width: 36px; height: 36px; }
-.ha-tv.quiet .tv-vol { flex: 0 1 110px; }
+.ha-tv.quiet .tv-vol.grow { flex: 0 1 110px; }
 .tv-power.on, .tv-sheet .btn.icon.on { color: var(--cyan); }
 .tv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .tv-row > .tbtn { margin-left: auto; }
 .tv-btns { display: flex; align-items: center; gap: 6px; }
 .tv-vol.grow { flex: 1 1 130px; min-width: 0; }
+.ha-dim.unknown { opacity: .45; }
 .tv-vol .ha-dim { flex: 1; min-width: 0; margin: 0 4px; }
 @media (min-width: 641px) { dialog.sheet.tv-sheet { width: min(420px, calc(100vw - 32px)); } dialog.sheet.hd-sheet { width: min(600px, calc(100vw - 32px)); } }
 .tv-sheet .sheet-head { align-items: center; }

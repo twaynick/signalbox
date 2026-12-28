@@ -2489,10 +2489,13 @@ function tvButtons(t, send, sliding) {
   const playing = t.state === 'playing' || t.state === 'buffering';
   const play = t.state === 'idle' ? [] : [t.can.prev ? b(roku ? 'rew' : 'prevch', roku ? 'Rewind' : 'Previous', 'prev') : null, t.can.play ? b(playing ? 'pause' : 'play', playing ? 'Pause' : 'Play', 'play') : null, t.can.next ? b(roku ? 'ff' : 'nextch', roku ? 'Fast forward' : 'Next', 'next') : null].filter(Boolean);
   let slider = null;
-  if (t.can.slide && t.percent !== null) {
-    slider = h('input', { type: 'range', class: 'ha-dim grow', min: '0', max: '100', step: '1', value: String(t.percent), 'aria-label': `${t.name} volume` });
-    slider.style.setProperty('--pct', `${t.percent}%`);
-    slider.addEventListener('input', () => { sliding(true); slider.style.setProperty('--pct', `${slider.value}%`); });
+  // An Echo doesn't always say how loud it is. Louder and quieter do nothing then, but setting a volume works
+  const unknown = t.kind === 'speaker' && t.percent === null;
+  if (t.can.slide && (t.percent !== null || unknown)) {
+    slider = h('input', { type: 'range', class: `ha-dim grow${unknown ? ' unknown' : ''}`, min: '0', max: '100', step: '1', value: String(t.percent || 0), 'aria-label': `${t.name} volume` });
+    if (unknown) { slider.title = 'Home Assistant doesn\'t know this volume yet'; slider.setAttribute('aria-valuetext', 'Not known yet'); }
+    slider.style.setProperty('--pct', `${t.percent || 0}%`);
+    slider.addEventListener('input', () => { sliding(true); slider.classList.remove('unknown'); slider.removeAttribute('aria-valuetext'); slider.style.setProperty('--pct', `${slider.value}%`); });
     slider.addEventListener('change', () => { sliding(false); send('volume', Number(slider.value)); });
   }
   const mute = t.can.mute ? b(t.muted ? 'mute' : 'vol', t.muted ? 'Unmute' : 'Mute', 'mute') : null;
@@ -2641,7 +2644,7 @@ async function paintHome(body) {
     if (on && t.image) { const img = h('img', { src: t.image, alt: '' }); img.addEventListener('error', () => img.remove()); face.append(img); }
     const remote = t.state !== 'unavailable' && (t.brand || (on && t.apps.length)) ? h('button', { class: 'btn small tbtn', type: 'button', 'aria-label': `Remote for ${t.name}`, onclick: () => openRemote(t, findTv, load) }, icon('remote'), h('span', { text: t.brand ? 'Remote' : 'Inputs' })) : null;
     // A speaker with nothing playing only needs its volume, so it fits on one line
-    if (t.kind === 'speaker' && t.state === 'idle' && t.can.slide && t.percent !== null && !remote) {
+    if (t.kind === 'speaker' && t.state === 'idle' && !remote) {
       return h('div', { class: 'ha-tile ha-tv quiet', 'data-id': t.id }, h('div', { class: 'ha-line' }, face, h('span', { class: 'ha-tt grow' }, h('b', { class: 'ellipsis', text: t.name }), h('small', { text: tvState(t) })), tvButtons({ ...t, can: { ...t.can, mute: false } }, send, (x) => { dimming = x; }), power));
     }
     return h('div', { class: `ha-tile ha-tv${on ? ' on' : ''}`, 'data-id': t.id },

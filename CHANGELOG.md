@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.112.1 · 2026-12-28
+- Idle speakers on the Home card all look the same now. An Echo whose volume Home Assistant doesn't know had a bigger tile, and its volume buttons did nothing. It has a slider like the others, which is dimmed until the volume is known.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.112.0 · 2026-12-28
 Alexa on the Home card.
 - A new **Alexa** section sends commands to your Echos, like "Turn off all the lights". It works for anything Alexa controls, even if it isn't in Home Assistant.
