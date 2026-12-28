@@ -9075,9 +9075,23 @@ function renderOfflineWatch(kind, id) {
   const video = h('video', { controls: true, playsinline: true, preload: 'auto', src: `${base}.mp4`, 'aria-label': x.title },
     x.subs.map((t) => h('track', { kind: 'subtitles', src: `${base}-${t.id}.vtt`, srclang: t.language || 'und', label: t.label, default: pick && t.id === pick.id })));
   const back = S.offline ? '#/offline' : '#/offline';
-  clear(app, h('div', { class: 'watch offwatch', role: 'region', 'aria-label': 'Video player' }, video,
+  const root = h('div', { class: 'watch offwatch', role: 'region', 'aria-label': 'Video player' }, video,
     h('div', { class: 'vtop' }, h('a', { class: 'vbtn', href: back, 'aria-label': 'Back' }, icon('back')), h('div', { style: 'min-width:0' }, h('h1', { class: 'ellipsis', text: x.title }), h('div', { class: 'sub', text: x.sub })),
-      h('span', { class: 'chip ok', style: 'margin-left:auto', text: 'Downloaded' }))));
+      h('span', { class: 'chip ok', style: 'margin-left:auto', text: 'Downloaded' })));
+  clear(app, root);
+  // The tap that brings the title back isn't also a press on Back
+  root.querySelector('.vbtn').addEventListener('click', (e) => { if (Date.now() - shownAt < 400) e.preventDefault(); });
+  // The title goes away along with the device's own controls, which hide by themselves after about 4 seconds.
+  // Listening on the way down (capture), because those controls can keep a tap to themselves.
+  let idleT, shownAt = 0;
+  const poke = () => {
+    if (root.classList.contains('idle')) shownAt = Date.now();
+    root.classList.remove('idle');
+    clearTimeout(idleT);
+    idleT = setTimeout(() => { if (!video.paused) root.classList.add('idle'); }, 4000);
+  };
+  for (const ev of ['mousemove', 'touchstart', 'touchmove', 'keydown', 'focusin']) root.addEventListener(ev, poke, { capture: true, passive: true });
+  for (const ev of ['play', 'pause', 'seeked']) video.addEventListener(ev, poke);
   const from = offlinePos(x);
   video.addEventListener('loadedmetadata', () => { if (from > 30 && from < video.duration - 30) video.currentTime = from; video.play().catch(() => {}); }, { once: true });
   const save = () => {
@@ -9090,7 +9104,7 @@ function renderOfflineWatch(kind, id) {
   const t = setInterval(() => { if (!video.paused) save(); }, 10000);
   video.addEventListener('pause', save);
   video.addEventListener('ended', save);
-  const stop = () => { clearInterval(t); save(); window.removeEventListener('hashchange', stop); offSweep().catch(() => {}); };
+  const stop = () => { clearInterval(t); clearTimeout(idleT); save(); window.removeEventListener('hashchange', stop); offSweep().catch(() => {}); };
   if (S.offline) window.addEventListener('hashchange', stop);
   else onLeave(stop);
 }

@@ -1510,6 +1510,7 @@ a.meal-name:hover { color: var(--cyan); }
 .offplay .etext { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .offwatch .vtop { pointer-events: none; }
 .offwatch .vtop a { pointer-events: auto; }
+.offwatch.idle .vtop a { pointer-events: none; }
 @media (max-width: 640px) { .offplay { grid-template-columns: 120px minmax(0, 1fr); gap: 12px; } }
 
 /* Music */

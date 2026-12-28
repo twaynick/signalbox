@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.112.2 · 2026-12-28
+- Fixed: while a downloaded video played, the back arrow, title and **Downloaded** tag stayed on the screen. They fade away after a few seconds now, and come back when you tap or pause.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.112.1 · 2026-12-28
 - Idle speakers on the Home card all look the same now. An Echo whose volume Home Assistant doesn't know had a bigger tile, and its volume buttons did nothing. It has a slider like the others, which is dimmed until the volume is known.
 - Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
