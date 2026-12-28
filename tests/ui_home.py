@@ -83,7 +83,7 @@ try:
         with page.expect_response(lambda r: "/api/home/tv-camera" in r.url):
             dlg.get_by_label("Camera", exact=True).select_option(label="Living Room")
         expect(cam).to_be_visible()
-        seen = cam.locator("img").evaluate_handle("(e) => { const x = { n: 0 }; new MutationObserver(() => { x.n += 1 }).observe(e, { attributeFilter: ['src'] }); return x }")
+        seen = cam.evaluate_handle("(e) => { const x = { n: 0 }; new MutationObserver(() => { x.n += 1 }).observe(e, { childList: true }); return x }")
         page.wait_for_timeout(3500)
         check(2 <= seen.evaluate("(x) => x.n") <= 4, "a new picture about every second")
         with page.expect_response(lambda r: "/api/home/tv-camera" in r.url):
@@ -105,6 +105,25 @@ try:
         check(dlg.get_by_label("Camera", exact=True).locator("option:checked").inner_text() == "Living Room", "the camera and the zoom are remembered")
         cam.click()
         expect(cam).to_have_attribute("aria-label", "Zoom in")
+        dlg.get_by_role("button", name="Close").click()
+        expect(dlg).to_have_count(0)
+        # A connection too slow for the cameras: nothing piles up, and the remote says what's going on
+        held = []
+        page.route("**/api/img/homeassistant?entity=camera*", lambda r: held.append(r))
+        page.wait_for_timeout(16000)
+        names = [r.request.url.split("entity=")[1].split("&")[0] for r in held]
+        check(len(names) == 2 == len(set(names)), f"the card waits for a camera's picture before it asks for the next {names}")
+        tv.get_by_role("button", name="Remote for Living Room TV").click()
+        expect(cam).to_contain_text("Loading the live picture")
+        page.wait_for_timeout(200)
+        check(cam.locator("img").evaluate("(e) => e.naturalWidth") > 0, "the remote starts with the picture the card already had")
+        page.wait_for_timeout(300)
+        page.screenshot(path=str(OUT / "home-remote-loading.png"))
+        check(len(held) == 3 and "size=medium" in held[2].request.url, "and asks for its own camera right away")
+        held[2].abort()
+        expect(cam).to_contain_text("This is an older picture")
+        page.unroute("**/api/img/homeassistant?entity=camera*")
+        expect(cam.locator(".tv-cam-note")).to_be_hidden(timeout=8000)
         dlg.get_by_role("button", name="Close").click()
         expect(dlg).to_have_count(0)
         # Alexa: commands to press or type, for the Echo that's picked

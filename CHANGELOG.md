@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.113.1 · 2026-12-28
+- Fixed: on a slow connection, the camera in a TV's remote could stay black. The Home card kept asking for new camera pictures before the last ones had arrived, and the remote's had to wait behind them. The card now waits its turn, and stops while a remote or a big camera view is open.
+- Cameras need less data. The card and the remote ask Home Assistant for smaller pictures. Opening a camera from the card still shows it in full.
+- The remote starts with the picture the card already has, and says so while it's loading or when a camera doesn't answer.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.113.0 · 2026-12-28
 See your TV while you use its remote.
 - Got a camera that looks at your TV? Pick it in the TV's **Remote**, and its picture shows together with the buttons: above them on a phone, beside them on a computer. There's a new picture every second.

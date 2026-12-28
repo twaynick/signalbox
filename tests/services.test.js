@@ -717,6 +717,13 @@ test('Home Assistant: the camera that looks at a TV is remembered for each perso
   assert.equal(d.tvCameras[tv].camera, 'camera.living_room');
   assert.ok(!d.cameras.some((c) => c.id === 'camera.living_room') && d.allCameras.some((c) => c.id === 'camera.living_room'), 'a camera that isn\'t on the card can still be picked');
   await admin('/api/home/devices', { reset: true });
+  for (const [size, asked] of [['small', '?width=640&height=360'], ['medium', '?width=1280&height=720'], ['', ''], ['constructor', '']]) {
+    const res = await fetch(`${base}/api/img/homeassistant?entity=camera.living_room&size=${size}`, { headers: { Cookie: admin.cookie() } });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('cache-control'), 'private, max-age=60');
+    await res.arrayBuffer();
+    assert.equal(mocks.state.haCamSize, asked);
+  }
   for (const b of [{ tv, camera: 'light.kitchen' }, { tv: 'camera.driveway', camera: 'camera.driveway' }, { camera: 'camera.driveway' }, { tv }, { tv, camera: 'camera.driveway', zoom: [1] }, { tv, camera: 'camera.driveway', zoom: [1, 101] }, { tv, camera: 'camera.driveway', zoom: 'x' }]) assert.equal((await save(b)).status, 400, JSON.stringify(b));
   assert.equal((await save({ tv, camera: null }, mom)).status, 403);
   assert.deepEqual((await save({ tv, camera: null })).data, {});

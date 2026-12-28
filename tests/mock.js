@@ -1437,7 +1437,7 @@ function homeAssistantHandler(state) {
     const pic = /^\/api\/media_player_proxy\/(media_player\.\w+)$/.exec(p);
     if (pic) return url.searchParams.get('token') === 'mock-picture-token' ? png(res, pic[1], true) : json(res, 401, {});
     const cam = /^\/api\/camera_proxy\/(camera\.\w+)$/.exec(p);
-    if (cam) return png(res, cam[1], true);
+    if (cam) { state.haCamSize = url.search; return png(res, cam[1], true); }
     const sv = /^\/api\/services\/(\w+)\/(\w+)$/.exec(p);
     if (sv && req.method === 'POST') {
       const b = JSON.parse(await body(req));

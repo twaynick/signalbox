@@ -1359,13 +1359,13 @@ function tvCaps(q) {
   return { client: 'roku', hevc: on('hevc'), hevc10: on('hevc10'), vp9: on('vp9'), av1: on('av1'), ac3: on('ac3'), eac3: on('eac3'), dts: on('dts'), tracks: on('tracks'), maxHeight: Number(q.get('maxHeight')) || 1080 };
 }
 
-async function pipeImage(res, upstream) {
+async function pipeImage(res, upstream, keep = 86400) {
   const type = upstream.headers.get('content-type') || '';
   if (!upstream.ok || !type.startsWith('image/') || type.includes('svg')) {
     res.writeHead(404, headers({ 'Cache-Control': 'no-store' }));
     return res.end();
   }
-  res.writeHead(200, headers({ 'Content-Type': type, 'Cache-Control': 'private, max-age=86400' }));
+  res.writeHead(200, headers({ 'Content-Type': type, 'Cache-Control': `private, max-age=${keep}` }));
   pump(Readable.fromWeb(upstream.body), res);
 }
 
@@ -1653,7 +1653,9 @@ async function api(req, res, url) {
     // Homelab pictures (cameras, photos, documents) are on admin-only cards, so only admins get them
     if (other && user.role !== 'admin') return send(res, 403, { error: 'Only an admin can see that' });
     if (img[1] === 'immich') immichlib.guard(user);
-    return pipeImage(res, await (other ? other.image(url.searchParams) : media.image(img[1], url.searchParams)));
+    return pipeImage(res, await (other ? other.image(url.searchParams) : media.image(img[1], url.searchParams)),
+      // A camera's picture is only good for a moment
+      img[1] === 'homeassistant' && (url.searchParams.get('entity') || '').startsWith('camera.') ? 60 : undefined);
   }
 
   const rd = /^\/api\/read\/([0-9a-f]{24})\/(page\/(\d{1,5})|res|file)$/.exec(p);

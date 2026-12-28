@@ -1155,8 +1155,8 @@ span.np-srv { width: 22px; height: 22px; }
 .tv-cam { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: #07090d; cursor: zoom-in; touch-action: manipulation; }
 .tv-cam[hidden] { display: none; }
 .tv-cam:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
-.tv-cam img { display: block; width: 100%; height: 100%; object-fit: contain; transition: transform .2s; }
-.tv-cam img:not([src]) { visibility: hidden; }
+.tv-cam img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; transition: transform .2s; }
+.tv-cam img:not([src]), .ha-cam img:not([src]), .cam-big img:not([src]) { visibility: hidden; }
 .tv-cam img.zoomed { transform: scale(2.5); }
 .tv-cam:has(.zoomed) { cursor: zoom-out; }
 .tv-cam-note { position: absolute; left: 10px; bottom: 10px; padding: 4px 8px; border-radius: 6px; background: rgba(10,12,16,.8); color: var(--text); font-size: 13px; }

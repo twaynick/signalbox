@@ -469,7 +469,9 @@ export async function image(query) {
     return call(at.slice('/api'.length), { raw: true, timeout: 10000 });
   }
   if (!entity.startsWith('camera.') || !(await everything()).cameras.some((c) => c.id === entity)) throw new UpstreamError('Unknown image', 404);
-  return call(`/camera_proxy/${entity}`, { raw: true, timeout: 10000 });
+  // Home Assistant makes the picture smaller when it can, and otherwise sends it as it is. It gives a camera 10 seconds itself.
+  const size = query.get('size') === 'small' ? '?width=640&height=360' : query.get('size') === 'medium' ? '?width=1280&height=720' : '';
+  return call(`/camera_proxy/${entity}${size}`, { raw: true, timeout: 15000 });
 }
 
 const logbook = remember(10000, async () => {
