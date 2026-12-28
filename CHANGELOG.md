@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.113.0 · 2026-12-28
+See your TV while you use its remote.
+- Got a camera that looks at your TV? Pick it in the TV's **Remote**, and its picture shows together with the buttons: above them on a phone, beside them on a computer. There's a new picture every second.
+- Tap the picture to zoom in on the TV. SignalBox remembers the camera and the zoom for each TV.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.112.2 · 2026-12-28
 - Fixed: while a downloaded video played, the back arrow, title and **Downloaded** tag stayed on the screen. They fade away after a few seconds now, and come back when you tap or pause.
 - Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.

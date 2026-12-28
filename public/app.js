@@ -2503,8 +2503,81 @@ function tvButtons(t, send, sliding) {
   return [play.length ? h('div', { class: 'tv-btns' }, play) : null, volume.some(Boolean) ? h('div', { class: `tv-btns tv-vol${slider ? ' grow' : ''}` }, volume) : null];
 }
 
-/** The big remote for one TV: arrows, Back, Home, volume, its apps, and typing on a Roku. */
-function openRemote(first, find, changed) {
+/** The next picture from a Home Assistant camera. */
+const snap = (cam) => `${cam.image}&t=${Date.now()}`;
+/** Load the next picture, then show it: the old one stays up until the new one is ready. */
+function swapIn(img, url) {
+  const next = new Image();
+  next.onload = () => { img.src = url; };
+  next.src = url;
+}
+/** Keeps a picture live, with a new one every second. which() is the camera, or null for none. Returns { now, stop }. */
+function liveCamera(img, which, told) {
+  let timer = null;
+  let failed = 0;
+  let turn = 0; // answers for a camera that was switched away from don't count
+  const tick = () => {
+    const mine = turn;
+    const cam = which();
+    if (!cam) return;
+    if (document.hidden) { timer = setTimeout(tick, 1000); return; }
+    const next = new Image();
+    const done = (ok) => {
+      if (mine !== turn) return;
+      if (ok) img.src = next.src;
+      failed = ok ? 0 : failed + 1;
+      told(failed <= 2);
+      timer = setTimeout(tick, ok ? 1000 : 3000);
+    };
+    next.onload = () => done(true);
+    next.onerror = () => done(false);
+    next.src = snap(cam);
+  };
+  const stop = () => { turn += 1; clearTimeout(timer); };
+  return { stop, now: () => { stop(); failed = 0; tick(); } };
+}
+
+/** The camera that looks at a TV, for in its remote. cams: { list, of: { [tv]: { camera, zoom } } }. */
+function tvCamera(t, cams, changed) {
+  let mine = cams.of[t.id] || null;
+  const cam = () => (mine && cams.list.find((c) => c.id === mine.camera)) || null;
+  const note = h('span', { class: 'tv-cam-note', text: 'Can\'t reach the camera right now' });
+  note.hidden = true;
+  const img = h('img', { alt: '' });
+  const view = h('button', { class: 'tv-cam', type: 'button' }, img, note);
+  const pick = h('select', { class: 'input', 'aria-label': 'Camera' }, h('option', { value: '', text: 'No camera' }), cams.list.map((c) => h('option', { value: c.id, text: c.name })));
+  const live = liveCamera(img, cam, (ok) => { note.hidden = ok; });
+  function paint() {
+    const c = cam();
+    pick.value = c ? c.id : '';
+    view.hidden = !c;
+    if (!c) return;
+    img.alt = `${c.name} camera`;
+    img.classList.toggle('zoomed', !!mine.zoom);
+    if (mine.zoom) img.style.transformOrigin = `${mine.zoom[0]}% ${mine.zoom[1]}%`;
+    view.setAttribute('aria-label', mine.zoom ? 'Zoom out' : 'Zoom in');
+    view.title = mine.zoom ? 'Zoom out' : 'Zoom in where you tap';
+  }
+  const save = (next) => {
+    mine = next;
+    if (next) cams.of[t.id] = next; else delete cams.of[t.id];
+    paint();
+    changed(!!cam());
+    api('/home/tv-camera', { method: 'POST', body: { tv: t.id, camera: next ? next.camera : null, zoom: next ? next.zoom : null } }).catch((err) => toast('Couldn\'t save that', err.message, 'err'));
+  };
+  pick.addEventListener('change', () => { live.stop(); img.removeAttribute('src'); note.hidden = true; save(pick.value ? { camera: pick.value, zoom: null } : null); live.now(); });
+  view.addEventListener('click', (e) => {
+    const r = view.getBoundingClientRect();
+    // Pressed with the keyboard: there's no spot, so the middle
+    const at = e.detail ? [((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100].map((n) => Math.max(0, Math.min(100, Math.round(n)))) : [50, 50];
+    save({ camera: mine.camera, zoom: mine.zoom ? null : at });
+  });
+  paint();
+  return { view, on: () => !!cam(), stop: live.stop, start: live.now, row: h('label', { class: 'tv-cam-row' }, h('span', { class: 'lbl', text: 'Camera' }), pick) };
+}
+
+/** The big remote for one TV: the camera that looks at it, arrows, Back, Home, volume, its apps, and typing on a Roku. */
+function openRemote(first, find, changed, cams) {
   let t = first;
   let sliding = false;
   const note = h('div');
@@ -2528,8 +2601,10 @@ function openRemote(first, find, changed) {
   const text = h('input', { class: 'input', type: 'text', maxlength: 100, placeholder: 'Type on the TV', 'aria-label': 'Type on the TV', autocomplete: 'off', autocapitalize: 'off' });
   const typing = t.brand === 'roku' ? h('form', { class: 'tv-type' }, text, h('button', { class: 'btn', type: 'submit', text: 'Send' })) : null;
   if (typing) typing.addEventListener('submit', async (e) => { e.preventDefault(); const v = text.value; if (v && await send('text', v) && text.value === v) text.value = ''; });
+  const eye = cams.list.length ? tvCamera(t, cams, (on) => dlg.classList.toggle('with-cam', on)) : null;
   const dlg = h('dialog', { class: 'sheet tv-sheet', 'aria-label': `${t.name} remote` },
-    h('div', { class: 'sheet-head' }, h('div', { class: 'grow', style: 'min-width:0' }, h('h2', { class: 'ellipsis', text: t.name }), status), power, close), note, pad, words, buttons, typing, apps);
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow', style: 'min-width:0' }, h('h2', { class: 'ellipsis', text: t.name }), status), power, close), note, h('div', { class: 'tv-split' }, eye ? eye.view : null, h('div', { class: 'tv-ctl' }, eye ? eye.row : null, pad, words, buttons, typing, apps)));
+  if (eye) dlg.classList.toggle('with-cam', eye.on());
   function paint() {
     const on = tvOn(t);
     status.textContent = tvState(t);
@@ -2545,18 +2620,19 @@ function openRemote(first, find, changed) {
   const soon = () => { look(); setTimeout(look, 1500); };
   dlg.addEventListener('keydown', (e) => {
     const k = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right' }[e.key];
-    if (!k || !t.brand || e.target.matches('input') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (!k || !t.brand || e.target.matches('input, select') || e.metaKey || e.ctrlKey || e.altKey) return;
     e.preventDefault();
     send('key', k);
   });
   const timer = setInterval(() => { if (!document.hidden) look(); }, 5000);
   close.addEventListener('click', () => dlg.close());
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-  dlg.addEventListener('close', () => { clearInterval(timer); dlg.remove(); changed(); });
+  dlg.addEventListener('close', () => { clearInterval(timer); if (eye) eye.stop(); dlg.remove(); changed(); });
   document.body.append(dlg);
   paint();
   dlg.showModal();
   close.focus();
+  if (eye) eye.start();
 }
 
 /* Home Assistant, laid out like twaynick-dashboard: Security | Lights & fans, plugs, blinds | Climate, temperatures + recent
@@ -2629,6 +2705,7 @@ async function paintHome(body) {
       h('div', { class: 'ha-split' }, c.opens ? press('open', 'Open', c.state === 'open' && (c.percent === null || c.percent === 100)) : null, c.stops ? press('stop', 'Stop', false) : null, c.closes ? press('close', 'Close', c.state === 'closed') : null));
   }
   /* TVs and speakers. After a press the card looks again a moment later, because a TV takes a second to say what it's doing. */
+  let tvCams = { list: [], of: {} };
   const findTv = (id) => api('/home').then((d) => (d.tvs || []).find((x) => x.id === id));
   function tvTile(t) {
     const on = tvOn(t);
@@ -2642,7 +2719,7 @@ async function paintHome(body) {
     const power = (on ? t.can.off : t.can.on) && t.state !== 'unavailable' ? h('button', { class: `btn small icon tv-power${on ? ' on' : ''}`, type: 'button', 'aria-label': `Turn ${on ? 'off' : 'on'} ${t.name}`, title: on ? 'Turn off' : 'Turn on', onclick: () => send(on ? 'off' : 'on') }, icon('power')) : null;
     const face = h('span', { class: 'tv-face' }, icon(t.kind === 'speaker' ? 'music' : 'tv'));
     if (on && t.image) { const img = h('img', { src: t.image, alt: '' }); img.addEventListener('error', () => img.remove()); face.append(img); }
-    const remote = t.state !== 'unavailable' && (t.brand || (on && t.apps.length)) ? h('button', { class: 'btn small tbtn', type: 'button', 'aria-label': `Remote for ${t.name}`, onclick: () => openRemote(t, findTv, load) }, icon('remote'), h('span', { text: t.brand ? 'Remote' : 'Inputs' })) : null;
+    const remote = t.state !== 'unavailable' && (t.brand || (on && t.apps.length)) ? h('button', { class: 'btn small tbtn', type: 'button', 'aria-label': `Remote for ${t.name}`, onclick: () => openRemote(t, findTv, load, tvCams) }, icon('remote'), h('span', { text: t.brand ? 'Remote' : 'Inputs' })) : null;
     // A speaker with nothing playing only needs its volume, so it fits on one line
     if (t.kind === 'speaker' && t.state === 'idle' && !remote) {
       return h('div', { class: 'ha-tile ha-tv quiet', 'data-id': t.id }, h('div', { class: 'ha-line' }, face, h('span', { class: 'ha-tt grow' }, h('b', { class: 'ellipsis', text: t.name }), h('small', { text: tvState(t) })), tvButtons({ ...t, can: { ...t.can, mute: false } }, send, (x) => { dimming = x; }), power));
@@ -2802,14 +2879,6 @@ async function paintHome(body) {
   const camTiles = new Map();
   const camsOff = () => { const x = body.closest('.card'); return !!x && (x.dataset.off || '').split(' ').includes('cameras'); };
   let camOpen = false;
-  const snap = (cam) => `${cam.image}&t=${Date.now()}`;
-  // Load the next picture, then show it: the old one stays up until the new one is ready
-  const swapIn = (img, url, then) => {
-    const next = new Image();
-    next.onload = () => { img.src = url; if (then) then(true); };
-    next.onerror = () => { if (then) then(false); };
-    next.src = url;
-  };
   function cameraTile(cam) {
     const had = camTiles.get(cam.id);
     if (had) { had.cam = cam; return had.el; }
@@ -2822,7 +2891,7 @@ async function paintHome(body) {
     return el;
   }
   function refreshCameras() {
-    if (camOpen || !body.isConnected || camsOff()) return;
+    if (camOpen || document.querySelector('dialog.tv-sheet[open]') || !body.isConnected || camsOff()) return;
     const r = body.getBoundingClientRect();
     if (r.bottom < 0 || r.top > window.innerHeight) return; // scrolled away
     for (const t of camTiles.values()) swapIn(t.img, snap(t.cam));
@@ -2837,17 +2906,7 @@ async function paintHome(body) {
       h('div', { class: 'cam-head' }, h('h2', { class: 'grow ellipsis', text: cam.name }), stamp, close),
       h('div', { class: 'cam-big' }, big), pick);
     let cur = cam;
-    let timer = null;
-    let failed = 0;
-    const tick = () => {
-      if (!dlg.open) return;
-      if (document.hidden) { timer = setTimeout(tick, 1000); return; }
-      swapIn(big, snap(cur), (ok) => {
-        failed = ok ? 0 : failed + 1;
-        stamp.textContent = failed > 2 ? 'Can\'t reach the camera right now' : 'Live · every second';
-        if (dlg.open) timer = setTimeout(tick, ok ? 1000 : 3000);
-      });
-    };
+    const live = liveCamera(big, () => cur, (ok) => { stamp.textContent = ok ? 'Live · every second' : 'Can\'t reach the camera right now'; });
     if (pick) pick.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-id]');
       if (!b) return;
@@ -2855,17 +2914,16 @@ async function paintHome(body) {
       pick.querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
       dlg.querySelector('h2').textContent = cur.name;
       big.alt = `${cur.name} camera`;
-      clearTimeout(timer);
-      tick();
+      live.now();
     });
     close.addEventListener('click', () => dlg.close());
     dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); }); // a click on the dark backdrop
-    dlg.addEventListener('close', () => { clearTimeout(timer); camOpen = false; dlg.remove(); });
+    dlg.addEventListener('close', () => { live.stop(); camOpen = false; dlg.remove(); });
     document.body.append(dlg);
     camOpen = true;
     dlg.showModal();
     close.focus();
-    timer = setTimeout(tick, 1000);
+    live.now();
   }
   function load() {
     // Don't redraw under a finger or an armed "Unlock?", but the alarm is always kept up to date
@@ -2887,6 +2945,7 @@ async function paintHome(body) {
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
       paintAlexa(d);
+      tvCams = { list: d.allCameras, of: d.tvCameras };
       const security = [
         d.alarms.length ? alarmHost : null,
         ...d.locks.map((l) => {

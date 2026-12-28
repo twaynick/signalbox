@@ -1152,6 +1152,32 @@ span.np-srv { width: 22px; height: 22px; }
 .ha-dim.unknown { opacity: .45; }
 .tv-vol .ha-dim { flex: 1; min-width: 0; margin: 0 4px; }
 @media (min-width: 641px) { dialog.sheet.tv-sheet { width: min(420px, calc(100vw - 32px)); } dialog.sheet.hd-sheet { width: min(600px, calc(100vw - 32px)); } }
+.tv-cam { display: block; position: relative; width: 100%; aspect-ratio: 16 / 9; padding: 0; border: 0; border-radius: 14px; overflow: hidden; background: #07090d; cursor: zoom-in; touch-action: manipulation; }
+.tv-cam[hidden] { display: none; }
+.tv-cam:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+.tv-cam img { display: block; width: 100%; height: 100%; object-fit: contain; transition: transform .2s; }
+.tv-cam img:not([src]) { visibility: hidden; }
+.tv-cam img.zoomed { transform: scale(2.5); }
+.tv-cam:has(.zoomed) { cursor: zoom-out; }
+.tv-cam-note { position: absolute; left: 10px; bottom: 10px; padding: 4px 8px; border-radius: 6px; background: rgba(10,12,16,.8); color: var(--text); font-size: 13px; }
+.tv-cam-note[hidden] { display: none; }
+.tv-cam-row { display: flex; align-items: center; gap: 12px; margin: 10px 0 12px; }
+.tv-cam-row .lbl { margin: 0; }
+.tv-cam-row select.input { flex: 1; min-width: 0; min-height: 40px; }
+/* On a phone the picture stays at the top while the rest scrolls under it. With room next to it, the two sit side by side. */
+.with-cam .tv-cam { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 2; }
+@media (max-width: 640px) { .with-cam .tv-pad { grid-template: repeat(3, 60px) / repeat(3, 72px); margin: 4px 0 14px; } }
+@media (min-width: 641px) {
+  dialog.sheet.tv-sheet.with-cam { width: min(1120px, calc(100vw - 32px)); }
+  .with-cam .tv-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); gap: 20px; align-items: start; }
+  .with-cam .tv-cam-row { margin-top: 0; }
+}
+/* A phone held sideways: everything a little smaller, so all the arrows fit */
+@media (min-width: 641px) and (max-height: 480px) {
+  dialog.sheet.tv-sheet.with-cam { max-height: calc(100vh - 12px); padding: 14px 18px; }
+  .with-cam .sheet-head { margin-bottom: 10px; }
+  .with-cam .tv-pad { grid-template: repeat(3, 56px) / repeat(3, 72px); gap: 6px; margin: 0 0 12px; }
+}
 .tv-sheet .sheet-head { align-items: center; }
 .tv-sheet .sheet-head h2, .tv-sheet .sheet-head p { margin: 0; }
 .tv-pad { display: grid; grid-template: repeat(3, 72px) / repeat(3, 72px); justify-content: center; gap: 8px; margin: 8px 0 18px; }

@@ -559,14 +559,14 @@ try:
         expect(page.locator("#home .ha-chips")).to_contain_text("1 low battery")
         expect(hm.locator(".ha-activity")).to_contain_text("Back door was opened")
         check("Not on the card" not in hm.locator(".ha-activity").inner_text(), "activity only lists things on the card")
-        expect(hm.locator(".ha-cam img")).to_have_count(1)
+        expect(hm.locator(".ha-cam img")).to_have_count(2)
         # Smoke detector chip sits with the other chips in the head, not in the Security column
         expect(page.locator("#home .ha-chips")).to_contain_text("Hall smoke OK")
         check(hm.locator(".ha-col").filter(has_text="Hall smoke").count() == 0, "smoke chip moved out of Security")
         # Camera tiles are kept across redraws (no flicker) and open a big live view
-        hm.locator(".ha-cam img").evaluate("el => { el.dataset.keep = '1' }")
+        hm.locator(".ha-cam img").first.evaluate("el => { el.dataset.keep = '1' }")
         page.wait_for_timeout(10500)
-        check(hm.locator(".ha-cam img").get_attribute("data-keep") == "1", "camera tile survives the card's redraw")
+        check(hm.locator(".ha-cam img").first.get_attribute("data-keep") == "1", "camera tile survives the card's redraw")
         hm.get_by_role("button", name="Open the Driveway camera").click()
         cs = page.locator("dialog.cam-sheet")
         expect(cs).to_be_visible()

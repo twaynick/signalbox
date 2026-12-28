@@ -384,6 +384,33 @@ export function setAlexa(actor, body) {
   return alexaOf(u.id);
 }
 
+/* ---------- The camera that looks at each TV, shown with its remote ---------- */
+
+/** { [tv]: { camera, zoom: [x, y] | null } }, where zoom is the spot to zoom in on, in percent. */
+export function tvCamerasOf(id) {
+  return (userById(id) || {}).tvCameras || {};
+}
+
+export function setTvCamera(actor, body) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  const bad = () => new UpstreamError('That camera doesn\'t look right', 400);
+  const is = (v, kind) => typeof v === 'string' && DEVICE.test(v) && v.startsWith(`${kind}.`);
+  if (!is(body.tv, 'media_player')) throw bad();
+  const next = { ...tvCamerasOf(u.id) };
+  if (body.camera === null) delete next[body.tv];
+  else {
+    const zoom = body.zoom ?? null;
+    if (!is(body.camera, 'camera')) throw bad();
+    if (zoom && !(Array.isArray(zoom) && zoom.length === 2 && zoom.every((n) => Number.isFinite(n) && n >= 0 && n <= 100))) throw bad();
+    if (!next[body.tv] && Object.keys(next).length >= 100) throw bad();
+    next[body.tv] = { camera: body.camera, zoom: zoom ? zoom.map(Math.round) : null };
+  }
+  u.tvCameras = next;
+  store.save();
+  return next;
+}
+
 /* ---------- Their colour theme (web and TV both follow it) ---------- */
 
 export const THEMES = ['cyan', 'amber', 'green', 'violet', 'pink'];

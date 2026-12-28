@@ -707,6 +707,21 @@ test('Home Assistant: commands for an Echo, through either Alexa integration, an
   homeassistant.clearCaches();
 });
 
+test('Home Assistant: the camera that looks at a TV is remembered for each person', async () => {
+  const save = (b, who = admin) => who('/api/home/tv-camera', b);
+  const tv = 'media_player.living_room_tv';
+  assert.deepEqual((await admin('/api/home')).data.tvCameras, {});
+  assert.deepEqual((await save({ tv, camera: 'camera.living_room', zoom: [40.4, 61] })).data, { [tv]: { camera: 'camera.living_room', zoom: [40, 61] } });
+  await admin('/api/home/devices', { hide: ['camera.living_room'] });
+  const d = (await admin('/api/home')).data;
+  assert.equal(d.tvCameras[tv].camera, 'camera.living_room');
+  assert.ok(!d.cameras.some((c) => c.id === 'camera.living_room') && d.allCameras.some((c) => c.id === 'camera.living_room'), 'a camera that isn\'t on the card can still be picked');
+  await admin('/api/home/devices', { reset: true });
+  for (const b of [{ tv, camera: 'light.kitchen' }, { tv: 'camera.driveway', camera: 'camera.driveway' }, { camera: 'camera.driveway' }, { tv }, { tv, camera: 'camera.driveway', zoom: [1] }, { tv, camera: 'camera.driveway', zoom: [1, 101] }, { tv, camera: 'camera.driveway', zoom: 'x' }]) assert.equal((await save(b)).status, 400, JSON.stringify(b));
+  assert.equal((await save({ tv, camera: null }, mom)).status, 403);
+  assert.deepEqual((await save({ tv, camera: null })).data, {});
+});
+
 test('Home Assistant alarm: arm, disarm, codes, and the code never reaches the log', async () => {
   const homeassistant = await import('../src/services/homeassistant.js');
   const set = (b) => fetch(`${mocks.urls.homeassistant}/__set`, { method: 'POST', headers: { Authorization: `Bearer ${KEYS.homeassistant}` }, body: JSON.stringify({ id: 'alarm_control_panel.house', ...b }) });

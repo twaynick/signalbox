@@ -298,6 +298,8 @@ const plain = ({ auto, remoteId, ...x }) => x;
 export async function overview(mine = NONE) {
   const o = await everything();
   const kinds = Object.fromEntries(Object.keys(KINDS).map((k) => [k, shownOf(o, k, mine).map(plain)]));
+  // A TV's remote can show any camera, also one that isn't on the card
+  kinds.allCameras = o.cameras;
   const counted = (list) => list.filter((x) => !mine.hide.includes(x.id)); // past the limit still counts, hidden doesn't
   return { ...o, ...kinds, echos: o.echos.map(({ id, name }) => ({ id, name })), lightsOn: counted(o.lights).filter((l) => l.on).length, doorsOpen: counted(o.doors).filter((d) => d.open).length };
 }

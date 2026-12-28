@@ -1408,6 +1408,7 @@ function homeAssistantHandler(state) {
     'sensor.server_cpu_temperature': { state: '122', attributes: { friendly_name: 'Server CPU Temperature', device_class: 'temperature', unit_of_measurement: '°F' } },
     'climate.hallway': { state: 'heat', attributes: { friendly_name: 'Thermostat', hvac_action: 'heating', current_temperature: 68, temperature: 70, min_temp: 50, max_temp: 90, target_temp_step: 1 } },
     'camera.driveway': { state: 'idle', attributes: { friendly_name: 'Driveway' } },
+    'camera.living_room': { state: 'idle', attributes: { friendly_name: 'Living Room' } },
     'sensor.junk': { state: '3', attributes: {} },
     'fan.living_room': { state: 'on', attributes: { friendly_name: 'Living Room Fan', percentage: 50 } },
     'binary_sensor.back_door': { state: 'on', attributes: { friendly_name: 'Back door', device_class: 'door' } },
