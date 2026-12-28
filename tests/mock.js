@@ -1387,6 +1387,17 @@ function homeAssistantHandler(state) {
     'media_player.bedroom_tv': { state: 'off', attributes: { friendly_name: 'Bedroom TV', device_class: 'tv', supported_features: 24505 + 131072, source_list: ['Home', 'Netflix'] } },
     'remote.bedroom_roku': { state: 'off', attributes: { friendly_name: 'Bedroom TV' } },
     'media_player.kitchen_speaker': { state: 'playing', attributes: { friendly_name: 'Kitchen speaker', device_class: 'speaker', supported_features: 16437, volume_level: 0.35, is_volume_muted: false, media_title: 'Paranoid Android', media_artist: 'Radiohead' } },
+    'media_player.kitchen_echo': { state: 'idle', attributes: { friendly_name: 'Kitchen Echo', device_class: 'speaker', supported_features: 5132, volume_level: 0.4, is_volume_muted: false } },
+    'notify.kitchen_echo_speak': { state: 'unknown', attributes: { friendly_name: 'Kitchen Echo Speak' } },
+    'media_player.everywhere': { state: 'idle', attributes: { friendly_name: 'Everywhere', device_class: 'speaker', supported_features: 5132, volume_level: 0.3 } },
+    'notify.everywhere_announce': { state: 'unknown', attributes: { friendly_name: 'Everywhere Announce' } },
+    'button.me_example_com_lights_off_at_sunrise': { state: 'unknown', attributes: { friendly_name: 'me@example.com Lights off at sunrise' } },
+    'button.me_example_com_movie_time': { state: 'unknown', attributes: { friendly_name: 'me@example.com Movie time' } },
+    'button.kitchen_echo_restart': { state: 'unknown', attributes: { friendly_name: 'Kitchen Echo Restart', device_class: 'restart' } },
+    'notify.office_echo_speak': { state: 'unknown', attributes: { friendly_name: 'Office Echo Speak' } },
+    'switch.office_echo_do_not_disturb': { state: 'off', attributes: { friendly_name: 'Office Echo Do not disturb' } },
+    'media_player.den_dot': { state: 'idle', attributes: { friendly_name: 'Den Dot', supported_features: 22461 } },
+    'media_player.tanners_alexa_apps': { state: 'idle', attributes: { friendly_name: "Tanner's Alexa Apps", supported_features: 22461 } },
     'media_player.pixel_phone': { state: 'idle', attributes: { friendly_name: 'Pixel phone', supported_features: 1 } },
     'switch.coffee_maker': { state: 'on', attributes: { friendly_name: 'Coffee maker', device_class: 'outlet' } },
     'switch.christmas_tree': { state: 'off', attributes: { friendly_name: 'Christmas tree' } },
@@ -1418,6 +1429,8 @@ function homeAssistantHandler(state) {
     if (p.startsWith('/api/logbook/')) return json(res, 200, [
       { when: new Date(Date.now() - 3600000).toISOString(), name: 'Front door', message: 'was locked', entity_id: 'lock.front_door' },
       { when: new Date(Date.now() - 600000).toISOString(), name: 'Back door', message: 'was opened', entity_id: 'binary_sensor.back_door' },
+      { when: new Date(Date.now() - 7200000).toISOString(), name: 'Office window', state: 'off', entity_id: 'binary_sensor.office_window' },
+      { when: new Date(Date.now() - 7300000).toISOString(), name: 'Office window', state: 'on', entity_id: 'binary_sensor.office_window' },
       { when: new Date(Date.now() - 300000).toISOString(), name: 'Not on the card', message: 'changed', entity_id: 'sensor.junk' },
     ]);
     const pic = /^\/api\/media_player_proxy\/(media_player\.\w+)$/.exec(p);
@@ -1440,6 +1453,7 @@ function homeAssistantHandler(state) {
         else { e.state = 'arming'; setTimeout(() => { if (e.state === 'arming') e.state = to; }, state.haArmMs ?? 3000); }
         return json(res, 200, []);
       }
+      if (state.haAlexaDown && sv[1] === 'alexa_devices') return json(res, 500, { message: 'Server got itself in trouble' });
       const ids = [].concat(b.entity_id);
       for (const id of ids) {
         const e = ents[id];
@@ -1474,6 +1488,12 @@ function homeAssistantUpgrade(state) {
     'switch.coffee_maker': { pl: 'tplink', di: 'dev-coffee' }, 'switch.christmas_tree': { pl: 'zha', di: 'dev-tree' }, 'camera.driveway': { pl: 'onvif', di: 'dev-cam' },
     'switch.driveway_motion_detection': { pl: 'onvif', di: 'dev-cam', ec: 0 }, 'sensor.bedroom_temperature': { pl: 'zha', di: 'dev-bed' }, 'sensor.bedroom_humidity': { pl: 'zha', di: 'dev-bed' },
     'sensor.server_cpu_temperature': { pl: 'glances', di: 'dev-server' },
+    'media_player.kitchen_echo': { pl: 'alexa_devices', di: 'dev-echo1' }, 'notify.kitchen_echo_speak': { pl: 'alexa_devices', di: 'dev-echo1' },
+    'media_player.everywhere': { pl: 'alexa_devices', di: 'dev-all' }, 'notify.everywhere_announce': { pl: 'alexa_devices', di: 'dev-all' },
+    'button.me_example_com_lights_off_at_sunrise': { pl: 'alexa_devices', di: 'dev-account', en: 'Lights off at sunrise' }, 'button.me_example_com_movie_time': { pl: 'alexa_devices', di: 'dev-account' },
+    'button.kitchen_echo_restart': { pl: 'alexa_devices', di: 'dev-echo1', ec: 0 },
+    'notify.office_echo_speak': { pl: 'alexa_devices', di: 'dev-echo2' }, 'switch.office_echo_do_not_disturb': { pl: 'alexa_devices', di: 'dev-echo2' },
+    'media_player.den_dot': { pl: 'alexa_media', di: 'dev-dot' }, 'media_player.tanners_alexa_apps': { pl: 'alexa_media', di: 'dev-apps' },
   }).map(([ei, x]) => ({ ei, ...x }));
   return (req, socket, head) => {
     if (req.url !== '/api/websocket' || state.haNoSocket) return ws.refuse(socket, 404, 'Not Found');

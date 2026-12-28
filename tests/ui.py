@@ -806,7 +806,7 @@ try:
         expect(page.get_by_role("button", name="Make VPN a third")).to_have_attribute("aria-pressed", "true")
         # One part of Home has to stay
         shows = page.get_by_role("group", name="What Home shows")
-        for part in ["Locks & doors", "Climate", "Recent activity", "Switches & plugs", "Blinds", "TVs & speakers", "Temperatures"]:
+        for part in ["Locks & doors", "Climate", "Recent activity", "Switches & plugs", "Blinds", "TVs & speakers", "Temperatures", "Alexa"]:
             shows.get_by_role("button", name=part).click()
         shows.get_by_role("button", name="Lights & fans").click()
         expect(shows.get_by_role("button", name="Lights & fans")).to_have_attribute("aria-pressed", "true")

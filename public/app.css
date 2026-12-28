@@ -1124,7 +1124,12 @@ span.np-srv { width: 22px; height: 22px; }
 .ha-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
 .ha-split .btn { text-transform: capitalize; }
 .ha-split .btn.on { border-color: var(--cyan); color: var(--cyan); background: rgba(var(--acc),.08); }
-.ha-mid, .ha-more { gap: 18px; }
+.ha-stack { gap: 18px; }
+/* Between rows of sections (the top one sits right under the card's title) */
+.ha-grid ~ .ha-wide, .ha-wide ~ .ha-wide, .ha-wide ~ .ha-grid { margin-top: 18px; }
+.ha-wide > .lbl { margin: 0 0 10px; }
+.ha-morebtn { align-self: flex-start; padding: 6px 0; border: 0; background: none; font: inherit; color: var(--cyan); cursor: pointer; }
+.ha-morebtn:hover { text-decoration: underline; }
 .ha-links { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .ha-blind .ha-dim { margin: 0; }
 /* TVs and speakers: what's on, power, and the buttons there's room for. The rest is on the remote. */
@@ -1136,6 +1141,9 @@ span.np-srv { width: 22px; height: 22px; }
 .tv-face svg { width: 22px; height: 22px; fill: currentColor; }
 .tv-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .ha-tv .btn svg, .tv-sheet .btn svg { width: 16px; height: 16px; fill: currentColor; flex: none; }
+.ha-tv.quiet { padding: 8px 12px; justify-content: center; }
+.ha-tv.quiet .tv-face { width: 36px; height: 36px; }
+.ha-tv.quiet .tv-vol { flex: 0 1 110px; }
 .tv-power.on, .tv-sheet .btn.icon.on { color: var(--cyan); }
 .tv-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .tv-row > .tbtn { margin-left: auto; }
@@ -1156,6 +1164,17 @@ span.np-srv { width: 22px; height: 22px; }
 .tv-sheet .tv-row .btn.icon { width: 44px; min-height: 44px; }
 .tv-type { display: flex; gap: 8px; margin-bottom: 14px; }
 .tv-type .input { flex: 1; min-width: 0; font-size: 16px; }
+.ha-alexa .tv-appgrid, .ha-alexa .tv-type { margin: 0; }
+.ha-alexa .input { width: 100%; }
+.ha-routines .lbl { margin-bottom: 8px; }
+.ha-alexa [hidden], .ha-routines:empty { display: none; }
+.ha-alexa .part { line-height: 1.25; text-align: left; }
+.ha-alexa .part:disabled { opacity: .5; }
+.al-rows { display: flex; flex-direction: column; gap: 14px; margin: 14px 0; }
+.al-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.al-row > .input { width: 100%; font-size: 16px; }
+.al-row > input { grid-column: 1 / -1; }
+.al-acts { display: flex; gap: 6px; }
 .tv-appgrid { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .tv-appgrid .part { min-height: 40px; text-decoration: none; color: var(--bright); }
 .tv-appgrid .part.on { color: var(--cyan); }
@@ -1801,6 +1820,7 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
 [data-off~='blinds'] [data-part='blinds'],
 [data-off~='tvs'] [data-part='tvs'],
 [data-off~='sensors'] [data-part='sensors'],
+[data-off~='alexa'] [data-part='alexa'],
 [data-off~='climate'] [data-part='climate'],
 [data-off~='activity'] [data-part='activity'],
 [data-off~='cameras'] [data-part='cameras'],
@@ -1826,13 +1846,6 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
 [data-off~='lists'] [data-part='lists'],
 [data-off~='offline'] [data-part='offline'],
 [data-off~='stats'] [data-part='stats'] { display: none !important; }
-/* A column with nothing left in it takes no room */
-[data-off~='climate'][data-off~='activity'] .ha-more:not(.has-sensors),
-[data-off~='climate'][data-off~='activity'][data-off~='sensors'] .ha-more,
-[data-off~='lights'] .ha-mid:not(.has-switches):not(.has-blinds),
-[data-off~='lights'][data-off~='switches'] .ha-mid:not(.has-blinds),
-[data-off~='lights'][data-off~='blinds'] .ha-mid:not(.has-switches),
-[data-off~='lights'][data-off~='switches'][data-off~='blinds'] .ha-mid { display: none; }
 /* The cards keep the same rows on every screen wider than 720px (phones stack them). On an upright monitor or a tablet
    the space around and inside the cards shrinks first, so what's in them keeps as much width as it can. */
 @media (min-width: 721px) and (max-width: 1199px) {

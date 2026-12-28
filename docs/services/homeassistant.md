@@ -19,7 +19,8 @@ The top of the card says whether any doors are open, an alarm is going off or a 
 - **Blinds** has Open, Stop and Close, and a slider if yours can stop halfway. If Home Assistant doesn't say what kind of cover something is, SignalBox asks before it moves, since it could be a door.
 - **Climate** has your thermostat, with − and + for the temperature and whatever modes it supports (heat, cool, off and so on).
 - **Temperatures** shows the temperature and humidity in each room that has a sensor.
-- **Recent activity** lists what changed in the last day.
+- **Alexa** sends commands to your Echos and starts your Alexa routines. More on that below.
+- **Recent activity** lists the last three things that happened, and a button under it shows more.
 - **TVs & speakers** shows what's on, with power, playback and volume. More on that below.
 - **Cameras** shows a snapshot from each one, updated every few seconds. Click one to make it nearly as wide as the screen, with a new picture every second. You can switch cameras from there.
 
@@ -27,9 +28,9 @@ With a cloud thermostat like a Nest or ecobee, Home Assistant can take a few sec
 
 ## Pick what shows
 
-New devices show up by themselves a few seconds after you add them in Home Assistant. If that's too many, press **Devices** at the top of the card. You can turn each one on or off there, and put them in the order you like with the arrows or by dragging. It only changes your own dashboard. **Reset** goes back to what SignalBox shows by itself.
+New devices show up by themselves a few seconds after you add them in Home Assistant. If that's too many, press **Customize** at the top of the card. You can turn each one on or off there, and put them in the order you like with the arrows or by dragging. The card's sections are at the top of the same list, so you can move Recent activity to the bottom, for example, or leave out Cameras. On a wide card the sections share up to three columns, and the TVs and cameras always go across the whole card. It only changes your own dashboard. **Reset** goes back to what SignalBox shows by itself.
 
-To leave out a whole section, like Cameras, use **Edit layout** on the dashboard. The names come from Home Assistant, so rename things there.
+The names come from Home Assistant, so rename things there.
 
 The alarm, smoke and leak sensors and low batteries aren't in the list, so you can't hide one of those by accident.
 
@@ -42,6 +43,20 @@ Add your TV to Home Assistant first, under **Settings → Devices & services**. 
 The remote works with Roku, Android TV and Google TV, Fire TV, Samsung, LG, Sony and Apple TV. Other TVs get whatever buttons Home Assistant has for them, usually power, volume and inputs. I've only been able to test it against a pretend Home Assistant so far, so if a button does nothing on your TV, please open an issue.
 
 If a Roku shows up but doesn't react, check **Settings → System → Advanced system settings → Control by mobile apps → Network access** on the Roku itself, because it can block Home Assistant. And if you can turn a Roku TV off from here but not on, look for **Fast TV start** in its power settings. Without it, the TV is usually off the network while it's off, and the card says it can't be reached.
+
+## Alexa
+
+Add your Amazon account to Home Assistant first, with the **Alexa Devices** integration under **Settings → Devices & services**. Alexa Media Player from HACS works too. Your Echos then show up under TVs & speakers, and the card gets an Alexa section.
+
+Pick an Echo there and press a command, such as **Turn off all the lights**. Alexa treats it as if you'd said it to that Echo, so it also works for lights and plugs that are only in the Alexa app and not in Home Assistant. You can type any other command in the box under the buttons.
+
+**Edit** is where you write your own commands. Write them the way you'd say them, without "Alexa". Each one can go to the Echo picked on the card or always to the same one. If you say "the lights", Alexa may only switch the ones in that Echo's room, so say "all the lights" if you mean the whole house.
+
+The Echo usually answers out loud. SignalBox only knows that the command was sent, not whether Alexa understood it, so try a new command once while you're near the Echo.
+
+With Alexa Devices, the routines from your Alexa app have buttons too. If you don't want all of them, or don't need every Echo on the card, turn them off under **Customize**.
+
+Speaker groups and Fire TVs can't take commands this way, so they aren't in the list of Echos. I've only been able to test this against a pretend Home Assistant so far.
 
 ## The alarm
 

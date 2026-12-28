@@ -1,6 +1,6 @@
 // Home Assistant: the alarm (arm, disarm), lights and fans (on/off, dim), switches and plugs, blinds, locks, garage doors, door and
 // window sensors, smoke/leak alarms, low batteries, the thermostat (set point and mode), temperature and humidity, TVs and
-// speakers (power, volume, playback, apps and a remote), recent activity and camera snapshots.
+// speakers (power, volume, playback, apps and a remote), typed commands for Amazon Echos, recent activity and camera snapshots.
 // Uses a long-lived access token (your HA profile → Security → Long-lived access tokens).
 // SignalBox finds these by entity type, so there's nothing to set up beyond the token. Each person can pick which ones
 // their card shows and in what order (view() below; auth.js keeps the choice).
@@ -63,13 +63,13 @@ async function readRegistry() {
         else if (m.type === 'result') {
           if (!m.success || !m.result || !Array.isArray(m.result.entities)) return end(reject, new Error('no list'));
           end(resolve, new Map(m.result.entities.filter((e) => e && typeof e.ei === 'string')
-            .map((e) => [e.ei, { platform: String(e.pl || ''), device: e.di || null, extra: e.ec != null, hidden: !!e.hb }])));
+            .map((e) => [e.ei, { platform: String(e.pl || ''), device: e.di || null, extra: e.ec != null, hidden: !!e.hb, label: typeof e.en === 'string' ? e.en : '' }])));
         }
       });
     });
   } finally { c.close(); }
 }
-/** id -> { platform, device, extra, hidden }, or null when Home Assistant won't say. Kept 5 minutes (a failure: 1). */
+/** id -> { platform, device, extra, hidden, label }, or null when Home Assistant won't say. Kept 5 minutes (a failure: 1). */
 async function whoIsWho() {
   const mine = registry;
   if (mine.busy) return mine.busy;
@@ -119,9 +119,11 @@ function player(e, all, who) {
   }
   const text = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v).slice(0, 120) : null);
   const picture = typeof a.entity_picture === 'string' && PICTURE.test(a.entity_picture) ? a.entity_picture : null;
-  const known = ['tv', 'receiver', 'speaker', 'projector'].includes(a.device_class);
+  // Alexa Media Player's Echos don't say they're speakers, and it adds phones and groups as players too
+  const echo = !!me && me.platform === 'alexa_media';
+  const known = ['tv', 'receiver', 'speaker', 'projector'].includes(a.device_class) || (echo && !NOT_ECHOS.test(nameOf(e)));
   return {
-    id: e.entity_id, name: nameOf(e), kind: known ? a.device_class : 'player', state: e.state,
+    id: e.entity_id, name: nameOf(e), kind: known ? a.device_class || 'speaker' : 'player', state: e.state,
     app: text(a.app_name) || text(a.source), title: text(a.media_title), by: text(a.media_series_title) || text(a.media_artist),
     percent: typeof a.volume_level === 'number' ? Math.round(a.volume_level * 100) : null, muted: a.is_volume_muted === true,
     can: { on: has(MP.on), off: has(MP.off), slide: has(MP.volume), step: has(MP.step) || has(MP.volume), mute: has(MP.mute), prev: has(MP.prev), next: has(MP.next), play: has(MP.play) || has(MP.pause) },
@@ -131,6 +133,38 @@ function player(e, all, who) {
     // Phones, browsers and the like that some integrations add as players are only there to pick
     auto: known && !(me && me.hidden),
   };
+}
+
+/* ---------- Amazon Echos ---------- */
+
+// A typed command does what saying it would, so it also reaches things only Alexa knows about. Both integrations can send one:
+// Home Assistant's own Alexa Devices has an action for it (by device), and Alexa Media Player "plays" it as custom media.
+const NOT_ECHOS = /\b(alexa apps?|this device)$/i;
+const ALEXA_SWITCH = /\b(do not disturb|shuffle|repeat)( switch)?$/i;
+function echosOf(all, who) {
+  if (!who) return [];
+  const found = new Map();
+  for (const e of all) {
+    const me = who.get(e.entity_id);
+    if (!me || !['alexa_devices', 'alexa_media'].includes(me.platform) || e.state === 'unavailable') continue;
+    const isPlayer = e.entity_id.startsWith('media_player.');
+    if (me.platform === 'alexa_media') {
+      if (isPlayer && !NOT_ECHOS.test(nameOf(e))) found.set(e.entity_id, { id: e.entity_id, name: nameOf(e), device: null });
+    } else if (me.device && e.entity_id.startsWith('notify.') && /_speak$/.test(e.entity_id)) {
+      // Only what can talk takes a command, which leaves out speaker groups and Fire TVs. Named after its player, when it has one.
+      const p = all.find((x) => x.entity_id.startsWith('media_player.') && (who.get(x.entity_id) || {}).device === me.device);
+      found.set(me.device, p ? { id: p.entity_id, name: nameOf(p), device: me.device } : { id: e.entity_id, name: nameOf(e).replace(/\s+speak$/i, ''), device: me.device });
+    }
+  }
+  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name)).slice(0, 40);
+}
+
+/** The routines made in the Alexa app: Alexa Devices has a button for each. Home Assistant puts the account's email in front of their names. */
+function routinesOf(all, who) {
+  if (!who) return [];
+  return all.filter((e) => e.entity_id.startsWith('button.') && e.state !== 'unavailable').map((e) => [e, who.get(e.entity_id)])
+    .filter(([, me]) => me && me.platform === 'alexa_devices' && !me.extra)
+    .map(([e, me]) => ({ id: e.entity_id, name: me.label || nameOf(e).replace(/^\S+@\S+\s+/, ''), auto: !me.hidden })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
 /* ---------- Temperature and humidity ---------- */
@@ -212,7 +246,7 @@ const everything = remember(3000, async () => {
   const busyDevices = devicesOf('media_player', 'camera', 'climate', 'lock', 'alarm_control_panel', 'vacuum');
   const switches = [...of('switch').map((e) => {
     const me = who && who.get(e.entity_id);
-    const plain = who ? !me || !(me.extra || me.hidden || NOT_PLUGS.has(me.platform) || busyDevices.has(me.device)) : cls(e) === 'outlet';
+    const plain = who ? !me || !(me.extra || me.hidden || NOT_PLUGS.has(me.platform) || busyDevices.has(me.device) || (/^alexa_/.test(me.platform) && ALEXA_SWITCH.test(nameOf(e)))) : cls(e) === 'outlet';
     return { id: e.entity_id, name: nameOf(e), on: e.state === 'on', auto: plain };
   }), ...of('input_boolean').map((e) => ({ id: e.entity_id, name: nameOf(e), on: e.state === 'on', auto: false }))].sort(byName);
   const blinds = of('cover').filter((e) => !['garage', 'gate'].includes(cls(e))).map((e) => {
@@ -232,7 +266,7 @@ const everything = remember(3000, async () => {
   const sensors = rooms(of('sensor'), who, devicesOf('climate'));
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
   const o = {
-    alarms, lights, fans, switches, blinds, locks, garages, climate, sensors, cameras, tvs, doors,
+    alarms, lights, fans, switches, blinds, locks, garages, climate, sensors, cameras, tvs, doors, echos: echosOf(all, who), routines: routinesOf(all, who),
     links: links('homeassistant'), safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
     issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length + alarms.length, lowBatteries: lowBatteries.slice(0, 20),
   };
@@ -244,7 +278,7 @@ const everything = remember(3000, async () => {
 
 // The kinds a person can pick from, in the picker's order, and how many show by themselves. The alarm, smoke and leak
 // sensors and low batteries aren't here on purpose: those can't be switched off one by one.
-const KINDS = { tvs: 8, lights: 40, fans: 12, switches: 24, blinds: 16, climate: 12, sensors: 8, locks: 20, garages: 20, doors: 20, cameras: 8 };
+const KINDS = { tvs: 12, lights: 40, fans: 12, switches: 24, blinds: 16, climate: 12, sensors: 8, locks: 20, garages: 20, doors: 20, cameras: 8, routines: 12 };
 
 /** One kind's devices for this person: theirs first, in their order, then the rest (new ones too) in the usual order. */
 function pick(list, kind, { hide, show, order }) {
@@ -265,7 +299,7 @@ export async function overview(mine = NONE) {
   const o = await everything();
   const kinds = Object.fromEntries(Object.keys(KINDS).map((k) => [k, shownOf(o, k, mine).map(plain)]));
   const counted = (list) => list.filter((x) => !mine.hide.includes(x.id)); // past the limit still counts, hidden doesn't
-  return { ...o, ...kinds, lightsOn: counted(o.lights).filter((l) => l.on).length, doorsOpen: counted(o.doors).filter((d) => d.open).length };
+  return { ...o, ...kinds, echos: o.echos.map(({ id, name }) => ({ id, name })), lightsOn: counted(o.lights).filter((l) => l.on).length, doorsOpen: counted(o.doors).filter((d) => d.open).length };
 }
 
 /** Everything that could be on the card, for the picker */
@@ -293,6 +327,9 @@ async function alarmAct(panel, service, code) {
   }
   return { ok: true };
 }
+
+/** Something to say to an Echo: one line, not too long */
+const isCommand = (v) => typeof v === 'string' && v.trim() !== '' && v.length <= 200 && !/[\x00-\x1f\x7f]/.test(v);
 
 /** The Home Assistant service behind one TV or speaker button: [domain, service, data] */
 function tvCall(t, what, value) {
@@ -393,14 +430,25 @@ export async function act(b, mine = NONE) {
       [domain, service, data] = ['cover', 'set_cover_position', { entity_id: entity, position: pct }];
       break;
     }
+    case 'routine.run': find(o.routines); [domain, service, data] = ['button', 'press', { entity_id: entity }]; break;
+    case 'echo.say': {
+      const e = find(o.echos);
+      const say = typeof b.value === 'string' ? b.value.trim() : '';
+      if (!isCommand(say)) throw new UpstreamError('Type a command of up to 200 characters', 400);
+      [domain, service, data] = e.device ? ['alexa_devices', 'send_text_command', { device_id: e.device, text_command: say }]
+        : ['media_player', 'play_media', { entity_id: e.id, media_content_type: 'custom', media_content_id: say }];
+      break;
+    }
     default: {
       if (!action.startsWith('tv.')) throw new UpstreamError('Unknown action', 400);
       [domain, service, data] = tvCall(find(o.tvs), action.slice(3), b.value);
     }
   }
   try {
-    await call(`/services/${domain}/${service}`, { method: 'POST', body: data });
+    await call(`/services/${domain}/${service}`, { method: 'POST', body: data, timeout: /^(echo|routine)\./.test(action) ? 20000 : 8000 });
   } catch (err) {
+    if (action === 'echo.say' && /answered 400/.test(err.message)) throw new UpstreamError('Home Assistant didn\'t take that. It may need an update before it can send commands to an Echo.', 502, err.detail);
+    if (/^(echo|routine)\./.test(action) && /answered 5\d\d/.test(err.message)) throw new UpstreamError('Alexa didn\'t take that. Try again in a minute, and check that the Echo is online.', 502, err.detail);
     if (action.startsWith('tv.') && /answered 5\d\d/.test(err.message)) throw new UpstreamError('It didn\'t answer. It may be off or asleep.', 502);
     throw err;
   }
@@ -433,9 +481,10 @@ export async function activity(mine = NONE) {
   const o = await overview(mine);
   const ids = new Set([...o.alarms, ...o.lights, ...o.fans, ...o.switches, ...o.blinds, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate, ...o.tvs].map((x) => x.id));
   if (!ids.size) return { items: [] };
+  const doors = new Set(o.doors.map((x) => x.id)); // Home Assistant only says "on" and "off" for these
   const items = (await logbook())
     .filter((x) => x && ids.has(x.entity_id) && x.when)
-    .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || x.state || '').slice(0, 80).replace(/_/g, ' ')}`.trim() }))
+    .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || (doors.has(x.entity_id) && { on: 'opened', off: 'closed' }[x.state]) || x.state || '').slice(0, 80).replace(/_/g, ' ')}`.trim() }))
     .filter((x) => Number.isFinite(x.at))
     .sort((a, b) => b.at - a.at).slice(0, 8);
   return { items };

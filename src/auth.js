@@ -295,7 +295,12 @@ function cardChoices(v) {
       if (!Array.isArray(c.off) || c.off.length > 20 || !c.off.every((k) => typeof k === 'string' && CARD_KEY.test(k))) throw bad();
       if (c.off.length) one.off = [...new Set(c.off)];
     }
-    if (one.size || one.off) out[key] = one;
+    // The order of its sections (only the Home card has one)
+    if (c.order !== undefined) {
+      if (!Array.isArray(c.order) || c.order.length > 20 || !c.order.every((k) => typeof k === 'string' && CARD_KEY.test(k))) throw bad();
+      if (c.order.length) one.order = [...new Set(c.order)];
+    }
+    if (one.size || one.off || one.order) out[key] = one;
   }
   return out;
 }
@@ -348,6 +353,35 @@ export function setHomeDevices(actor, body) {
   }
   store.save();
   return homeDevicesOf(u.id);
+}
+
+/* ---------- Their commands for Alexa ---------- */
+
+const ALEXA_FIRST = [{ say: 'Turn off all the lights' }, { say: 'Turn on all the lights' }];
+
+/** commands: [{ say, echo? }], in order; echo: the one picked on the card. Until somebody changes them there are two to start with. */
+export function alexaOf(id) {
+  const a = (userById(id) || {}).alexa || {};
+  return { commands: a.commands || ALEXA_FIRST, echo: a.echo || null };
+}
+
+export function setAlexa(actor, body) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  const bad = () => new UpstreamError('Those commands don\'t look right. Each one can have up to 200 characters.', 400);
+  const echo = (v) => { if (typeof v !== 'string' || !DEVICE.test(v)) throw bad(); return v; };
+  const next = { ...(u.alexa || {}) };
+  if (body.echo !== undefined) next.echo = echo(body.echo);
+  if (body.commands !== undefined) {
+    if (!Array.isArray(body.commands) || body.commands.length > 30) throw bad();
+    next.commands = body.commands.map((c) => {
+      if (!c || typeof c.say !== 'string' || !c.say.trim() || c.say.length > 200 || /[\x00-\x1f\x7f]/.test(c.say)) throw bad();
+      return { say: c.say.trim(), ...(c.echo ? { echo: echo(c.echo) } : {}) };
+    });
+  }
+  u.alexa = next;
+  store.save();
+  return alexaOf(u.id);
 }
 
 /* ---------- Their colour theme (web and TV both follow it) ---------- */

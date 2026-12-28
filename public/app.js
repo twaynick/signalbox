@@ -802,7 +802,7 @@ const SIZE_COLS = Object.fromEntries(SIZES.map(([k, , , n]) => [k, n]));
    the card's data-off (add new names there too). `all`: the parts are everything on the card, so one has to stay. */
 const LAB_PARTS = { all: true, parts: [['stats', 'Numbers'], ['lists', 'Lists']] };
 const CARD_PARTS = {
-  home: { all: true, parts: [['security', 'Alarm, locks & doors'], ['lights', 'Lights & fans'], ['switches', 'Switches & plugs'], ['blinds', 'Blinds'], ['tvs', 'TVs & speakers'], ['climate', 'Climate'], ['sensors', 'Temperatures'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
+  home: { all: true, parts: [['security', 'Alarm, locks & doors'], ['lights', 'Lights & fans'], ['switches', 'Switches & plugs'], ['blinds', 'Blinds'], ['tvs', 'TVs & speakers'], ['climate', 'Climate'], ['sensors', 'Temperatures'], ['alexa', 'Alexa'], ['activity', 'Recent activity'], ['cameras', 'Cameras'], ['chips', 'Status chips']] },
   downloads: { parts: [['numbers', 'Totals'], ['unpacking', 'Unpacking'], ['beside', 'Unpacking on the right'], ['limit', 'Speed buttons']] },
   servers: { all: true, parts: [['nodes', 'Nodes'], ['guests', 'VMs & containers'], ['stopped', 'Stopped ones']] },
   uptime: { parts: [['healthy', 'Monitors that are up']] },
@@ -913,13 +913,14 @@ function editCards(grid) {
     S.dash = { ...S.dash, ...body };
   };
   const choose = (sec, change) => {
-    const { size, off = [] } = { ...S.dash.cards[sec.dataset.card], ...change };
+    const { size, off = [], order } = { ...S.dash.cards[sec.dataset.card], ...change };
     const all = { ...S.dash.cards };
     delete all[sec.dataset.card];
-    if (size || off.length) all[sec.dataset.card] = { ...(size ? { size } : {}), ...(off.length ? { off } : {}) };
+    if (size || off.length || order) all[sec.dataset.card] = { ...(size ? { size } : {}), ...(off.length ? { off } : {}), ...(order ? { order } : {}) };
     S.dash.cards = all;
     applyChoices(sec);
     save();
+    if (sec.dataset.card === 'home' && change.off && S.homeAgain) S.homeAgain();
   };
   let dragging = null;
   for (const sec of cards()) {
@@ -960,7 +961,7 @@ function editCards(grid) {
     sec.prepend(h('div', { class: 'card-edit' }, h('div', { class: 'ce-top' }, h('span', { class: 'grip', 'aria-hidden': 'true', text: '⠿' }), h('b', { class: 'grow ellipsis', text: name }), up, down, eye),
       h('div', { class: 'seg small ce-size', role: 'group', 'aria-label': `Size of ${name}` }, sizes),
       chips.length ? h('div', { class: 'ce-parts', role: 'group', 'aria-label': `What ${name} shows` }, chips) : null,
-      sec.dataset.card === 'home' ? h('button', { class: 'btn small', type: 'button', text: 'Choose devices', onclick: pickHomeDevices }) : null));
+      sec.dataset.card === 'home' ? h('button', { class: 'btn small', type: 'button', text: 'Sections & devices', onclick: pickHomeDevices }) : null));
     // The right edge: pull it to resize. It snaps to the sizes above (which are also the keyboard's way to do this).
     const edge = h('div', { class: 'card-edge', 'aria-hidden': 'true', title: 'Pull to resize' });
     edge.addEventListener('pointerdown', (e) => {
@@ -2287,16 +2288,16 @@ function askAlarmCode({ title, yes, danger, why, format, send }) {
 }
 
 /* Which Home Assistant devices this person's Home card shows, and in what order. Saved as they go. */
-const HOME_KINDS = { tvs: 'TVs & speakers', lights: 'Lights', fans: 'Fans', switches: 'Switches & plugs', blinds: 'Blinds & covers', climate: 'Thermostats', sensors: 'Temperature & humidity', locks: 'Locks', garages: 'Garage doors & gates', doors: 'Doors & windows', cameras: 'Cameras' };
+const HOME_KINDS = { tvs: 'TVs & speakers', lights: 'Lights', fans: 'Fans', switches: 'Switches & plugs', blinds: 'Blinds & covers', climate: 'Thermostats', sensors: 'Temperature & humidity', locks: 'Locks', garages: 'Garage doors & gates', doors: 'Doors & windows', cameras: 'Cameras', routines: 'Alexa routines' };
 async function pickHomeDevices() {
   const list = h('div', { class: 'hd-list' }, h('p', { class: 'muted' }, rolling(), ' Loading…'));
   const note = h('div');
   const find = h('input', { class: 'input', type: 'search', placeholder: 'Find a device', 'aria-label': 'Find a device', autocomplete: 'off', hidden: true });
   const close = h('button', { class: 'btn small', type: 'button', text: 'Done' });
   const reset = h('button', { class: 'btn small', type: 'button', text: 'Reset' });
-  const dlg = h('dialog', { class: 'sheet hd-sheet', 'aria-label': 'Choose devices' },
-    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Home' }), h('h2', { text: 'Choose devices' })), reset, close),
-    h('p', { class: 'hint', text: 'Turn on what you want on your Home card, and use the arrows or drag to put things in order. This only changes your own dashboard. New devices from Home Assistant show up by themselves.' }), find, note, list);
+  const dlg = h('dialog', { class: 'sheet hd-sheet', 'aria-label': 'Customize Home' },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Home' }), h('h2', { text: 'Customize' })), reset, close),
+    h('p', { class: 'hint', text: 'Turn on what you want on your Home card, and use the arrows or drag to put things in order. The sections come first, then the devices in each one. This only changes your own dashboard. New devices from Home Assistant show up by themselves.' }), find, note, list);
   let kinds = [];
   const mine = { hide: new Set(), show: new Set(), order: [] };
   let saving = Promise.resolve();
@@ -2308,11 +2309,32 @@ async function pickHomeDevices() {
     kinds = d.kinds;
     for (const k of ['hide', 'show']) mine[k] = new Set(d.mine[k]);
     mine.order = d.mine.order;
+    const { off = [] } = homeChoice();
+    const names = Object.fromEntries(CARD_PARTS.home.parts);
+    kinds = [{ sections: true, kind: 'Sections', items: homeOrder().map((id) => ({ id, name: names[id], on: !off.includes(id) })) }, ...kinds];
+  };
+  // The sections are kept with the card's size, so they're saved with the layout
+  const putHome = (order, off) => {
+    const { size } = homeChoice();
+    const { home, ...cards } = S.dash.cards;
+    if (size || order || off.length) cards.home = { ...(size ? { size } : {}), ...(off.length ? { off } : {}), ...(order ? { order } : {}) };
+    S.dash.cards = cards;
+    const sec = document.getElementById('home');
+    if (sec) {
+      applyChoices(sec);
+      sec.querySelectorAll('.ce-parts .part').forEach((b) => b.setAttribute('aria-pressed', String(!off.includes(b.dataset.k))));
+    }
+    S.dashSaving = (S.dashSaving || Promise.resolve()).then(() => api('/me/dashboard', { method: 'POST', body: { cards } })).then(() => msg(note, ''), (err) => msg(note, `That wasn't saved: ${err.message}`));
+  };
+  const saveSections = (k) => {
+    const order = k.items.map((x) => x.id);
+    const off = [...k.items.filter((x) => !x.on).map((x) => x.id), ...(homeChoice().off || []).filter((x) => x === 'chips')];
+    putHome(order.join() === HOME_PARTS.join() ? null : order, off);
   };
   // Only the kinds somebody put in order are kept that way, so the others stay A to Z when something new comes along
-  const reorder = (k) => { const ids = k.items.map((x) => x.id); mine.order = [...mine.order.filter((x) => !ids.includes(x)), ...ids]; save(); };
+  const reorder = (k) => { if (k.sections) return saveSections(k); const ids = k.items.map((x) => x.id); mine.order = [...mine.order.filter((x) => !ids.includes(x)), ...ids]; save(); };
   function paint() {
-    find.hidden = kinds.reduce((n, k) => n + k.items.length, 0) < 15;
+    find.hidden = kinds.reduce((n, k) => n + (k.sections ? 0 : k.items.length), 0) < 15;
     clear(list, kinds.length ? kinds.map((k) => {
       const box = h('div', { class: 'hd-rows' });
       const move = (row, by, btn) => {
@@ -2328,15 +2350,17 @@ async function pickHomeDevices() {
       add(box, k.items.map((x) => {
         const on = h('input', { type: 'checkbox', checked: x.on ? '' : null, 'aria-label': `Show ${x.name}` });
         on.addEventListener('change', () => {
+          if (k.sections && !on.checked && k.items.filter((y) => y.on).length === 1) { on.checked = true; msg(note, 'One section has to stay. To take the whole card away, use Edit layout.'); return; }
           x.on = on.checked;
+          row.classList.toggle('off', !x.on);
+          if (k.sections) { saveSections(k); return; }
           mine.hide.delete(x.id); mine.show.delete(x.id);
           (x.on ? mine.show : mine.hide).add(x.id);
-          row.classList.toggle('off', !x.on);
           save();
         });
         const up = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${x.name} up`, title: 'Move up', text: '↑', onclick: () => move(row, -1, up) });
         const down = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${x.name} down`, title: 'Move down', text: '↓', onclick: () => move(row, 1, down) });
-        const row = h('div', { class: `hd-row${x.on ? '' : ' off'}`, 'data-id': x.id, draggable: 'true' }, h('label', { class: 'switch' }, on, h('span', { class: 'grow ellipsis', title: x.id, text: x.name })), up, down);
+        const row = h('div', { class: `hd-row${x.on ? '' : ' off'}`, 'data-id': x.id, draggable: 'true' }, h('label', { class: 'switch' }, on, h('span', { class: 'grow ellipsis', title: k.sections ? null : x.id, text: x.name })), up, down);
         row.addEventListener('dragstart', (e) => { dragging = row; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.name); });
         row.addEventListener('dragend', () => { row.classList.remove('dragging'); if (dragging) { dragging = null; keep(); } });
         row.addEventListener('dragover', (e) => {
@@ -2364,14 +2388,89 @@ async function pickHomeDevices() {
   close.addEventListener('click', () => dlg.close());
   reset.addEventListener('click', async () => {
     await saving;
+    putHome(null, (homeChoice().off || []).filter((x) => x === 'chips'));
     try { read(await api('/home/devices', { method: 'POST', body: { reset: true } })); paint(); msg(note, ''); } catch (err) { msg(note, err.message); }
   });
   dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
-  dlg.addEventListener('close', async () => { dlg.remove(); await saving; if (S.homeAgain) S.homeAgain(); });
+  dlg.addEventListener('close', async () => { dlg.remove(); await saving; await S.dashSaving; if (S.homeAgain) S.homeAgain(); });
   document.body.append(dlg);
   dlg.showModal();
   close.focus();
   try { read(await api('/home/devices')); paint(); } catch (err) { clear(list); msg(note, err.message); }
+}
+
+/* The Home card's sections. On a narrow card they're one long column in this order; a wide one has up to three columns,
+   filled from left to right, with the TVs and cameras across the whole card. */
+const HOME_WIDE = new Set(['tvs', 'cameras']);
+const HOME_COLUMNS = [['security'], ['lights', 'switches', 'blinds'], ['climate', 'sensors', 'alexa', 'activity']];
+const HOME_PARTS = [...HOME_COLUMNS.flat(), ...HOME_WIDE];
+const homeChoice = () => S.dash.cards.home || {};
+const homeOrder = () => (homeChoice().order ? orderedKeys(HOME_PARTS, homeChoice().order) : HOME_PARTS);
+function homeRows(order, off, make, tall) {
+  const usual = order.join() === HOME_PARTS.join();
+  const rows = [];
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    let cols;
+    if (usual) cols = HOME_COLUMNS.map((c) => run.filter(([k]) => c.includes(k))).filter((c) => c.length);
+    else {
+      // Cut the run in up to three pieces, in order, so the tallest piece is as short as it can be
+      const height = (list) => list.reduce((n, [k]) => n + (tall[k] || 1), 0);
+      let best = Infinity;
+      for (let a = 1; a <= run.length; a++) {
+        for (let b = a; b <= run.length; b++) {
+          const cut = [run.slice(0, a), run.slice(a, b), run.slice(b)].filter((c) => c.length);
+          const most = Math.max(...cut.map(height)) - cut.length / 100; // when it's a tie, more columns
+          if (most < best) { best = most; cols = cut; }
+        }
+      }
+    }
+    rows.push(h('div', { class: 'ha-grid' }, cols.map((c) => h('div', { class: 'ha-col ha-stack' }, c.map(([, el]) => el)))));
+    run = [];
+  };
+  for (const k of order) {
+    const el = off.includes(k) ? null : make(k);
+    if (!el) continue;
+    if (HOME_WIDE.has(k)) { flush(); rows.push(el); } else run.push([k, el]);
+  }
+  flush();
+  return rows;
+}
+
+/** The commands on the Alexa section: add, change, move or remove them. Saved all at once. */
+function editAlexa(echos, commands, changed) {
+  const rows = h('div', { class: 'al-rows' });
+  const note = h('div');
+  const row = (c) => {
+    const text = h('input', { class: 'input', type: 'text', maxlength: 200, value: c.say, placeholder: 'Turn off all the lights', 'aria-label': 'Command', autocomplete: 'off' });
+    // An Echo that isn't there right now stays picked
+    const list = c.echo && !echos.some((x) => x.id === c.echo) ? [...echos, { id: c.echo, name: 'An Echo that\'s offline' }] : echos;
+    const where = h('select', { class: 'input select', 'aria-label': 'Send it to' }, h('option', { value: '', text: 'The Echo picked on the card' }), list.map((x) => h('option', { value: x.id, selected: x.id === c.echo, text: x.name })));
+    const el = h('div', { class: 'al-row' }, text, where);
+    const btn = (label, sign, fn) => h('button', { class: 'btn small icon', type: 'button', 'aria-label': label, title: label, text: sign, onclick: fn });
+    const up = btn('Move up', '↑', () => { if (el.previousElementSibling) { el.previousElementSibling.before(el); up.focus(); } });
+    const down = btn('Move down', '↓', () => { if (el.nextElementSibling) { el.nextElementSibling.after(el); down.focus(); } });
+    el.append(h('div', { class: 'al-acts' }, up, down, btn('Remove', '✕', () => el.remove())));
+    el.read = () => ({ say: text.value.trim(), ...(where.value ? { echo: where.value } : {}) });
+    return el;
+  };
+  add(rows, commands.map(row));
+  const more = h('button', { class: 'btn', type: 'button', text: 'Add a command', onclick: () => { const r = row({ say: '' }); rows.append(r); r.querySelector('input').focus(); } });
+  const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
+  const close = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+  const form = h('form', null, h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Home' }), h('h2', { text: 'Alexa commands' }))),
+    h('p', { class: 'hint', text: 'Write them the way you\'d say them, without “Alexa”. “The lights” can mean the ones in the Echo\'s own room, so pick the right Echo for those, or say “all”.' }), rows, more, note, h('div', { class: 'btns', style: 'margin-top:18px' }, save, close));
+  const dlg = h('dialog', { class: 'sheet hd-sheet', 'aria-label': 'Alexa commands' }, form);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(save, true, 'Saving…');
+    try { await api('/home/alexa', { method: 'POST', body: { commands: [...rows.children].map((x) => x.read()).filter((c) => c.say) } }); dlg.close(); changed(); } catch (err) { busy(save, false, 'Save'); msg(note, err.message); }
+  });
+  close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
 }
 
 /* What a TV or speaker is up to, in a few words */
@@ -2379,7 +2478,7 @@ function tvState(t) {
   if (t.state === 'unavailable') return 'Off, or can\'t be reached';
   if (t.state === 'off' || t.state === 'standby') return 'Off';
   const what = t.title ? [t.title, t.by || t.app] : [t.app];
-  return [t.state === 'paused' ? 'Paused' : null, ...what].filter(Boolean).join(' · ') || (t.state === 'playing' ? 'Playing' : 'On');
+  return [t.state === 'paused' ? 'Paused' : null, ...what].filter(Boolean).join(' · ') || (t.state === 'playing' ? 'Playing' : t.state === 'idle' && t.kind === 'speaker' ? 'Idle' : 'On');
 }
 const tvOn = (t) => !['off', 'standby', 'unavailable', 'unknown'].includes(t.state);
 
@@ -2541,9 +2640,13 @@ async function paintHome(body) {
     const face = h('span', { class: 'tv-face' }, icon(t.kind === 'speaker' ? 'music' : 'tv'));
     if (on && t.image) { const img = h('img', { src: t.image, alt: '' }); img.addEventListener('error', () => img.remove()); face.append(img); }
     const remote = t.state !== 'unavailable' && (t.brand || (on && t.apps.length)) ? h('button', { class: 'btn small tbtn', type: 'button', 'aria-label': `Remote for ${t.name}`, onclick: () => openRemote(t, findTv, load) }, icon('remote'), h('span', { text: t.brand ? 'Remote' : 'Inputs' })) : null;
+    // A speaker with nothing playing only needs its volume, so it fits on one line
+    if (t.kind === 'speaker' && t.state === 'idle' && t.can.slide && t.percent !== null && !remote) {
+      return h('div', { class: 'ha-tile ha-tv quiet', 'data-id': t.id }, h('div', { class: 'ha-line' }, face, h('span', { class: 'ha-tt grow' }, h('b', { class: 'ellipsis', text: t.name }), h('small', { text: tvState(t) })), tvButtons({ ...t, can: { ...t.can, mute: false } }, send, (x) => { dimming = x; }), power));
+    }
     return h('div', { class: `ha-tile ha-tv${on ? ' on' : ''}`, 'data-id': t.id },
-      h('div', { class: 'ha-line' }, face, h('span', { class: 'ha-tt grow' }, h('b', { class: 'ellipsis', text: t.name }), h('small', { class: 'ellipsis', text: tvState(t) })), power),
-      on || remote ? h('div', { class: 'tv-row' }, on ? tvButtons(t, send, (x) => { dimming = x; }) : null, remote) : null);
+      h('div', { class: 'ha-line' }, face, h('span', { class: 'ha-tt grow' }, h('b', { class: 'ellipsis', text: t.name }), h('small', { class: 'ellipsis', text: tvState(t) })), on ? null : remote, power),
+      on ? h('div', { class: 'tv-row' }, tvButtons(t, send, (x) => { dimming = x; }), remote) : null);
   }
   function row(title, state, color, btn) {
     return h('div', { class: 'ha-row' }, h('span', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: title }), sub(state, color)), btn);
@@ -2624,6 +2727,53 @@ async function paintHome(body) {
     refill(alarmHost, rows, rows.map(([a, w]) => alarmBox(a, w)));
   }
   function loadAlarms() { api('/home').then((d) => { if (d.alarms) paintAlarms(d.alarms); }).catch(() => {}); }
+  /* Alexa: commands to press, or one to type, sent to an Echo as if somebody had said it there. The box is kept across
+     redraws, so what's being typed stays. */
+  let echos = [];
+  let alexa = { commands: [], echo: null };
+  const say = async (text, echo, btn) => {
+    const to = echos.find((x) => x.id === echo) || echos.find((x) => x.id === alexa.echo) || echos[0];
+    if (btn) btn.disabled = true;
+    try {
+      await api('/home/action', { method: 'POST', body: { action: 'echo.say', entity: to.id, value: text } });
+      toast(`Sent to ${to.name}`, `“${text}”`);
+      setTimeout(load, 3000);
+      return true;
+    } catch (err) { toast('That didn\'t work', err.message, 'err'); return false; } finally { if (btn) btn.disabled = false; }
+  };
+  const alexaPick = h('div');
+  const alexaBtns = h('div', { class: 'tv-appgrid alexa-btns' });
+  const alexaRoutines = h('div', { class: 'ha-routines' });
+  const alexaText = h('input', { class: 'input', type: 'text', maxlength: 200, placeholder: 'Ask Alexa anything', 'aria-label': 'Ask Alexa anything', autocomplete: 'off', enterkeyhint: 'send' });
+  const alexaGo = h('button', { class: 'btn', type: 'submit', text: 'Send' });
+  const alexaForm = h('form', { class: 'tv-type' }, alexaText, alexaGo);
+  alexaForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const text = alexaText.value.trim();
+    if (!text || alexaGo.disabled) return;
+    if (await say(text, null, alexaGo)) { alexaText.value = ''; alexaText.blur(); }
+  });
+  const alexaHost = h('div', { class: 'ha-box ha-alexa' }, alexaPick, alexaBtns, alexaForm, alexaRoutines);
+  const alexaEdit = h('button', { class: 'btn small', type: 'button', 'aria-label': 'Edit Alexa commands', text: 'Edit', onclick: () => editAlexa(echos, alexa.commands, load) });
+  function paintAlexa(d) {
+    echos = d.echos;
+    alexa = d.alexa;
+    refill(alexaRoutines, d.routines, d.routines.length ? [h('p', { class: 'lbl', text: 'Routines' }), h('div', { class: 'tv-appgrid' }, d.routines.map((r) => h('button', { class: 'part', type: 'button', text: r.name, onclick: async (e) => {
+      const b = e.currentTarget;
+      b.disabled = true;
+      try { await api('/home/action', { method: 'POST', body: { action: 'routine.run', entity: r.id } }); toast('Routine started', r.name); setTimeout(load, 3000); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+      b.disabled = false;
+    } })))] : null);
+    for (const x of [alexaPick, alexaBtns, alexaForm]) x.hidden = !echos.length;
+    if (!echos.length) return;
+    const now = echos.some((x) => x.id === alexa.echo) ? alexa.echo : echos[0].id;
+    refill(alexaPick, [echos, now], echos.length > 1 ? h('select', { class: 'input select', 'aria-label': 'Which Echo', onchange: (e) => {
+      alexa.echo = e.target.value;
+      e.target.blur();
+      api('/home/alexa', { method: 'POST', body: { echo: alexa.echo } }).catch((err) => toast('That wasn\'t saved', err.message, 'err'));
+    } }, echos.map((x) => h('option', { value: x.id, selected: x.id === now, text: x.name }))) : h('b', { text: echos[0].name }));
+    refill(alexaBtns, alexa.commands, alexa.commands.map((c) => h('button', { class: 'part', type: 'button', text: c.say, onclick: (e) => say(c.say, c.echo, e.currentTarget) })));
+  }
   const activity = h('div', { class: 'ha-activity' }, h('span', { class: 'meta', text: '…' }));
   let actAt = 0;
   function loadActivity() {
@@ -2631,10 +2781,18 @@ async function paintHome(body) {
     actAt = Date.now();
     api('/home/activity').then((d) => {
       activity.dataset.done = '1';
-      const items = (d && d.items) || [];
-      clear(activity, items.length ? items.map((x) => h('div', { class: 'ha-line' }, h('span', { class: 'grow ellipsis', text: x.text }), h('span', { class: 'meta', text: ago(x.at) })))
-        : h('span', { class: 'meta', text: 'Quiet in the last 24 hours.' }));
+      seen = (d && d.items) || [];
+      paintActivity();
     }).catch(() => {});
+  }
+  // The newest three, and the rest when somebody asks for them
+  let seen = [];
+  let allSeen = false;
+  function paintActivity() {
+    const items = allSeen ? seen : seen.slice(0, 3);
+    clear(activity, items.length ? items.map((x) => h('div', { class: 'ha-line' }, h('span', { class: 'grow ellipsis', text: x.text }), h('span', { class: 'meta', text: ago(x.at) })))
+      : h('span', { class: 'meta', text: 'Quiet in the last 24 hours.' }),
+      seen.length > 3 ? h('button', { class: 'ha-morebtn', type: 'button', 'aria-expanded': String(allSeen), text: allSeen ? 'Show less' : `Show ${seen.length - 3} more`, onclick: () => { allSeen = !allSeen; paintActivity(); activity.querySelector('.ha-morebtn').focus({ preventScroll: true }); } }) : null);
   }
   /* Cameras, like twaynick-dashboard: each tile is made once and kept across redraws, and a new snapshot is
      loaded off-screen and swapped in, so nothing flickers. Tapping one opens a big view that updates every second. */
@@ -2708,7 +2866,7 @@ async function paintHome(body) {
   }
   function load() {
     // Don't redraw under a finger or an armed "Unlock?", but the alarm is always kept up to date
-    if (dimming || pendingTemp != null || body.querySelector('button.warn')) return loadAlarms();
+    if (dimming || pendingTemp != null || body.querySelector('button.warn') || (alexaHost.contains(document.activeElement) && document.activeElement.matches('input, select'))) return loadAlarms();
     api('/home').then((d) => {
       if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
       const open = d.links ? pickUrl(d.links.local, d.links.remote) : null;
@@ -2722,9 +2880,10 @@ async function paintHome(body) {
         // Smoke, CO, gas and leak sensors sit with the other chips: each by name when there are a few, or one
         // chip for all of them, and any that's going off always by name
         safetyChips(d.safety));
-      clear(openHa, h('button', { class: 'btn small', type: 'button', title: 'Choose which devices show, and in what order', text: 'Devices', onclick: pickHomeDevices }), open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
+      clear(openHa, h('button', { class: 'btn small', type: 'button', title: 'Choose what shows, and in what order', text: 'Customize', onclick: pickHomeDevices }), open ? h('a', { class: 'btn small', href: open, target: '_blank', rel: 'noopener', text: 'Open HA ↗' }) : null);
       const allOff = h('button', { class: 'btn small', type: 'button', text: 'All lights off' });
       allOff.addEventListener('click', () => doAct({ action: 'lights.off' }, allOff));
+      paintAlexa(d);
       const security = [
         d.alarms.length ? alarmHost : null,
         ...d.locks.map((l) => {
@@ -2744,21 +2903,25 @@ async function paintHome(body) {
         d.lowBatteries.length ? h('p', { class: 'meta', text: `Low: ${d.lowBatteries.map((x) => `${x.name} ${x.percent}%`).join(', ')}` }) : null,
       ].filter(Boolean);
       const toggles = [...d.lights, ...d.fans];
-      clear(body,
-        h('div', { class: 'ha-grid' },
-          security.length ? h('div', { class: 'ha-col', 'data-part': 'security' }, h('p', { class: 'lbl', text: 'Security' }), security) : null,
-          h('div', { class: `ha-col ha-mid${d.switches.length ? ' has-switches' : ''}${d.blinds.length ? ' has-blinds' : ''}` },
-            toggles.length || !(d.switches.length || d.blinds.length) ? h('div', { class: 'ha-col', 'data-part': 'lights' }, h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
-              toggles.length ? h('div', { class: 'ha-toggles' }, toggles.map(toggleTile)) : h('p', { class: 'meta', text: 'No lights.' })) : null,
-            d.switches.length ? h('div', { class: 'ha-col', 'data-part': 'switches' }, h('p', { class: 'lbl', text: `Switches & plugs · ${d.switches.filter((x) => x.on).length} on` }), h('div', { class: 'ha-toggles' }, d.switches.map(plugTile))) : null,
-            d.blinds.length ? h('div', { class: 'ha-col', 'data-part': 'blinds' }, h('p', { class: 'lbl', text: 'Blinds' }), d.blinds.map(blindBox)) : null),
-          h('div', { class: `ha-col ha-more${d.sensors.length ? ' has-sensors' : ''}` }, d.climate.length ? h('div', { class: 'ha-col', 'data-part': 'climate' }, h('p', { class: 'lbl', text: 'Climate' }), d.climate.map(thermostat)) : null,
-            d.sensors.length ? h('div', { class: 'ha-col', 'data-part': 'sensors' }, h('p', { class: 'lbl', text: 'Temperatures' }), h('div', { class: 'ha-doors' }, d.sensors.map((x) => h('div', { class: 'ha-door' }, h('b', { class: 'ellipsis', text: x.name }), h('span', { style: 'white-space:nowrap', text: [x.temp !== null ? `${x.temp}°` : null, x.humidity !== null ? `${Math.round(x.humidity)}%` : null].filter(Boolean).join(' · ') }))))) : null,
-            h('div', { class: 'ha-col', 'data-part': 'activity' }, h('p', { class: 'lbl', style: d.climate.length ? 'margin-top:8px' : null, text: 'Recent activity' }), activity))),
-        d.tvs.length ? h('div', { 'data-part': 'tvs' }, h('p', { class: 'lbl', style: 'margin:18px 0 10px', text: d.tvs.every((t) => t.kind === 'tv') ? 'TVs' : 'TVs & speakers' }), h('div', { class: 'ha-tvs' }, d.tvs.map(tvTile))) : null,
-        // Turned off: no pictures are loaded either (while editing they are, so the card can show them again)
-        d.cameras.length && (S.dashEdit || !camsOff()) ? h('div', { 'data-part': 'cameras' }, h('p', { class: 'lbl', style: 'margin-top:18px', text: 'Cameras' }),
-          h('div', { class: 'ha-cams', style: `--cols:${Math.max(2, Math.min(4, d.cameras.length))}` }, d.cameras.map(cameraTile))) : null);
+      const lbl = (text) => h('p', { class: 'lbl', text });
+      const part = (k, ...kids) => h('div', { class: HOME_WIDE.has(k) ? 'ha-wide' : 'ha-col', 'data-part': k }, kids);
+      const parts = {
+        security: () => (security.length ? part('security', lbl('Security'), security) : null),
+        lights: () => (toggles.length || !(d.switches.length || d.blinds.length) ? part('lights', h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: `Lights${d.fans.length ? ' & fans' : ''} · ${d.lightsOn + d.fans.filter((f) => f.on).length} on` }), d.lightsOn ? allOff : null),
+          toggles.length ? h('div', { class: 'ha-toggles' }, toggles.map(toggleTile)) : h('p', { class: 'meta', text: 'No lights.' })) : null),
+        switches: () => (d.switches.length ? part('switches', lbl(`Switches & plugs · ${d.switches.filter((x) => x.on).length} on`), h('div', { class: 'ha-toggles' }, d.switches.map(plugTile))) : null),
+        blinds: () => (d.blinds.length ? part('blinds', lbl('Blinds'), d.blinds.map(blindBox)) : null),
+        climate: () => (d.climate.length ? part('climate', lbl('Climate'), d.climate.map(thermostat)) : null),
+        sensors: () => (d.sensors.length ? part('sensors', lbl('Temperatures'), h('div', { class: 'ha-doors' }, d.sensors.map((x) => h('div', { class: 'ha-door' }, h('b', { class: 'ellipsis', text: x.name }), h('span', { style: 'white-space:nowrap', text: [x.temp !== null ? `${x.temp}°` : null, x.humidity !== null ? `${Math.round(x.humidity)}%` : null].filter(Boolean).join(' · ') }))))) : null),
+        alexa: () => (d.echos.length || d.routines.length ? part('alexa', h('div', { class: 'ha-line' }, h('p', { class: 'lbl grow', text: 'Alexa' }), d.echos.length ? alexaEdit : null), alexaHost) : null),
+        activity: () => part('activity', lbl('Recent activity'), activity),
+        tvs: () => (d.tvs.length ? part('tvs', lbl(d.tvs.every((t) => t.kind === 'tv') ? 'TVs' : 'TVs & speakers'), h('div', { class: 'ha-tvs' }, d.tvs.map(tvTile))) : null),
+        cameras: () => (d.cameras.length ? part('cameras', lbl('Cameras'), h('div', { class: 'ha-cams', style: `--cols:${Math.max(2, Math.min(4, d.cameras.length))}` }, d.cameras.map(cameraTile))) : null),
+      };
+      // Rough heights, for sharing sections out over the columns
+      const tall = { security: security.length + (d.alarms.length ? 1 : 0), lights: 1 + toggles.length / 2, switches: 1 + d.switches.length / 2, blinds: 1 + d.blinds.length * 1.5, climate: 1 + d.climate.length * 1.5, sensors: 1 + d.sensors.length / 4, alexa: 3, activity: 2 };
+      // A section that's turned off isn't made at all, so no camera pictures are loaded for nothing
+      clear(body, homeRows(homeOrder(), homeChoice().off || [], (k) => parts[k](), tall));
       for (const id of camTiles.keys()) if (!d.cameras.some((x) => x.id === id)) camTiles.delete(id);
       loadActivity();
     }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));

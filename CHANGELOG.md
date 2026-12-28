@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.112.0 · 2026-12-28
+Alexa on the Home card.
+- A new **Alexa** section sends commands to your Echos, like "Turn off all the lights". It works for anything Alexa controls, even if it isn't in Home Assistant.
+- **Edit** lets you write your own commands and pick which Echo each one goes to. You can also type a command once without saving it.
+- Your Alexa routines have buttons there too, if you use Home Assistant's Alexa Devices integration.
+- An Echo or other speaker with nothing playing takes one line, with its volume. Up to 12 TVs and speakers show by themselves instead of 8.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.111.1 · 2026-12-28
+Recent activity on the Home card takes less room, and you can move the card's sections.
+- **Recent activity** shows the last three things. A button under it opens the rest.
+- The **Devices** button is now **Customize**. The card's sections are at the top of the list there, so you can move Recent activity to the bottom, put your TVs first, or leave a section out.
+- A TV that's off takes one line instead of two.
+- Door and window sensors say "opened" and "closed" in Recent activity instead of "on" and "off".
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.111.0 · 2026-12-27
 TVs, plugs, blinds and temperatures on the Home card, and you pick what shows.
 - **TVs & speakers** from Home Assistant are on the Home card, with what's on, power, playback and volume.

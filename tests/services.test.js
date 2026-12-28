@@ -588,7 +588,7 @@ test('Home Assistant: lights, locks, garage, thermostat, cameras, and only those
   assert.deepEqual(d.lowBatteries, [{ id: 'sensor.porch_sensor_battery', name: 'Porch sensor', percent: 12 }]);
   assert.deepEqual(d.climate[0].modes, ['off', 'heat', 'cool', 'heat_cool']);
   const log = (await admin('/api/home/activity')).data;
-  assert.deepEqual(log.items.map((x) => x.text), ['Back door was opened', 'Front door was locked'], 'newest first, only things on the card');
+  assert.deepEqual(log.items.map((x) => x.text), ['Back door was opened', 'Front door was locked', 'Office window closed', 'Office window opened'], 'newest first, only things on the card');
   const act = (b) => admin('/api/home/action', b);
   assert.equal((await act({ action: 'light.dim', entity: 'light.kitchen', value: 40 })).status, 200);
   assert.equal((await act({ action: 'lock.unlock', entity: 'lock.front_door' })).status, 200);
@@ -622,10 +622,11 @@ test('Home Assistant: TVs with a remote, plugs, blinds, temperatures, and pickin
   mocks.state.haCalls.length = 0;
   let d = await fresh();
   // The phone is a player too, but only there to pick
-  assert.deepEqual(d.tvs.map((t) => [t.name, t.kind, t.state, t.app, t.brand]), [['Bedroom TV', 'tv', 'off', null, 'roku'], ['Living Room TV', 'tv', 'playing', 'SignalBox', 'roku'], ['Kitchen speaker', 'speaker', 'playing', null, null]]);
+  assert.deepEqual(d.tvs.map((t) => [t.name, t.kind, t.state, t.app, t.brand]), [['Bedroom TV', 'tv', 'off', null, 'roku'], ['Living Room TV', 'tv', 'playing', 'SignalBox', 'roku'],
+    ['Den Dot', 'speaker', 'idle', null, null], ['Everywhere', 'speaker', 'idle', null, null], ['Kitchen Echo', 'speaker', 'idle', null, null], ['Kitchen speaker', 'speaker', 'playing', null, null]]);
   assert.ok(!('remoteId' in d.tvs[0]) && !JSON.stringify(d).includes('mock-picture-token'));
   assert.deepEqual(d.tvs[1].can, { on: true, off: true, slide: false, step: true, mute: true, prev: true, next: true, play: true });
-  assert.equal(d.tvs[2].percent, 35);
+  assert.equal(d.tvs[5].percent, 35);
   assert.deepEqual(d.switches.map((x) => [x.name, x.on]), [['Christmas tree', false], ['Coffee maker', true]], 'not a camera\'s settings, not helpers');
   assert.deepEqual(d.blinds.map((x) => [x.name, x.percent, x.stops, x.slides, x.ask]), [['Blinds', 60, true, true, false], ['Side door', null, false, false, true]]);
   assert.deepEqual(d.sensors, [{ id: 'sensor.bedroom_temperature', name: 'Bedroom', temp: 70.6, humidity: 45 }], 'one line per room, and no server parts');
@@ -653,7 +654,7 @@ test('Home Assistant: TVs with a remote, plugs, blinds, temperatures, and pickin
   // Picking and ordering, for this person only
   const kinds = (r) => Object.fromEntries(r.kinds.map((k) => [k.kind, k.items.map((x) => [x.id, x.on])]));
   let k = kinds((await admin('/api/home/devices')).data);
-  assert.deepEqual(k.switches, [['switch.christmas_tree', true], ['switch.coffee_maker', true], ['switch.driveway_motion_detection', false], ['input_boolean.guest_mode', false]]);
+  assert.deepEqual(k.switches, [['switch.christmas_tree', true], ['switch.coffee_maker', true], ['switch.driveway_motion_detection', false], ['input_boolean.guest_mode', false], ['switch.office_echo_do_not_disturb', false]]);
   assert.ok(!k.alarms && !k.safety, 'the alarm and smoke sensors can\'t be switched off');
   assert.equal((await mom('/api/home/devices')).status, 403);
   assert.equal((await admin('/api/home/devices', { hide: ['nonsense'] })).status, 400);
@@ -671,10 +672,39 @@ test('Home Assistant: TVs with a remote, plugs, blinds, temperatures, and pickin
   mocks.state.haNoSocket = true;
   try {
     d = await fresh();
-    assert.deepEqual(d.tvs.map((t) => t.brand), [null, 'roku', null]);
+    assert.deepEqual(d.tvs.map((t) => t.brand), [null, 'roku', null, null, null]);
+    assert.deepEqual(d.echos, []);
     assert.deepEqual(d.switches.map((x) => x.name), ['Coffee maker']);
     assert.deepEqual(d.sensors.map((x) => x.name), ['Bedroom']);
   } finally { mocks.state.haNoSocket = false; homeassistant.clearCaches(); }
+});
+
+test('Home Assistant: commands for an Echo, through either Alexa integration, and each person\'s own list', async () => {
+  const homeassistant = await import('../src/services/homeassistant.js');
+  homeassistant.clearCaches();
+  const d = (await admin('/api/home')).data;
+  assert.deepEqual(d.echos, [{ id: 'media_player.den_dot', name: 'Den Dot' }, { id: 'media_player.kitchen_echo', name: 'Kitchen Echo' }, { id: 'notify.office_echo_speak', name: 'Office Echo' }], 'not the phone app or a speaker group');
+  assert.equal(d.alexa.commands.length, 2);
+  assert.deepEqual(d.routines, [{ id: 'button.me_example_com_lights_off_at_sunrise', name: 'Lights off at sunrise' }, { id: 'button.me_example_com_movie_time', name: 'Movie time' }], 'no email address, no restart buttons');
+  assert.equal((await admin('/api/home/action', { action: 'routine.run', entity: 'button.me_example_com_movie_time' })).status, 200);
+  assert.equal((await admin('/api/home/action', { action: 'routine.run', entity: 'button.kitchen_echo_restart' })).status, 404);
+  assert.deepEqual(mocks.state.haCalls.at(-1), 'button.press {"entity_id":"button.me_example_com_movie_time"}');
+  mocks.state.haCalls.length = 0;
+  const say = (entity, value, who = admin) => who('/api/home/action', { action: 'echo.say', entity, value });
+  for (const e of d.echos) assert.equal((await say(e.id, ' Turn off all my lights ')).status, 200);
+  assert.deepEqual(mocks.state.haCalls, ['media_player.play_media {"entity_id":"media_player.den_dot","media_content_type":"custom","media_content_id":"Turn off all my lights"}',
+    'alexa_devices.send_text_command {"device_id":"dev-echo1","text_command":"Turn off all my lights"}', 'alexa_devices.send_text_command {"device_id":"dev-echo2","text_command":"Turn off all my lights"}']);
+  for (const v of ['', '  ', 'a\nb', 'x'.repeat(201), 5, undefined]) assert.equal((await say('media_player.kitchen_echo', v)).status, 400);
+  assert.equal((await say('media_player.kitchen_speaker', 'hi')).status, 404, 'only an Echo');
+  assert.equal((await say('media_player.kitchen_echo', 'hi', mom)).status, 403);
+  mocks.state.haAlexaDown = true;
+  try { assert.match((await say('media_player.kitchen_echo', 'hi')).data.error, /Alexa didn't take that/); } finally { mocks.state.haAlexaDown = false; }
+  const save = (b, who = admin) => who('/api/home/alexa', b);
+  assert.deepEqual((await save({ commands: [{ say: ' Good night ', echo: 'media_player.kitchen_echo', junk: 1 }], echo: 'notify.office_echo_speak' })).data, { commands: [{ say: 'Good night', echo: 'media_player.kitchen_echo' }], echo: 'notify.office_echo_speak' });
+  assert.deepEqual((await save({ commands: [] })).data, { commands: [], echo: 'notify.office_echo_speak' }, 'none is fine too, and the Echo stays picked');
+  for (const b of [{ commands: 'x' }, { commands: [{ say: '' }] }, { commands: [null] }, { commands: [{ say: 'hi', echo: '<b>' }] }, { echo: 'x' }, { commands: Array(31).fill({ say: 'hi' }) }]) assert.equal((await save(b)).status, 400, JSON.stringify(b));
+  assert.equal((await save({ commands: [] }, mom)).status, 403);
+  homeassistant.clearCaches();
 });
 
 test('Home Assistant alarm: arm, disarm, codes, and the code never reaches the log', async () => {

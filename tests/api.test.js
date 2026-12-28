@@ -775,7 +775,9 @@ test('each person keeps their own dashboard layout, and the guide ticks off what
   const sized = await admin.call('/api/me/dashboard', { method: 'POST', body: { cards: { home: { size: 'half', off: ['cameras', 'cameras'], junk: 1 }, vpn: { size: 'third' }, speed: { off: [] } } } });
   assert.deepEqual(sized.data.cards, { home: { size: 'half', off: ['cameras'] }, vpn: { size: 'third' } });
   assert.deepEqual(sized.data.order, ['servers', 'playing'], 'the order is left alone');
-  for (const cards of [[], null, 'x', { home: null }, { home: { size: 'huge' } }, { home: { off: 'cameras' } }, { home: { off: ['<b>'] } }, { '<b>': {} }, Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`c${i}`, {}]))]) {
+  const sorted = await admin.call('/api/me/dashboard', { method: 'POST', body: { cards: { home: { order: ['tvs', 'activity', 'tvs'] } } } });
+  assert.deepEqual(sorted.data.cards, { home: { order: ['tvs', 'activity'] } });
+  for (const cards of [{ home: { order: 'tvs' } }, { home: { order: ['<b>'] } }, [], null, 'x', { home: null }, { home: { size: 'huge' } }, { home: { off: 'cameras' } }, { home: { off: ['<b>'] } }, { '<b>': {} }, Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`c${i}`, {}]))]) {
     assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { cards } })).status, 400, JSON.stringify(cards).slice(0, 60));
   }
 
