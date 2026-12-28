@@ -36,6 +36,8 @@ While you're setting up, there's also a **Getting started** list at the top. It 
 
 Press **Edit layout** at the top right to rearrange the dashboard. You can drag cards around, or use the arrows on a phone. To resize one, pull its right edge or pick a third, half, two thirds or full width. **Auto** goes back to the card's usual size and stretches it to fill the row.
 
+On a phone, a long card shows its first few rows, with a button under it for the rest. The phone remembers which cards you opened.
+
 **Hide** takes a card off your dashboard but leaves the service connected, and **Show** brings the card back. Everything saves as you go. If you don't like where you ended up, **Reset to default** undoes all of it.
 
 Cards change what they show depending on their size. At full width, for example, Downloads puts the queue on the left and unpacking on the right, while a small one only has room for the basics. When a list gets long in a card narrower than the page, that card scrolls, so its neighbors don't get stretched. Your rows stay the same on a wide monitor, an upright one and a tablet. Phones always show the cards full width in one column, and nothing scrolls inside them.

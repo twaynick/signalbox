@@ -223,7 +223,9 @@ test('wg-easy, Caddy, Cloudflare Tunnels and Pangolin', async () => {
   assert.equal(wg.sum, '1 connected');
   assert.deepEqual(wg.sections[0].rows.map((r) => r.right), ['Connected', '10 h ago', 'Off']);
   const cd = (await admin('/api/lab/caddy')).data;
-  assert.deepEqual(cd.sections[0].rows.map((r) => [r.title, r.sub, r.tone]), [['jellyfin.example.com', '192.168.1.20:8096', undefined], ['signalbox.example.com', '192.168.1.20:8484', 'bad'], ['static.example.com', 'Files', undefined]]);
+  assert.deepEqual(cd.sections[0].rows.map((r) => [r.title, r.sub, r.tone]), [['signalbox.example.com', '192.168.1.20:8484', 'bad'], ['jellyfin.example.com', '192.168.1.20:8096', undefined], ['radarr.example.com', '192.168.1.20:7878', undefined], ['static.example.com', 'Files', undefined]]);
+  assert.equal(cd.sum, '4 sites');
+  assert.equal(cd.stats[0].value, '4', 'the same number as in the corner');
   assert.equal(cd.links.caddy, null, 'nothing to open for Caddy');
   const t = (await admin('/api/lab/tunnels')).data;
   assert.deepEqual(t.errors, []);

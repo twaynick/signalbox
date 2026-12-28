@@ -122,7 +122,7 @@ async function cd(path, conn) {
   }
 }
 
-/** Every host name in the config, with whether its route proxies somewhere. */
+/** Every host name in the config once, with where it goes. A host's own error pages and redirects aren't listed beside its proxy. */
 export function caddySites(config) {
   const out = [];
   const servers = (config && config.apps && config.apps.http && config.apps.http.servers) || {};
@@ -138,8 +138,12 @@ export function caddySites(config) {
     }
   };
   for (const srv of Object.values(servers)) walk(srv.routes, []);
-  const seen = new Set();
-  return out.filter((x) => { const k = `${x.host}|${x.to}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  const byHost = new Map();
+  for (const { host, to } of out) byHost.set(host, (byHost.get(host) || new Set()).add(to));
+  return [...byHost].map(([host, tos]) => {
+    const real = [...tos].filter((t) => t && t !== 'Fixed page');
+    return { host, to: real.join(', ') || [...tos].join('') };
+  });
 }
 
 export function testCaddy(conn) {
@@ -154,10 +158,12 @@ export const caddyCard = remember(60000, async () => {
   const [c, ups] = await Promise.all([cd('/config/'), cd('/reverse_proxy/upstreams').catch(() => [])]);
   const sites = caddySites(c);
   const bad = new Set((Array.isArray(ups) ? ups : []).filter((u) => num(u.fails) > 0).map((u) => u.address));
+  const failing = (x) => x.to.split(', ').some((d) => bad.has(d));
+  sites.sort((a, b) => failing(b) - failing(a));
   return {
-    sum: `${sites.length} sites`,
-    stats: [{ label: 'Sites', value: String(new Set(sites.map((x) => x.host)).size) }, { label: 'Upstreams failing', value: String(bad.size), tone: bad.size ? 'bad' : 'ok' }],
-    sections: [{ title: 'Sites', rows: sites.slice(0, 12).map((x) => ({ title: x.host, sub: x.to, right: x.to.split(', ').some((d) => bad.has(d)) ? 'Failing' : '', tone: x.to.split(', ').some((d) => bad.has(d)) ? 'bad' : undefined })), empty: 'No sites with host names in the config.' }],
+    sum: `${sites.length} ${sites.length === 1 ? 'site' : 'sites'}`,
+    stats: [{ label: 'Sites', value: String(sites.length) }, { label: 'Upstreams failing', value: String(bad.size), tone: bad.size ? 'bad' : 'ok' }],
+    sections: [{ title: 'Sites', rows: sites.slice(0, 50).map((x) => ({ title: x.host, sub: x.to, right: failing(x) ? 'Failing' : '', tone: failing(x) ? 'bad' : undefined })), empty: 'No sites with host names in the config.' }],
     links: null,
   };
 });

@@ -354,6 +354,8 @@ function caddyHandler(st) {
     if (url.pathname === '/config/') return json(res, 200, { apps: { http: { servers: { srv0: { listen: [':443'], routes: [
       { match: [{ host: ['jellyfin.example.com'] }], handle: [{ handler: 'subroute', routes: [{ handle: [{ handler: 'reverse_proxy', upstreams: [{ dial: '192.168.1.20:8096' }] }] }] }] },
       { match: [{ host: ['signalbox.example.com'] }], handle: [{ handler: 'reverse_proxy', upstreams: [{ dial: '192.168.1.20:8484' }] }] },
+      // A sign-in check in front: its own error page and the site behind it
+      { match: [{ host: ['radarr.example.com'] }], handle: [{ handler: 'subroute', routes: [{ handle: [{ handler: 'static_response', status_code: 403 }] }, { handle: [{ handler: 'reverse_proxy', upstreams: [{ dial: '192.168.1.20:7878' }] }] }] }] },
       { match: [{ host: ['static.example.com'] }], handle: [{ handler: 'file_server', root: '/srv' }] },
     ] } } } } });
     if (url.pathname === '/reverse_proxy/upstreams') return json(res, 200, [{ address: '192.168.1.20:8096', num_requests: 0, fails: 0 }, { address: '192.168.1.20:8484', num_requests: 1, fails: 2 }]);

@@ -870,7 +870,7 @@ function applyChoices(sec) {
 
 /* Everything under a card's title sits in a box that scrolls once a card narrower than the page gets too tall
    (.card-scroll in app.css), so one long list doesn't stretch its whole row. The bottom fades while there's more. */
-const cardSizes = 'ResizeObserver' in window ? new ResizeObserver((all) => new Set(all.map((x) => x.target.closest('.card-scroll'))).forEach((box) => box && scrollEdge(box))) : null;
+const cardSizes = 'ResizeObserver' in window ? new ResizeObserver((all) => all.forEach((x) => { const box = x.target.parentElement; if (box) { foldCard(box.parentElement); scrollEdge(box); } })) : null;
 function scrollEdge(box) {
   const more = box.scrollHeight - box.clientHeight;
   const scrolls = more > 2 && getComputedStyle(box).overflowY === 'auto';
@@ -885,8 +885,61 @@ function scrollBody(sec) {
   const box = h('div', { class: 'card-scroll' }, inner);
   sec.append(box);
   box.addEventListener('scroll', () => scrollEdge(box), { passive: true });
-  if (cardSizes) { cardSizes.observe(box); cardSizes.observe(inner); onLeave(() => { cardSizes.unobserve(box); cardSizes.unobserve(inner); }); }
+  const btn = h('button', { class: 'card-fold', type: 'button', hidden: true });
+  btn.addEventListener('click', () => {
+    const open = !openCards.has(sec.dataset.card);
+    keepOpen(sec.dataset.card, open);
+    foldCard(sec);
+    // The button was at the end of a long card: go back to its title, not to whatever is now in that spot
+    if (!open && sec.getBoundingClientRect().top < 90) sec.scrollIntoView({ block: 'start' });
+  });
+  sec.append(btn);
+  // Tab, or a screen reader, can reach something further down in a short card: open it, so it can be seen
+  inner.addEventListener('focusin', (e) => {
+    if (!sec.classList.contains('folded') || e.target.getBoundingClientRect().bottom <= box.getBoundingClientRect().bottom + 1) return;
+    openCards.add(sec.dataset.card);
+    foldCard(sec);
+  });
+  // Only what's inside is watched. It's as wide as the box, and folding doesn't change its size, so this can't set itself off
+  if (cardSizes) { cardSizes.observe(inner); onLeave(() => cardSizes.unobserve(inner)); }
 }
+
+/* Phones: a long card starts short, with a button under it that opens the rest. Which ones are open is kept on the device.
+   Not the cards people act on (what's playing, downloading or waiting for an OK), and not Home, which has Customize. */
+const FOLD_AT = 330; // about six rows
+const FOLD_MIN = 90; // no button for less than this
+const NEVER_FOLD = new Set(['home', 'playing', 'downloads', 'waiting-for-your-ok']);
+const phone = matchMedia('(max-width: 720px)');
+const openCards = new Set((() => { try { return JSON.parse(localStorage.getItem('sb.openCards')) || []; } catch { return []; } })());
+function keepOpen(key, open) {
+  if (open) openCards.add(key); else openCards.delete(key);
+  try { localStorage.setItem('sb.openCards', JSON.stringify([...openCards])); } catch { /* private mode */ }
+}
+function foldCard(sec) {
+  const box = sec.querySelector(':scope > .card-scroll');
+  const btn = sec.querySelector(':scope > .card-fold');
+  const inner = box.firstElementChild;
+  const { top, height } = inner.getBoundingClientRect();
+  if (!height && !btn.hidden) return; // not on the page right now
+  const long = phone.matches && !NEVER_FOLD.has(sec.dataset.card) && height > FOLD_AT + FOLD_MIN;
+  const open = openCards.has(sec.dataset.card);
+  btn.hidden = !long;
+  sec.classList.toggle('folded', long && !open);
+  if (!long) return box.style.removeProperty('--fold');
+  // End after a whole row when there is one near, and say how many are left
+  const rows = [...inner.querySelectorAll('.mon, .li, .svc-tile, .guest, .ct, .stack')].map((el) => ({ el, end: el.getBoundingClientRect().bottom - top })).filter((r) => r.end > 0);
+  const ends = rows.map((r) => r.end).filter((y) => y <= FOLD_AT);
+  const cut = Math.max(0, ...ends);
+  const whole = cut > FOLD_AT * .6;
+  box.style.setProperty('--fold', `${whole ? cut : FOLD_AT}px`);
+  sec.classList.toggle('fold-fade', !whole);
+  const left = rows.filter((r) => r.end > cut);
+  const list = whole && left.length && left.every((r) => r.el.parentElement === left[0].el.parentElement) && rows.some((r) => r.end <= cut && r.el.parentElement === left[0].el.parentElement) && Math.max(...left.map((r) => r.end)) > height - 24;
+  btn.textContent = open ? 'Show less' : list ? `Show ${left.length} more` : 'Show all';
+  btn.setAttribute('aria-expanded', String(open));
+  btn.setAttribute('aria-label', `${btn.textContent}: ${cardTitle(sec)}`);
+}
+phone.addEventListener('change', () => document.querySelectorAll('.g > section.card > .card-fold').forEach((b) => { foldCard(b.parentElement); scrollEdge(b.previousElementSibling); }));
 
 /** Apply this person's layout to the grid. Hidden cards come out of the page (and their loaders never start). */
 function arrangeCards(grid, editing) {

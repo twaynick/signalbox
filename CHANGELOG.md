@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.114.0 · 2026-12-28
+Long dashboard cards are shorter on phones.
+- On a phone, a long card like Services, Uptime, Tailnet or Caddy shows its first few rows. A button under it, like **Show 9 more**, opens the rest, and **Show less** closes it again. Your phone remembers which cards you left open.
+- Home, Now playing, Downloads and the requests waiting for you are always shown in full. Tablets and computers look the same as before.
+- A service that's down moves to the front of the Services card while the card is short, so you don't miss it.
+- The Caddy card lists each site once. A site with a sign-in check or its own error page was there twice, the second time as "Fixed page", and the two site counts didn't match. Sites that are failing come first, and up to 50 are listed instead of 12.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.113.2 · 2026-12-28
 - Fixed: on an iPhone, the dashboard could jump up by itself while you were looking at the cards near the bottom. Every time a tall card further up refreshed, it was empty for an instant, which made the page too short for where you were. Cards on the dashboard now keep their height while they refresh.
 - The Home card is only drawn again when something in it changed.
