@@ -32,7 +32,16 @@ function add(el, ...kids) {
   }
   return el;
 }
-const clear = (el, ...kids) => { el.replaceChildren(); return add(el, kids); };
+/** Keeps a dashboard card as tall as it was while `fn` swaps what's in it. If the browser measures the page while a card is
+ *  empty, the page is too short for where you are near the bottom, and it moves you up for good (Safari on iPhone did). A button that's used again and again goes in with a wrapper made once: taken out of its old one
+ *  while the new rows are being made, it would leave the card shorter too early. */
+function steady(el, fn) {
+  if (!el.isConnected || !el.closest('.card-in, .hero')) return fn();
+  const was = el.style.minHeight;
+  el.style.minHeight = `${el.getBoundingClientRect().height}px`;
+  try { return fn(); } finally { el.style.minHeight = was; }
+}
+const clear = (el, ...kids) => steady(el, () => { el.replaceChildren(); return add(el, kids); });
 /** Like clear(), for lists that are fetched again every few seconds: when nothing changed, the page isn't touched.
  *  Swapping a card for an identical one can move the page under someone who's scrolling (Safari 27 and later).
  *  `data` is what the rows were made from, so buttons never keep working on an older answer. */
@@ -42,7 +51,7 @@ function refill(el, data, ...kids) {
   const key = `${JSON.stringify(data)}\n${next.innerHTML}`;
   const last = el._drawn;
   if (last && last.key === key && last.first === el.firstChild) return el;
-  el.replaceChildren(...next.childNodes);
+  steady(el, () => el.replaceChildren(...next.childNodes));
   el._drawn = { key, first: el.firstChild };
   return el;
 }
@@ -1526,6 +1535,7 @@ const statBox = (n, label, color) => h('div', { class: 'stat' }, h('b', { style:
 async function paintIndexers(body) {
   const resultBox = h('div');
   const testBtn = h('button', { class: 'btn small', type: 'button', text: 'Test all indexers' });
+  const testRow = h('div', { class: 'btns', style: 'margin-top:12px' }, testBtn);
   testBtn.addEventListener('click', async () => {
     busy(testBtn, true, 'Testing…');
     try {
@@ -1550,7 +1560,7 @@ async function paintIndexers(body) {
         h('span', { class: 'dot down' }), h('b', { class: 'grow', text: f.name }), h('span', { class: 'meta', text: `paused until ${whenTime(f.until)}` })))) : null,
       d.health.map((x) => h('p', { class: x.type === 'error' ? 'err-line' : 'meta', style: `margin-top:8px${x.type === 'warning' ? ';color:var(--amber)' : ''}`, text: x.message })),
       !d.failing.length && d.busiest.length ? h('p', { class: 'meta', style: 'margin-top:10px', text: `Busiest: ${d.busiest.slice(0, 3).map((b) => `${b.name} (${plural(b.grabs, 'grab')})`).join(' · ')}` }) : null,
-      h('div', { class: 'btns', style: 'margin-top:12px' }, testBtn), resultBox);
+      testRow, resultBox);
   }
   load();
   every(60000, load);
@@ -1629,6 +1639,7 @@ const weekday = (d) => { const t = Date.parse(`${d}T12:00:00`); return Number.is
 /* Lidarr and Navidrome: the music library, what's missing or coming out, and the newest albums */
 async function paintMusic(body) {
   const searchBtn = h('button', { class: 'btn small', type: 'button', text: 'Search for missing albums' });
+  const searchRow = h('div', { class: 'btns', style: 'margin-top:10px' }, searchBtn);
   searchBtn.addEventListener('click', async () => {
     busy(searchBtn, true, 'Asking Lidarr…');
     try { const r = await api('/music/search', { method: 'POST' }); toast(r.message, 'New albums show up here once they\'re imported.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
@@ -1655,7 +1666,7 @@ async function paintMusic(body) {
           l.downloading.length ? [h('p', { class: 'lbl', style: 'margin-top:12px', text: 'Downloading' }), h('div', { class: 'divided' }, l.downloading.map((q) => albumRow({ title: q.title }, q.state === 'importing' || q.state === 'importpending' ? 'Importing' : `${q.percent}%`)))] : null),
         h('div', { 'data-part': 'missing' }, h('p', { class: 'lbl', text: 'Missing' }),
           l.missingList.length ? h('div', { class: 'divided' }, l.missingList.map((a) => albumRow(a, a.date ? String(new Date(a.date).getFullYear()) : ''))) : h('p', { class: 'meta', text: 'Nothing missing.' }),
-          l.missing ? h('div', { class: 'btns', style: 'margin-top:10px' }, searchBtn) : null))];
+          l.missing ? searchRow : null))];
     const ndPart = !nd ? null : nd.error ? h('p', { class: 'err-line', text: `Navidrome: ${nd.error}` }) : nd.albums.length ? h('div', { 'data-part': 'newest' },
       h('p', { class: 'lbl', style: 'margin-top:16px', text: 'Newest in Navidrome' }),
       h('div', { class: 'recent-grid album-grid' }, nd.albums.slice(0, 6).map((a) => h('div', { class: 'pcard' }, h('div', { class: 'pwrap' }, poster(a.poster, a.title, 'lg book')), h('div', { class: 't', text: a.title }), h('div', { class: 'd', text: [a.artist, a.year].filter(Boolean).join(' · ') }))))) : null;
@@ -2242,9 +2253,9 @@ function wrapRow(row) {
   if (!row.isConnected || row.parentElement.classList.contains('hrow')) return;
   const step = (dir) => row.scrollBy({ left: dir * Math.max(200, row.clientWidth - 140), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   const arrow = (side, dir, pic) => h('button', { class: `harrow ${side}`, type: 'button', tabindex: '-1', 'aria-hidden': 'true', onclick: () => step(dir) }, icon(pic));
-  const wrap = h('div', { class: 'hrow' });
-  row.replaceWith(wrap);
-  add(wrap, row, arrow('l', -1, 'back'), arrow('r', 1, 'fwd'));
+  const wrap = h('div', { class: 'hrow' }, arrow('l', -1, 'back'), arrow('r', 1, 'fwd'));
+  row.before(wrap);
+  wrap.prepend(row); // one move, so the page is never without the row
   rowSizes.observe(row);
 }
 new MutationObserver((changes) => {
@@ -2967,13 +2978,21 @@ async function paintHome(body) {
     close.focus();
     live.now();
   }
-  function load() {
+  // What the card was last drawn from. It's empty after a press, so the card is drawn again whatever the answer is.
+  let drawn = '';
+  function load(polled) {
+    if (polled !== true) drawn = '';
     // Don't redraw under a finger or an armed "Unlock?", but the alarm is always kept up to date
     if (dimming || pendingTemp != null || body.querySelector('button.warn') || (alexaHost.contains(document.activeElement) && document.activeElement.matches('input, select'))) return loadAlarms();
     api('/home').then((d) => {
-      if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
+      if (d.error) { drawn = ''; return clear(body, h('p', { class: 'err-line', text: d.error })); }
       const open = d.links ? pickUrl(d.links.local, d.links.remote) : null;
       paintAlarms(d.alarms);
+      loadActivity();
+      // Nothing new since last time: leave the page alone. (A thermostat that's still catching up is always drawn.)
+      const key = JSON.stringify([d, homeOrder(), homeChoice().off]);
+      if (key === drawn && !held.size) return undefined;
+      drawn = key;
       clear(chips,
         d.alarms.filter((a) => a.state === 'triggered').map((a) => chip(`${a.name} GOING OFF`, 'bad')),
         d.doors.length ? chip(d.doorsOpen ? `${plural(d.doorsOpen, 'door')} open` : 'Doors closed', d.doorsOpen ? 'warn' : 'ok') : null,
@@ -3025,13 +3044,12 @@ async function paintHome(body) {
       // Rough heights, for sharing sections out over the columns
       const tall = { security: security.length + (d.alarms.length ? 1 : 0), lights: 1 + toggles.length / 2, switches: 1 + d.switches.length / 2, blinds: 1 + d.blinds.length * 1.5, climate: 1 + d.climate.length * 1.5, sensors: 1 + d.sensors.length / 4, alexa: 3, activity: 2 };
       // A section that's turned off isn't made at all, so no camera pictures are loaded for nothing
-      clear(body, homeRows(homeOrder(), homeChoice().off || [], (k) => parts[k](), tall));
+      steady(body, () => clear(body, homeRows(homeOrder(), homeChoice().off || [], (k) => parts[k](), tall)));
       for (const id of camTiles.keys()) if (!d.cameras.some((x) => x.id === id)) camTiles.delete(id);
-      loadActivity();
-    }).catch((err) => clear(body, h('p', { class: 'err-line', text: err.message })));
+    }).catch((err) => { drawn = ''; clear(body, h('p', { class: 'err-line', text: err.message })); });
   }
   S.homeAgain = () => { actAt = 0; if (body.isConnected) load(); };
-  every(10000, load);
+  every(10000, () => load(true));
   every(2500, () => { if (alarmFast) loadAlarms(); });
   every(5000, refreshCameras);
 }
@@ -3074,6 +3092,7 @@ async function paintContainers(body) {
 /* Speedtest Tracker: latest result, a small chart of the last tests, run one */
 async function paintSpeed(body) {
   const runBtn = h('button', { class: 'btn small', type: 'button', text: 'Run a test' });
+  const runRow = h('div', { class: 'btns', style: 'margin-top:12px' }, runBtn);
   runBtn.addEventListener('click', async () => {
     busy(runBtn, true, 'Starting…');
     try { const r = await api('/speed/run', { method: 'POST' }); toast(r.message, 'It takes about a minute; this card updates by itself.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
@@ -3093,7 +3112,7 @@ async function paintSpeed(body) {
       d.recent.length > 1 ? h('div', { class: 'week-bars speed-bars', 'data-part': 'chart', role: 'img', 'aria-label': `Last ${d.recent.length} tests: ${d.recent.map((r) => r.down).join(', ')} Mbps down` },
         d.recent.map((r) => h('div', { class: 'wb', title: `${new Date(r.at).toLocaleString()} · ${r.down} down / ${r.up} up` }, h('i', { style: `height:${Math.round((r.down / most) * 100)}%` })))) : null,
       d.avgDown != null ? h('p', { class: 'meta', text: `Average of the last ${d.recent.length}: ${d.avgDown} down · ${d.avgUp} up` }) : null,
-      h('div', { class: 'btns', style: 'margin-top:12px' }, d.running ? h('span', { class: 'meta', text: 'A test is running…' }) : runBtn));
+      d.running ? h('div', { class: 'btns', style: 'margin-top:12px' }, h('span', { class: 'meta', text: 'A test is running…' })) : runRow);
   }
   load();
   every(5 * 60000, load);
@@ -3142,6 +3161,7 @@ async function paintHosts(body) {
 const SYNC_STATE = { idle: 'Up to date', syncing: 'Syncing', 'sync-preparing': 'Preparing', scanning: 'Scanning', 'scan-waiting': 'Waiting to scan', 'sync-waiting': 'Waiting to sync', error: 'Errors', paused: 'Paused', unknown: 'Unknown' };
 async function paintSync(body) {
   const scanBtn = h('button', { class: 'btn small', type: 'button', text: 'Rescan all' });
+  const scanRow = h('div', { class: 'btns', style: 'margin-top:12px' }, scanBtn);
   scanBtn.addEventListener('click', async () => {
     busy(scanBtn, true, 'Asking…');
     try { const r = await api('/sync/rescan', { method: 'POST' }); toast(r.message); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
@@ -3161,7 +3181,7 @@ async function paintSync(body) {
         h('span', { class: `mono meta sync-state ${f.state}`, text: f.state === 'error' ? `${plural(f.errors, 'error')}` : f.state === 'syncing' ? `Syncing ${f.pct}% · ${fmtBytes(f.needBytes)} to go` : SYNC_STATE[f.state] || f.state })))),
       h('p', { class: 'lbl', style: 'margin-top:12px', text: `Devices · ${d.online} of ${d.devices.length} connected` }),
       h('div', { class: 'chips sync-devices' }, d.devices.map((x) => h('span', { class: `chip${x.connected ? ' on' : ''}`, title: x.address || (x.paused ? 'Paused' : 'Not connected') }, h('span', { class: `dot${x.connected ? '' : ' off'}` }), x.name))),
-      h('div', { class: 'btns', style: 'margin-top:12px' }, scanBtn));
+      scanRow);
   }
   load();
   every(15000, load);
@@ -3607,6 +3627,7 @@ const subNames = (list) => list.map((l) => `${langName(l.code)}${l.forced ? ' (f
 const subCodes = (list) => list.map((l) => `${l.code}${l.forced ? ' forced' : ''}${l.hi ? ' HI' : ''}`).join(', ');
 async function paintSubtitles(body) {
   const allBtn = h('button', { class: 'btn small', type: 'button', text: 'Search for all missing' });
+  const allRow = h('div', { class: 'btns', style: 'margin-top:12px' }, allBtn);
   allBtn.addEventListener('click', async () => {
     busy(allBtn, true, 'Asking Bazarr…');
     try { const r = await api('/subtitles/search', { method: 'POST' }); toast(r.message, 'New subtitles show up on each title\'s page.'); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
@@ -3623,7 +3644,7 @@ async function paintSubtitles(body) {
         d.providers ? statBox(d.providers, 'Providers down', 'var(--red)') : null),
       d.wanted.length ? h('div', { class: 'divided', style: 'margin-top:10px' }, d.wanted.map((w) => maybeLink(w.libraryId ? `#/${w.kind}/${w.libraryId}` : null, { class: 'li', style: 'padding:8px 0' },
         h('b', { class: 'grow ellipsis', text: w.title }), h('span', { class: 'tag', style: 'color:var(--amber)', text: subCodes(w.missing) })))) : h('p', { class: 'meta', style: 'margin-top:10px', text: 'Nothing is missing subtitles.' }),
-      d.movies || d.episodes ? h('div', { class: 'btns', style: 'margin-top:12px' }, allBtn) : null);
+      d.movies || d.episodes ? allRow : null);
   }
   load();
   every(60000, load);

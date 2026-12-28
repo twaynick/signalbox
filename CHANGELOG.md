@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.113.2 · 2026-12-28
+- Fixed: on an iPhone, the dashboard could jump up by itself while you were looking at the cards near the bottom. Every time a tall card further up refreshed, it was empty for an instant, which made the page too short for where you were. Cards on the dashboard now keep their height while they refresh.
+- The Home card is only drawn again when something in it changed.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.113.1 · 2026-12-28
 - Fixed: on a slow connection, the camera in a TV's remote could stay black. The Home card kept asking for new camera pictures before the last ones had arrived, and the remote's had to wait behind them. The card now waits its turn, and stops while a remote or a big camera view is open.
 - Cameras need less data. The card and the remote ask Home Assistant for smaller pictures. Opening a camera from the card still shows it in full.
