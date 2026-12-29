@@ -595,7 +595,7 @@ function alertBell() {
 /* On phones the menu moves to a bar along the bottom; anything past four goes under More. Which ones is up to them. */
 const TAB = {
   '/': ['Home', 'home'], '/library': ['Library', 'grid'], '/books': ['Books', 'book'], '/list': ['Watchlist', 'list'],
-  '/requests': ['Requests', 'inbox'], '/downloads': ['Downloads', 'down'], '/offline': ['Offline', 'saved'], '/music': ['Music', 'music'], '/photos': ['Photos', 'photo'], '/immich': ['Photos', 'photo'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
+  '/requests': ['Requests', 'bell'], '/downloads': ['Downloads', 'down'], '/offline': ['Offline', 'saved'], '/music': ['Music', 'music'], '/photos': ['Photos', 'photo'], '/immich': ['Photos', 'photo'], '/settings/services': ['Settings', 'gear'], '/account': ['Account', 'person'],
 };
 const BAR_ORDER = ['/', '/library', '/music', '/photos', '/immich', '/list', '/requests', '/offline', '/books', '/account', '/downloads', '/settings/services'];
 // The names a person's choice is saved under (src/auth.js BAR_PAGES)
@@ -772,7 +772,7 @@ function card(title, right, ...body) {
   return h('section', { class: 'card' }, h('div', { class: 'card-head' },
     h('h2', { class: ids.length ? 'with-logos' : null }, ids.length ? h('span', { class: 'head-logos', 'aria-hidden': 'true' }, logoRow(ids)) : null, t.title), right), body);
 }
-const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', trailarr: 'Trailarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
+const SVC_NAME = { radarr: 'Radarr', sonarr: 'Sonarr', sabnzbd: 'SABnzbd', qbittorrent: 'qBittorrent', plex: 'Plex', jellyfin: 'Jellyfin', audiobookshelf: 'Audiobookshelf', prowlarr: 'Prowlarr', bazarr: 'Bazarr', trailarr: 'Trailarr', seerr: 'Seerr', pulsarr: 'Pulsarr', emby: 'Emby', tautulli: 'Tautulli', nzbget: 'NZBGet', transmission: 'Transmission', deluge: 'Deluge', lidarr: 'Lidarr', navidrome: 'Navidrome', immich: 'Immich', pihole: 'Pi-hole', adguard: 'AdGuard Home', uptimekuma: 'Uptime Kuma', proxmox: 'Proxmox VE', docker: 'Docker', portainer: 'Portainer', homeassistant: 'Home Assistant', paperless: 'Paperless-ngx', speedtest: 'Speedtest Tracker', glances: 'Glances', beszel: 'Beszel', syncthing: 'Syncthing', tdarr: 'Tdarr', nextcloud: 'Nextcloud', gluetun: 'Gluetun', scrutiny: 'Scrutiny', gatus: 'Gatus', traefik: 'Traefik', npm: 'Nginx Proxy Manager', vaultwarden: 'Vaultwarden', kavita: 'Kavita', komga: 'Komga', grimmory: 'Grimmory', bookorbit: 'BookOrbit', calibreweb: 'Calibre-Web', frigate: 'Frigate', unifi: 'UniFi Network', tailscale: 'Tailscale', unraid: 'Unraid', truenas: 'TrueNAS', synology: 'Synology', rtorrent: 'rTorrent', dockge: 'Dockge', komodo: 'Komodo', ntfy: 'ntfy', mealie: 'Mealie', freshrss: 'FreshRSS', authentik: 'authentik', kodi: 'Kodi', jellystat: 'Jellystat', maintainerr: 'Maintainerr', storyteller: 'Storyteller', lazylibrarian: 'LazyLibrarian', autobrr: 'autobrr', ombi: 'Ombi', jdownloader: 'JDownloader', photoprism: 'PhotoPrism', filebrowser: 'FileBrowser', seafile: 'Seafile', scrypted: 'Scrypted', technitium: 'Technitium DNS', opnsense: 'OPNsense', pfsense: 'pfSense', wgeasy: 'wg-easy', caddy: 'Caddy', cloudflared: 'Cloudflare Tunnels', pangolin: 'Pangolin', netdata: 'Netdata', healthchecks: 'Healthchecks', authelia: 'Authelia', pocketid: 'Pocket ID', crowdsec: 'CrowdSec', tandoor: 'Tandoor Recipes', karakeep: 'Karakeep', linkwarden: 'Linkwarden', actual: 'Actual Budget', github: 'GitHub', gitea: 'Gitea', forgejo: 'Forgejo', n8n: 'n8n', gotify: 'Gotify', romm: 'RomM', minecraft: 'Minecraft server' };
 const DL_CLIENTS = ['sabnzbd', 'nzbget', 'qbittorrent', 'transmission', 'deluge', 'rtorrent', 'jdownloader'];
 const USENET = new Set(['sabnzbd', 'nzbget']);
 const anyDl = (c) => DL_CLIENTS.some((id) => c[id]);
@@ -825,6 +825,7 @@ const CARD_PARTS = {
   documents: { parts: [['lists', 'Inbox'], ['newest', 'Latest']] },
   tailnet: { parts: [['offline', 'Offline machines']] },
   network: { parts: [['lists', 'Devices']] },
+  github: { all: true, parts: [['copies', 'On your server'], ['lists', 'Only on GitHub']] },
   meals: { parts: [['newest', 'Newest recipes']] },
   reading: { parts: [['newest', 'Recently added']] },
 };
@@ -1370,6 +1371,7 @@ function renderDashboard() {
   const mealsOn = c.mealie || c.tandoor;
   if (admin && mealsOn) labCard('meals', { title: 'Meals', logos: ['mealie', 'tandoor'] }, h('span', { class: 'lbl', id: 'meals-sum' }), c.freshrss ? 's7' : 's12');
   if (admin && c.freshrss) labCard('news', { title: 'News', logos: ['freshrss'] }, h('span', { class: 'lbl', id: 'news-sum' }), mealsOn ? 's5' : 's12');
+  if (admin && c.github) labCard('github', { title: 'GitHub', logos: ['github'] }, h('span', { class: 'lbl', id: 'github-sum' }), 's12');
   // 0.28.0: the simpler services share one card shape (paintLab)
   for (const [key, title, ids] of LAB_CARDS) {
     const on = ids.filter((x) => c[x]);
@@ -1498,6 +1500,7 @@ function renderDashboard() {
   if (shown(lab.identity)) paintIdentity(lab.identity);
   if (shown(lab.meals)) paintMeals(lab.meals);
   if (shown(lab.news)) paintNews(lab.news);
+  if (shown(lab.github)) paintGithub(lab.github);
   for (const [key] of LAB_CARDS) if (shown(lab[key])) paintLab(lab[key], key);
   if (shown(listBody)) {
     every(3000, async () => {
@@ -1756,16 +1759,14 @@ function twoStep(label, sure, fn, cls = 'btn small') {
 }
 
 /* Proxmox: nodes and the VMs and containers on them */
-/** A link to Proxmox's own console: the node shell, an LXC's console (xterm.js) or a VM's screen (noVNC).
- *  VMs only have this; nodes and containers also get a terminal inside SignalBox (openTerminal). */
+/** A link to Proxmox's own console: the node shell, an LXC's console (xterm.js) or a VM's screen (noVNC). */
 function consoleLink(web, node, guest) {
   const base = pickUrl(web.local, web.remote);
   if (!base) return null;
   const q = new URLSearchParams(guest
     ? (guest.kind === 'LXC' ? { console: 'lxc', xtermjs: '1', vmid: String(guest.vmid), vmname: guest.name, node, cmd: '' } : { console: 'kvm', novnc: '1', vmid: String(guest.vmid), vmname: guest.name, node, resize: 'off', cmd: '' })
     : { console: 'shell', xtermjs: '1', vmid: '0', vmname: '', node, cmd: '' });
-  const vm = guest && guest.kind !== 'LXC';
-  return h('a', { class: `btn small${vm ? '' : ' ghost ext'}`, href: `${base}/?${q}`, target: '_blank', rel: 'noopener noreferrer', title: guest ? `Open ${guest.name}'s console in Proxmox` : `Open ${node}'s shell in Proxmox`, 'aria-label': guest ? `${guest.name} console in Proxmox` : `${node} shell in Proxmox`, text: vm ? 'Console' : '↗' });
+  return h('a', { class: 'btn small ghost ext', href: `${base}/?${q}`, target: '_blank', rel: 'noopener noreferrer', title: guest ? `Open ${guest.name}'s console in Proxmox` : `Open ${node}'s shell in Proxmox`, 'aria-label': guest ? `${guest.name} console in Proxmox` : `${node} shell in Proxmox`, text: '↗' });
 }
 
 /* A terminal inside SignalBox: the node shell or an LXC console, relayed by the server (see src/term.js) */
@@ -1777,9 +1778,10 @@ async function openTerminal(target, label, btn) {
     if (btn) busy(btn, false, label);
     // The console user has two-factor sign-in: ask for the code, then try again with it
     if (err.data && err.data.needTfa) { const code = await askTfa(err.message); if (code) openTerminal({ ...target, tfa: code }, label, btn); return; }
-    toast('Couldn\'t open the terminal', err.message, 'err');
+    toast(`Couldn't open the ${target.type === 'qemu' ? 'screen' : 'terminal'}`, err.message, 'err');
     return;
   } finally { if (btn) busy(btn, false, label); }
+  if (ticket.screen) { openScreen(ticket, target); return; }
   const status = h('span', { class: 'pill term-state', text: 'Connecting…' });
   const sub = h('span', { class: 'meta ellipsis term-title' });
   const screen = h('div', { class: 'term-box' });
@@ -1901,17 +1903,17 @@ async function readClipboard() {
   return '';
 }
 /** A box to paste into, when the page can't read the clipboard itself. Resolves with the text, or '' if cancelled. */
-function askPaste() {
+function askPaste({ title = 'Paste into the terminal', send: sendText = 'Send to the terminal', hint = '' } = {}) {
   return new Promise((resolve) => {
     const box = h('textarea', { class: 'input mono', rows: 5, spellcheck: false, autocapitalize: 'off', 'aria-label': 'Text to paste', placeholder: 'Paste here' });
     box.setAttribute('autocorrect', 'off');
-    const send = h('button', { class: 'btn primary', type: 'submit', text: 'Send to the terminal' });
+    const send = h('button', { class: 'btn primary', type: 'submit', text: sendText });
     const cancel = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
     let done = false;
     const finish = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
     const form = h('form', { class: 'stack' },
-      h('h2', { text: 'Paste into the terminal' }),
-      h('p', { class: 'hint', text: 'Paste here (long-press and Paste on a phone, or Ctrl+V / Cmd+V), then send it. Your browser only lets SignalBox read the clipboard by itself on an https address.' }),
+      h('h2', { text: title }),
+      h('p', { class: 'hint', text: hint || 'Paste here (long-press and Paste on a phone, or Ctrl+V / Cmd+V), then send it. Your browser only lets SignalBox read the clipboard by itself on an https address.' }),
       box, h('div', { class: 'btns' }, send, cancel));
     const dlg = h('dialog', { class: 'sheet paste-sheet' }, form);
     form.addEventListener('submit', (e) => { e.preventDefault(); finish(box.value); });
@@ -1937,6 +1939,82 @@ function showCopyBox(t) {
   box.focus();
   box.select();
 }
+/* A VM's screen inside SignalBox: noVNC (public/screen.js), over the same kind of connection as a terminal */
+async function openScreen(ticket, target) {
+  const status = h('span', { class: 'pill term-state', text: 'Connecting…' });
+  const box = h('div', { class: 'scr-box' });
+  const note = h('p', { class: 'scr-note', role: 'status' });
+  const again = h('button', { class: 'btn small', type: 'button', text: 'Reconnect', hidden: true });
+  const close = () => { if (dlg.open) dlg.close(); };
+  let scr = null;
+  let sock = null;
+  let shut = false;
+  // Pressing a button never takes the focus (or the phone's keyboard) away from the screen
+  const key = (text, fn, props = {}) => { const b = h('button', { class: 'btn small', type: 'button', text, tabindex: '-1', onclick: () => { if (scr) fn(b); }, ...props }); b.addEventListener('mousedown', (e) => e.preventDefault()); return b; };
+  const typeText = async () => {
+    const t = await askPaste({ title: 'Type a text', send: 'Type it', hint: 'Handy for a long password. SignalBox types it key by key, the way a US keyboard would, so if the VM is set to another layout some characters come out different.' });
+    if (t && scr) await scr.type(t);
+  };
+  const cad = () => scr.ctrlAltDel();
+  const zoom = (b) => { scr.zoom(!scr.zoomed); b.setAttribute('aria-pressed', String(scr.zoomed)); b.classList.toggle('on', scr.zoomed); };
+  const holds = Object.fromEntries(['Ctrl', 'Alt', 'Win'].map((n) => [n, key(n, () => scr.hold(n))]));
+  const keys = h('div', { class: 'term-keys', role: 'toolbar', 'aria-label': 'Keys' },
+    key('Keyboard', () => scr.keyboard()), key('Zoom', zoom, { title: 'Real size: drag to move around' }), ['Esc', 'Tab'].map((n) => key(n, () => scr.key(n))), Object.values(holds),
+    ['↑', '↓', '←', '→', 'Enter', 'Delete', 'F2', 'F8', 'F10', 'F12'].map((n) => key(n, () => scr.key(n))), key('Ctrl+Alt+Del', cad), key('Type a text', typeText));
+  const dlg = h('dialog', { class: 'sheet term-sheet scr-sheet', 'aria-label': `Screen: ${ticket.title}` },
+    h('div', { class: 'term-head' }, svcLogo('proxmox', 'Proxmox', 22), h('div', { class: 'grow ellipsis' }, h('b', { text: ticket.title })), status, again,
+      key('Type a text', typeText, { class: 'btn small scr-wide' }), key('Ctrl+Alt+Del', cad, { class: 'btn small scr-wide' }), key('Real size', zoom, { class: 'btn small scr-wide', title: 'Drag to move around' }),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close screen', text: '✕', onclick: close })),
+    box, note, keys);
+  dlg.addEventListener('cancel', (e) => e.preventDefault()); // Escape belongs to the VM
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  const vv = window.visualViewport;
+  const fitKeyboard = () => { if (vv && innerWidth <= 640) dlg.style.height = `${Math.round(vv.height)}px`; };
+  if (vv) { vv.addEventListener('resize', fitKeyboard); fitKeyboard(); }
+  dlg.addEventListener('close', () => { shut = true; if (vv) vv.removeEventListener('resize', fitKeyboard); if (scr) scr.stop(); if (sock) sock.close(); dlg.remove(); });
+  const paint = (text, kind) => { status.textContent = text; status.className = `pill term-state ${kind || ''}`; };
+  function connect(t) {
+    again.hidden = true;
+    note.textContent = '';
+    paint('Connecting…');
+    const mine = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/api/term/ws?ticket=${encodeURIComponent(t)}`);
+    sock = mine;
+    mine.binaryType = 'arraybuffer';
+    let feed = null;
+    let ended = '';
+    mine.onmessage = (e) => {
+      if (typeof e.data !== 'string') { if (feed) feed.data(e.data); return; }
+      let n;
+      try { n = JSON.parse(e.data); } catch { return; }
+      if (n.t === 'ready') feed = scr.start(mine, n.password);
+      if (n.t === 'end') ended = n.text || '';
+    };
+    mine.onclose = () => {
+      if (shut || sock !== mine) return;
+      if (feed) feed.closed();
+      paint('Disconnected', 'off');
+      note.textContent = ended || note.textContent || 'SignalBox lost the screen.';
+      again.hidden = false;
+    };
+  }
+  again.addEventListener('click', async () => {
+    busy(again, true, '…');
+    try { connect((await api('/term/open', { method: 'POST', body: target })).ticket); } catch (err) { note.textContent = err.message; }
+    busy(again, false, 'Reconnect');
+  });
+  try {
+    const { Screen } = await import('./screen.js');
+    if (shut) return;
+    scr = new Screen(box, {
+      onState: (x) => { if (x === 'on') paint('Connected', 'ok'); if (x === 'refused') note.textContent = 'The VM\'s screen didn\'t accept the password Proxmox gave for it.'; },
+      onHeld: (set) => { for (const [n, b] of Object.entries(holds)) { b.classList.toggle('on', set.has(n)); b.setAttribute('aria-pressed', String(set.has(n))); } },
+    });
+  } catch (err) { paint('Couldn\'t start', 'off'); note.textContent = `This browser couldn't load the screen viewer (${err.message}).`; return; }
+  connect(ticket.ticket);
+}
+
 /** A small sheet asking for the Proxmox two-factor code. Resolves with the code, or '' if cancelled. */
 function askTfa(why) {
   return new Promise((resolve) => {
@@ -1967,15 +2045,11 @@ function termButton(label, target, title) {
   return b;
 }
 
-/* A running guest's first two button slots: an LXC gets Terminal (inside SignalBox) and ↗ (Proxmox's console);
-   a VM has no terminal here, so its Console button (Proxmox's noVNC) takes both slots and the rows line up */
+/* A running guest's first two button slots: Terminal (a container) or Screen (a VM), and ↗ for Proxmox's own console */
 function guestConsole(web, g) {
   const link = consoleLink(web, g.node, g);
-  if (g.kind !== 'LXC') {
-    if (link) link.classList.add('wide');
-    return link || h('span', { class: 'wide', 'aria-hidden': 'true' });
-  }
-  const term = termButton('Terminal', { node: g.node, type: 'lxc', vmid: g.vmid }, `Open a terminal in ${g.name}`);
+  const lxc = g.kind === 'LXC';
+  const term = termButton(lxc ? 'Terminal' : 'Screen', { node: g.node, type: lxc ? 'lxc' : 'qemu', vmid: g.vmid }, lxc ? `Open a terminal in ${g.name}` : `See ${g.name}'s screen`);
   term.classList.add('slot1');
   return [term, link || h('span', { 'aria-hidden': 'true' })];
 }
@@ -1996,16 +2070,17 @@ async function paintServers(body) {
     clear(body,
       h('div', { class: 'node-grid', 'data-part': 'nodes' }, d.nodes.map((n) => h('div', { class: 'node' },
         h('div', { class: 'node-head' }, h('span', { class: `dot${n.online ? '' : ' down'}` }),
-          h('div', { class: 'grow node-name' }, h('b', { class: 'ellipsis', text: n.name, title: n.name }), h('span', { class: 'meta mono', text: n.online ? fmtUp(n.uptime) : 'offline' })),
+          h('div', { class: 'grow node-name' }, h('button', { class: 'pve-open ellipsis', type: 'button', text: n.name, title: `More about ${n.name}`, onclick: () => openNode(n.name) }), h('span', { class: 'meta mono', text: n.online ? fmtUp(n.uptime) : 'offline' })),
           n.online ? h('span', { class: 'btns' }, termButton('Shell', { node: n.name, type: 'node' }, `Open ${n.name}'s shell here`), consoleLink(d.web, n.name)) : null),
         n.online ? [meter('CPU', n.cpuPct, `${n.cpuPct}% of ${n.cores}`), meter('Memory', n.memPct, `${fmtBytes(n.memBytes)} / ${fmtBytes(n.memTotal)}`), meter('Root disk', n.diskPct)] : null))),
+      (d.storages || []).filter((s) => s.pct >= 90).map((s) => h('p', { class: 'meta warn-text', 'data-part': 'nodes', style: 'margin-top:10px', text: `${s.id}${s.node && d.nodes.length > 1 ? ` on ${s.node}` : ''} is ${Math.round(s.pct)}% full, ${fmtBytes(s.free)} left` })),
       h('p', { class: 'lbl', 'data-part': 'guests', style: 'margin-top:14px', text: `VMs and containers · ${d.running} of ${d.total} running` }),
       h('div', { class: 'divided guests', 'data-part': 'guests' }, d.guests.map((g) => {
         const on = g.status === 'running';
         return h('div', { class: 'li guest', 'data-id': g.id, 'data-part': on ? null : 'stopped' },
           h('span', { class: `dot${on ? '' : ' off'}` }),
           h('span', { class: 'tag', text: g.kind }),
-          h('span', { class: 'grow ellipsis' }, h('b', { text: g.name }), h('span', { class: 'meta', text: ` · ${g.vmid}${d.nodes.length > 1 ? ` · ${g.node}` : ''}` })),
+          h('span', { class: 'grow ellipsis' }, h('button', { class: 'pve-open', type: 'button', text: g.name, title: `Snapshots, backups and settings of ${g.name}`, onclick: () => openGuest(g, load) }), h('span', { class: 'meta', text: ` · ${g.vmid}${d.nodes.length > 1 ? ` · ${g.node}` : ''}` })),
           h('span', { class: 'mono meta g-stats', text: on ? `CPU ${g.cpuPct}% · ${fmtBytes(g.memBytes)} · ${fmtUp(g.uptime)}` : g.status }),
           h('span', { class: `btns${on ? ' slots' : ''}` }, on ? guestConsole(d.web, g) : null, on
             ? [twoStep('Reboot', `Reboot ${g.name}?`, () => act(g, 'reboot')), twoStep('Shut down', `Shut down ${g.name}?`, () => act(g, 'shutdown'))]
@@ -2014,6 +2089,313 @@ async function paintServers(body) {
   }
   load();
   every(15000, load);
+}
+
+/* One machine or node, opened from its name on the Servers card (see src/services/pveguest.js) */
+
+/** Keeps asking about a Proxmox task until it's done, also after the sheet closes: a backup can take an hour.
+ *  Shows it in `box` and says how it ended. Resolves with true when it worked. */
+async function followTask(r, box, { done = 'Done', onLog = null } = {}) {
+  if (!r.task) { toast(r.message); return true; }
+  const { node, upid } = r.task;
+  const line = h('span', { class: 'grow', text: `${r.message}…` });
+  const pct = h('span', { class: 'mono meta' });
+  const row = h('div', { class: 'pve-busy', role: 'status' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), line, pct, h('button', { class: 'btn small', type: 'button', text: 'Log', onclick: () => openTaskLog(node, upid, r.message) }));
+  box.append(row);
+  let misses = 0;
+  for (let n = 0; ; n++) {
+    await new Promise((ok) => { setTimeout(ok, n < 20 ? 1200 : 5000); });
+    let t;
+    try { t = await api(`/servers/task?${new URLSearchParams({ node, upid })}`); misses = 0; } catch (err) {
+      if (!S.me || ++misses >= 5) { row.remove(); if (S.me) toast('Lost track of that', `${err.message}. Look under Tasks.`, 'err'); return false; }
+      continue;
+    }
+    if (t.state === 'running') { pct.textContent = t.pct != null ? `${Math.round(t.pct)}%` : ''; continue; }
+    row.remove();
+    if (t.state === 'failed') { toast(`That didn't work: ${r.message}`, t.error, 'err'); if (onLog) onLog(t); return false; }
+    toast(done, t.state === 'warn' ? 'It finished with warnings. They\'re in its log, under Tasks.' : '');
+    return true;
+  }
+}
+
+function pveSheet(label, eyebrow, name, tabs) {
+  const close = () => { if (dlg.open) dlg.close(); };
+  const busyBox = h('div', { class: 'pve-tasks' });
+  const body = h('div', { class: 'pve-body' });
+  const lead = h('p', { class: 'lbl', text: eyebrow });
+  let tab = '';
+  const btns = tabs.map(([k, text, paint]) => h('button', { type: 'button', text, 'data-tab': k, onclick: () => show(k, paint) }));
+  const dlg = h('dialog', { class: 'sheet pve-sheet', 'aria-label': label },
+    h('div', { class: 'sheet-head' }, svcLogo('proxmox', 'Proxmox', 26), h('div', { class: 'grow', style: 'min-width:0' }, lead, h('h2', { class: 'ellipsis', text: name })),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })),
+    h('div', { class: 'seg small pve-tabs', role: 'group', 'aria-label': 'Show' }, btns), busyBox, body);
+  // Each showing gets its own box, so a slow answer for a tab you left never lands in the one you're on
+  async function show(k, paint) {
+    tab = k;
+    btns.forEach((b) => b.setAttribute('aria-pressed', b.dataset.tab === k ? 'true' : 'false'));
+    const box = h('div', { class: 'stack' }, h('p', { class: 'meta' }, rolling(), ' Asking Proxmox…'));
+    body.replaceChildren(box);
+    try { await paint(box); } catch (err) {
+      clear(box, h('p', { class: 'err-line', text: err.message }), h('div', null, h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => show(k, paint) })));
+    }
+  }
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  const again = (k = tab) => { const t = tabs.find((x) => x[0] === k); if (dlg.open && t && tab === k) show(k, t[2]); };
+  show(tabs[0][0], tabs[0][2]);
+  return { dlg, busyBox, again, close };
+}
+
+/* A small line chart: one thing over time. Point at it, or slide a finger over it, to read a moment. */
+const svgEl = (tag, attrs) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v); return el; };
+const niceTop = (v, steps) => steps.find((s) => s >= v) || v;
+function lineChart(title, points, key, { top, fmt, frame }) {
+  const W = 300; const H = 72;
+  const vals = points.map((p) => p[key]);
+  const some = vals.filter((v) => v != null);
+  const say = h('span', { class: 'mono meta' });
+  if (some.length < 2) return h('div', { class: 'pve-chart' }, h('div', { class: 'row' }, h('span', { class: 'lbl grow', text: title })), h('p', { class: 'meta', text: 'Nothing recorded for this time' }));
+  const last = some[some.length - 1];
+  const max = top(Math.max(...some)) || 1;
+  const x = (i) => (i / (points.length - 1)) * W;
+  const y = (v) => H - 1 - (Math.min(v, max) / max) * (H - 3);
+  let line = ''; let area = ''; let from = null; let prev = 0;
+  vals.forEach((v, i) => {
+    if (v == null) { if (from != null) area += `L${x(prev)} ${H}Z`; from = null; return; }
+    line += `${from == null ? 'M' : 'L'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+    area += from == null ? `M${x(i)} ${H}L${x(i).toFixed(1)} ${y(v).toFixed(1)}` : `L${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+    if (from == null) from = i;
+    prev = i;
+  });
+  if (from != null) area += `L${x(prev)} ${H}Z`;
+  const cross = svgEl('line', { class: 'x', x1: 0, x2: 0, y1: 0, y2: H, visibility: 'hidden' });
+  const svg = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: 'none', role: 'img', 'aria-label': `${title}: now ${fmt(last)}, highest ${fmt(Math.max(...some))}, lowest ${fmt(Math.min(...some))}` });
+  svg.append(svgEl('line', { class: 'g', x1: 0, x2: W, y1: H / 2, y2: H / 2 }), svgEl('line', { class: 'g', x1: 0, x2: W, y1: H - 0.5, y2: H - 0.5 }), svgEl('path', { class: 'a', d: area }), svgEl('path', { class: 'l', d: line }), cross);
+  const when = (t) => new Date(t).toLocaleString(undefined, frame === 'hour' || frame === 'day' ? { hour: 'numeric', minute: '2-digit' } : frame === 'week' ? { weekday: 'short', hour: 'numeric' } : { month: 'short', day: 'numeric' });
+  const rest = () => { cross.setAttribute('visibility', 'hidden'); say.textContent = fmt(last); };
+  svg.addEventListener('pointermove', (e) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(points.length - 1, Math.round(((e.clientX - r.left) / r.width) * (points.length - 1))));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    say.textContent = `${vals[i] == null ? 'no data' : fmt(vals[i])} · ${when(points[i].t)}`;
+  });
+  svg.addEventListener('pointerleave', rest);
+  svg.addEventListener('pointercancel', rest);
+  rest();
+  return h('div', { class: 'pve-chart' }, h('div', { class: 'row' }, h('span', { class: 'lbl grow', text: title }), say), svg,
+    h('div', { class: 'row pve-axis mono' }, h('span', { class: 'grow', text: when(points[0].t) }), h('span', { text: `top ${fmt(max)}` })));
+}
+function pveCharts(path) {
+  const box = h('div', { class: 'pve-charts' });
+  let frame = 'hour';
+  const btns = [['hour', 'Hour'], ['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['year', 'Year']].map(([k, text]) => h('button', { type: 'button', text, 'aria-pressed': k === frame ? 'true' : 'false', onclick: (e) => { frame = k; btns.forEach((b) => b.setAttribute('aria-pressed', b === e.target ? 'true' : 'false')); load(); } }));
+  const NET = [1024, 1048576, 1073741824].flatMap((n) => [1, 2, 5, 10, 20, 50, 100, 200, 500].map((x) => x * n));
+  const rate = (v) => `${fmtBytes(Math.round(v))}/s`;
+  async function load() {
+    const want = frame;
+    let d;
+    try { d = await api(`${path}/chart?frame=${want}`); } catch (err) { if (want === frame) clear(box, h('p', { class: 'err-line', text: err.message })); return; }
+    if (want !== frame) return;
+    const o = { frame };
+    clear(box,
+      lineChart('CPU', d.points, 'cpu', { ...o, top: (m) => niceTop(m, [5, 10, 25, 50, 100]), fmt: (v) => `${Math.round(v * 10) / 10}%` }),
+      lineChart('Memory', d.points, 'mem', { ...o, top: (m) => Math.max(m, d.memTotal), fmt: fmtBytes }),
+      lineChart('Network in', d.points, 'in', { ...o, top: (m) => niceTop(m, NET), fmt: rate }),
+      lineChart('Network out', d.points, 'out', { ...o, top: (m) => niceTop(m, NET), fmt: rate }));
+  }
+  load();
+  return h('section', null, h('div', { class: 'seg small pve-frames', role: 'group', 'aria-label': 'Time range' }, btns), box);
+}
+
+const TOOK = (s) => (s == null ? '' : s < 60 ? `${s} s` : s < 3600 ? `${Math.floor(s / 60)} min ${s % 60} s` : hoursMin(s));
+function openTaskLog(node, upid, title) {
+  let timer = null;
+  const state = h('p', { class: 'meta' });
+  const out = h('pre', { class: 'pve-log mono', tabindex: '0', text: '' });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const dlg = h('dialog', { class: 'sheet pve-sheet', 'aria-label': `Log: ${title}` },
+    h('div', { class: 'sheet-head' }, svcLogo('proxmox', 'Proxmox', 26), h('div', { class: 'grow', style: 'min-width:0' }, h('p', { class: 'lbl', text: '// Task log' }), h('h2', { class: 'ellipsis', text: title })),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })), state, out);
+  dlg.addEventListener('close', () => { clearTimeout(timer); dlg.remove(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  async function load() {
+    let t;
+    try { t = await api(`/servers/task?${new URLSearchParams({ node, upid })}`); } catch (err) { clear(state, h('span', { class: 'err-line', text: err.message })); return; }
+    if (!dlg.open) return;
+    const low = out.scrollHeight - out.scrollTop - out.clientHeight < 40;
+    clear(state, t.state === 'running' ? `Still running${t.pct != null ? ` · ${Math.round(t.pct)}%` : ''}` : t.state === 'failed' ? h('span', { class: 'err-line', text: `Failed: ${t.error}` }) : t.state === 'warn' ? 'Finished with warnings' : 'Finished', t.started ? ` · started ${ago(t.started)}` : '');
+    out.textContent = t.lines.join('\n') || 'Nothing in its log.';
+    if (low) out.scrollTop = out.scrollHeight;
+    if (t.state === 'running') timer = setTimeout(load, 2000);
+  }
+  load();
+}
+
+function taskRows(items, none) {
+  if (!items.length) return h('p', { class: 'meta', text: none });
+  const LOOK = { ok: ['', 'Worked'], warn: [' warn', 'Finished with warnings'], failed: [' down', 'Failed'], running: [' run', 'Running'] };
+  return h('div', { class: 'divided' }, items.map((t) => h('button', { class: 'li pve-task', type: 'button', onclick: () => openTaskLog(t.node, t.upid, `${t.title}${t.about ? ` · ${t.about}` : ''}`) },
+    h('span', { class: `dot${LOOK[t.state][0]}`, title: LOOK[t.state][1] }),
+    h('span', { class: 'grow', style: 'min-width:0' }, h('b', { text: t.title }), t.about ? h('span', { class: 'meta', text: ` · ${t.about}` }) : null,
+      h('span', { class: 'meta pve-sub', text: `${LOOK[t.state][1]} · ${ago(t.at)}${t.took != null ? ` · took ${TOOK(t.took)}` : ''}` }), t.error ? h('span', { class: 'err-line pve-sub', text: t.error }) : null),
+    h('span', { class: 'meta', 'aria-hidden': 'true', text: '›' }))));
+}
+
+function openGuest(g, reload = () => {}) {
+  const [node, type, vmid] = g.id.split('/');
+  const path = `/servers/${encodeURIComponent(node)}/${type}/${vmid}`;
+  const lxc = type === 'lxc';
+  let off = g.status !== 'running'; // kept up to date by the Overview tab
+  const sheet = pveSheet(`${g.name} in Proxmox`, `// ${lxc ? 'Container' : 'VM'} ${vmid} · ${node}`, g.name, [['info', 'Overview', info], ['snaps', 'Snapshots', snaps], ['backups', 'Backups', backups], ['tasks', 'Tasks', async (box) => clear(box, taskRows((await api(`${path}/tasks`)).items, 'Proxmox has no tasks on record for it.'))]]);
+  /** Sends something, follows the task it started, then draws the tab it belongs to again. */
+  const send = async (url, body, { done, tab, after } = {}) => {
+    let r;
+    try { r = await api(`${path}${url}`, { method: 'POST', body }); } catch (err) { toast('That didn\'t work', err.message, 'err'); return false; }
+    // Not waited for: the button is free again while Proxmox works
+    followTask(r, sheet.busyBox, { done }).then((ok) => { if (S.me) { reload(); if (ok && after) after(r); else sheet.again(tab); } });
+    return true;
+  };
+
+  async function info(box) {
+    const d = await api(path);
+    const on = d.status === 'running';
+    off = !on;
+    const power = (label, sure, action, done) => twoStep(label, sure, () => send(`/${action}`, undefined, { done, tab: 'info' }));
+    const err = h('div');
+    const cores = h('input', { class: 'input', type: 'number', min: d.sockets, max: 512, step: d.sockets, inputmode: 'numeric', value: d.cores ? String(d.cores) : '', placeholder: 'all of them', 'aria-label': 'CPU cores' });
+    const memory = h('input', { class: 'input', type: 'number', min: 16, max: 4194304, inputmode: 'numeric', value: String(d.memoryMb), 'aria-label': 'Memory in MB' });
+    const onboot = h('input', { type: 'checkbox', checked: d.onboot });
+    const save = h('button', { class: 'btn small primary', type: 'submit', text: 'Save' });
+    const form = h('form', { class: 'stack' }, h('div', { class: 'form-grid' },
+      h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'CPU cores' }), cores), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Memory (MB)' }), memory)),
+    h('div', { class: 'row pve-checks' }, h('label', { class: 'mini-switch grow' }, onboot, h('span', { text: 'Start when Proxmox boots' })), save), err);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      busy(save, true, 'Saving…');
+      try {
+        const r = await api(`${path}/config`, { method: 'POST', body: { ...(cores.value ? { cores: Number(cores.value) } : {}), memoryMb: Number(memory.value), onboot: onboot.checked } });
+        toast(r.message, r.restart ? 'New cores and memory count after you shut it down and start it again.' : '');
+        msg(err, '');
+        reload();
+      } catch (er) { msg(err, er.message); }
+      busy(save, false, 'Save');
+    });
+    const disk = (x) => {
+      const add = h('input', { class: 'input', type: 'number', min: 1, max: 16384, inputmode: 'numeric', value: '8', 'aria-label': `GB to add to ${x.id}` });
+      const more = h('div', { class: 'pve-grow', hidden: true }, h('div', { class: 'row' }, h('span', { class: 'meta', text: 'Add' }), add, h('span', { class: 'meta', text: 'GB' }),
+        twoStep('Make it bigger', 'Sure? It can\'t shrink again', () => send('/grow', { disk: x.id, addGb: Number(add.value) }, { done: `${d.name}'s disk is bigger`, tab: 'info' }))),
+      lxc ? null : h('p', { class: 'hint', text: 'Only the disk grows. Make the partition bigger inside the VM afterwards.' }));
+      return h('div', { class: 'pve-disk' }, h('div', { class: 'li' }, h('span', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'mono', text: x.at || x.id }), h('span', { class: 'meta pve-sub', text: x.bind ? `The folder ${x.from} on ${node}` : `${x.at && x.at !== x.id ? `${x.id} on ` : ''}${x.storage}` })),
+        h('span', { class: 'mono meta', text: x.size.replace(/([KMGT])$/, ' $1B') }),
+        x.bind || !x.size ? null : h('button', { class: 'btn small', type: 'button', text: 'Bigger', 'aria-expanded': 'false', onclick: (e) => { more.hidden = !more.hidden; e.target.setAttribute('aria-expanded', String(!more.hidden)); } })), more);
+    };
+    const to = d.moveTo.length ? h('select', { class: 'input', 'aria-label': 'Move to' }, d.moveTo.map((n) => h('option', { value: n, text: n }))) : null;
+    const own = /signalbox/i.test(d.name);
+    clear(box,
+      h('div', { class: 'row pve-state' }, h('span', { class: `dot${on ? '' : ' off'}` }), h('b', { text: on ? 'Running' : d.status }), h('span', { class: 'meta', text: [on ? fmtUp(d.uptime) : '', d.os].filter(Boolean).join(' · ') }), d.protected ? h('span', { class: 'tag', text: 'Protected' }) : null),
+      d.ips.length ? h('div', { class: 'row pve-ips' }, d.ips.map((ip) => h('button', { class: 'btn small mono', type: 'button', text: ip, title: 'Copy', onclick: async () => { if (await copyText(ip)) toast(`Copied ${ip}`); } }))) : null,
+      d.locked ? h('p', { class: 'meta warn-text', text: `Proxmox has it locked while something runs (${d.locked}).` }) : null,
+      own && on ? h('p', { class: 'meta warn-text', text: 'This looks like the machine SignalBox runs on. If it stops, SignalBox stops too, and you\'ll need Proxmox itself to start it again.' }) : null,
+      h('div', { class: 'btns' }, on
+        ? [guestConsole(d.web, { ...g, name: d.name, kind: d.kind }), power('Reboot', `Reboot ${d.name}?`, 'reboot', `${d.name} rebooted`), power('Shut down', `Shut down ${d.name}?`, 'shutdown', `${d.name} is off`), power('Force stop', 'Pull the plug?', 'stop', `${d.name} is off`)]
+        : power('Start', `Start ${d.name}?`, 'start', `${d.name} is running`)),
+      pveCharts(path),
+      h('h3', { text: 'Settings' }), form,
+      h('h3', { text: 'Disks' }), d.disks.length ? h('div', { class: 'divided' }, d.disks.map(disk)) : h('p', { class: 'meta', text: 'No disks.' }),
+      to ? [h('h3', { text: 'Move to another node' }), h('div', { class: 'row pve-move' }, to, twoStep('Move', `Move ${d.name}?`, () => send('/move', { to: to.value }, { done: `${d.name} moved`, after: () => sheet.close() }))),
+        h('p', { class: 'hint', text: lxc ? (on ? 'It shuts down, moves and starts again over there.' : 'It stays off over there.') : (on ? 'It keeps running while it moves. Disks that aren\'t on shared storage are copied, which can take a while.' : 'Disks that aren\'t on shared storage are copied, which can take a while.') })] : null,
+      d.notes ? [h('h3', { text: 'Notes' }), h('p', { class: 'pve-notes', text: d.notes.replace(/<[^>]+>/g, '').trim() })] : null);
+  }
+
+  async function snaps(box) {
+    const [d, me] = await Promise.all([api(`${path}/snapshots`), api(path)]);
+    off = me.status !== 'running';
+    const now = new Date();
+    const two = (n) => String(n).padStart(2, '0');
+    const name = h('input', { class: 'input mono', value: `snap-${now.getFullYear()}${two(now.getMonth() + 1)}${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}`, maxlength: 40, required: true, autocomplete: 'off', autocapitalize: 'off', spellcheck: false, 'aria-label': 'Snapshot name' });
+    const note = h('input', { class: 'input', placeholder: 'Before the update', maxlength: 200, 'aria-label': 'Note' });
+    const ram = !lxc && !off ? h('input', { type: 'checkbox' }) : null;
+    const err = h('div');
+    const go = h('button', { class: 'btn small primary', type: 'submit', text: 'Take a snapshot' });
+    const form = h('form', { class: 'stack' }, h('div', { class: 'form-grid' }, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Name' }), name), h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Note (optional)' }), note)),
+      ram ? h('label', { class: 'mini-switch' }, ram, h('span', { text: 'Save its memory too, so it goes back to exactly this moment' })) : null, err, h('div', null, go));
+    form.addEventListener('submit', async (e) => { e.preventDefault(); busy(go, true, 'Sending…'); await send('/snapshots', { name: name.value, note: note.value, memory: !!(ram && ram.checked) }, { done: `Snapshot of ${g.name} taken`, tab: 'snaps' }); busy(go, false, 'Take a snapshot'); });
+    clear(box, h('p', { class: 'muted', text: `A snapshot remembers how ${g.name} is now, so you can go back if an update goes wrong. It lives on the same disk, so it isn't a backup.` }),
+      me.canSnapshot === false ? h('p', { class: 'meta warn-text', text: 'Proxmox can\'t snapshot this one. Its storage doesn\'t support it, or a folder of the node is mounted in it. A backup works.' }) : form,
+      d.items.length ? h('div', { class: 'divided' }, d.items.map((s) => h('div', { class: 'li pve-item' },
+        h('span', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'mono', text: s.name }), s.memory ? h('span', { class: 'tag', style: 'margin-left:8px', text: 'With memory' }) : null,
+          h('span', { class: 'meta pve-sub', text: `${s.at ? `${whenDay(s.at)}, ${whenTime(s.at)} · ${ago(s.at)}` : ''}${s.latest ? ' · the latest' : ''}` }), s.note ? h('span', { class: 'pve-sub', text: s.note }) : null),
+        h('span', { class: 'btns' }, twoStep('Go back', 'Lose everything since?', () => send(`/snapshots/${s.name}/rollback`, undefined, { done: `${g.name} is back at ${s.name}`, tab: 'snaps' })),
+          twoStep('Delete', `Delete ${s.name}?`, () => send(`/snapshots/${s.name}/delete`, undefined, { done: 'Snapshot deleted', tab: 'snaps' })))))) : h('p', { class: 'meta', text: 'No snapshots yet.' }));
+  }
+
+  async function backups(box) {
+    const [d, me] = await Promise.all([api(`${path}/backups`), api(path)]);
+    off = me.status !== 'running';
+    const where = h('select', { class: 'input', 'aria-label': 'Save it to' }, d.stores.map((s) => h('option', { value: s.id, text: `${s.id} · ${fmtBytes(s.free)} free` })));
+    const mode = h('select', { class: 'input', 'aria-label': 'While it runs' }, [['snapshot', 'Keep it running'], ['suspend', 'Pause it for a moment'], ['stop', 'Shut it down, then start it again']].map(([v, t]) => h('option', { value: v, text: t })));
+    const go = h('button', { class: 'btn small primary', type: 'button', text: 'Back up now' });
+    go.addEventListener('click', async () => { busy(go, true, 'Sending…'); await send('/backups', { storage: where.value, mode: mode.value }, { done: `${g.name} is backed up`, tab: 'backups' }); busy(go, false, 'Back up now'); });
+    const item = (x) => {
+      let over = false;
+      const say = h('p', { class: 'hint' });
+      const act = h('div');
+      const segs = [[false, 'As a copy'], [true, `Replace ${g.name}`]].map(([v, text]) => h('button', { type: 'button', text, onclick: () => { over = v; draw(); } }));
+      const draw = () => {
+        segs.forEach((b, i) => b.setAttribute('aria-pressed', String((i === 1) === over)));
+        say.textContent = !over ? 'Makes a new machine with the next free ID and leaves this one alone. The copy stays off. If it has a fixed IP address, don\'t run both at once.'
+          : off ? `Everything on ${g.name} now is replaced with this backup, and its snapshots are lost.` : `Shut down ${g.name} first (under Overview), then come back here.`;
+        clear(act, over && !off ? null : twoStep(over ? `Replace ${g.name}` : 'Restore a copy', over ? 'Lose what\'s on it now?' : 'Sure?', () => send('/backups/restore', { volid: x.volid, over }, { done: over ? `${g.name} is restored` : 'The copy is ready', tab: 'backups' }), `btn small${over ? ' danger' : ''}`));
+      };
+      draw();
+      const more = h('div', { class: 'stack pve-restore', hidden: true }, h('div', { class: 'seg small', role: 'group', 'aria-label': 'How to restore' }, segs), say, act);
+      return h('div', null, h('div', { class: 'li pve-item' },
+        h('span', { class: 'grow', style: 'min-width:0' }, h('b', { text: `${whenDay(x.at)}, ${whenTime(x.at)}` }), h('span', { class: 'meta pve-sub', text: [ago(x.at), x.storage, fmtBytes(x.size), x.protected ? 'protected' : '', x.verified === 'ok' ? 'verified' : ''].filter(Boolean).join(' · ') }),
+          x.verified && x.verified !== 'ok' ? h('span', { class: 'err-line pve-sub', text: 'The backup server couldn\'t verify this one.' }) : null, x.note ? h('span', { class: 'pve-sub', text: x.note }) : null),
+        h('span', { class: 'btns' }, h('button', { class: 'btn small', type: 'button', text: 'Restore', 'aria-expanded': 'false', onclick: (e) => { more.hidden = !more.hidden; e.target.setAttribute('aria-expanded', String(!more.hidden)); } }),
+          x.protected ? null : twoStep('Delete', 'Delete this backup?', () => send('/backups/delete', { volid: x.volid }, { done: 'Backup deleted', tab: 'backups' })))), more);
+    };
+    clear(box, d.errors.map((e) => h('p', { class: 'err-line', text: e })),
+      d.scheduled === false ? h('p', { class: 'meta warn-text', text: `No scheduled backup in Proxmox includes ${g.name}. You can add it under Datacenter → Backup.` }) : d.scheduled ? h('p', { class: 'meta', text: 'It\'s in a scheduled backup.' }) : null,
+      d.stores.length ? h('div', { class: 'stack' }, h('div', { class: 'form-grid' }, h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Save it to' }), where), off ? null : h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'While it runs' }), mode)), h('div', null, go))
+        : h('p', { class: 'meta', text: `No storage on ${node} can hold backups. Turn on "Backup" for one in Proxmox (Datacenter → Storage).` }),
+      d.items.length ? h('div', { class: 'divided' }, d.items.map(item)) : h('p', { class: 'meta', text: 'No backups of it found.' }));
+  }
+}
+
+function openNode(name) {
+  const path = `/servers/node/${encodeURIComponent(name)}`;
+  const sheet = pveSheet(`${name} in Proxmox`, '// Proxmox node', name, [['info', 'Overview', info], ['tasks', 'Tasks', tasks]]);
+  const power = (label, sure, action) => twoStep(label, sure, async () => { try { const r = await api(`${path}/${action}`, { method: 'POST' }); toast(r.message); } catch (err) { toast('That didn\'t work', err.message, 'err'); } });
+  async function info(box) {
+    const d = await api(path);
+    if (!d.online) {
+      return clear(box, h('div', { class: 'row pve-state' }, h('span', { class: 'dot down' }), h('b', { text: 'Offline' })),
+        d.others ? [h('p', { class: 'muted', text: 'If Wake-on-LAN is set up for it in Proxmox (the node → System → Options), another node can wake it.' }), h('div', { class: 'btns' }, power('Wake it up', `Wake ${name}?`, 'wake'))] : null);
+    }
+    const what = { images: 'VM disks', rootdir: 'containers', backup: 'backups', iso: 'ISOs', vztmpl: 'templates', snippets: 'snippets', import: 'imports' };
+    clear(box,
+      h('div', { class: 'row pve-state' }, h('span', { class: 'dot' }), h('b', { text: 'Online' }), h('span', { class: 'meta', text: [fmtUp(d.uptime), d.version ? `Proxmox VE ${d.version}` : ''].filter(Boolean).join(' · ') })),
+      h('p', { class: 'meta', text: [d.cpu, d.cores ? `${d.cores} threads` : '', d.load.length ? `load ${d.load.join(' ')}` : '', d.swap ? `swap ${fmtBytes(d.swap.used)} of ${fmtBytes(d.swap.total)}` : ''].filter(Boolean).join(' · ') }),
+      h('div', { class: 'btns' }, termButton('Shell', { node: name, type: 'node' }, `Open ${name}'s shell here`), power('Reboot', `Reboot ${name} and all on it?`, 'reboot'), power('Shut down', `Shut down ${name} and all on it?`, 'shutdown')),
+      h('p', { class: 'hint', text: d.guests ? `${d.guests} running ${d.guests === 1 ? 'machine stops' : 'machines stop'} with it. If SignalBox is one of them, this page stops too.` : 'Nothing is running on it.' }),
+      pveCharts(path),
+      h('h3', { text: 'Storage' }), d.storages.length ? h('div', { class: 'pve-stores' }, d.storages.map((s) => h('div', null, s.active && s.total ? meter(s.id, s.pct, `${fmtBytes(s.free)} free of ${fmtBytes(s.total)}`) : h('p', { class: 'meta warn-text', text: `${s.id} isn't available` }), h('p', { class: 'hint', text: `${s.type}${s.shared ? ', shared' : ''}. Holds ${s.holds.map((x) => what[x] || x).join(', ') || 'nothing'}.` })))) : h('p', { class: 'meta', text: 'The token may not see any storage.' }),
+      h('h3', { text: 'Updates' }), d.updates == null ? h('p', { class: 'meta', text: 'The token may not see updates. It needs Sys.Audit, or Sys.Modify on older Proxmox versions.' })
+        : !d.updates.length ? h('p', { class: 'meta', text: 'Nothing to update, as of Proxmox\'s last check.' })
+          : h('details', { class: 'pve-more' }, h('summary', { text: `${d.updates.length} ${d.updates.length === 1 ? 'update is' : 'updates are'} waiting` }), h('p', { class: 'hint', text: 'To install them, open the Shell and run: apt update && apt dist-upgrade' }),
+            h('div', { class: 'divided' }, d.updates.map((u) => h('div', { class: 'li' }, h('b', { class: 'grow ellipsis', text: u.name }), h('span', { class: 'mono meta', text: u.to }))))));
+  }
+  let failed = false;
+  async function tasks(box) {
+    const items = (await api(`${path}/tasks${failed ? '?failed=1' : ''}`)).items;
+    clear(box, h('div', { class: 'seg small', role: 'group', 'aria-label': 'Which tasks' }, [[false, 'All'], [true, 'Failed']].map(([v, text]) => h('button', { type: 'button', text, 'aria-pressed': String(v === failed), onclick: () => { failed = v; sheet.again('tasks'); } }))),
+      taskRows(items, failed ? 'No failed tasks on record.' : 'No tasks on record.'));
+  }
 }
 
 /* New container / New VM (Proxmox): a form built from what Proxmox lists, then the steps as Proxmox works */
@@ -2193,7 +2575,7 @@ function openNewGuest(onMade, first = 'lxc') {
         clear(note, h('div', { class: 'msg ok', role: 'status', text: `${what} ${x.name} (${x.vmid}) is ready${started ? ' and running' : ''}.` }), (x.notes || []).map((n) => h('p', { class: 'hint warn-text', text: n })));
         clear(foot,
           x.type === 'lxc' && started ? termButton('Open its terminal', { node: x.node, type: 'lxc', vmid: x.vmid }, `Open a terminal in ${x.name}`) : null,
-          x.type === 'qemu' && F.o ? consoleLink(F.o.web || {}, x.node, { kind: 'VM', vmid: x.vmid, name: x.name }) : null,
+          x.type === 'qemu' && started ? termButton('Open its screen', { node: x.node, type: 'qemu', vmid: x.vmid }, `See ${x.name}'s screen`) : null,
           h('button', { class: 'btn', type: 'button', text: 'Make another', onclick: () => { F.values = { ...F.values, name: '', vmid: undefined }; load(F.node); } }),
           h('button', { class: 'btn primary', type: 'button', text: 'Done', onclick: close }));
         toast(`${what} ${x.name} is ready`, `${x.vmid} on ${x.node}`);
@@ -3405,7 +3787,7 @@ async function paintTailnet(body) {
     if (sum) sum.textContent = `${d.online} of ${d.devices.length} online`;
     const notes = (x) => [x.waiting ? 'needs approval' : '', x.expired ? 'key expired' : x.expiring ? `key expires ${new Date(x.expires).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}` : '', x.update ? 'update available' : ''].filter(Boolean);
     clear(body,
-      d.expiring || d.updates || d.waiting ? h('p', { class: 'meta warn-text', style: 'margin-bottom:8px', text: [d.waiting ? `${plural(d.waiting, 'machine')} waiting for approval` : '', d.expiring ? `${plural(d.expiring, 'key')} expiring soon` : '', d.updates ? `${plural(d.updates, 'update')} available` : ''].filter(Boolean).join(' · ') }) : null,
+      d.expired || d.expiring || d.updates || d.waiting ? h('p', { class: 'meta warn-text', style: 'margin-bottom:8px', text: [d.waiting ? `${plural(d.waiting, 'machine')} waiting for approval` : '', d.expired ? `${plural(d.expired, 'key')} expired` : '', d.expiring ? `${plural(d.expiring, 'key')} expiring soon` : '', d.updates ? `${plural(d.updates, 'update')} available` : ''].filter(Boolean).join(' · ') }) : null,
       h('div', { class: 'mon-grid ts-grid' }, d.devices.map((x) => h('div', { class: `mon ts${x.online ? '' : ' off'}`, 'data-part': x.online ? null : 'offline', title: [x.host, x.os, x.user, x.version].filter(Boolean).join(' · ') },
         h('span', { class: `dot${x.online ? '' : ' off'}` }),
         h('span', { class: 'grow ellipsis' }, h('b', { text: x.name }), h('span', { class: 'meta', text: ` ${x.os}` }), notes(x).length ? h('span', { class: 'meta warn-text', text: ` · ${notes(x).join(', ')}` }) : null),
@@ -3557,6 +3939,414 @@ async function paintLab(body, key) {
   }
   load();
   every(key === 'kodi' ? 5000 : 60000, load);
+}
+
+/* GitHub: the copies of your repos on the server (fetch, pull, commit, push) and the rest of them on GitHub */
+const BUILD = { ok: ['', 'Build passed'], failed: [' down', 'Build failed'], running: [' warn', 'Building'], other: [' off', 'Build stopped'] };
+const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const repoName = (r) => (r.name || r.dir).split('/').pop();
+const buildNote = (b) => (b ? h('span', { class: 'gh-build', title: `${b.name}: ${b.title}` }, h('span', { class: `dot${BUILD[b.state][0]}` }), BUILD[b.state][1]) : null);
+/** Where a copy on the server stands, in a few words, and its color. */
+function repoState(r) {
+  if (r.busy) return [`${r.busy}…`, 'var(--cyan)'];
+  if (r.broken) return ['Git can\'t read it', 'var(--red)'];
+  if (r.midway || r.conflicts) return [r.conflicts ? `${count(r.conflicts, 'file')} to settle` : `The ${r.midway} isn't finished`, 'var(--amber)'];
+  if (!r.branch) return ['Showing an older version', 'var(--amber)'];
+  const bits = [r.behind ? `${r.behind} to pull` : '', r.ahead ? `${r.ahead} to push` : '', r.changed ? `${count(r.changed, 'file')} changed` : '', !r.upstream && !r.empty && r.remote ? 'Not on GitHub yet' : ''].filter(Boolean);
+  return bits.length ? [bits.join(' · '), 'var(--amber)'] : r.empty ? ['No commits yet', 'var(--muted)'] : r.remote ? ['Up to date', 'var(--green)'] : ['Only on the server', 'var(--muted)'];
+}
+async function gitAct(body) {
+  try {
+    const r = await api('/github/act', { method: 'POST', body });
+    toast(r.message);
+    return r;
+  } catch (err) { toast('That didn\'t work', err.message, 'err'); return null; }
+}
+/** Fetch, Pull and Push for one copy. Only the ones that would do something, unless `every` asks for all three. */
+function gitButtons(r, after, every = false) {
+  const act = (what) => async () => { await gitAct({ what, dir: r.dir }); await after(); };
+  const plainBtn = (label, what, cls = 'btn small') => { const b = h('button', { class: cls, type: 'button', text: label, 'aria-label': `${label} ${repoName(r)}` }); b.addEventListener('click', async () => { busy(b, true, `${label}…`); await act(what)(); if (b.isConnected) busy(b, false, label); }); return b; };
+  if (r.broken || r.busy || !r.remote) return [];
+  const canPush = r.branch && !r.empty && !r.midway && !(r.ahead && r.behind) && (r.ahead || !r.upstream);
+  return [every ? plainBtn('Fetch', 'fetch') : null,
+    !r.midway && r.branch && (r.behind || (every && r.upstream)) ? plainBtn('Pull', 'pull', `btn small${r.behind ? ' primary' : ''}`) : null,
+    canPush ? twoStep('Push', r.upstream ? `Push ${count(r.ahead, 'commit')}?` : `Push ${r.branch}?`, act('push')) : null].filter(Boolean);
+}
+async function paintGithub(body) {
+  let all = false;
+  let last = null;
+  const fetchAll = h('button', { class: 'btn small', type: 'button', text: 'Fetch all' });
+  fetchAll.addEventListener('click', async () => { busy(fetchAll, true, 'Fetching…'); await gitAct({ what: 'fetchall' }); await load(); busy(fetchAll, false, 'Fetch all'); });
+  const head = h('div', { class: 'gh-head' }, h('p', { class: 'lbl grow', text: 'On your server' }), fetchAll);
+  const openRepo = (r, title) => { const b = h('button', { class: 'gh-open ellipsis', type: 'button', title: r.name || r.dir, text: title }); b.addEventListener('click', () => repoSheet(r.dir ? { dir: r.dir } : { name: r.name }, load)); return b; };
+  const lock = (r) => (r && r.private ? h('span', { class: 'tag', text: 'Private' }) : null);
+  function draw(d) {
+    last = d;
+    const sum = document.getElementById('github-sum');
+    const pull = d.server.filter((r) => r.behind).length;
+    const push = d.server.filter((r) => r.ahead).length;
+    if (sum) sum.textContent = [pull ? `${pull} to pull` : '', push ? `${push} to push` : ''].filter(Boolean).join(' · ') || count(d.server.filter((r) => r.hub).length + d.rest.length, 'repo');
+    const mine = d.server.map((r) => {
+      const [text, color] = repoState(r);
+      return h('div', { class: 'li gh-row', 'data-repo': r.dir },
+        h('div', { class: 'grow', style: 'min-width:0' },
+          h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), r.branch ? h('span', { class: 'mono meta ellipsis', text: r.branch }) : null, lock(r.hub), r.hub ? buildNote(r.hub.build) : null),
+          h('div', { class: 'meta ellipsis', text: r.last ? `${r.last.title} · ${ago(r.last.at)}` : 'Nothing committed yet' }),
+          r.error ? h('div', { class: 'gh-err', text: r.error }) : null),
+        h('span', { class: 'mono gh-state', style: `color:${color}`, text }),
+        h('span', { class: 'btns' }, gitButtons(r, load)));
+    });
+    const copying = d.clones.map((c) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { text: c.dir }), c.error ? h('div', { class: 'gh-err', text: c.error }) : null), h('span', { class: 'mono gh-state', style: `color:var(--${c.busy ? 'cyan' : 'red'})`, text: c.busy ? 'Copying…' : 'Didn\'t work' })));
+    const rest = (all ? d.rest : d.rest.slice(0, 6)).map((r) => h('div', { class: 'li gh-row' },
+      h('div', { class: 'grow', style: 'min-width:0' },
+        h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), lock(r), buildNote(r.build)),
+        h('div', { class: 'meta ellipsis', text: [r.pushedAt ? `Pushed ${ago(r.pushedAt)}` : '', r.open ? `${r.open} open` : '', r.about].filter(Boolean).join(' · ') })),
+      d.folder.writable ? h('span', { class: 'btns' }, twoStep('Copy to server', `Copy ${repoName(r)}?`, async () => { await gitAct({ what: 'clone', name: r.name }); await load(); })) : null));
+    const more = d.rest.length > 6 ? h('button', { class: 'ha-morebtn', type: 'button', text: all ? 'Show fewer' : `Show all ${d.rest.length}` }) : null;
+    if (more) more.addEventListener('click', () => { all = !all; draw(last); });
+    fetchAll.hidden = !d.server.some((r) => r.remote);
+    refill(body, [d, all], d.error ? h('p', { class: 'err-line', text: d.error }) : null,
+      h('div', { 'data-part': 'copies' }, h('div', { class: 'gh-headslot' }),
+        !d.folder.there ? h('p', { class: 'meta warn-text' }, 'SignalBox can\'t find its repos folder. ', h('a', { href: 'https://signalbox.site/docs/services/github/', target: '_blank', rel: 'noopener noreferrer', text: 'How to set it up ↗' }))
+          : [!d.folder.writable ? h('p', { class: 'meta warn-text', text: 'SignalBox can\'t write in the repos folder. On the server, make user 10001 its owner.' }) : null,
+            mine.length || copying.length ? h('div', { class: 'divided' }, mine, copying) : h('p', { class: 'meta', text: 'Nothing here yet. Copy a repo from the list below.' })]),
+      d.rest.length ? h('div', { class: 'gh-rest', 'data-part': 'lists' }, h('p', { class: 'lbl', text: d.server.length ? 'Only on GitHub' : 'On GitHub' }), h('div', { class: 'divided' }, rest), more) : null,
+      h('div', { class: 'btns gh-tools' }, h('button', { class: 'btn small', type: 'button', text: 'New repo', onclick: () => newRepo(load) }), d.folder.writable ? h('button', { class: 'btn small', type: 'button', text: 'Copy another repo', onclick: () => copyByName(load) }) : null));
+    // Made once and moved, so pressing Fetch all isn't undone by a redraw
+    const slot = body.querySelector('.gh-headslot');
+    if (slot && head.parentElement !== slot) slot.replaceChildren(head);
+  }
+  async function load() {
+    // Not while someone's about to confirm a push or a copy: a redraw would take the button away
+    if (body.querySelector('.btn.warn')) return;
+    try { const d = await api('/github'); if (!body.querySelector('.btn.warn')) draw(d); } catch (err) { if (!last) clear(body, h('p', { class: 'err-line', text: err.message })); }
+  }
+  every(20000, load);
+}
+
+/** A small window that asks for a few things. fields: [key, label, { value, placeholder, check, options, big, need }]; send(values) says if it worked. */
+function askGit({ title, hint, fields, yes, send }) {
+  const els = fields.map(([k, label, o = {}]) => {
+    const el = o.check ? h('input', { type: 'checkbox', checked: o.value ? '' : null }) : o.options ? h('select', { class: 'input' }, o.options.map(([v, t]) => h('option', { value: v, text: t }))) : h(o.big ? 'textarea' : 'input', { class: 'input', ...(o.big ? { rows: 3 } : { type: 'text' }), placeholder: o.placeholder || '', maxlength: o.big ? 5000 : 200, autocomplete: 'off', autocapitalize: o.big ? null : 'off', spellcheck: o.big ? null : 'false' });
+    if (!o.check && o.value) el.value = o.value;
+    return { k, el, o, row: o.check ? h('label', { class: 'gh-check' }, el, h('span', { text: label })) : h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: label }), el) };
+  });
+  const go = h('button', { class: 'btn primary', type: 'submit', text: yes });
+  const cancel = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+  const form = h('form', { class: 'stack' }, h('h2', { text: title }), hint ? h('p', { class: 'hint', text: hint }) : null, els.map((x) => x.row), h('div', { class: 'btns' }, go, cancel));
+  const dlg = h('dialog', { class: 'sheet code-sheet', 'aria-label': title }, form);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const empty = els.find((x) => x.o.need && !x.el.value.trim());
+    if (empty) { empty.el.focus(); return; }
+    busy(go, true, yes);
+    const ok = await send(Object.fromEntries(els.map((x) => [x.k, x.o.check ? x.el.checked : x.el.value.trim()])));
+    if (ok) dlg.close(); else busy(go, false, yes);
+  });
+  cancel.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  if (els[0]) els[0].el.focus();
+}
+const newRepo = (after, dir) => askGit({ title: dir ? 'Put it on GitHub' : 'New repo', yes: 'Make it', hint: dir ? 'Makes a repo on GitHub and pushes this one to it.' : 'Makes a repo on GitHub, with a copy on your server.',
+  fields: [['name', 'Name', { need: true, value: dir ? dir.split('/').pop() : '' }], ['about', 'Description (optional)'], ['public', 'Anyone can see it', { check: true }]],
+  send: async (v) => { const r = await gitAct({ what: 'create', ...(dir ? { dir } : {}), ...v }); if (r) await after(); return r; } });
+const copyByName = (after) => askGit({ title: 'Copy another repo', yes: 'Copy to server', hint: 'Any repo on GitHub that your token can read, also somebody else\'s.', fields: [['name', 'Address, or owner/name', { need: true, placeholder: 'https://github.com/owner/name' }]],
+  send: async (v) => { const r = await gitAct({ what: 'clone', name: v.name }); if (r) await after(); return r; } });
+
+/** What changed in a file: added lines green, removed ones red. With `pick`, a tap on a line takes it in or out of the commit. */
+function diffView(d, pick) {
+  if (d.big) return h('p', { class: 'meta', text: 'This file is too big to show.' });
+  if (d.binary) return h('p', { class: 'meta', text: 'Not a text file, so there\'s nothing to show.' });
+  if (!d.hunks.length) return h('p', { class: 'meta', text: d.kind === 'new' ? 'An empty file.' : 'Nothing in the text changed.' });
+  return h('div', { class: 'gh-diff', role: 'group', 'aria-label': `Changes in ${d.path}` }, d.hunks.map((k) => {
+    let a = k.old;
+    let b = k.now;
+    return h('div', { class: 'gh-hunk' }, h('div', { class: 'gh-hh', text: `Line ${k.now}${k.title ? ` · ${k.title}` : ''}` }), k.lines.map((l) => {
+      const no = l.t === '-' ? a++ : l.t === '\\' ? '' : b++;
+      if (l.t === ' ') a++;
+      const cls = `gh-l${l.t === '+' ? ' add' : l.t === '-' ? ' del' : l.t === '\\' ? ' note' : ''}`;
+      const inner = [h('span', { class: 'no', text: String(no) }), h('span', { class: 'sg', text: l.t === '\\' ? '' : l.t }), h('code', { text: l.s || ' ' })];
+      if (!pick || l.n == null) return h('div', { class: cls }, inner);
+      const el = h('button', { class: cls, type: 'button', 'aria-pressed': String(pick.has(l.n)), 'aria-label': `${l.t === '+' ? 'Added' : 'Removed'}: ${l.s}` }, inner);
+      el.addEventListener('click', () => { const on = !pick.has(l.n); pick.set(l.n, on); el.setAttribute('aria-pressed', String(on)); });
+      return el;
+    }));
+  }), d.cut ? h('p', { class: 'meta', text: 'There\'s more, but this is as much as fits here.' }) : null);
+}
+
+/** One repo in its own window. A copy on the server has everything a Git app does; one that's only on GitHub has its builds and pull requests. */
+async function repoSheet(which, after) {
+  const title = h('h2', { class: 'ellipsis', text: (which.dir || which.name).split('/').pop() });
+  const sub = h('p', { class: 'lbl', text: '// GitHub' });
+  const close = h('button', { class: 'btn small', type: 'button', text: 'Done' });
+  const now = h('div', { class: 'gh-now' });
+  const body = h('div', { class: 'gh-body' }, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+  const dir = which.dir;
+  let tab = 'changes';
+  const tabs = dir ? segTabs([['changes', 'Changes'], ['history', 'History'], ['branches', 'Branches'], ['tags', 'Tags'], ['hub', 'GitHub']], tab, (v) => { tab = v; dlg.scrollTop = 0; show(); }) : null;
+  if (tabs) tabs.el.classList.add('gh-tabs');
+  const dlg = h('dialog', { class: 'sheet gh-sheet', 'aria-label': title.textContent }, h('div', { class: 'sheet-head' }, h('div', { class: 'grow', style: 'min-width:0' }, sub, title), close), now, tabs ? tabs.el : null, body);
+  let timer = null;
+  close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => { clearTimeout(timer); dlg.remove(); after(); });
+  document.body.append(dlg);
+  dlg.showModal();
+
+  let d = null; // the repo's state, builds and pull requests
+  let refs = null; // branches, tags, put aside
+  let turn = 0; // only the newest answer is drawn
+  const look = (what, q = {}) => api(`/github/${what}?${new URLSearchParams({ dir, ...q })}`);
+  const part = (name, ...kids) => h('section', { class: 'gh-part' }, name ? h('h3', { class: 'lbl', text: name }) : null, kids);
+  const btn = (label, fn, cls = 'btn small', aria) => { const b = h('button', { class: cls, type: 'button', text: label, 'aria-label': aria || null }); b.addEventListener('click', async () => { if (b.disabled) return; busy(b, true, '…'); try { await fn(); } finally { if (b.isConnected) busy(b, false, label); } }); return b; };
+  const open = (label, fn, aria) => { const b = h('button', { class: 'btn small', type: 'button', text: label, 'aria-label': aria || null }); b.addEventListener('click', fn); return b; };
+  /** Nothing can be pressed until fn is done: a press on what's about to be redrawn would be lost. */
+  let held = 0;
+  const hold = async (fn) => { held++; body.inert = true; try { return await fn(); } finally { if (!--held) body.inert = false; } };
+  /** Does something to this copy, then shows how it is now. */
+  const act = (what, x = {}) => hold(async () => { const r = await gitAct({ what, dir, ...x }); await load(); return r; });
+  const ask = (o) => askGit({ ...o, send: async (v) => act(o.what, { ...(o.with || {}), ...v }) });
+  const ext = (text, href) => h('a', { class: 'lbl', href, target: '_blank', rel: 'noopener noreferrer', text: `${text} ↗` });
+  const hubUrl = () => (d.hub && d.hub.url) || (d.local && /^[\w.-]+\/[\w.-]+$/.test(d.local.name) ? `https://github.com/${d.local.name}` : '');
+
+  /* --- Changes --- */
+  let words = ''; // what's typed and ticked stays through a refresh
+  let amending = false;
+  const picked = new Map(); // path -> ticked or not
+  const lines = new Map(); // path -> { id, on: Set, all } when only some lines are picked
+  const opened = new Set(); // files whose changes are showing
+  const KIND = { new: 'New', changed: 'Changed', deleted: 'Deleted', conflict: 'On both sides' };
+  function conflictRows(r) {
+    const files = r.files.filter((f) => f.kind === 'conflict');
+    return part('Changed on both sides', h('p', { class: 'meta', text: 'The same lines changed in two places. Pick whose to keep for each file, or edit it.' }), h('div', { class: 'divided' }, files.map((f) => h('div', { class: 'li gh-row' }, h('span', { class: 'grow mono gh-path', text: f.path }), h('span', { class: 'btns' },
+      twoStep('Keep mine', 'Keep mine?', () => act('settle', { path: f.path, keep: 'mine' })), twoStep('Keep theirs', 'Keep theirs?', () => act('settle', { path: f.path, keep: 'theirs' })),
+      btn('Edit', async () => {
+        let c;
+        try { c = await look('conflict', { path: f.path }); } catch (err) { toast('That didn\'t work', err.message, 'err'); return; }
+        if (c.text == null) { toast('This file can\'t be edited here', 'Pick one side.', 'err'); return; }
+        const box = h('textarea', { class: 'input mono gh-edit', rows: 16, spellcheck: 'false', 'aria-label': f.path });
+        box.value = c.text;
+        const save = h('button', { class: 'btn primary', type: 'button', text: 'Save' });
+        const no = h('button', { class: 'btn', type: 'button', text: 'Cancel' });
+        const ed = h('dialog', { class: 'sheet gh-sheet', 'aria-label': `Edit ${f.path}` }, h('h2', { class: 'gh-path', text: f.path }), h('p', { class: 'hint', text: 'Your side is between <<<<<<< and =======, the other side is between ======= and >>>>>>>. Leave the text the way it should be, and take out those three marks.' }), box, h('div', { class: 'btns' }, save, no));
+        save.addEventListener('click', async () => { busy(save, true, 'Saving…'); if (await act('settle', { path: f.path, text: box.value })) ed.close(); else busy(save, false, 'Save'); });
+        no.addEventListener('click', () => ed.close());
+        ed.addEventListener('close', () => ed.remove());
+        document.body.append(ed);
+        ed.showModal();
+      }))))));
+  }
+  function changes(r) {
+    const files = r.files.filter((f) => f.kind !== 'conflict');
+    for (const m of [picked, lines]) for (const p of m.keys()) if (!files.some((f) => f.path === p)) m.delete(p);
+    const go = h('button', { class: 'btn primary', type: 'submit' });
+    const text = h('textarea', { class: 'input', rows: 2, maxlength: 5000, placeholder: 'What did you change?', 'aria-label': 'Commit message' });
+    text.value = words;
+    const some = (f) => { const l = lines.get(f.path); return l && l.on.size < l.all ? l : null; };
+    const on = (f) => (some(f) ? some(f).on.size > 0 : picked.has(f.path) ? picked.get(f.path) : !f.secret);
+    const chosen = () => files.filter(on);
+    const boxes = new Map();
+    const tools = h('span', { class: 'btns' });
+    const paint = () => {
+      const n = chosen().length;
+      go.textContent = amending ? 'Change last commit' : `Commit ${count(n, 'file')}`;
+      go.disabled = (!n && !amending) || !text.value.trim();
+      for (const f of files) { const b = boxes.get(f.path); b.checked = on(f); b.indeterminate = !!some(f) && on(f); }
+      tools.hidden = !n || !!r.midway;
+    };
+    text.addEventListener('input', () => { words = text.value; paint(); });
+    const rows = files.map((f) => {
+      const box = h('input', { type: 'checkbox', 'aria-label': f.path });
+      boxes.set(f.path, box);
+      const under = h('div', { class: 'gh-under', hidden: true });
+      const name = h('button', { class: 'gh-open mono gh-path', type: 'button', 'aria-expanded': 'false', text: f.path });
+      box.addEventListener('change', () => { picked.set(f.path, box.checked); if (lines.delete(f.path) && !under.hidden) draw(); paint(); });
+      async function draw() {
+        let x;
+        try { x = await look('diff', { path: f.path }); } catch (err) { clear(under, h('p', { class: 'err-line', text: err.message })); return; }
+        let pick = null;
+        if (x.pick && !amending) {
+          let l = lines.get(f.path);
+          if (!l || l.id !== x.id) { l = { id: x.id, all: x.lines, on: new Set(on(f) ? Array.from({ length: x.lines }, (_, i) => i) : []) }; }
+          pick = { has: (n) => l.on.has(n), set: (n, yes) => { if (yes) l.on.add(n); else l.on.delete(n); lines.set(f.path, l); picked.set(f.path, l.on.size > 0); if (l.on.size === l.all) lines.delete(f.path); paint(); } };
+        }
+        clear(under, pick ? h('p', { class: 'hint', text: 'Tap a line to leave it out of the commit.' }) : null, diffView(x, pick), f.kind === 'new' ? h('div', { class: 'btns' }, btn('Ignore this file', () => act('ignore', { path: f.path }))) : null);
+      }
+      const toggle = (yes) => { under.hidden = !yes; name.setAttribute('aria-expanded', String(yes)); if (yes) { opened.add(f.path); if (!under.firstChild) add(under, [h('p', { class: 'meta', text: 'Loading…' })]); draw(); } else opened.delete(f.path); };
+      name.addEventListener('click', () => toggle(under.hidden));
+      if (opened.has(f.path)) toggle(true);
+      return h('div', { class: 'gh-file' }, h('div', { class: 'gh-frow' }, box, h('span', { class: 'grow' }, name), h('span', { class: `meta${f.secret ? ' warn-text' : ''}`, text: f.secret ? 'May hold a password' : KIND[f.kind] })), under);
+    });
+    const put = async (x) => { const l = chosen(); if (l.some(some)) toast('The whole files go', 'Putting aside and discarding don\'t work line by line.'); await act('aside', { files: l.map((f) => f.path), ...x }); };
+    add(tools, [btn('Put aside', () => put({})), twoStep('Discard', 'Discard the ticked files?', () => put({ discard: true }))]);
+    const form = h('form', null, h('div', { class: 'gh-files' }, rows), r.changed > r.files.length ? h('p', { class: 'meta', text: `and ${r.changed - r.files.length} more. Commit these first to see them.` }) : null,
+      r.midway ? null : [text, h('div', { class: 'btns' }, go, amending ? btn('Never mind', async () => { amending = false; words = ''; show(); }, 'btn') : null, tools), h('p', { class: 'hint', text: amending ? 'The ticked files are added to your last commit.' : 'A commit stays on your server until you push it.' })]);
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const l = chosen();
+      const parts = l.filter(some).map((f) => ({ path: f.path, id: some(f).id, lines: [...some(f).on] }));
+      const whole = l.filter((f) => !some(f)).map((f) => f.path);
+      if (amending && parts.length) { toast('Tick whole files to change a commit', '', 'err'); return; }
+      busy(go, true, 'Committing…');
+      const done = await gitAct({ what: amending ? 'amend' : parts.length ? 'commitlines' : 'commit', dir, message: words, files: whole, ...(parts.length ? { parts } : {}) });
+      if (done) { words = ''; amending = false; picked.clear(); lines.clear(); }
+      await load();
+    });
+    paint();
+    return part(files.length ? 'Changed on the server' : amending ? 'Your last commit' : null, form);
+  }
+  const waiting = (name, list, n, ...tools) => (list && list.length ? part(name, h('div', { class: 'divided' }, list.map((c) => h('div', { class: 'li gh-commit' }, h('span', { class: 'mono meta', text: c.id }), h('span', { class: 'grow ellipsis', title: c.title, text: c.title }), h('span', { class: 'mono meta', text: ago(c.at) })))), n > list.length ? h('p', { class: 'meta', text: `and ${n - list.length} more` }) : null, h('div', { class: 'btns gh-tools' }, tools)) : null);
+  function changesTab(r) {
+    const mayChange = r.outgoing.length > 0 && !r.midway && !r.conflicts;
+    return [r.conflicts ? conflictRows(r) : null,
+      r.files.some((f) => f.kind !== 'conflict') || amending ? changes(r) : r.conflicts || r.midway ? null : h('p', { class: 'meta gh-part', text: r.broken ? '' : 'No changed files.' }),
+      waiting('To push', r.outgoing, r.waiting, mayChange && !amending ? [twoStep('Undo last commit', 'Undo it?', async () => { const x = await act('undo'); if (x && !words) { words = x.commitMessage || ''; show(); } }),
+        btn('Change last commit', () => hold(async () => { try { const [c] = (await look('history')).commits; words = (await look('diff', { commit: c.id })).message; amending = true; show(); } catch (err) { toast('That didn\'t work', err.message, 'err'); } }))] : null),
+      waiting('To pull', r.incoming, r.behind, r.ahead && r.behind && !r.midway ? twoStep('Merge', 'Merge GitHub\'s version?', () => act('merge')) : null),
+      refs && refs.aside.length ? part('Put aside', h('div', { class: 'divided' }, refs.aside.map((x) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', title: x.title, text: x.title }), h('span', { class: 'meta', text: ago(x.at) })), h('span', { class: 'btns' }, btn('Bring back', () => act('bringback', { id: x.id })), twoStep('Delete', 'Delete for good?', () => act('dropaside', { id: x.id }))))))) : null];
+  }
+
+  /* --- History --- */
+  let hist = [];
+  let more = false;
+  let from = ''; // another branch's history
+  let commitOpen = '';
+  async function historyTab(mine) {
+    const x = await look('history', { branch: from });
+    if (mine !== turn) return null;
+    hist = x.commits;
+    more = x.more;
+    const list = h('div', { class: 'divided' });
+    const branchPick = refs ? h('select', { class: 'input', 'aria-label': 'Branch' }, [['', refs.branch ? `${refs.branch} (where you are)` : 'Where you are'], ...[...refs.local.filter((b) => !b.current), ...refs.away].map((b) => [b.name, b.name])].map(([v, t]) => h('option', { value: v, text: t, selected: v === from ? '' : null }))) : null;
+    if (branchPick) branchPick.addEventListener('change', () => { from = branchPick.value; commitOpen = ''; show(); });
+    const next = btn('Show more', async () => { const y = await look('history', { branch: from, skip: String(hist.length) }).catch((err) => { toast('That didn\'t work', err.message, 'err'); return null; }); if (!y) return; const at = hist.length; hist.push(...y.commits); more = y.more; next.hidden = !more; add(list, y.commits.map((c, i) => row(c, at + i))); });
+    next.hidden = !more;
+    const names = () => (refs ? [...refs.local.filter((b) => !b.current), ...refs.away].map((b) => [b.name, b.name]) : []);
+    function row(c, i) {
+      const under = h('div', { class: 'gh-under', hidden: true });
+      const name = h('button', { class: 'gh-open ellipsis', type: 'button', 'aria-expanded': 'false', title: c.title, text: c.title || '(no message)' });
+      async function draw() {
+        let x2;
+        try { x2 = await look('diff', { commit: c.id }); } catch (err) { clear(under, h('p', { class: 'err-line', text: err.message })); return; }
+        const rest = x2.message.slice(c.title.length).trim();
+        const below = hist[i + 1];
+        const can = !from && d.local.branch && !d.local.midway;
+        clear(under, rest ? h('p', { class: 'gh-msg', text: rest }) : null, h('p', { class: 'mono meta', text: x2.id.slice(0, 10) }),
+          h('div', { class: 'gh-files flat' }, x2.files.map((f) => {
+            const u = h('div', { class: 'gh-under', hidden: true });
+            const b = h('button', { class: 'gh-open mono gh-path', type: 'button', 'aria-expanded': 'false', text: f.path });
+            b.addEventListener('click', async () => { u.hidden = !u.hidden; b.setAttribute('aria-expanded', String(!u.hidden)); if (u.hidden || u.firstChild) return; try { clear(u, diffView(await look('diff', { commit: c.id, path: f.path }))); } catch (err) { clear(u, h('p', { class: 'err-line', text: err.message })); } });
+            return h('div', { class: 'gh-file' }, h('div', { class: 'gh-frow' }, h('span', { class: 'grow' }, b), h('span', { class: 'meta', text: KIND[f.kind] })), u);
+          }), x2.more ? h('p', { class: 'meta', text: `and ${x2.more} more` }) : null),
+          h('div', { class: 'btns gh-tools' },
+            open('Tag', () => tagForm(c)), open('New branch here', () => ask({ what: 'branch', with: { commit: c.id }, title: 'New branch', yes: 'Make it', hint: `Starts at “${c.title}”.`, fields: [['name', 'Name', { need: true }], ...asideField()] })),
+            can ? twoStep('Revert', 'Take it out again?', () => act('revert', { commit: c.id })) : null,
+            !d.local.midway && names().length ? open('Copy to a branch', () => ask({ what: 'copyto', with: { commit: c.id }, title: 'Copy to a branch', yes: 'Copy', hint: 'Puts the same changes on another branch, and switches to it.', fields: [['name', 'Branch', { options: names() }]] })) : null,
+            !d.local.midway && !(i === 0 && !from) ? twoStep('Look at this version', 'Show the files as they were?', () => act('switch', { commit: c.id, aside: true })) : null,
+            can && i > 0 && hist[i - 1].here ? twoStep('Go back to here', `Undo the ${count(i, 'commit')} after it?`, () => act('resetto', { commit: c.id })) : null,
+            can && c.here && i > 0 && hist[i - 1].here ? btn('Move up', () => act('rearrange', { commit: c.id, how: 'later' })) : null,
+            can && c.here && below && below.here ? btn('Move down', () => act('rearrange', { commit: c.id, how: 'earlier' })) : null,
+            can && c.here && below && below.here ? open('Join with the one below', () => ask({ what: 'rearrange', with: { commit: c.id, how: 'join' }, title: 'Join two commits', yes: 'Join them', fields: [['message', 'Message', { big: true, need: true, value: `${below.title}\n\n${c.title}` }]] })) : null,
+            hubUrl() && !c.here ? ext('On GitHub', `${hubUrl()}/commit/${c.id}`) : null));
+      }
+      const toggle = (yes) => { under.hidden = !yes; name.setAttribute('aria-expanded', String(yes)); commitOpen = yes ? c.id : ''; if (yes) draw(); };
+      name.addEventListener('click', () => toggle(under.hidden));
+      if (commitOpen === c.id) toggle(true);
+      return h('div', { class: 'li gh-c' }, h('div', { class: 'gh-title' }, name, c.tags.map((t) => h('span', { class: 'tag', text: t })), c.here ? h('span', { class: 'meta warn-text', text: 'Not on GitHub' }) : null), h('div', { class: 'meta', text: `${c.by} · ${ago(c.at)}` }), under);
+    }
+    add(list, hist.map(row));
+    return [branchPick, hist.length ? list : h('p', { class: 'meta', text: 'Nothing committed yet.' }), h('div', { class: 'btns gh-tools' }, next)];
+  }
+
+  /* --- Branches --- */
+  const asideField = () => (d.local.changed && !d.local.conflicts ? [['aside', 'Leave my changed files here (they\'re put aside)', { check: true }]] : []);
+  const goTo = (what, x, text) => { if (!asideField().length) return btn(text, () => act(what, x)); return open(text, () => ask({ what, with: x, title: `${text}: ${x.name || `#${x.number}`}`, yes: text, hint: `You have ${count(d.local.changed, 'changed file')}. They come along, unless you put them aside.`, fields: asideField() })); };
+  function branchesTab(r) {
+    const cur = refs.branch;
+    const url = hubUrl();
+    const free = !r.midway && !r.conflicts;
+    return [h('div', { class: 'btns gh-tools' }, free ? open('New branch', () => ask({ what: 'branch', title: 'New branch', yes: 'Make it', fields: [['name', 'Name', { need: true, placeholder: 'fix-the-thing' }], ['from', 'Starts from', { options: [['', cur || 'Where you are'], ...refs.local.filter((b) => !b.current).map((b) => [b.name, b.name])] }], ...asideField()] })) : null,
+      url && r.upstream && refs.main && cur !== refs.main ? ext('Open a pull request', `${url}/compare/${encodeURIComponent(refs.main)}...${encodeURIComponent(cur)}?expand=1`) : null),
+    part('On your server', h('div', { class: 'divided' }, refs.local.map((b) => h('div', { class: 'li gh-row' },
+      h('div', { class: 'grow', style: 'min-width:0' }, h('div', { class: 'gh-title' }, h('b', { class: 'gh-path', text: b.name }), b.current ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'You\'re here' }) : null, !b.upstream ? h('span', { class: 'meta', text: b.gone ? 'Gone from GitHub' : 'Not on GitHub' }) : b.ahead || b.behind ? h('span', { class: 'meta warn-text', text: [b.behind ? `${b.behind} to pull` : '', b.ahead ? `${b.ahead} to push` : ''].filter(Boolean).join(' · ') }) : null), h('div', { class: 'meta ellipsis', text: `${b.title} · ${ago(b.at)}` })),
+      h('span', { class: 'btns' }, b.current || !free ? null : goTo('switch', { name: b.name }, 'Switch'),
+        b.current || !free || !cur ? null : open('Merge', () => ask({ what: 'merge', with: { name: b.name }, title: `Merge ${b.name} into ${cur}`, yes: 'Merge', fields: [['squash', 'As one commit', { check: true }]] }), `Merge ${b.name}`),
+        b.current || !free || !cur || cur === refs.main ? null : twoStep('Rebase', `Put ${cur} on top of ${b.name}?`, () => act('rebase', { name: b.name })),
+        open('Rename', () => ask({ what: 'rename', with: { name: b.name }, title: `Rename ${b.name}`, yes: 'Rename', fields: [['to', 'New name', { need: true, value: b.name }]] }), `Rename ${b.name}`),
+        b.current ? null : twoStep('Delete', b.only ? `Lose ${count(b.only, 'commit')}?` : 'Delete it?', () => act('delbranch', { name: b.name, lose: b.only || 0 }))))))),
+    refs.away.length ? part('Only on GitHub', h('div', { class: 'divided' }, refs.away.map((b) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'gh-path', text: b.name }), h('div', { class: 'meta ellipsis', text: `${b.title} · ${ago(b.at)}` })), h('span', { class: 'btns' }, free ? goTo('switch', { name: b.name }, 'Switch') : null, b.name === refs.main ? null : twoStep('Delete', 'Delete it from GitHub?', () => act('delbranch', { name: b.name }))))))) : null];
+  }
+
+  /* --- Tags --- */
+  const tagForm = (c) => ask({ what: 'tag', with: c ? { commit: c.id } : {}, title: 'New tag', yes: 'Make tag', hint: c ? `On “${c.title}”.` : 'On the newest commit of the branch you\'re on.', fields: [['name', 'Name', { need: true, placeholder: refs && refs.tags[0] ? `The last one is ${refs.tags[0].name}` : 'v1.0.0' }], ['message', 'What\'s in it (optional)', { big: true }], ...(d.local.remote ? [['push', 'Push it to GitHub right away', { check: true, value: true }]] : [])] });
+  const tagsTab = (r) => [h('div', { class: 'btns gh-tools' }, r.empty ? null : open('New tag', () => tagForm())),
+    refs.tags.length ? h('div', { class: 'divided' }, refs.tags.map((t) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('div', { class: 'gh-title' }, h('b', { class: 'gh-path', text: t.name }), t.pushed === false ? h('span', { class: 'meta warn-text', text: 'Not on GitHub' }) : null), h('div', { class: 'meta ellipsis', text: `${t.title} · ${ago(t.at)}` })),
+      h('span', { class: 'btns' }, t.pushed === false ? [twoStep('Push', 'Push this tag?', () => act('pushtag', { name: t.name })), twoStep('Delete', 'Delete it?', () => act('deltag', { name: t.name }))] : null)))) : h('p', { class: 'meta', text: 'No tags yet. A tag gives a commit a name, like v1.0.0.' })];
+
+  /* --- GitHub --- */
+  function hubTab() {
+    const r = d.local;
+    const url = hubUrl();
+    return [!r && d.hub && d.hub.about ? h('p', { class: 'muted', text: d.hub.about }) : null,
+      r && !r.remote && !r.broken ? h('div', { class: 'gh-part' }, h('p', { class: 'meta', text: 'This repo is only on your server.' }), h('div', { class: 'btns gh-tools' }, open('Put it on GitHub', () => newRepo(load, dir)))) : null,
+      d.builds.length ? part('Builds', h('div', { class: 'divided' }, d.builds.map((b) => h('div', { class: 'li gh-row' }, h('span', { class: `dot${BUILD[b.state][0]}` }),
+        h('div', { class: 'grow', style: 'min-width:0' }, h('a', { class: 'ellipsis', href: b.url, target: '_blank', rel: 'noopener noreferrer', text: b.title || b.name }), h('div', { class: 'meta ellipsis', text: `${b.name} · ${b.on} · ${b.result} · ${ago(b.at)}` })),
+        b.state === 'running' ? null : h('span', { class: 'btns' }, twoStep('Run again', 'Start this build again?', async () => { await gitAct({ what: 'rerun', name: (d.hub || r).name, id: b.id, failed: b.state === 'failed' }); await load(); })))))) : null,
+      d.pulls.length ? part('Open pull requests', h('div', { class: 'divided' }, d.pulls.map((p) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('a', { class: 'ellipsis', href: p.url, target: '_blank', rel: 'noopener noreferrer', text: p.title }), h('div', { class: 'meta', text: `#${p.number} · ${p.by}` })), r && !r.midway && !r.conflicts ? h('span', { class: 'btns' }, goTo('trypull', { number: p.number }, 'Try it')) : null)))) : null,
+      url ? h('div', { class: 'gh-part gh-links' }, ext('Open on GitHub', url), ext('New issue', `${url}/issues/new`), ext('Releases', `${url}/releases`)) : null,
+      r && !r.broken ? h('div', { class: 'btns gh-tools' }, open('Change where it goes', () => ask({ what: 'remote', title: 'Which repo on GitHub?', yes: 'Save', hint: 'Fetch, pull and push use this repo from now on.', fields: [['url', 'Address, or owner/name', { need: true, value: r.name }]] })), open('Remove from server', removeIt)) : null];
+  }
+
+  async function removeIt() {
+    let l;
+    try { l = await look('losses'); } catch (err) { toast('That didn\'t work', err.message, 'err'); return; }
+    const gone = [l.commits ? `${count(l.commits, 'commit')} you haven't pushed` : '', l.changed ? count(l.changed, 'changed file') : '', l.aside ? `${count(l.aside, 'change')} you put aside` : '', l.ignored ? 'files that Git ignores, like .env or downloaded packages' : ''].filter(Boolean);
+    askGit({ title: `Remove ${title.textContent} from the server`, yes: 'Remove', hint: `Deletes the copy on your server.${d.local.remote ? ' What\'s on GitHub stays there.' : ' It isn\'t on GitHub, so this is the only one SignalBox knows of.'}${gone.length ? ` These would be gone for good: ${gone.join(', ')}.` : ''}`,
+      fields: gone.length ? [['sure', 'Delete those too', { check: true }]] : [], send: async (v) => { const r = await gitAct({ what: 'remove', dir, sure: !!v.sure }); if (r) dlg.close(); return r; } });
+  }
+
+  /** Draws the tab that's open, with what's known now. */
+  async function show() {
+    if (!d || !dlg.isConnected) return;
+    const mine = ++turn;
+    const r = d.local;
+    const at = dlg.scrollTop;
+    let kids;
+    try {
+      if (!r || tab === 'hub') kids = hubTab();
+      else if (r.broken) kids = [h('p', { class: 'err-line', text: r.error })];
+      else {
+        if (tab !== 'changes' && !refs) return;
+        kids = tab === 'changes' ? changesTab(r) : tab === 'history' ? await historyTab(mine) : tab === 'branches' ? branchesTab(r) : tagsTab(r);
+      }
+    } catch (err) { kids = [h('p', { class: 'err-line', text: err.message })]; }
+    if (mine !== turn || !dlg.isConnected) return;
+    clear(body, kids);
+    dlg.scrollTop = at;
+  }
+  async function load() {
+    clearTimeout(timer);
+    let x;
+    try {
+      [x, refs] = await Promise.all([api(`/github/repo?${new URLSearchParams(dir ? { dir } : { name: which.name })}`), dir ? look('refs').catch(() => refs) : null]);
+    } catch (err) { if (dlg.isConnected) { if (d) toast('That didn\'t load', err.message, 'err'); else clear(body, h('p', { class: 'err-line', text: err.message })); } return; }
+    if (!dlg.isConnected) return;
+    d = x;
+    const r = d.local;
+    sub.textContent = `// ${d.hub ? d.hub.name : r && r.name ? r.name : 'GitHub'}`;
+    if (r) {
+      const [text, color] = repoState(r);
+      tabs.count('changes', r.changed || 0);
+      clear(now, h('p', null, h('b', { style: `color:${color}`, text }), h('span', { class: 'meta', text: [r.branch ? ` on ${r.branch}` : '', r.fetchedAt ? `fetched ${ago(r.fetchedAt)}` : ''].filter(Boolean).join(' · ') })),
+        r.midway ? h('div', { class: 'btns' }, r.conflicts ? null : btn('Finish', () => act('finish'), 'btn small primary'), twoStep('Cancel it', 'Put everything back?', () => act('cancel'))) : h('div', { class: 'btns' }, gitButtons(r, load, true)),
+        r.error && !r.broken ? h('p', { class: 'err-line', text: r.error }) : null,
+        !r.broken && !r.writable ? h('p', { class: 'meta warn-text', text: 'SignalBox can only read this folder. On the server, make user 10001 its owner.' }) : null);
+    }
+    await show();
+    if (r && r.busy) timer = setTimeout(load, 3000);
+  }
+  load();
 }
 
 /* FreshRSS: unread articles */
@@ -4139,6 +4929,20 @@ function listItem(it, { onRemove, showWho, onGet } = {}) {
     });
     acts.append(rm);
   }
+  // Seerr couldn't send it on (Requests page, admins)
+  const failed = (it.members || []).filter((m) => m.retryId);
+  if (onRemove && failed.length) {
+    const again = h('button', { class: 'btn small primary', type: 'button', text: 'Try again' });
+    again.addEventListener('click', async () => {
+      busy(again, true, 'Trying…');
+      try {
+        for (const m of failed) await api(`/requests/ext/seerr/${m.retryId}/retry`, { method: 'POST' });
+        toast(`Trying ${it.title} again`, `Seerr is sending it to ${it.type === 'movie' ? 'Radarr' : 'Sonarr'}. If it fails again, look in Seerr's log for the reason.`);
+        onRemove();
+      } catch (err) { toast('Couldn\'t try it again', err.message, 'err'); busy(again, false, 'Try again'); }
+    });
+    acts.append(again);
+  }
   // On a watchlist but not in Radarr/Sonarr yet: request it from here
   if (onGet && it.synced && !it.libraryId && it.extId && p.state === 'paused') {
     const get = h('button', { class: 'btn small primary', type: 'button', text: 'Get it' });
@@ -4677,7 +5481,7 @@ function renderDownloads() {
 /* ================= Settings ================= */
 
 const MONO_COLOR = { Library: 'var(--cyan)', Downloads: 'var(--amber)', Watch: 'var(--violet)', Books: 'var(--green)', Requests: 'var(--pink)', Music: 'var(--red)', Photos: 'var(--pink)', Network: 'var(--green)', Monitoring: 'var(--green)', Servers: 'var(--violet)', Home: 'var(--cyan)', Everyday: 'var(--amber)', Files: 'var(--cyan)', Security: 'var(--red)' };
-const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', trailarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security', kodi: 'Watch', jellystat: 'Watch', maintainerr: 'Library', storyteller: 'Books', lazylibrarian: 'Books', autobrr: 'Downloads', ombi: 'Requests', jdownloader: 'Downloads', photoprism: 'Photos', filebrowser: 'Files', seafile: 'Files', scrypted: 'Home', technitium: 'Network', opnsense: 'Network', pfsense: 'Network', wgeasy: 'Network', caddy: 'Network', cloudflared: 'Network', pangolin: 'Network', netdata: 'Monitoring', healthchecks: 'Monitoring', authelia: 'Security', pocketid: 'Security', crowdsec: 'Security', tandoor: 'Everyday', karakeep: 'Everyday', linkwarden: 'Everyday', actual: 'Everyday', gitea: 'Code', forgejo: 'Code', n8n: 'Everyday', gotify: 'Everyday', romm: 'Games', minecraft: 'Games' };
+const CATEGORY = { radarr: 'Library', sonarr: 'Library', sabnzbd: 'Downloads', qbittorrent: 'Downloads', jellyfin: 'Watch', plex: 'Watch', audiobookshelf: 'Books', seerr: 'Requests', pulsarr: 'Requests', prowlarr: 'Library', bazarr: 'Library', trailarr: 'Library', emby: 'Watch', tautulli: 'Watch', nzbget: 'Downloads', transmission: 'Downloads', deluge: 'Downloads', lidarr: 'Music', navidrome: 'Music', immich: 'Photos', pihole: 'Network', adguard: 'Network', uptimekuma: 'Monitoring', proxmox: 'Servers', docker: 'Servers', portainer: 'Servers', homeassistant: 'Home', paperless: 'Everyday', speedtest: 'Monitoring' , glances: 'Monitoring', beszel: 'Monitoring', syncthing: 'Files', tdarr: 'Library', nextcloud: 'Files', gluetun: 'Network', scrutiny: 'Monitoring', gatus: 'Monitoring', traefik: 'Network', npm: 'Network', vaultwarden: 'Security', kavita: 'Books', komga: 'Books', grimmory: 'Books', bookorbit: 'Books', calibreweb: 'Books', frigate: 'Home', unifi: 'Network', tailscale: 'Network', unraid: 'Servers', truenas: 'Servers', synology: 'Servers', rtorrent: 'Downloads', dockge: 'Servers', komodo: 'Servers', ntfy: 'Everyday', mealie: 'Everyday', freshrss: 'Everyday', authentik: 'Security', kodi: 'Watch', jellystat: 'Watch', maintainerr: 'Library', storyteller: 'Books', lazylibrarian: 'Books', autobrr: 'Downloads', ombi: 'Requests', jdownloader: 'Downloads', photoprism: 'Photos', filebrowser: 'Files', seafile: 'Files', scrypted: 'Home', technitium: 'Network', opnsense: 'Network', pfsense: 'Network', wgeasy: 'Network', caddy: 'Network', cloudflared: 'Network', pangolin: 'Network', netdata: 'Monitoring', healthchecks: 'Monitoring', authelia: 'Security', pocketid: 'Security', crowdsec: 'Security', tandoor: 'Everyday', karakeep: 'Everyday', linkwarden: 'Everyday', actual: 'Everyday', github: 'Code', gitea: 'Code', forgejo: 'Code', n8n: 'Everyday', gotify: 'Everyday', romm: 'Games', minecraft: 'Games' };
 
 /** A service's logo (downloaded by the server), or its first two letters if there isn't one. */
 /* Every service logo sits in a circle in its own colour (picked from the logo; grey when it has none). A new service needs
@@ -4695,12 +5499,12 @@ const LOGO_COLOR = {
   storyteller: '#d24319', lazylibrarian: '#9aa6bd', autobrr: '#5492ce', ombi: '#e48220', jdownloader: '#dcab1a', photoprism: '#bce5fe',
   filebrowser: '#2e7dff', seafile: '#fdba2e', scrypted: '#7547c7', technitium: '#6b9cff', opnsense: '#c74318', pfsense: '#4a76d4', wgeasy: '#c7282c',
   caddy: '#208dc7', cloudflared: '#f48221', pangolin: '#f4651d', netdata: '#18c75d', healthchecks: '#63c767', authelia: '#3c61c7', pocketid: '#9aa6bd',
-  crowdsec: '#f8ab1e', tandoor: '#f6c367', karakeep: '#9aa6bd', linkwarden: '#2690c7', actual: '#815bd5', gitea: '#7ec734', forgejo: '#d61a1a',
+  crowdsec: '#f8ab1e', tandoor: '#f6c367', karakeep: '#9aa6bd', linkwarden: '#2690c7', actual: '#815bd5', github: '#9aa6bd', gitea: '#7ec734', forgejo: '#d61a1a',
   n8n: '#ed4c73', gotify: '#6dc2e4', romm: '#7b5ac7', minecraft: '#c78f61',
 };
-const ROUND_LOGOS = new Set(['sonarr', 'prowlarr', 'bazarr', 'qbittorrent', 'nzbget', 'rtorrent', 'tautulli', 'audiobookshelf', 'kavita', 'komga', 'lidarr', 'navidrome', 'seerr', 'pulsarr', 'syncthing', 'tdarr', 'gatus', 'unifi', 'vaultwarden', 'jellystat', 'maintainerr', 'lazylibrarian', 'ombi', 'photoprism', 'filebrowser', 'wgeasy', 'pocketid', 'actual', 'romm', 'minecraft']);
+const ROUND_LOGOS = new Set(['github', 'sonarr', 'prowlarr', 'bazarr', 'qbittorrent', 'nzbget', 'rtorrent', 'tautulli', 'audiobookshelf', 'kavita', 'komga', 'lidarr', 'navidrome', 'seerr', 'pulsarr', 'syncthing', 'tdarr', 'gatus', 'unifi', 'vaultwarden', 'jellystat', 'maintainerr', 'lazylibrarian', 'ombi', 'photoprism', 'filebrowser', 'wgeasy', 'pocketid', 'actual', 'romm', 'minecraft']);
 // Black logos would vanish on a dark circle, so theirs is light
-const DARK_LOGOS = new Set(['tailscale', 'docker', 'frigate', 'scrutiny', 'vaultwarden']);
+const DARK_LOGOS = new Set(['github', 'tailscale', 'docker', 'frigate', 'scrutiny', 'vaultwarden']);
 const letterTile = (id, name, size, labelled) => h('span', { class: 'mono-logo', style: `background:${MONO_COLOR[CATEGORY[id]] || 'var(--cyan)'};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.38)}px`, text: name.slice(0, 2),
   ...(labelled ? { role: 'img', 'aria-label': name, title: name } : { 'aria-hidden': 'true' }) });
 function svcLogo(id, name, size = 40, labelled = false) {
@@ -5013,6 +5817,44 @@ async function settingsServices(body, q) {
   if (open) requestAnimationFrame(() => open.el.scrollIntoView({ block: 'center' }));
 }
 
+/** The button that gets a short code from GitHub, shows it, and waits until it's been typed in there. */
+function githubSignIn(done, out) {
+  const box = h('div', { class: 'gh-signin' });
+  let turn = 0;
+  const again = () => {
+    const go = h('button', { class: 'btn primary', type: 'button', text: 'Sign in with GitHub' });
+    go.addEventListener('click', async () => {
+      busy(go, true, 'Getting a code…');
+      try { const c = await api('/github/signin', { method: 'POST', body: {} }); clear(out); wait(c); } catch (err) { msg(out, err.message); busy(go, false); }
+    });
+    clear(box, h('div', { class: 'btns' }, go), h('p', { class: 'hint', text: 'You get a short code to type in on GitHub. SignalBox can then use all the repos you can.' }));
+  };
+  function wait(c) {
+    const mine = ++turn;
+    const copy = h('button', { class: 'gh-code mono', type: 'button', title: 'Copy', 'aria-label': `Copy the code ${c.code.split('').join(' ')}`, text: c.code });
+    copy.addEventListener('click', async () => { if (await copyText(c.code)) toast(`Copied ${c.code}`); });
+    const stop = h('button', { class: 'btn', type: 'button', text: 'Never mind' });
+    stop.addEventListener('click', () => { turn++; again(); });
+    clear(box, h('p', { class: 'hint', text: '1. Tap the code to copy it.' }), copy, h('p', { class: 'hint', text: '2. Open GitHub, paste it there and press Authorize.' }),
+      h('div', { class: 'btns' }, h('a', { class: 'btn primary', href: c.url, target: '_blank', rel: 'noopener noreferrer', text: 'Open GitHub ↗' }), stop), h('p', { class: 'muted', role: 'status' }, rolling(), ' Waiting for GitHub…'));
+    const tick = async () => {
+      if (mine !== turn || !box.isConnected) return;
+      try {
+        const r = await api('/github/signin', { method: 'POST', body: { id: c.id } });
+        if (mine !== turn) return;
+        if (!r.waiting) { turn++; again(); await done(r); return; }
+      } catch (err) {
+        if (mine !== turn) return;
+        if (err.status) { turn++; again(); msg(out, err.message); return; } // without a status it's the network: a phone that was away for a moment
+      }
+      setTimeout(tick, c.wait);
+    };
+    setTimeout(tick, c.wait);
+  }
+  again();
+  return box;
+}
+
 function serviceCard(s, open) {
   const status = h('span', { class: 'pill' });
   const paint = () => clear(status, h('span', { class: `dot${s.connected ? '' : ' off'}` }), s.connected ? `Connected${s.version ? ` · v${String(s.version).replace(/^v/, '')}` : ''}` : 'Not connected');
@@ -5072,22 +5914,35 @@ function serviceCard(s, open) {
     try { const r = await api(`/settings/services/${s.id}/test`, { method: 'POST', body: form() }); msg(out, `It answered in ${r.ms} ms${r.version ? ` · ${s.name} ${r.version}` : ''}${r.as ? ` · signed in as ${r.as}` : ''}.${r.note ? ` ${r.note}.` : ''}`, 'ok'); } catch (err) { msg(out, err.message); }
     busy(testBtn, false);
   });
-  const f = h('form', { class: 'body', novalidate: true }, fields, openLinks, out, h('div', { class: 'btns' }, saveBtn, testBtn, removeBtn));
+  // GitHub: sign in with a short code. The token's boxes stay, folded away, for who wants to limit it to a few repos.
+  const connected = async (r) => {
+    Object.assign(s, { connected: true, version: r.version || '', hasSecret: true, url: r.url || url.value, publicUrl: r.publicUrl != null ? r.publicUrl : remote.value });
+    remote.value = s.publicUrl || '';
+    paintLinks();
+    secret.value = '';
+    secret.placeholder = '•••••••• saved (leave blank to keep)';
+    if (cPass) { s.hasConsolePassword = !!cUser.value.trim(); cPass.value = ''; cPass.placeholder = s.hasConsolePassword ? '•••••••• saved (leave blank to keep)' : ''; }
+    paint();
+    removeBtn.hidden = false;
+    testBtn.hidden = false;
+    msg(out, `Connected${r.version ? ` to ${s.name} ${r.version}` : ''}.${r.note ? ` ${r.note}.` : ''}`, 'ok');
+    const me = await api('/me'); S.connected = me.connected;
+  };
+  if (s.tokenUrl) fields.splice(0, fields.length, ...fields.filter((el) => el.contains(secret))); // its address is always the same
+  if (s.tokenUrl) fields.unshift(h('p', { class: 'hint' }, h('a', { href: s.tokenUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Make a token on GitHub ↗' }), ' The permissions are filled in. Pick your repos, press Generate token and paste it below.'));
+  let folded = null;
+  if (s.signIn) {
+    folded = h('details', { class: 'gh-token' }, h('summary', { text: 'Use a token instead' }), h('div', { class: 'gh-token-in' }, fields, h('div', { class: 'btns' }, saveBtn)));
+    testBtn.hidden = !s.connected;
+    fields.splice(0, fields.length, githubSignIn(connected, out), folded);
+  }
+  const f = h('form', { class: 'body', novalidate: true }, fields, openLinks, out, h('div', { class: 'btns' }, folded ? null : saveBtn, testBtn, removeBtn));
   f.addEventListener('submit', async (e) => {
     e.preventDefault();
     busy(saveBtn, true, 'Testing…');
     try {
       const r = await api(`/settings/services/${s.id}/save`, { method: 'POST', body: form() });
-      Object.assign(s, { connected: true, version: r.version || '', hasSecret: true, url: r.url || url.value, publicUrl: r.publicUrl != null ? r.publicUrl : remote.value });
-      remote.value = s.publicUrl || '';
-      paintLinks();
-      secret.value = '';
-      secret.placeholder = '•••••••• saved (leave blank to keep)';
-      if (cPass) { s.hasConsolePassword = !!cUser.value.trim(); cPass.value = ''; cPass.placeholder = s.hasConsolePassword ? '•••••••• saved (leave blank to keep)' : ''; }
-      paint();
-      removeBtn.hidden = false;
-      msg(out, `Connected${r.version ? ` to ${s.name} ${r.version}` : ''}.${r.note ? ` ${r.note}.` : ''}`, 'ok');
-      const me = await api('/me'); S.connected = me.connected;
+      await connected(r);
       busy(saveBtn, false, 'Save changes');
     } catch (err) { msg(out, err.message); busy(saveBtn, false); }
   });
@@ -5097,7 +5952,7 @@ function serviceCard(s, open) {
     try {
       await api(`/settings/services/${s.id}/remove`, { method: 'POST' });
       Object.assign(s, { connected: false, version: '', hasSecret: false });
-      paint(); secret.value = ''; secret.placeholder = ''; removeBtn.hidden = true; removeBtn.dataset.sure = '';
+      paint(); secret.value = ''; secret.placeholder = ''; removeBtn.hidden = true; if (folded) testBtn.hidden = true; removeBtn.dataset.sure = '';
       msg(out, `${s.name} disconnected. Its key was deleted from SignalBox.`, 'ok');
       const me = await api('/me'); S.connected = me.connected;
     } catch (err) { msg(out, err.message); }
@@ -6061,7 +6916,6 @@ const ICON = {
   home: 'M12 3 2 11.5h3V20h5.5v-5.5h3V20H19v-8.5h3z', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
   book: 'M6 2h13v16H7.5a1.5 1.5 0 0 0 0 3H19v1H7.5A3.5 3.5 0 0 1 4 18.5V4a2 2 0 0 1 2-2z',
   list: 'M4 5h2.5v2.5H4zM9 5h11v2.5H9zM4 10.75h2.5v2.5H4zM9 10.75h11v2.5H9zM4 16.5h2.5V19H4zM9 16.5h11V19H9z',
-  inbox: 'M12 2.5a6.5 6.5 0 0 0-6.5 6.5v4.2L3.5 16.5V18h17v-1.5l-2-3.3V9A6.5 6.5 0 0 0 12 2.5zM9.5 19.5a2.5 2.5 0 0 0 5 0z',
   down: 'M10.75 3h2.5v9.5l3.6-3.6 1.8 1.8L12 17.3l-6.65-6.6 1.8-1.8 3.6 3.6zM4 19h16v2.5H4z',
   pencil: 'M4 16.8V20h3.2L17.6 9.6l-3.2-3.2zM15.6 5.2l3.2 3.2 1.5-1.5a1 1 0 0 0 0-1.4l-1.8-1.8a1 1 0 0 0-1.4 0z',
   gear: 'M4 5.75h9v2.5H4zM17.5 5.75H20v2.5h-2.5zM13.75 3.5h2.5v7h-2.5zM4 15.75h2.5v2.5H4zM11 15.75h9v2.5h-9zM7.75 13.5h2.5v7h-2.5z',

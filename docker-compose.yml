@@ -26,6 +26,8 @@ services:
       # For the built-in video player: your movies and shows, read-only.
       # Then tell SignalBox where they are in Settings → Video playback.
       # - /mnt/media:/media:ro
+      # For GitHub on the dashboard, only if you want the copies of your repos in a folder of your own. User 10001 has to own it.
+      # - /opt/repos:/repos
     # To convert video with an Intel or AMD graphics chip, pass it in.
     # The group number is the host's "render" group: getent group render | cut -d: -f3
     # devices:

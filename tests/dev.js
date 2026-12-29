@@ -3,12 +3,13 @@
 // Prints one JSON line with the address when it's ready.
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startMocks, addWatch, KEYS, QB, LOGINS } from './mock.js';
 import { KEYS2, LOGINS2, CF_ACCOUNT } from './mock2.js';
+import { git, startGithub, TOKEN } from './mock-github.js';
 import { makeMediaRoot, hasFfmpeg, MOVIE_FILES } from './media.js';
 import { makeDemoPhotos } from './photofix.js';
 
@@ -33,8 +34,33 @@ if (process.env.SB_MOCK_DOUBLE === '1') {
   mocks.state.episodeFiles = mocks.state.episodeFiles.filter((f) => f.id !== 4004);
 }
 if (process.env.SB_MOCK_THEMES === '1') mocks.state.series.find((s) => s.title === 'Severance').path = '/data/tv/Severance';
+// Copies of two repos on the "server": one behind GitHub with changed files, one with a commit to push
+const hub = blank ? null : await startGithub();
+if (hub) {
+  process.env.SB_GITHUB_GIT = hub.git;
+  process.env.SB_GITHUB_CLIENT_ID ||= 'test-client';
+  process.env.SB_REPOS_DIR = mkdtempSync(join(tmpdir(), 'sb-repos-'));
+  const at = (...p) => join(process.env.SB_REPOS_DIR, ...p);
+  for (const r of ['homelab', 'dotfiles']) { git(at(), 'clone', '-q', join(hub.root, `tanner/${r}.git`)); git(at(r), 'remote', 'set-url', 'origin', `git@github.com:tanner/${r}.git`); }
+  hub.commit('tanner/homelab', { 'compose/plex.yml': 'services: {}\n' }, 'Add Plex');
+  hub.commit('tanner/homelab', { 'compose/immich.yml': 'services: {}\n' }, 'Move Immich to its own file');
+  git(at('homelab'), 'fetch', '-q', join(hub.root, 'tanner/homelab.git'), 'main:refs/remotes/origin/main');
+  writeFileSync(at('homelab', 'compose/caddy.yml'), 'services: { caddy: {} }\n');
+  writeFileSync(at('homelab', '.env'), 'PASSWORD=x\n');
+  writeFileSync(at('dotfiles', '.bashrc'), 'alias ll="ls -l"\n');
+  git(at('dotfiles'), 'add', '-A');
+  git(at('dotfiles'), 'commit', '-qm', 'Add an ls shortcut');
+}
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
+if (process.env.SB_MOCK_PVE2) mocks.state.pveOther = process.env.SB_MOCK_PVE2; // a second Proxmox node, online or offline
+// A request Seerr couldn't send on, a stopped VPN and a Tailscale key that ran out (tests/ui_alerts.py)
+if (process.env.SB_MOCK_TROUBLE === '1') {
+  mocks.state.seerrRequests.push({ id: 77, status: 4, type: 'movie', createdAt: new Date(Date.now() - 3600e3).toISOString(), media: { mediaType: 'movie', tmdbId: 999001 }, requestedBy: { id: 3, displayName: 'Mom' }, seasons: [] });
+  mocks.state.seerrTitles['movie:999001'] = { title: 'The Lost Reel', releaseDate: '2024-01-01' };
+  mocks.state.vpn = 'stopped';
+  mocks.state.oldKey = true;
+}
 if (process.env.SB_MOCK_WATCH === '1') addWatch(mocks.state); // progress in Plex and Jellyfin, for pictures
 // Something for the alerts bell: a newer version on "GitHub" and a library disk that's getting full
 {
@@ -94,6 +120,7 @@ if (!blank) {
     synology: { url: mocks.urls.synology, ...LOGINS.synology }, rtorrent: { url: `${mocks.urls.rtorrent}/RPC2`, ...LOGINS.rtorrent }, dockge: { url: mocks.urls.dockge, ...LOGINS.dockge }, komodo: { url: mocks.urls.komodo, ...LOGINS.komodo },
     ntfy: { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups, alerts, private' }, mealie: { url: mocks.urls.mealie, key: KEYS.mealie }, freshrss: { url: mocks.urls.freshrss, ...LOGINS.freshrss }, authentik: { url: mocks.urls.authentik, key: KEYS.authentik },
   };
+  if (process.env.SB_MOCK_SIGNIN !== '1') conns.github = { url: hub.api, key: TOKEN }; else process.env.SB_GITHUB_API = hub.api;
   // The 0.28 services
   for (const id of ['kodi', 'jellystat', 'maintainerr', 'storyteller', 'lazylibrarian', 'autobrr', 'ombi', 'jdownloader', 'photoprism', 'filebrowser', 'seafile', 'scrypted', 'technitium', 'opnsense', 'pfsense', 'wgeasy', 'caddy', 'cloudflared', 'pangolin', 'netdata', 'healthchecks', 'authelia', 'pocketid', 'crowdsec', 'tandoor', 'karakeep', 'linkwarden', 'actual', 'gitea', 'forgejo', 'n8n', 'gotify', 'romm', 'minecraft']) {
     conns[id] = { url: mocks.urls[id], ...(KEYS2[id] != null ? { key: KEYS2[id] } : {}), ...(LOGINS2[id] || {}), ...(id === 'cloudflared' ? { account: CF_ACCOUNT } : id === 'pangolin' ? { org: 'home' } : {}) };
@@ -149,5 +176,5 @@ if (!blank) {
   store.saveNow();
 }
 
-console.log(JSON.stringify({ base, code, mocks: mocks.urls, media: media && media.root }));
+console.log(JSON.stringify({ base, code, repos: process.env.SB_REPOS_DIR, mocks: mocks.urls, media: media && media.root }));
 process.on('SIGTERM', async () => { server.close(); await mocks.stop(); process.exit(0); });

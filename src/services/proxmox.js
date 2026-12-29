@@ -66,23 +66,32 @@ export const overview = remember(5000, async () => {
     id: `${g.node}/${g.type}/${g.vmid}`, vmid: num(g.vmid), node: g.node, kind: g.type === 'qemu' ? 'VM' : 'LXC', name: g.name || `${g.type} ${g.vmid}`,
     status: String(g.status || 'unknown'), cpuPct: Math.round(num(g.cpu) * 1000) / 10, memBytes: num(g.mem), memTotal: num(g.maxmem), memPct: pct(g.mem, g.maxmem), uptime: num(g.uptime),
   })).sort((a, b) => (a.status === b.status ? a.vmid - b.vmid : a.status === 'running' ? -1 : 1));
+  // Every storage once: a shared one is listed for each node
+  const storages = [];
+  for (const s of list) {
+    if (s.type !== 'storage' || !num(s.maxdisk) || (s.status && s.status !== 'available')) continue;
+    const key = num(s.shared) ? s.storage : `${s.node}/${s.storage}`;
+    if (!storages.some((x) => x.key === key)) storages.push({ key, id: String(s.storage), node: num(s.shared) ? '' : String(s.node), used: num(s.disk), total: num(s.maxdisk), free: Math.max(0, num(s.maxdisk) - num(s.disk)), pct: pct(s.disk, s.maxdisk) });
+  }
   // Where the Console buttons open Proxmox's own console (its home address, and the remote one if set)
   const web = links('proxmox') || {};
   const strip = (u) => (u ? u.replace(/\/api2\/json\/?$/, '') : '');
-  return { nodes, guests, running: guests.filter((g) => g.status === 'running').length, total: guests.length, web: { local: strip(web.local), remote: strip(web.remote) } };
+  return { nodes, guests, storages, running: guests.filter((g) => g.status === 'running').length, total: guests.length, web: { local: strip(web.local), remote: strip(web.remote) } };
 });
 
-const ACTIONS = { start: 'start', shutdown: 'shutdown', reboot: 'reboot' };
-const SAID = { start: 'Starting', shutdown: 'Shutting down', reboot: 'Rebooting' };
+// stop pulls the plug, for a machine that doesn't react to Shut down any more
+const ACTIONS = { start: 'start', shutdown: 'shutdown', reboot: 'reboot', stop: 'stop' };
+const SAID = { start: 'Starting', shutdown: 'Shutting down', reboot: 'Rebooting', stop: 'Force stopping' };
 
 export async function act(node, type, vmid, action) {
   if (!/^[a-zA-Z0-9._-]{1,64}$/.test(node) || !['qemu', 'lxc'].includes(type) || !/^\d{1,9}$/.test(vmid) || !ACTIONS[action]) throw new UpstreamError('Unknown machine or action', 400);
   const o = await overview();
   const g = o.guests.find((x) => x.id === `${node}/${type}/${vmid}`);
   if (!g) throw new UpstreamError('Proxmox doesn\'t list that machine', 404);
-  await call(`/nodes/${encodeURIComponent(node)}/${type}/${vmid}/status/${ACTIONS[action]}`, { method: 'POST', body: '' });
+  const r = await call(`/nodes/${encodeURIComponent(node)}/${type}/${vmid}/status/${ACTIONS[action]}`, { method: 'POST', body: '' });
   clearCaches();
-  return { ok: true, message: `${SAID[action]} ${g.name}` };
+  const upid = String((r && r.data) || '');
+  return { ok: true, message: `${SAID[action]} ${g.name}`, task: /^UPID:[^\s/]{1,250}$/.test(upid) ? { node, upid } : null };
 }
 
 
@@ -178,7 +187,7 @@ export async function consoleTarget(body) {
   const node = String((body && body.node) || '');
   const type = String((body && body.type) || '');
   const vmid = String((body && body.vmid) || '');
-  if (!/^[a-zA-Z0-9._-]{1,64}$/.test(node) || !['node', 'lxc'].includes(type) || (type === 'lxc' && !/^\d{1,9}$/.test(vmid))) throw new UpstreamError('Unknown terminal', 400);
+  if (!/^[a-zA-Z0-9._-]{1,64}$/.test(node) || !['node', 'lxc', 'qemu'].includes(type) || (type !== 'node' && !/^\d{1,9}$/.test(vmid))) throw new UpstreamError('Unknown terminal', 400);
   clearCaches();
   const o = await overview();
   if (type === 'node') {
@@ -187,15 +196,23 @@ export async function consoleTarget(body) {
     if (!n.online) throw new UpstreamError(`${node} is offline`, 409);
     return { node, type, vmid: '', title: `${node} shell`, path: `/nodes/${encodeURIComponent(node)}` };
   }
-  const g = o.guests.find((x) => x.id === `${node}/lxc/${vmid}`);
-  if (!g) throw new UpstreamError('Proxmox doesn\'t list that container', 404);
+  const g = o.guests.find((x) => x.id === `${node}/${type}/${vmid}`);
+  if (!g) throw new UpstreamError(`Proxmox doesn't list that ${type === 'lxc' ? 'container' : 'VM'}`, 404);
   if (g.status !== 'running') throw new UpstreamError(`${g.name} isn't running. Start it first.`, 409);
-  return { node, type, vmid, title: `${g.name} (${vmid})`, path: `/nodes/${encodeURIComponent(node)}/lxc/${vmid}` };
+  const path = `/nodes/${encodeURIComponent(node)}/${type}/${vmid}`;
+  // A VM has a screen, unless it's set up to use a serial port as its display (cloud images often are): that's a terminal
+  let screen = false;
+  if (type === 'qemu') {
+    const c = await call(`${path}/config`).catch(() => null);
+    screen = !/^(type=)?serial/.test(String((c && c.data && c.data.vga) || ''));
+  }
+  return { node, type, vmid, title: `${g.name} (${vmid})`, path, screen };
 }
 
 /**
- * Opens a terminal on Proxmox. Returns { conn, onData(fn) }: conn.send() takes Proxmox's own input
- * format; onData gets the terminal's output, starting after the "OK".
+ * Opens a terminal or a VM's screen on Proxmox. Returns { conn, onData(fn) }. For a terminal, conn.send() takes
+ * Proxmox's own input format, and onData gets its output, starting after the "OK". For a screen both ways are plain
+ * VNC, and `password` is what VNC asks for: made by Proxmox for this one connection.
  */
 export async function openConsole(target) {
   const s = need('proxmox');
@@ -212,16 +229,16 @@ export async function openConsole(target) {
   }
   let tp;
   try {
-    tp = await call(`${target.path}/termproxy`, { method: 'POST', body: '', headers: postAuth, timeout: 15000 });
+    tp = await call(`${target.path}/${target.screen ? 'vncproxy' : 'termproxy'}`, { method: 'POST', body: target.screen ? 'websocket=1' : '', headers: postAuth, timeout: 15000 });
   } catch (err) {
     if (login && /answered 401/.test(err.message)) session = null;
     if (/answered 40[13]/.test(err.message)) {
-      throw new UpstreamError(`Proxmox said no. ${login ? `${s.consoleUser}` : 'The API token'} needs the ${target.type === 'node' ? 'Sys.Console permission on the node' : 'VM.Console permission on the container'}.`, 403);
+      throw new UpstreamError(`Proxmox said no. ${login ? `${s.consoleUser}` : 'The API token'} needs the ${target.type === 'node' ? 'Sys.Console permission on the node' : `VM.Console permission on the ${target.type === 'lxc' ? 'container' : 'VM'}`}.`, 403);
     }
     throw err;
   }
   const d = (tp && tp.data) || {};
-  if (!/^\d{1,5}$/.test(String(d.port)) || !SAFE.test(d.ticket || '') || !SAFE.test(d.user || '')) throw new UpstreamError('Proxmox didn\'t open a terminal', 502);
+  if (!/^\d{1,5}$/.test(String(d.port)) || !SAFE.test(d.ticket || '') || (!target.screen && !SAFE.test(d.user || ''))) throw new UpstreamError(`Proxmox didn't open ${target.screen ? 'the screen' : 'a terminal'}`, 502);
   const u = new URL(`${base(s)}/api2/json${target.path}/vncwebsocket`);
   u.protocol = u.protocol === 'https:' ? 'wss:' : 'ws:';
   u.search = new URLSearchParams({ port: String(d.port), vncticket: d.ticket }).toString();
@@ -233,6 +250,13 @@ export async function openConsole(target) {
     if (/certificate changed/.test(err.message)) throw new UpstreamError('Proxmox\'s certificate isn\'t the one SignalBox trusted when it was connected. If you replaced it, save Proxmox VE again in Settings → Services.', 502);
     if (err.status === 401 || err.status === 403) throw new UpstreamError(login ? `Proxmox refused the terminal for ${s.consoleUser}` : noToken, 403);
     throw new UpstreamError(`Proxmox's terminal ${/timed out/.test(err.message) ? 'timed out' : 'is unreachable'}`, 504, err.message);
+  }
+  if (target.screen) {
+    const early = [];
+    let sink = null;
+    conn.on('message', (data) => { const b = Buffer.isBuffer(data) ? data : Buffer.from(data, 'latin1'); if (sink) sink(b); else early.push(b); });
+    // VNC only looks at 8 characters, so the rest of an older Proxmox's ticket never has to leave SignalBox
+    return { conn, password: String(d.password || d.ticket).slice(0, 8), onData(fn) { sink = fn; early.splice(0).forEach(fn); } };
   }
   conn.send(`${d.user}:${d.ticket}\n`);
   // Hold everything until the caller listens, so nothing that arrives with the "OK" is lost

@@ -38,8 +38,10 @@ You choose what you want on the same card, and your choices apply to all your de
 
 Admins don't need the one about answers, so they have two others:
 
-- **Requests waiting for you** is for requests made in SignalBox that need your OK. Seerr, Pulsarr and Ombi have their own notifications, so requests made there don't count.
-- **Server problems** covers a service that stops answering or comes back, a disk that's almost full (your media disks and the one SignalBox is on), and new SignalBox versions.
+- **Requests waiting for you** is for requests that need your OK, whether they were made in SignalBox, Seerr, Pulsarr or Ombi. If one of those apps already notifies you itself, you'll hear about the same request twice, so turn it off in one of them.
+- **Server problems** covers a service that stops answering or comes back, a disk that's almost full (your media disks, Proxmox's storage and the one SignalBox is on), and new SignalBox versions. It also passes on what your services say is wrong: Gluetun's VPN stopped, a monitor is down in Uptime Kuma or Gatus, a Proxmox node is offline, a Proxmox backup, restore or move failed, a download is stuck, or Home Assistant reports smoke, gas, a water leak or an alarm going off.
+
+SignalBox looks once a minute, and most problems have to last for two or three looks before you hear about them. Smoke, leaks and the alarm are sent at the first look. That's still too slow and has too many parts that can fail to count on for your safety, so keep your real smoke detectors and your alarm company's own app.
 
 The first two are only about your own Watchlist, including anything SignalBox shows there from Plex or Jellyfin. You won't hear about titles that were ready before you turned notifications on. SignalBox checks every two minutes, so they can be slightly late.
 

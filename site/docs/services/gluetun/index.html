@@ -53,6 +53,7 @@ apikey = &quot;paste-your-key-here&quot;</code></pre>
 <h2 id="connect-it">Connect it</h2>
 <p>In SignalBox, open <b>Settings → Services → Network → Gluetun</b>, enter <code>http://&lt;docker-host&gt;:8000</code>, paste the key and press <b>Test and save</b>.</p>
 <p>The <b>VPN</b> card says Connected or Stopped. It also shows the public IP, its city and country, the network it belongs to, and the forwarded port if your provider gives you one. If you left a route out of the role, that line is missing from the card.</p>
+<p>If you have <a href="/docs/notifications/">notifications</a> on, you hear about it when the VPN stops and when it's connected again.</p>
 <p>SignalBox only reads from Gluetun and can't start or stop the VPN.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have Gluetun yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>. Make a key with the command at the top of this page and paste it in. The rest of the control server's setup is already in the file.</p>

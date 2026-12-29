@@ -338,13 +338,13 @@ try:
         expect(ph).to_contain_text("Thumbnails")
         check(ph.locator(".thumbs img").count() == 8, "Photos card shows the 8 latest uploads")
         expect(sv.locator(".guest").filter(has_text="signalbox").get_by_role("link", name="signalbox console in Proxmox")).to_have_attribute("href", re.compile(r"/\?console=lxc&xtermjs=1&vmid=110&vmname=signalbox&node=pve"))
-        expect(sv.locator(".guest").filter(has_text="homeassistant").get_by_role("link", name="Console")).to_have_attribute("href", re.compile(r"console=kvm&novnc=1"))
-        check(sv.locator(".guest").filter(has_text="homeassistant").get_by_role("button", name="Terminal").count() == 0, "VMs keep Proxmox's own console only")
-        # Reboot / Shut down line up on VM and LXC rows (the VM's Console takes the Terminal + ↗ slots)
+        expect(sv.locator(".guest").filter(has_text="homeassistant").get_by_role("link", name="homeassistant console in Proxmox")).to_have_attribute("href", re.compile(r"console=kvm&novnc=1"))
+        check(sv.locator(".guest").filter(has_text="homeassistant").get_by_role("button", name="Terminal").count() == 0, "a VM has a screen, not a terminal")
+        # Reboot / Shut down line up on VM and LXC rows (the VM's Screen is where the container's Terminal is)
         xs = [sv.locator(".guest").filter(has_text=n).get_by_role("button", name="Reboot").bounding_box()["x"] for n in ("homeassistant", "signalbox")]
         check(abs(xs[0] - xs[1]) < 1, f"Reboot buttons line up on VM and LXC rows {xs}")
-        cw = [sv.locator(".guest").filter(has_text="homeassistant").get_by_role("link", name="Console").bounding_box(), sv.locator(".guest").filter(has_text="signalbox").get_by_role("button", name="Terminal").bounding_box()]
-        check(abs(cw[0]["x"] - cw[1]["x"]) < 1, f"VM Console starts where LXC Terminal does {cw[0]['x']} {cw[1]['x']}")
+        cw = [sv.locator(".guest").filter(has_text="homeassistant").get_by_role("button", name="Screen").bounding_box(), sv.locator(".guest").filter(has_text="signalbox").get_by_role("button", name="Terminal").bounding_box()]
+        check(abs(cw[0]["x"] - cw[1]["x"]) < 1, f"VM Screen starts where LXC Terminal does {cw[0]['x']} {cw[1]['x']}")
         expect(sv.locator(".node").get_by_role("link", name="pve shell in Proxmox")).to_have_attribute("href", re.compile(r"console=shell"))
         # The terminal inside SignalBox: an LXC console, typed into for real
         sv.locator(".guest").filter(has_text="signalbox").get_by_role("button", name="Terminal").click()

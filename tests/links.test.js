@@ -90,7 +90,9 @@ test('a link to a service SignalBox knows gets its logo', () => {
   assert.equal(svc('https://pve.example.com/', 'Proxmox'), 'proxmox');
   assert.equal(svc('https://gitea.com/'), null, 'the project\'s own site');
   assert.equal(svc('https://www.npmjs.com/', 'npm'), null);
-  assert.equal(svc('https://github.com/', 'GitHub'), null);
+  assert.equal(svc('https://github.com/', 'GitHub'), 'github');
+  assert.equal(svc('https://github.com/twaynick/signalbox', 'SignalBox code'), null, 'a page on GitHub keeps its own icon');
+  assert.equal(svc('https://gitlab.com/', 'GitLab'), null);
 });
 
 test('everyone has their own links: add, change, order, remove', async () => {

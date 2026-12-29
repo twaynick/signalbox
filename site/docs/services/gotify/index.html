@@ -36,7 +36,7 @@
 </dl>
 </div><p>SignalBox can send its alerts to Gotify, if that's what you use for push notifications.</p>
 <ol><li>In Gotify, open <b>Apps</b>, create an application called SignalBox and copy its token. It has to be an app token, not a client token.</li><li>In SignalBox, open <b>Settings → Services → Everyday → Gotify</b>, enter Gotify's address, paste the token and press <b>Test and save</b>. You'll get a &quot;SignalBox is connected&quot; message in Gotify.</li></ol>
-<p>From then on, Gotify tells you when a service stops answering (after two checks in a row) and when it's back. You also hear about new requests waiting for approval, a library disk that's almost full, and new SignalBox versions. Tap an alert about a service that's down to open that service.</p>
+<p>From then on, Gotify tells you when a service stops answering (after two checks in a row) and when it's back. You also hear about new requests waiting for approval, a library disk that's almost full, new SignalBox versions, and <a href="/docs/notifications/">problems inside your services</a>, like a VPN that stopped. Tap an alert about a service that's down to open that service.</p>
 <p>If you've set an alert topic in ntfy as well, you'll get every alert in both.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have Gotify yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>.</p>

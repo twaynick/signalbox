@@ -266,6 +266,30 @@ test('admins hear about a service going down and coming back, with no ntfy', asy
   assert.equal(got.length, 0, 'members never get these');
 });
 
+test('admins hear about requests waiting in Seerr, once, and not about the ones that were there already', async () => {
+  const tick = async () => { fresh(); (await import('../src/synced.js')).clearCaches(); const r = await alerts.check(); await settle(); return r; };
+  assert.equal((await admin('/api/settings/services/seerr/save', { url: mocks.urls.seerr, key: KEYS.seerr })).status, 200);
+  alerts.reset();
+  await tick();
+  phones.admin.inbox();
+  const ask = (id) => ({ id, status: 1, type: 'movie', createdAt: new Date().toISOString(), media: { mediaType: 'movie', tmdbId: 426063 }, requestedBy: { id: 3, displayName: 'Mom' }, seasons: [] });
+  const url = store.get().services.seerr.url;
+  store.get().services.seerr.url = 'http://127.0.0.1:1';
+  await tick();
+  store.get().services.seerr.url = url;
+  assert.deepEqual(await tick(), [], 'Seerr being away for a moment makes nothing new');
+  mocks.state.seerrRequests.push(ask(78));
+  assert.deepEqual(await tick(), ['Mom asked for Nosferatu']);
+  assert.deepEqual(phones.admin.inbox().map((x) => x.title), ['Mom asked for Nosferatu']);
+  assert.deepEqual(await tick(), []);
+  mocks.state.seerrRequests.push(ask(79), ask(80), ask(81), ask(82));
+  assert.deepEqual(await tick(), ['4 new requests in Seerr']);
+  mocks.state.seerrRequests.splice(-5);
+  await admin('/api/settings/services/seerr/remove', {});
+  phones.admin.inbox();
+  got.length = 0;
+});
+
 test('a device that is gone is forgotten, and a hiccup is tried once more', async () => {
   let n = 0;
   answer = () => (n++ ? 201 : 503);

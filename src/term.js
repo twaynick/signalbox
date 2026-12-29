@@ -1,4 +1,4 @@
-// Terminals in the browser: the Proxmox node shell and LXC consoles, relayed through SignalBox.
+// Terminals in the browser: the Proxmox node shell and LXC consoles, and the screens of VMs, relayed through SignalBox.
 //
 // 1. An admin's page asks POST /api/term/open for a terminal. SignalBox checks it exists and hands
 //    back a ticket: random, single use, good for 30 seconds, and tied to that admin's session.
@@ -11,6 +11,9 @@
 //   "r<cols>x<rows>"  the terminal's size
 // What it gets: binary messages are terminal output; text messages are JSON notes from SignalBox
 // ({ t: 'status' | 'ready' | 'end', text }).
+//
+// A VM's screen goes the same way, but once it's ready everything both ways is VNC in binary messages, read by
+// noVNC in the page (public/screen.js). Its 'ready' note has the VNC password Proxmox made for that one connection.
 
 import { randomBytes } from 'node:crypto';
 import * as ws from './ws.js';
@@ -42,7 +45,7 @@ export async function start(body, user) {
   if (tickets.size > 100) throw new UpstreamError('Too many terminals starting at once', 429);
   const ticket = randomBytes(24).toString('base64url');
   tickets.set(ticket, { sessionHash: user.sessionHash, userId: user.id, who: user.username, target, at: Date.now() });
-  return { ticket, title: target.title };
+  return { ticket, title: target.title, screen: !!target.screen };
 }
 
 export const openCount = () => [...open.values()].reduce((a, b) => a + b, 0);
@@ -68,22 +71,24 @@ export function upgrade(req, socket, head, url) {
 }
 
 async function run(browser, t) {
+  const screen = !!t.target.screen;
+  const it = screen ? 'screen' : 'terminal';
   const say = (o) => browser.send(JSON.stringify(o));
   open.set(t.userId, (open.get(t.userId) || 0) + 1);
-  console.log(`[signalbox] terminal opened by ${t.who}: ${t.target.title}`);
+  console.log(`[signalbox] ${it} opened by ${t.who}: ${t.target.title}`);
   let upstream = null;
   let ended = false;
   let idle = null;
   // Every so often: keep proxies from dropping a quiet connection, and close it if the person signed
   // out (or stopped being an admin) in the meantime
   const keepAlive = setInterval(() => {
-    if (!auth.stillAdmin(t.sessionHash, t.userId)) return end('You were signed out, so the terminal was closed.');
+    if (!auth.stillAdmin(t.sessionHash, t.userId)) return end('You were signed out, so it was closed.');
     browser.ping();
-    if (upstream) upstream.conn.send('2');
+    if (upstream) { if (screen) upstream.conn.ping(); else upstream.conn.send('2'); }
     return undefined;
   }, KEEPALIVE_MS);
-  const lifetime = setTimeout(() => end('This terminal was open for 12 hours, so SignalBox closed it.'), MAX_MS);
-  const touch = () => { clearTimeout(idle); idle = setTimeout(() => end('Closed after 30 minutes without typing.'), IDLE_MS); };
+  const lifetime = setTimeout(() => end(`This ${it} was open for 12 hours, so SignalBox closed it.`), MAX_MS);
+  const touch = () => { clearTimeout(idle); idle = setTimeout(() => end(`Closed after 30 minutes without ${screen ? 'using it' : 'typing'}.`), IDLE_MS); };
   function end(text) {
     if (ended) return;
     ended = true;
@@ -95,11 +100,19 @@ async function run(browser, t) {
     if (upstream) upstream.conn.close(1000);
     const n = (open.get(t.userId) || 1) - 1;
     if (n > 0) open.set(t.userId, n); else open.delete(t.userId);
-    console.log(`[signalbox] terminal closed: ${t.target.title}`);
+    console.log(`[signalbox] ${it} closed: ${t.target.title}`);
   }
   browser.on('close', () => end());
   browser.on('message', (data, isBinary) => {
-    if (isBinary || !upstream || ended) return;
+    if (!upstream || ended) return;
+    if (screen) {
+      if (!isBinary) return;
+      // Keys and the mouse count as using it (VNC messages 4, 5 and 255); the page asking for more picture doesn't
+      if ([4, 5, 255].includes(data[0])) touch();
+      upstream.conn.send(data);
+      return;
+    }
+    if (isBinary) return;
     const m = String(data);
     if (m[0] === 'i') {
       const text = m.slice(1);
@@ -120,11 +133,11 @@ async function run(browser, t) {
     upstream = await proxmox.openConsole(t.target);
   } catch (err) {
     if (!(err instanceof UpstreamError)) console.error(`[signalbox] terminal: ${err.message}`);
-    return end(err instanceof UpstreamError ? err.message : 'Couldn\'t open the terminal');
+    return end(err instanceof UpstreamError ? err.message : `Couldn't open the ${it}`);
   }
   if (ended) { upstream.conn.close(1000); return undefined; }
-  upstream.conn.on('close', () => end('The terminal ended.'));
-  say({ t: 'ready', text: t.target.title });
+  upstream.conn.on('close', () => end(screen ? 'The screen closed. The VM may have shut down.' : 'The terminal ended.'));
+  say({ t: 'ready', text: t.target.title, ...(screen ? { password: upstream.password } : {}) });
   upstream.onData((b) => { if (!ended) browser.send(b); });
   return undefined;
 }

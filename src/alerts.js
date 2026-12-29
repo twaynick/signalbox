@@ -1,7 +1,9 @@
 // SignalBox's own alerts, sent to an ntfy topic when one is set (Settings → Services → ntfy), to Gotify when it's connected,
 // and to admins' phones that have notifications on (push.js):
 // a service that stops answering (after two checks in a row, so a blip doesn't wake anyone),
-// the same service coming back, requests waiting for approval, a disk almost full and a new SignalBox version.
+// the same service coming back, what those services themselves say is wrong (the VPN stopped, a monitor or a Proxmox
+// node is down, a Proxmox backup failed, smoke, a leak, the alarm, an import that's stuck), requests waiting for approval here or in Seerr,
+// Pulsarr and Ombi, a disk almost full and a new SignalBox version.
 // The same list feeds the bell in the web app's header and the toast on an admin's own TV.
 
 import { readFile } from 'node:fs/promises';
@@ -15,12 +17,18 @@ import { userById } from './auth.js';
 import { cached, request } from './util.js';
 import * as ntfy from './services/ntfy.js';
 import { gotifySend } from './services/everyday2.js';
+import * as gluetun from './services/gluetun.js';
+import * as homeassistant from './services/homeassistant.js';
+import * as proxmox from './services/proxmox.js';
+import * as pveguest from './services/pveguest.js';
+import * as synced from './synced.js';
+import * as uptimekuma from './services/uptimekuma.js';
 import * as requests from './requests.js';
 import * as push from './push.js';
 
 const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
-const state = { started: false, down: new Map(), alerted: new Set(), pending: null, primed: false, pushed: new Set() };
-export const reset = () => { state.down.clear(); state.alerted.clear(); state.pending = null; state.primed = false; state.pushed.clear(); snap.at = 0; snap.list = []; now.clear(); latest.clear(); };
+const state = { started: false, down: new Map(), alerted: new Set(), pending: null, primed: false, pushed: new Set(), watched: new Map(), asked: new Map() };
+export const reset = () => { state.down.clear(); state.alerted.clear(); state.pending = null; state.primed = false; state.pushed.clear(); state.watched.clear(); state.asked.clear(); snap.at = 0; snap.list = []; now.clear(); latest.clear(); };
 
 /* ---------- What needs attention right now ---------- */
 
@@ -66,6 +74,56 @@ const diskLevel = (d) => {
   return null;
 };
 
+const low = (s) => String(s || '').toLowerCase();
+
+/** What the services that do answer say is wrong. `fine` has the keys of what they say is all right, because something
+ *  that's only missing from the list (a paused monitor, a sensor that lost its connection) hasn't been fixed.
+ *  A service that doesn't answer is left out here: it's already on the list as down. */
+async function inside(health) {
+  const bad = [];
+  const fine = new Set();
+  const up = (...ids) => ids.some((id) => health.some((x) => x.id === id && x.up));
+  const add = (a) => bad.push({ level: 'bad', detail: '', href: '#/', ...a });
+  await Promise.allSettled([
+    up('gluetun') && gluetun.overview().then((v) => {
+      if (v.up) fine.add('vpn');
+      else if (v.status !== 'unknown') add({ key: 'vpn', kind: 'vpn', svc: 'gluetun', svcName: 'Gluetun', title: 'The VPN isn\'t connected', back: 'The VPN is connected again', detail: `Gluetun says it's ${v.status}.` });
+    }),
+    up('uptimekuma', 'gatus') && uptimekuma.combined().then((d) => {
+      for (const m of d.monitors) {
+        const key = `monitor:${m.source}:${m.id ?? m.name}`;
+        if (m.status === 'up') fine.add(key);
+        if (m.status !== 'down') continue;
+        // Often it watches the same services SignalBox does: one that's already on the list isn't repeated
+        const same = health.filter((x) => low(m.name).includes(low(x.name)) || (low(m.name).length > 3 && low(x.name).includes(low(m.name))));
+        if (same.some((x) => !x.up)) continue;
+        const by = m.source === 'gatus' ? 'Gatus' : 'Uptime Kuma';
+        add({ key, kind: 'monitor', svc: m.source, svcName: by, title: `${m.name} is down`, back: `${m.name} is back up`, detail: `${by} can't reach it.`, twin: same.length > 0 });
+      }
+    }),
+    up('proxmox') && proxmox.overview().then((d) => {
+      for (const n of d.nodes) {
+        if (n.online) fine.add(`node:${n.name}`);
+        else add({ key: `node:${n.name}`, kind: 'node', svc: 'proxmox', svcName: 'Proxmox VE', title: `${n.name} is offline`, back: `${n.name} is online again`, detail: 'Proxmox can\'t reach that node.' });
+      }
+    }),
+    up('proxmox') && pveguest.failedTasks().then((ts) => {
+      const did = { vzdump: 'Backup failed', vzrestore: 'Restore failed', qmrestore: 'Restore failed', replication: 'Replication failed' };
+      for (const t of ts) add({ key: `task:${t.upid}`, kind: 'task', svc: 'proxmox', svcName: 'Proxmox VE', title: `${did[t.type] || 'Move to another node failed'}: ${t.about || t.node}`, detail: `${t.error || 'Proxmox didn\'t say why'}. Its log is in the Servers card, under ${t.node}.` });
+    }),
+    up('homeassistant') && homeassistant.overview().then((d) => {
+      const what = { smoke: 'Smoke', carbon_monoxide: 'Carbon monoxide', gas: 'Gas', moisture: 'Water leak' };
+      for (const s of d.safety) {
+        if (s.alert && what[s.kind]) add({ key: `danger:${s.id}`, kind: 'danger', svc: 'homeassistant', svcName: 'Home Assistant', title: `${what[s.kind]}: ${s.name}`, detail: 'Home Assistant says this sensor is going off.' });
+      }
+      for (const a of d.alarms) {
+        if (a.state === 'triggered') add({ key: `danger:${a.id}`, kind: 'danger', svc: 'homeassistant', svcName: 'Home Assistant', title: `${a.name} is going off`, detail: 'Home Assistant says the alarm was triggered.' });
+      }
+    }),
+  ]);
+  return { bad, fine };
+}
+
 async function gather() {
   const list = [];
   const add = (a) => list.push({ level: 'warn', detail: '', href: '', ...a });
@@ -79,6 +137,8 @@ async function gather() {
   for (const x of h.services) {
     if (!x.up) add({ key: `down:${x.id}`, kind: 'down', level: 'bad', svc: x.id, svcName: x.name, title: `${x.name} is down`, detail: x.error || 'It stopped answering.', href: '#/settings/services' });
   }
+  const { bad, fine } = await inside(h.services);
+  list.push(...bad);
   const seen = new Set();
   for (const d of ds) {
     const level = diskLevel(d);
@@ -86,6 +146,13 @@ async function gather() {
     if (!level || seen.has(where)) continue;
     seen.add(where);
     add({ key: `disk:${where}`, kind: 'disk', level, title: `Disk almost full: ${where}`, detail: `${fmtGB(d.free)} free${d.total ? ` of ${fmtGB(d.total)}` : ''} (from ${d.by}). New downloads will stop when it's full.`, href: '#/library?sort=size' });
+  }
+  // Proxmox's own storage. A full one can stop every machine on it
+  if (h.services.some((x) => x.id === 'proxmox' && x.up)) {
+    for (const s of (await proxmox.overview().catch(() => ({ storages: [] }))).storages) {
+      const level = s.pct >= 95 ? 'bad' : s.pct >= 90 ? 'warn' : null;
+      if (level) add({ key: `disk:pve:${s.key}`, kind: 'disk', level, svc: 'proxmox', svcName: 'Proxmox VE', title: `Proxmox storage almost full: ${s.id}${s.node ? ` on ${s.node}` : ''}`, detail: `${fmtGB(s.free)} free of ${fmtGB(s.total)}. Old backups and snapshots are the usual cause.`, href: '#/' });
+    }
   }
   // The disk SignalBox itself is on (often a small container disk): updates and conversions fail when it's full
   const own = offline.diskSpace();
@@ -107,7 +174,9 @@ async function gather() {
     add({ key: `update:${ver}`, kind: 'update', level: 'info', title: `SignalBox ${ver} is out`, detail: `You're on ${VERSION}. Run signalbox-update (or docker compose pull, then up -d) to update.`, href: `https://github.com/twaynick/signalbox/releases/tag/v${ver}` });
   }
   const rank = { bad: 0, warn: 1, info: 2 };
-  return list.sort((a, b) => rank[a.level] - rank[b.level]).slice(0, 30);
+  // Smoke, a leak or the alarm goes above everything else
+  const first = (a) => (a.kind === 'danger' ? -1 : rank[a.level]);
+  return { list: list.sort((a, b) => first(a) - first(b)), fine };
 }
 
 const now = cached(20000, gather);
@@ -115,7 +184,7 @@ const snap = { at: 0, list: [] };
 
 /** Everything that needs an admin's attention, freshly checked (at most every 20 seconds). */
 export async function current() {
-  const list = await now();
+  const list = (await now()).list.slice(0, 30).map(({ back, twin, ...a }) => a);
   snap.at = Date.now();
   snap.list = list;
   return list;
@@ -152,7 +221,62 @@ export function markSeen(who, keys) {
 }
 
 const ntfyOn = () => { const s = svc('ntfy'); return !!(s && s.alertTopic); };
-const on = () => ntfyOn() || !!svc('gotify') || push.adminsWant('alerts');
+const on = () => ntfyOn() || !!svc('gotify') || push.adminsWant('alerts') || push.adminsWant('requests');
+
+/** How many checks in a row (one a minute) something has to be wrong before it's sent. Smoke doesn't wait. */
+const PATIENCE = { danger: 1, vpn: 2, node: 2, monitor: 2, stuck: 3, task: 1 };
+const LOOKS = { danger: ['rotating_light', 5], vpn: ['lock', 4], node: ['rotating_light', 4], monitor: ['rotating_light', 4], stuck: ['package', 3], task: ['floppy_disk', 4] };
+
+/** What's wrong inside the services: said once when it has lasted, and once more when it's fixed. */
+async function checkInside({ list, fine }, send) {
+  const wrong = new Map(list.filter((a) => PATIENCE[a.kind]).map((a) => [a.key, a]));
+  const news = [];
+  for (const [key, a] of wrong) {
+    let w = state.watched.get(key);
+    // An import that was already stuck, or a backup that had already failed, when SignalBox started isn't news, or every update would send them all again
+    if (!w) { w = { n: 0, sent: (a.kind === 'stuck' || a.kind === 'task') && !state.primed, a, gone: 0 }; state.watched.set(key, w); }
+    w.n += 1;
+    w.gone = 0;
+    // SignalBox checks this one itself, so its own word goes first
+    if (!w.sent && w.n >= PATIENCE[a.kind] + (a.twin ? 1 : 0)) { w.sent = true; news.push(a); }
+  }
+  const back = [];
+  for (const [key, w] of state.watched) {
+    if (wrong.has(key)) continue;
+    w.n = 0;
+    w.gone += 1;
+    if (fine.has(key)) {
+      if (w.sent && w.a.back) back.push(w.a);
+      state.watched.delete(key);
+    } else if (!w.sent || w.gone >= (w.a.kind === 'danger' ? 5 : 10)) state.watched.delete(key);
+  }
+  const more = { monitor: (n) => `${n} monitors are down`, stuck: (n) => `${n} downloads are stuck`, task: (n) => `${n} Proxmox tasks failed` };
+  for (const kind of Object.keys(PATIENCE)) {
+    const some = news.filter((a) => a.kind === kind);
+    const [tag, priority] = LOOKS[kind];
+    const page = kind === 'stuck' ? '#/downloads' : '#/';
+    // A power cut or a full disk breaks a lot at once: that's one message, not twenty
+    if (more[kind] && some.length > 3) await send({ title: more[kind](some.length), message: some.map((a) => a.title.replace(/ is down$/, '')).join(', ').slice(0, 280), priority, tags: [tag], page, tag: `many:${kind}` });
+    else for (const a of some) await send({ title: a.title, message: a.detail, priority, tags: [tag], click: (links(a.svc) || {}).local || '', page, tag: a.key });
+  }
+  if (back.length > 3) await send({ title: `${back.length} things are working again`, message: back.map((a) => a.back).join(', ').slice(0, 280), priority: 3, tags: ['white_check_mark'], page: '#/', tag: 'many:back' });
+  else for (const a of back) await send({ title: a.back, message: 'Everything there looks fine again.', priority: 3, tags: ['white_check_mark'], page: '#/', tag: a.key });
+}
+
+/** Requests waiting in Seerr, Pulsarr or Ombi that weren't there last time. SignalBox's own go to phones from requests.js. */
+async function checkAsked(sendAsked) {
+  for (const [source, { name, items }] of await synced.waiting()) {
+    const known = state.asked.get(source);
+    const ids = new Set(items.map((x) => x.id));
+    // The first time a source answers, everything in it counts as known
+    if (known) {
+      const fresh = items.filter((x) => !known.has(x.id));
+      if (fresh.length > 3) await sendAsked({ title: `${fresh.length} new requests in ${name}`, message: fresh.map((x) => x.title).join(', ').slice(0, 280), tag: `asked:${source}` });
+      else for (const x of fresh) await sendAsked({ title: `${x.who || 'Someone'} asked for ${x.title}`, message: `It's waiting in ${name}. Approve or decline it on the Requests page.`, tag: `asked:${source}:${x.id}` });
+    }
+    state.asked.set(source, ids);
+  }
+}
 
 /** One round: compare with last time and send what changed. Gives back the alerts it sent. */
 export async function check() {
@@ -183,7 +307,13 @@ export async function check() {
     }
   }
   // A disk almost full and a new version: once each (a disk again only after it has had room in between)
-  const extra = state.primed ? (await current().catch(() => [])).filter((a) => a.kind === 'disk' || a.kind === 'update') : [];
+  now.clear(); // two checks in a row have to be two looks
+  const look = await now().catch(() => null);
+  if (look) {
+    await current(); // the TV's toast reads this list
+    await checkInside(look, send);
+  }
+  const extra = state.primed && look ? look.list.filter((a) => a.kind === 'disk' || a.kind === 'update') : [];
   for (const a of extra) {
     if (state.pushed.has(a.key)) continue;
     state.pushed.add(a.key);
@@ -195,6 +325,15 @@ export async function check() {
     await send({ title: pending === 1 ? 'A request is waiting' : `${pending} requests are waiting`, message: 'Someone asked for something new. Approve or decline it on the Requests page.', priority: 3, tags: ['inbox_tray'] });
   }
   state.pending = pending;
+  await checkAsked(async (m) => {
+    const a = { ...m, priority: 3, tags: ['inbox_tray'] };
+    const ways = [ntfyOn() ? ntfy.publish(a) : null, svc('gotify') ? gotifySend(a) : null].filter(Boolean);
+    const done = await Promise.allSettled(ways);
+    for (const d of done) if (d.status === 'rejected') console.error(`[signalbox] alert not sent: ${d.reason.message}`);
+    const phones = push.adminsWant('requests');
+    if (phones) push.notifyAdmins('requests', { title: m.title, body: m.message, page: '#/requests', tag: m.tag }).catch(() => {});
+    if (phones || done.some((d) => d.status === 'fulfilled')) sent.push(m.title);
+  }).catch(() => {});
   state.primed = true; // the first round only learns what's normal
   return sent;
 }

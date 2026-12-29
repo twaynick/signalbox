@@ -23,8 +23,8 @@ export const KINDS = [
   { id: 'together', name: 'Watch together', hint: 'Someone wants to watch something with you right now.' },
   { id: 'offline', name: 'Offline downloads', hint: 'Your server finished converting a video you\'re downloading, so it can be saved to this device.' },
   { id: 'answers', name: 'Answers to your requests', hint: 'An admin approved or declined something you asked for.', member: true },
-  { id: 'requests', name: 'Requests waiting for you', hint: 'Someone asked for something that needs your OK.', admin: true },
-  { id: 'alerts', name: 'Server problems', hint: 'A service stops answering or comes back, a disk is almost full, or there\'s a new SignalBox version.', admin: true },
+  { id: 'requests', name: 'Requests waiting for you', hint: 'Someone asked for something that needs your OK, here or in Seerr, Pulsarr or Ombi.', admin: true },
+  { id: 'alerts', name: 'Server problems', hint: 'A service stops answering or comes back, the VPN or a monitor is down, a Proxmox backup fails, smoke or a leak, a download is stuck, a disk is almost full, or there\'s a new SignalBox version.', admin: true },
 ];
 const forRole = (k, role) => (role === 'admin' ? !k.member : !k.admin);
 

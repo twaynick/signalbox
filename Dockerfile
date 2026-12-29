@@ -6,8 +6,8 @@ ENV NODE_ENV=production \
     PORT=1111 \
     SB_CONFIG_DIR=/config \
     TZ=America/Chicago
-# ffmpeg converts what browsers can't play. On x86 the Intel and AMD drivers let it use the graphics chip (VA-API).
-RUN apk add --no-cache tzdata ffmpeg \
+# git is for the repos folder (GitHub on the dashboard). ffmpeg converts what browsers can't play. On x86 the Intel and AMD drivers let it use the graphics chip (VA-API).
+RUN apk add --no-cache tzdata ffmpeg git \
  && if [ "$(apk --print-arch)" = "x86_64" ]; then apk add --no-cache intel-media-driver libva-intel-driver mesa-va-gallium; fi \
  && addgroup -S -g 10001 signalbox && adduser -S -D -H -u 10001 -G signalbox signalbox \
  && mkdir -p /config && chown signalbox:signalbox /config

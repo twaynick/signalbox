@@ -41,8 +41,8 @@
 <p>The <b>Notifications</b> card has the messages from the last two days. Urgent ones (priority 5) have a red dot, and high priority ones (4) have an amber one. If a message has a click link, there's an <b>Open</b> link next to it. SignalBox never posts to the topics it shows, only to the alert topic.</p>
 <h2 id="signalbox-s-alerts">SignalBox's alerts</h2>
 <p>SignalBox checks your services every minute. It sends an alert when:</p>
-<ul><li>a service stops answering twice in a row, so a quick restart doesn't wake you up (tap the alert to open the service)</li><li>that service is back</li><li>someone's request is waiting for your approval</li><li>a library disk is almost full, which you only hear about again if it had room in between</li><li>there's a new version of SignalBox</li></ul>
-<p>You can also see all of these under the bell at the top of SignalBox, even without ntfy.</p>
+<ul><li>a service stops answering twice in a row, so a quick restart doesn't wake you up (tap the alert to open the service)</li><li>that service is back</li><li>the VPN behind Gluetun stops, a monitor goes down in Uptime Kuma or Gatus, or a Proxmox node goes offline (and again when it's fixed)</li><li>Home Assistant reports smoke, gas, a water leak or an alarm going off</li><li>a download is stuck on its way into Radarr or Sonarr</li><li>someone's request is waiting for your approval, here or in Seerr, Pulsarr or Ombi</li><li>a library disk is almost full, which you only hear about again if it had room in between</li><li>there's a new version of SignalBox</li></ul>
+<p>Apart from the requests, which are on the Requests page, you can also see all of these under the bell at the top of SignalBox, even without ntfy.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have ntfy yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>.</p>
 <pre data-lang="yaml"><code>services:

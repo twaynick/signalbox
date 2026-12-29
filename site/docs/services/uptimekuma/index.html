@@ -37,6 +37,7 @@
 </div><ol><li>In Uptime Kuma, go to <b>Settings → API Keys → Add API Key</b> and copy the key. It starts with <code>uk</code>.</li><li>In SignalBox, open <b>Settings → Services → Monitoring → Uptime Kuma</b>, enter its address (usually port <code>3001</code>), paste the key and press <b>Test and save</b>.</li></ol>
 <p>The <b>Uptime</b> card has a status light for every monitor, its response time and its uptime for the last 24 hours. If something's down, it's at the top in red. The card also warns you about certificates that expire in the next 14 days. The header has the short version, like &quot;1 down&quot; or &quot;12/12 up&quot;.</p>
 <p>SignalBox reads all this from Uptime Kuma's <code>/metrics</code> page. You won't see your groups, but the monitors in them are there.</p>
+<p>A monitor that goes down is also under the bell, and you get a <a href="/docs/notifications/">notification</a> if you've turned those on. When SignalBox already told you the same service is down, it doesn't tell you again.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have Uptime Kuma yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>.</p>
 <pre data-lang="yaml"><code>services:

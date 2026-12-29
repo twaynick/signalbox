@@ -141,5 +141,13 @@ async function decide(id, what) {
   clearCaches();
   return { ok: true };
 }
+/** Sends a failed request to Radarr or Sonarr again. Seerr marks it approved, and failed again if that goes wrong too. */
+export async function retry(id) {
+  const r = (await requests()).find((x) => x.seerrId === Number(id));
+  if (!r || !r.failed) throw new UpstreamError('That request isn\'t marked as failed in Seerr any more', 409);
+  await call(`/request/${r.seerrId}/retry`, null, { method: 'POST', timeout: 15000 });
+  clearCaches();
+  return { ok: true };
+}
 export const approve = (id) => decide(id, 'approve');
 export const decline = (id) => decide(id, 'decline');

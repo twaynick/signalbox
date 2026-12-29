@@ -37,6 +37,8 @@ In SignalBox, open **Settings → Services → Network → Gluetun**, enter `htt
 
 The **VPN** card says Connected or Stopped. It also shows the public IP, its city and country, the network it belongs to, and the forwarded port if your provider gives you one. If you left a route out of the role, that line is missing from the card.
 
+If you have [notifications](/docs/notifications/) on, you hear about it when the VPN stops and when it's connected again.
+
 SignalBox only reads from Gluetun and can't start or stop the VPN.
 
 ## Docker Compose

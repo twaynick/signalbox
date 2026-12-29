@@ -79,7 +79,7 @@ export const overview = remember(30000, async () => {
       ip: (x.addresses || []).find((a) => /^100\./.test(a)) || (x.addresses || [])[0] || '',
       online, seen: online ? null : seen,
       update: !!x.updateAvailable, version: String(x.clientVersion || '').split('-')[0],
-      expires, expiring: !!(expires && expires - now < SOON), expired: !!(expires && expires < now),
+      expires, expiring: !!(expires && expires >= now && expires - now < SOON), expired: !!(expires && expires < now),
       waiting: x.authorized === false,
     };
   }).sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
@@ -88,6 +88,7 @@ export const overview = remember(30000, async () => {
     online: devices.filter((x) => x.online).length,
     updates: devices.filter((x) => x.update).length,
     expiring: devices.filter((x) => x.expiring).length,
+    expired: devices.filter((x) => x.expired).length,
     waiting: devices.filter((x) => x.waiting).length,
   };
 });

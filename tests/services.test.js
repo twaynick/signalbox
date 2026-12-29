@@ -826,7 +826,7 @@ test('Terminals: only admins, a fresh single-use ticket, this site and this sess
   const momCookie = mom.cookie();
   const other = await signIn('tanner', 'correct-horse-battery'); // the same admin, signed in somewhere else
   assert.equal((await mom('/api/term/open', { node: 'pve', type: 'lxc', vmid: 110 })).status, 403);
-  assert.equal((await admin('/api/term/open', { node: 'pve', type: 'qemu', vmid: 100 })).status, 400, 'VMs keep Proxmox\'s own console');
+  assert.equal((await admin('/api/term/open', { node: 'pve', type: 'qemu', vmid: 9000 })).status, 404, 'templates have no screen');
   assert.equal((await admin('/api/term/open', { node: 'pve', type: 'lxc', vmid: 'x; rm' })).status, 400);
   const stopped = await admin('/api/term/open', { node: 'pve', type: 'lxc', vmid: 112 });
   assert.equal(stopped.status, 404);
@@ -944,6 +944,41 @@ test('Terminals: a console user with two-factor sign-in is asked for the code on
   assert.equal((await save({ consoleUser: '' })).status, 200);
   mocks.state.pveTfa = false;
   mocks.state.pveTokenTerminals = true;
+});
+
+test('Screens: a VM\'s VNC goes both ways, with a password made for that connection only', async () => {
+  const cookie = admin.cookie();
+  assert.equal((await mom('/api/term/open', { node: 'pve', type: 'qemu', vmid: 100 })).status, 403);
+  const see = async () => {
+    const r = await admin('/api/term/open', { node: 'pve', type: 'qemu', vmid: 100 });
+    assert.deepEqual([r.data.title, r.data.screen], ['homeassistant (100)', true]);
+    const t = await terminal(r.data.ticket, { cookie });
+    await until(() => t.notes.some((n) => n.t === 'ready'), 'ready');
+    await until(() => t.screen.startsWith('RFB 003.008'), 'VNC');
+    return t;
+  };
+  const t = await see();
+  assert.match(t.notes.at(-1).password, /^pw/);
+  t.c.send('text is ignored');
+  t.c.send(Buffer.from('RFB 003.008\n'));
+  await until(() => t.screen.length === 14, 'its answer');
+  t.c.close();
+  await until(() => !mocks.state.vnc.open, 'Proxmox side closed');
+  // An older Proxmox takes the ticket as the password. Only the 8 characters VNC uses leave SignalBox
+  mocks.state.pveOldVnc = true;
+  const t2 = await see();
+  assert.equal(t2.notes.at(-1).password.length, 8);
+  t2.c.close();
+  delete mocks.state.pveOldVnc;
+  // A VM that uses a serial port as its display is a terminal
+  mocks.state.pveCfg[100] = { vga: 'serial0' };
+  const r = await admin('/api/term/open', { node: 'pve', type: 'qemu', vmid: 100 });
+  assert.equal(r.data.screen, false);
+  const t3 = await terminal(r.data.ticket, { cookie });
+  await until(() => t3.screen.includes('Welcome'), 'a terminal');
+  t3.c.close();
+  delete mocks.state.pveCfg[100];
+  await until(() => mocks.state.termOpen === 0, 'closed');
 });
 
 test('Terminals: at most four open at once per person', async () => {
@@ -1250,8 +1285,15 @@ test('Tailscale: an OAuth client secret gets a short token; machines, approvals,
   const d = (await admin('/api/tailnet')).data;
   assert.deepEqual(d.devices.map((x) => [x.name, x.online, x.ip]), [['new-laptop', true, '100.64.0.3'], ['pve', true, '100.64.0.1'], ['iphone', false, '100.64.0.2']]);
   assert.deepEqual([d.online, d.updates, d.expiring, d.waiting], [2, 1, 1, 1]);
+  assert.equal(d.expired, 0);
   assert.equal(d.devices.find((x) => x.name === 'pve').expires, null, 'key expiry off');
   assert.equal(mocks.state.tailscaleTokens, tokens + 1);
+  mocks.state.oldKey = true;
+  (await import('../src/services/index.js')).clearAllCaches();
+  const old = (await admin('/api/tailnet')).data;
+  delete mocks.state.oldKey;
+  (await import('../src/services/index.js')).clearAllCaches();
+  assert.deepEqual([old.expiring, old.expired], [1, 1], 'a key that ran out isn\'t "expiring soon"');
   const h = (await admin('/api/health')).data.services.find((x) => x.id === 'tailscale');
   assert.equal(h.links.local, 'https://login.tailscale.com/admin/machines', 'opens the admin console, not the API');
   assert.equal((await mom('/api/tailnet')).status, 403);
@@ -1362,6 +1404,7 @@ test('Alerts to ntfy: a test alert on save, a service down twice in a row, back 
   const alerts = await import('../src/alerts.js');
   const services = await import('../src/services/index.js');
   assert.match((await admin('/api/settings/services/ntfy/test', { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups', alertTopic: 'bad topic!' })).data.error, /alert topic/);
+  mocks.state.monitors = { NAS: 1 };
   const ok = await admin('/api/settings/services/ntfy/save', { url: mocks.urls.ntfy, key: KEYS.ntfy, topics: 'backups, alerts, private', alertTopic: 'signalbox' });
   assert.match(ok.data.note, /Sent a test alert to signalbox/);
   assert.deepEqual(mocks.state.ntfySent.map((m) => [m.topic, m.title]), [['signalbox', 'SignalBox is connected']]);
@@ -1447,6 +1490,215 @@ test('The bell: a service down, a disk almost full, a new version, only for admi
     delete mocks.state.disk;
     delete mocks.state.tags;
     process.env.SB_UPDATE_URL = `${mocks.urls.github}/tags`;
+    alerts.reset();
+  }
+});
+
+test('Proxmox: snapshots, backups, settings, moving and tasks of one machine, and a node\'s own page', async () => {
+  const { state } = mocks;
+  const { clearCaches } = await import('../src/services/proxmox.js');
+  const ct = '/api/servers/pve/lxc/110';
+  const vm = '/api/servers/pve/qemu/100';
+  const last = () => state.pveDid.at(-1);
+  state.pveOther = 'online';
+  clearCaches();
+  try {
+    // Members see and do none of it
+    for (const u of [ct, `${ct}/snapshots`, `${ct}/backups`, `${ct}/chart`, `${ct}/tasks`, '/api/servers/node/pve', '/api/servers/task?node=pve&upid=UPID:x']) assert.equal((await mom(u)).status, 403, u);
+    for (const u of [`${ct}/snapshots`, `${ct}/backups`, `${ct}/backups/restore`, `${ct}/config`, `${ct}/grow`, `${ct}/move`, `${ct}/stop`, '/api/servers/node/pve/reboot']) assert.equal((await mom(u, {})).status, 403, u);
+    assert.equal(state.pveDid.length, 0);
+
+    const g = (await admin(ct)).data;
+    assert.deepEqual([g.name, g.cores, g.memoryMb, g.onboot, g.canSnapshot, g.moveTo, g.ips], ['signalbox', 4, 8192, true, true, ['pve2'], ['192.168.1.60']]);
+    assert.deepEqual(g.disks.map((d) => [d.id, d.storage, d.size, d.at, d.bind]), [['rootfs', 'local-lvm', '16G', '/', false], ['mp0', '', '', '/media', true]]);
+    const v = (await admin(vm)).data;
+    assert.deepEqual([v.cores, v.sockets, v.memoryMb, v.ips, v.disks.map((d) => d.id)], [2, 2, 4096, ['192.168.1.61'], ['scsi0']], 'the CD drive isn\'t a disk');
+    assert.equal((await admin('/api/servers/pve/lxc/999')).status, 404);
+
+    // Settings: only what changed is sent, and a VM's cores are per socket
+    assert.equal((await admin(`${ct}/config`, { cores: 4, memoryMb: 8192, onboot: true })).data.message, 'Nothing changed');
+    assert.equal((await admin(`${ct}/config`, { cores: 4, memoryMb: 4096, onboot: false })).data.restart, false);
+    assert.deepEqual(last(), ['config', 110, { memory: '4096', onboot: '0' }]);
+    assert.equal((await admin(`${vm}/config`, { cores: 3 })).status, 400);
+    assert.equal((await admin(`${vm}/config`, { cores: 4 })).data.restart, true);
+    assert.equal(state.pveMade.at(-1).params.cores, '2');
+    assert.equal((await admin(`${ct}/config`, { memoryMb: 1.5 })).status, 400);
+
+    // Disks only grow, and a mounted folder can't
+    assert.equal((await admin(`${ct}/grow`, { disk: 'rootfs', addGb: 8 })).status, 200);
+    assert.deepEqual(last(), ['resize', 110, { disk: 'rootfs', size: '+8G' }]);
+    for (const b of [{ disk: 'mp0', addGb: 8 }, { disk: 'rootfs', addGb: -8 }, { disk: 'nope', addGb: 8 }]) assert.equal((await admin(`${ct}/grow`, b)).status, 400);
+
+    // Moving
+    assert.equal((await admin(`${ct}/move`, { to: 'pve' })).status, 400);
+    assert.equal((await admin(`${ct}/move`, { to: 'pve2' })).status, 200);
+    assert.deepEqual(last(), ['migrate', 110, { target: 'pve2', restart: '1' }]);
+    await admin(`${vm}/move`, { to: 'pve2' });
+    assert.deepEqual(last(), ['migrate', 100, { target: 'pve2', online: '1', 'with-local-disks': '1' }]);
+
+    // Snapshots
+    assert.equal((await admin(`${ct}/snapshots`, { name: '../x' })).status, 400);
+    assert.equal((await admin(`${ct}/snapshots`, { name: 'current' })).status, 400);
+    const taken = (await admin(`${ct}/snapshots`, { name: 'before-update', note: 'Two\nlines', memory: true })).data;
+    assert.match(taken.task.upid, /^UPID:pve:/);
+    assert.deepEqual(last(), ['snapshot', 110, { snapname: 'before-update', description: 'Two lines' }], 'memory is for VMs only');
+    assert.deepEqual((await admin(`${ct}/snapshots`)).data.items.map((s) => [s.name, s.note, s.latest]), [['before-update', 'Two lines', true]]);
+    await admin(`${ct}/snapshots/before-update/rollback`, {});
+    assert.deepEqual(last(), ['rollback', 110, 'before-update', { start: '1' }], 'it was running, so it runs again');
+    assert.equal((await admin(`${ct}/snapshots/nope/rollback`, {})).status, 404);
+    await admin(`${ct}/snapshots/before-update/delete`, {});
+    assert.equal((await admin(`${ct}/snapshots`)).data.items.length, 0);
+
+    // Backups: list, make one and watch it, restore, delete
+    const b = (await admin(`${ct}/backups`)).data;
+    assert.deepEqual([b.stores.map((s) => s.id), b.scheduled, b.items.length], [['local'], true, 2]);
+    assert.equal((await admin('/api/servers/pve/lxc/111/backups')).data.scheduled, false);
+    assert.equal((await admin(`${ct}/backups`, { storage: 'local-lvm' })).status, 400, 'that one can\'t hold backups');
+    const made = (await admin(`${ct}/backups`, { storage: 'local', mode: 'nonsense' })).data;
+    assert.deepEqual([last()[1].vmid, last()[1].mode, last()[1].remove], ['110', 'snapshot', '0']);
+    const look = async (t) => (await admin(`/api/servers/task?${new URLSearchParams(t)}`)).data;
+    assert.deepEqual([(await look(made.task)).pct, (await look(made.task)).state, (await look(made.task)).state], [42, 'running', 'ok']);
+    const [, old] = b.items;
+    assert.equal(old.protected, true);
+    assert.equal((await admin(`${ct}/backups/delete`, { volid: old.volid })).status, 409);
+    assert.equal((await admin(`${ct}/backups/delete`, { volid: 'local:iso/ubuntu-24.04.1-live-server-amd64.iso' })).status, 404, 'only its own backups');
+    const copy = (await admin(`${ct}/backups/restore`, { volid: old.volid })).data;
+    assert.notEqual(copy.vmid, 110);
+    assert.deepEqual(last(), ['restore', 'lxc', { vmid: String(copy.vmid), unique: '1', ostemplate: old.volid, restore: '1', storage: 'local-lvm' }]);
+    assert.equal((await admin(`${ct}/backups/restore`, { volid: old.volid, over: true })).status, 409, 'never over a running one');
+    assert.equal((await admin(`${ct}/stop`, {})).data.message, 'Force stopping signalbox');
+    assert.equal((await admin(`${ct}/backups/restore`, { volid: old.volid, over: true })).data.vmid, 110);
+    assert.equal(last()[2].force, '1');
+    await admin(`${ct}/start`, {});
+    await admin(`${ct}/backups/delete`, { volid: b.items[0].volid });
+    assert.deepEqual(last(), ['delbackup', b.items[0].volid]);
+
+    // Charts and tasks
+    const c = (await admin(`${ct}/chart?frame=day`)).data;
+    assert.ok(c.points.length <= 90 && c.points.some((x) => x.cpu === null) && c.points.at(-1).mem > 1e8);
+    assert.equal((await admin(`${ct}/chart?frame=century`)).status, 400);
+    assert.ok((await admin('/api/servers/node/pve/chart')).data.points.at(-1).mem > 1e8);
+    assert.deepEqual((await admin(`${vm}/tasks`)).data.items.map((t) => [t.title, t.about, t.state]), [['Start', 'homeassistant (100)', 'ok'], ['Backup', 'homeassistant (100)', 'failed']]);
+    const bad = (await admin('/api/servers/node/pve/tasks?failed=1')).data.items;
+    assert.equal(bad.length, 1);
+    assert.match((await look(bad[0])).error, /no space left on device/);
+    assert.equal((await admin('/api/servers/task?node=pve&upid=UPID:../../x')).status, 400);
+
+    // The node
+    const n = (await admin('/api/servers/node/pve')).data;
+    assert.deepEqual([n.version, n.updates.length, n.storages.map((s) => s.id)], ['9.1.2', 2, ['local', 'local-lvm']]);
+    await admin('/api/servers/node/pve/reboot', {});
+    assert.deepEqual(last(), ['node', { command: 'reboot' }]);
+    assert.equal((await admin('/api/servers/node/pve/wake', {})).status, 409);
+    state.pveOther = 'offline';
+    clearCaches();
+    assert.equal((await admin('/api/servers/node/pve2')).data.online, false);
+    await admin('/api/servers/node/pve2/wake', {});
+    assert.deepEqual(last(), ['wake', 'pve2']);
+    assert.equal((await admin('/api/servers/node/pve2/reboot', {})).status, 409);
+  } finally { delete state.pveOther; clearCaches(); }
+});
+
+test('Alerts: a failed Proxmox backup once, not one that worked since, and Proxmox storage that\'s almost full', async () => {
+  const alerts = await import('../src/alerts.js');
+  const services = await import('../src/services/index.js');
+  const { state } = mocks;
+  const tick = async () => { services.clearAllCaches(); return alerts.check(); };
+  const now = Math.floor(Date.now() / 1000);
+  const old = { type: 'vzdump', id: '100', upid: 'UPID:pve:1:1:1:vzdump:100:root@pam:', status: 'job errors', starttime: now - 900, endtime: now - 800 };
+  const fresh = { type: 'vzdump', id: '110', upid: 'UPID:pve:2:1:1:vzdump:110:root@pam:', status: 'job errors', starttime: now - 60, endtime: now - 30 };
+  try {
+    state.pveTasks = [old];
+    alerts.reset();
+    assert.deepEqual([await tick(), await tick()], [[], []], 'failed before SignalBox started, and a closed console is never news');
+    state.pveTasks = [old, fresh];
+    assert.deepEqual([await tick(), await tick()], [['Backup failed: signalbox (110)'], []]);
+    services.clearAllCaches();
+    state.pveTasks = [old, fresh, { ...fresh, upid: 'UPID:pve:3:1:1:vzdump:110:root@pam:', status: 'OK', starttime: now - 10, endtime: now - 5 }];
+    await tick();
+    assert.deepEqual((await admin('/api/alerts')).data.alerts.filter((a) => a.kind === 'task').map((a) => a.title), ['Backup failed: homeassistant (100)']);
+    state.pveFull = 96e9;
+    assert.deepEqual(await tick(), ['Proxmox storage almost full: local on pve']);
+    assert.deepEqual(await tick(), []);
+  } finally { delete state.pveTasks; delete state.pveFull; alerts.reset(); services.clearAllCaches(); }
+});
+
+test('Alerts from inside the services: the VPN, a monitor, a Proxmox node, smoke, the alarm and a stuck import', async () => {
+  const alerts = await import('../src/alerts.js');
+  const services = await import('../src/services/index.js');
+  const { state } = mocks;
+  const tick = async () => { services.clearAllCaches(); return alerts.check(); };
+  const bell = async () => { services.clearAllCaches(); alerts.reset(); return (await admin('/api/alerts')).data.alerts; };
+  const ha = (id, st) => fetch(`${mocks.urls.homeassistant}/__set`, { method: 'POST', headers: { Authorization: `Bearer ${KEYS.homeassistant}` }, body: JSON.stringify({ id, state: st }) });
+  const connected = (await admin('/api/settings/services')).data.services.filter((x) => x.connected !== false).map((x) => x.id);
+  for (const id of ['gluetun', 'uptimekuma', 'proxmox', 'homeassistant', 'ntfy']) assert.ok(connected.includes(id), id);
+  const queue = state.movieQueue;
+  try {
+    state.monitors = { NAS: 1 };
+    state.pveOther = 'online';
+    alerts.reset();
+    assert.deepEqual(await tick(), []);
+    assert.deepEqual(await tick(), []);
+
+    // The VPN stops while Gluetun itself keeps answering
+    state.vpn = 'stopped';
+    assert.deepEqual(await tick(), [], 'a reconnect is not news');
+    assert.deepEqual(await tick(), ['The VPN isn\'t connected']);
+    assert.deepEqual(await tick(), [], 'said once');
+    delete state.vpn;
+    assert.deepEqual(await tick(), ['The VPN is connected again']);
+
+    // A monitor, and a Proxmox node
+    state.monitors.NAS = 0;
+    state.pveOther = 'offline';
+    await tick();
+    assert.deepEqual((await tick()).sort(), ['NAS is down', 'pve2 is offline']);
+    state.monitors.NAS = 2; // Uptime Kuma is trying again: that isn't "back up"
+    assert.deepEqual(await tick(), []);
+    state.monitors.NAS = 1;
+    state.pveOther = 'online';
+    assert.deepEqual((await tick()).sort(), ['NAS is back up', 'pve2 is online again']);
+
+    // Uptime Kuma sees Home Assistant down, and SignalBox does too: one alert, not two
+    const store = await import('../src/store.js');
+    const conn = store.get().services.homeassistant;
+    const url = conn.url;
+    conn.url = 'http://127.0.0.1:1';
+    state.monitors['Home Assistant'] = 0;
+    try {
+      const said = [...await tick(), ...await tick(), ...await tick(), ...await tick()];
+      assert.deepEqual(said, ['Home Assistant is down']);
+    } finally { conn.url = url; state.monitors['Home Assistant'] = 1; }
+    await tick();
+
+    // Smoke doesn't wait for a second look, and a sensor that goes quiet isn't called fixed
+    await ha('binary_sensor.smoke_hall', 'on');
+    assert.deepEqual(await tick(), ['Smoke: Hall smoke']);
+    assert.equal(state.ntfySent.at(-1).priority, 5);
+    assert.equal((await bell())[0].key, 'danger:binary_sensor.smoke_hall', 'first in the bell');
+    await ha('binary_sensor.smoke_hall', 'unavailable');
+    alerts.reset();
+    await ha('binary_sensor.smoke_hall', 'on');
+    await tick();
+    await ha('binary_sensor.smoke_hall', 'unavailable');
+    assert.deepEqual(await tick(), []);
+    await ha('binary_sensor.smoke_hall', 'off');
+    await ha('alarm_control_panel.house', 'triggered');
+    assert.deepEqual(await tick(), ['Alarm is going off']);
+    await ha('alarm_control_panel.house', 'disarmed');
+    await tick();
+
+    // An import that stays stuck is said once, and a pile of them is one message
+    const stuck = (n) => ({ id: 700 + n, movieId: 1, title: `Stuck.Movie.${n}`, size: 1, sizeleft: 0, status: 'completed', trackedDownloadState: 'importBlocked', trackedDownloadStatus: 'warning', statusMessages: [{ messages: ['Not an upgrade'] }] });
+    state.movieQueue = [stuck(1)];
+    assert.deepEqual([await tick(), await tick(), await tick(), await tick()], [[], [], ['Stuck in Radarr: Stuck.Movie.1'], []]);
+    state.movieQueue = [1, 2, 3, 4, 5].map(stuck);
+    assert.deepEqual([await tick(), await tick(), await tick()], [[], [], ['4 downloads are stuck']]);
+    alerts.reset();
+    assert.deepEqual([await tick(), await tick(), await tick()], [[], [], []], 'a restart doesn\'t send them again');
+  } finally {
+    state.monitors = undefined; delete state.pveOther; delete state.vpn; state.movieQueue = queue;
+    await ha('binary_sensor.smoke_hall', 'off'); await ha('alarm_control_panel.house', 'disarmed');
     alerts.reset();
   }
 });

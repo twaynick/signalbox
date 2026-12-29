@@ -5,7 +5,7 @@ SignalBox can send its alerts to Gotify, if that's what you use for push notific
 1. In Gotify, open **Apps**, create an application called SignalBox and copy its token. It has to be an app token, not a client token.
 2. In SignalBox, open **Settings → Services → Everyday → Gotify**, enter Gotify's address, paste the token and press **Test and save**. You'll get a "SignalBox is connected" message in Gotify.
 
-From then on, Gotify tells you when a service stops answering (after two checks in a row) and when it's back. You also hear about new requests waiting for approval, a library disk that's almost full, and new SignalBox versions. Tap an alert about a service that's down to open that service.
+From then on, Gotify tells you when a service stops answering (after two checks in a row) and when it's back. You also hear about new requests waiting for approval, a library disk that's almost full, new SignalBox versions, and [problems inside your services](/docs/notifications/), like a VPN that stopped. Tap an alert about a service that's down to open that service.
 
 If you've set an alert topic in ntfy as well, you'll get every alert in both.
 

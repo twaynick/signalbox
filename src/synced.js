@@ -144,6 +144,7 @@ async function shape(idx, it, who) {
     type: it.type, extId: extId || null, libraryId: lib ? lib.id : null, title, year: year || null, poster: poster || null,
     status: it.status, createdAt: it.createdAt || 0, note: '', error: '', progress: p,
     decideId: it.status === 'pending' ? (it.source === 'seerr' ? it.seerrId : it.source === 'pulsarr' ? it.approvalId : it.source === 'ombi' ? it.ombiId : null) || null : null,
+    ...(it.source === 'seerr' && it.failed && !lib ? { retryId: it.seerrId } : {}),
     ...(it.source === 'ombi' ? { decideSource: it.ombiKind === 'tv' ? 'ombitv' : 'ombi' } : {}),
     ...(it.is4k ? { is4k: true } : {}), ...(it.seasons && it.seasons.length ? { seasons: it.seasons } : {}),
     ...(who ? { who } : {}),
@@ -288,7 +289,7 @@ function combine(items) {
       ...top, ...(seasons ? { seasons } : {}), people, sources: [...new Set(list.map((x) => x.source || 'signalbox'))],
       createdAt: Math.min(...list.map((x) => x.createdAt)), error: (list.find((x) => x.error) || top).error,
       saved: list.every((x) => !x.synced && x.note === requests.SAVED),
-      members: list.map((x) => ({ id: x.id, synced: !!x.synced, source: x.source || 'signalbox', sourceName: x.sourceName || 'SignalBox', who: x.who ? x.who.name : '', createdAt: x.createdAt, decideId: x.decideId || null, decideSource: x.decideSource || x.source || null })),
+      members: list.map((x) => ({ id: x.id, synced: !!x.synced, source: x.source || 'signalbox', sourceName: x.sourceName || 'SignalBox', who: x.who ? x.who.name : '', createdAt: x.createdAt, decideId: x.decideId || null, ...(x.retryId ? { retryId: x.retryId } : {}), decideSource: x.decideSource || x.source || null })),
     };
   });
 }
@@ -299,6 +300,15 @@ export async function everyone(u) {
   const base = await requests.list(u, true);
   const ext = svc('seerr') || svc('pulsarr') || svc('ombi') ? await outside() : { items: [], errors: [] };
   return { items: combine([...base.items, ...ext.items]), pending: pendingLines(base.items, ext.items), errors: ext.errors };
+}
+
+/** What's waiting for an OK in Seerr, Pulsarr and Ombi, for the notifications: [source, { name, items: [{ id, title, who }] }].
+ *  One that doesn't answer is left out, so its requests don't look new when it's back. */
+export async function waiting() {
+  const from = [['seerr', seerr.requests], ['pulsarr', pulsarr.requests], ['ombi', ombi.requests]].filter(([id]) => svc(id));
+  const lists = await Promise.allSettled(from.map(([, get]) => get()));
+  return from.flatMap(([id], i) => (lists[i].status === 'fulfilled'
+    ? [[id, { name: SOURCE[id], items: lists[i].value.filter((x) => x.status === 'pending').map((x) => ({ id: String(x.sourceId), title: x.title, who: x.who.name })) }]] : []));
 }
 
 /** Lines waiting for an OK, here and in Seerr/Pulsarr (for the badge). Never fails. */
@@ -319,6 +329,15 @@ export async function decide(source, id, what, note) {
     if (!svc('ombi')) throw new UpstreamError('Ombi isn\'t connected', 400);
     await ombi.decide(source === 'ombitv' ? 'tv' : 'movie', id, what, note);
   } else throw new UpstreamError('Unknown source', 404);
+  outside.clear();
+  arr.clearCaches();
+  return { ok: true };
+}
+
+/** Has Seerr send a request that failed to Radarr or Sonarr again. */
+export async function retry(id) {
+  if (!svc('seerr')) throw new UpstreamError('Seerr isn\'t connected', 400);
+  await seerr.retry(id);
   outside.clear();
   arr.clearCaches();
   return { ok: true };

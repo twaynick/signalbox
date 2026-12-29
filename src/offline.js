@@ -28,8 +28,8 @@ export const capBytes = () => (Number(process.env.SB_OFFLINE_CACHE_MB) || 20 * 1
 let look = () => { try { const s = statfsSync(store.configDir); return { free: s.bavail * s.bsize, total: s.blocks * s.bsize }; } catch { return null; } };
 export const _setDisk = (fn) => { const was = look; look = fn; return () => { look = was; }; }; // tests
 export const diskSpace = () => look();
-const keepFree = () => (Number(process.env.SB_KEEP_FREE_MB) || 2048) * 1024 * 1024;
-const gb = (n) => (n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
+export const keepFree = () => (Number(process.env.SB_KEEP_FREE_MB) || 2048) * 1024 * 1024;
+export const gb = (n) => (n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} MB` : `${(n / 1024 ** 3).toFixed(1)} GB`);
 const fullText = () => { const d = look(); return `Your server's disk is full${d ? ` (${gb(d.free)} free)` : ''}. Make room on it, for example in Settings → Cached files, and try again.`; };
 
 /** Deletes converted copies, least recently used first, until this much is free. Never one a phone is fetching right now. */

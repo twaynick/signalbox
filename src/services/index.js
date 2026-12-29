@@ -52,6 +52,7 @@ import * as files from './files.js';
 import * as network2 from './network2.js';
 import * as monitor2 from './monitor2.js';
 import * as everyday2 from './everyday2.js';
+import * as github from './github.js';
 import * as trailarr from './trailarr.js';
 import * as uponly from './uponly.js';
 import { cached, UpstreamError } from '../util.js';
@@ -145,6 +146,7 @@ const TESTS = {
   karakeep: everyday2.testKarakeep,
   linkwarden: everyday2.testLinkwarden,
   n8n: everyday2.testN8n,
+  github: github.test,
   gitea: everyday2.testForge('gitea'),
   forgejo: everyday2.testForge('forgejo'),
   tandoor: everyday2.testTandoor,
@@ -210,6 +212,7 @@ export function clearAllCaches() {
   network2.clearCaches();
   monitor2.clearCaches();
   everyday2.clearCaches();
+  github.clearCaches();
   health.clear();
 }
 

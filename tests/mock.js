@@ -11,6 +11,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { createReadStream, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MOVIE_FILES, EPISODE_FILES, SEV_FILES } from './media.js';
+import { pretendScreen, REAL } from './mock-vnc.js';
 import * as ws from '../src/ws.js';
 import { handlers2, makeState2, minecraftServer, SECURE2 } from './mock2.js';
 import { immichHandler } from './mock-immich.js';
@@ -73,6 +74,11 @@ export function makeState({ hostile = false } = {}) {
     pveDeny: false, // act like an API token without VM.Allocate
     pveNoFeatures: false, // act like an older Proxmox that only lets root@pam set container features
     pveFailTask: false, // the next create task fails, like a full disk
+    pveDid: [], pveSnaps: {}, pveCfg: {}, pveSlow: null, // looking after one machine
+    pveBackups: [
+      { volid: 'local:backup/vzdump-lxc-110-2026_12_28-02_00_01.tar.zst', vmid: 110, ctime: Math.floor(Date.now() / 1000) - 86400, size: 2.0e9, notes: 'signalbox' },
+      { volid: 'local:backup/vzdump-lxc-110-2026_12_21-02_00_01.tar.zst', vmid: 110, ctime: Math.floor(Date.now() / 1000) - 8 * 86400, size: 1.9e9, protected: 1 },
+    ],
     pveTokenTerminals: true, // set false to act like a Proxmox that refuses API tokens for terminals
     pveLogins: 0,
     pveTickets: new Map(), // vncticket -> { user, path, port }
@@ -785,6 +791,14 @@ function seerrHandler(state) {
       state.seerrDecisions.push([r.id, d[2]]);
       return json(res, 200, r);
     }
+    const again = /^\/api\/v1\/request\/(\d+)\/retry$/.exec(p);
+    if (again && req.method === 'POST') {
+      const r = state.seerrRequests.find((x) => x.id === Number(again[1]));
+      if (!r) return json(res, 404, { message: 'Request not found.' });
+      r.status = 2;
+      state.seerrDecisions.push([r.id, 'retry']);
+      return json(res, 200, r);
+    }
     const who = /^\/api\/v1\/person\/(\d+)(\/combined_credits)?$/.exec(p);
     if (who) { const hit = state.seerrPeople[who[1]]; return hit ? json(res, 200, who[2] ? { id: hit.id, cast: hit.cast, crew: [] } : { ...hit, cast: undefined }) : json(res, 500, { message: 'Unable to retrieve person.' }); }
     const t = /^\/api\/v1\/(movie|tv)\/(\d+)$/.exec(p);
@@ -1144,14 +1158,15 @@ function adguardHandler(state) {
 }
 
 // Uptime Kuma's /metrics (API key as the basic-auth password)
-function uptimeKumaHandler() {
+function uptimeKumaHandler(state) {
   const lab = (id, name, type) => `monitor_id="${id}",monitor_name="${name}",monitor_type="${type}",monitor_url="https://x",monitor_hostname="null",monitor_port="null"`;
   const mons = [[1, 'Plex', 'http', 1, 42, 0.9998], [2, 'NAS', 'ping', 0, -1, 0.91], [3, 'Home Assistant', 'http', 1, 18, 1], [4, 'Backups', 'push', 2, -1, 0.5], [5, 'Media', 'group', 1, -1, 1]];
   return async (req, res, url) => {
     if (url.pathname !== '/metrics') return json(res, 404, {});
     if (req.headers.authorization !== `Basic ${Buffer.from(`:${KEYS.uptimekuma}`).toString('base64')}`) { res.writeHead(401); return res.end('Unauthorized'); }
     const lines = ['# HELP monitor_status Monitor Status (1 = UP, 0= DOWN, 2= PENDING, 3= MAINTENANCE)', '# TYPE monitor_status gauge', 'app_version{version="2.0.2",major="2",minor="0",patch="2"} 1'];
-    for (const [id, name, type, st, ms, up] of mons) {
+    for (const [id, name, type, was, ms, up] of mons) {
+      const st = (state.monitors && state.monitors[name]) ?? was;
       lines.push(`monitor_status{${lab(id, name, type)}} ${st}`, `monitor_response_time{${lab(id, name, type)}} ${ms}`, `monitor_uptime_ratio{${lab(id, name, type)},window="1d"} ${up}`, `monitor_uptime_ratio{${lab(id, name, type)},window="30d"} 0.99`);
       if (name === 'Home Assistant') lines.push(`monitor_cert_days_remaining{${lab(id, name, type)}} 9`);
     }
@@ -1190,20 +1205,25 @@ function proxmoxHandler(state) {
     }
     const who = pveAuth(req, req.method === 'POST');
     if (!who) return json(res, 401, { data: null });
-    const tp = /^\/api2\/json(\/nodes\/(\w+)(?:\/lxc\/(\d+))?)\/termproxy$/.exec(p);
+    const tp = /^\/api2\/json(\/nodes\/(\w+)(?:\/(?:lxc|qemu)\/(\d+))?)\/(termproxy|vncproxy)$/.exec(p);
     if (tp && req.method === 'POST') {
-      if (tp[3] && !guests.some((g) => g.type === 'lxc' && String(g.vmid) === tp[3] && g.status === 'running')) return json(res, 500, { data: null });
+      if (tp[3] && !guests.some((g) => String(g.vmid) === tp[3] && g.status === 'running')) return json(res, 500, { data: null });
       const ticket = `PVEVNC:${Math.random().toString(36).slice(2)}::x`;
       const port = 5900 + state.pveTickets.size;
-      state.pveTickets.set(ticket, { user: who, path: tp[1], port });
+      // The screen's password: Proxmox makes one, and older versions take the ticket itself
+      const vnc = tp[4] === 'termproxy' ? '' : REAL ? REAL[3] : state.pveOldVnc ? ticket : `pw${Math.random().toString(36).slice(2, 8)}`;
+      state.pveTickets.set(ticket, { user: who, path: tp[1], port, vnc });
+      if (vnc) return json(res, 200, { data: { port, ticket, user: who, upid: 'UPID:pve:1:vncproxy', cert: 'x', ...(vnc === ticket ? {} : { password: vnc }) } });
       return json(res, 200, { data: { port: String(port), ticket, user: who, upid: 'UPID:pve:1:termproxy' } });
     }
+    if (p === '/__vnc') return json(res, 200, state.vnc || {}); // what the VM's screen got, for the browser test
     if (p === '/api2/json/version') return json(res, 200, { data: { version: '9.1.2', release: '9.1', repoid: 'abc' } });
     if (p === '/api2/json/cluster/resources' && url.searchParams.get('type') === 'vm') return json(res, 200, { data: guests.map((g) => ({ ...g, id: `${g.type}/${g.vmid}` })) });
     if (p === '/api2/json/cluster/resources') return json(res, 200, { data: [
       { type: 'node', node: 'pve', id: 'node/pve', status: 'online', cpu: 0.18, maxcpu: 16, mem: 41e9, maxmem: 64e9, disk: 30e9, maxdisk: 100e9, uptime: 1209600 },
+      ...(state.pveOther ? [{ type: 'node', node: 'pve2', id: 'node/pve2', status: state.pveOther }] : []),
       ...guests.map((g) => ({ ...g, id: `${g.type}/${g.vmid}` })),
-      { type: 'storage', id: 'storage/pve/local', node: 'pve', storage: 'local' },
+      { type: 'storage', id: 'storage/pve/local', node: 'pve', storage: 'local', status: 'available', disk: state.pveFull || 38e9, maxdisk: 100e9, shared: 0 },
     ] });
     // Making containers and VMs (New container / New VM on the Servers card)
     if (p === '/api2/json/cluster/nextid') {
@@ -1212,8 +1232,8 @@ function proxmoxHandler(state) {
       return json(res, 200, { data: String(id) });
     }
     if (p === '/api2/json/nodes/pve/storage') return json(res, 200, { data: [
-      { storage: 'local', type: 'dir', content: 'iso,vztmpl,backup', active: 1, enabled: 1, avail: 62e9, total: 100e9, shared: 0 },
-      { storage: 'local-lvm', type: 'lvmthin', content: 'rootdir,images', active: 1, enabled: 1, avail: 640e9, total: 900e9, shared: 0 },
+      { storage: 'local', type: 'dir', content: 'iso,vztmpl,backup', active: 1, enabled: 1, avail: 62e9, used: 38e9, total: 100e9, shared: 0 },
+      { storage: 'local-lvm', type: 'lvmthin', content: 'rootdir,images', active: 1, enabled: 1, avail: 640e9, used: 260e9, total: 900e9, shared: 0 },
     ] });
     const content = /^\/api2\/json\/nodes\/pve\/storage\/local\/content$/.test(p) ? url.searchParams.get('content') : null;
     if (content === 'vztmpl') return json(res, 200, { data: [{ volid: 'local:vztmpl/debian-12-standard_12.7-1_amd64.tar.zst', content: 'vztmpl', format: 'tzst', size: 126e6 }, ...state.pveMade.filter((m) => m.kind === 'download').map((m) => ({ volid: `local:vztmpl/${m.params.template}`, content: 'vztmpl', size: 3e6 }))] });
@@ -1237,8 +1257,9 @@ function proxmoxHandler(state) {
     if (make && req.method === 'POST') {
       const f = Object.fromEntries(new URLSearchParams(await body(req)));
       if (state.pveDeny) return deny(`/vms/${f.vmid}`, 'VM.Allocate');
-      if (guests.some((g) => String(g.vmid) === f.vmid)) { res.writeHead(500, `${make[2] === 'lxc' ? 'CT' : 'VM'} ${f.vmid} already exists on node 'pve'`, { 'Content-Type': 'application/json' }); return res.end('{"data":null}'); }
+      if (!f.force && guests.some((g) => String(g.vmid) === f.vmid)) { res.writeHead(500, `${make[2] === 'lxc' ? 'CT' : 'VM'} ${f.vmid} already exists on node 'pve'`, { 'Content-Type': 'application/json' }); return res.end('{"data":null}'); }
       if (make[2] === 'lxc' && f.features && state.pveNoFeatures) { res.writeHead(403, 'changing feature flags (except nesting) is only allowed for root@pam', { 'Content-Type': 'application/json' }); return res.end('{"data":null}'); }
+      if (f.restore || f.archive) { state.pveDid.push(['restore', make[2], f]); return json(res, 200, { data: pveTask('vzrestore') }); }
       if (make[2] === 'lxc' && f.hostname && !/^[a-z0-9.-]+$/i.test(f.hostname)) return json(res, 400, { data: null, errors: { hostname: 'value does not match the regex pattern' } });
       state.pveMade.push({ kind: make[2], node: make[1], params: f });
       const upid = pveTask(make[2] === 'lxc' ? 'vzcreate' : 'qmcreate');
@@ -1253,6 +1274,68 @@ function proxmoxHandler(state) {
       guests.push({ type: 'qemu', vmid: Number(f.newid), name: f.name, node: clone[1], status: 'stopped', cpu: 0, maxcpu: 2, mem: 0, maxmem: 2147483648, uptime: 0 });
       return json(res, 200, { data: pveTask('qmclone') });
     }
+    // Looking after one machine or node (services/pveguest.js). Every change is kept in state.pveDid.
+    const did = state.pveDid;
+    const pveRow = (type, id, extra = {}) => ({ upid: `UPID:pve:00010001:00ABCDEF:6750AB12:${type}:${id}:root@pam:`, node: 'pve', type, id: String(id), user: 'root@pam', starttime: Math.floor(Date.now() / 1000) - 7200, endtime: Math.floor(Date.now() / 1000) - 7100, status: 'OK', ...extra });
+    if (p === '/api2/json/cluster/tasks') return json(res, 200, { data: [pveRow('vncproxy', 100, { status: 'connection timed out' }), ...(state.pveTasks || []).map((t) => pveRow(t.type, t.id, t))] });
+    if (p === '/api2/json/cluster/backup-info/not-backed-up') return json(res, 200, { data: [{ vmid: 111, type: 'lxc', name: 'old-test' }] });
+    if (p === '/api2/json/nodes/pve/tasks') {
+      const all = [pveRow('vzdump', 110), pveRow('qmstart', 100, { upid: 'UPID:pve:00010002:00ABCDEF:6750AB12:qmstart:100:root@pam:' }), pveRow('vzdump', 100, { upid: 'UPID:pve:FA11ED00:00ABCDEF:6750AB12:vzdump:100:root@pam:', status: 'job errors' })];
+      const id = url.searchParams.get('vmid');
+      return json(res, 200, { data: all.filter((t) => (!id || t.id === id) && (url.searchParams.get('errors') !== '1' || t.status !== 'OK')) });
+    }
+    if (p === '/api2/json/nodes/pve/status') {
+      if (req.method === 'POST') { did.push(['node', Object.fromEntries(new URLSearchParams(await body(req)))]); return json(res, 200, { data: null }); }
+      return json(res, 200, { data: { pveversion: 'pve-manager/9.1.2/abcdef', 'current-kernel': { release: '6.17.2-1-pve' }, cpuinfo: { model: 'AMD Ryzen 7 5700G' }, loadavg: ['0.42', '0.51', '0.60'], swap: { used: 1e9, total: 8e9 } } });
+    }
+    if (p === '/api2/json/nodes/pve2/wakeonlan' && req.method === 'POST') { did.push(['wake', 'pve2']); return json(res, 200, { data: 'aa:bb:cc:dd:ee:ff' }); }
+    if (p === '/api2/json/nodes/pve/apt/update') return json(res, 200, { data: [{ Package: 'pve-manager', OldVersion: '9.1.2', Version: '9.1.4' }, { Package: 'libssl3t64', OldVersion: '3.5.1-1', Version: '3.5.4-1' }] });
+    if (/^\/api2\/json\/nodes\/pve\/(?:(?:qemu|lxc)\/\d+\/)?rrddata$/.test(p)) {
+      const now = Math.floor(Date.now() / 60000) * 60;
+      const guest = /(qemu|lxc)/.test(p);
+      return json(res, 200, { data: Array.from({ length: 180 }, (_, i) => (i > 40 && i < 50 ? { time: now - (180 - i) * 60 } : { time: now - (180 - i) * 60, cpu: 0.08 + 0.05 * Math.sin(i / 9) + (i % 37 === 0 ? 0.2 : 0), [guest ? 'mem' : 'memused']: 1.1e9 + 2e8 * Math.sin(i / 20), [guest ? 'maxmem' : 'memtotal']: guest ? 8.59e9 : 64e9, netin: 40000 + 30000 * Math.sin(i / 5), netout: 9000 + 6000 * Math.cos(i / 7) })) });
+    }
+    const one = /^\/api2\/json\/nodes\/pve\/(qemu|lxc)\/(\d+)\/(.+)$/.exec(p);
+    if (one && guests.some((g) => String(g.vmid) === one[2])) {
+      const g = guests.find((x) => String(x.vmid) === one[2]);
+      const snaps = (state.pveSnaps[g.vmid] = state.pveSnaps[g.vmid] || []);
+      const f = req.method === 'GET' || req.method === 'DELETE' ? {} : null;
+      const read = async () => f || Object.fromEntries(new URLSearchParams(await body(req)));
+      const upid = (type) => `UPID:pve:${String(did.length).padStart(8, '0')}:00ABCDEF:6750AB12:${type}:${g.vmid}:root@pam!signalbox:`;
+      if (one[3] === 'config' && req.method === 'GET') return json(res, 200, { data: one[1] === 'lxc'
+        ? { hostname: g.name, cores: 4, memory: 8192, swap: 512, ostype: 'debian', onboot: 1, rootfs: `local-lvm:vm-${g.vmid}-disk-0,size=16G`, mp0: '/tank/media,mp=/media', description: 'Runs SignalBox\n', ...state.pveCfg[g.vmid] }
+        : { name: g.name, cores: 1, sockets: 2, memory: '4096', ostype: 'l26', scsi0: `local-lvm:vm-${g.vmid}-disk-0,iothread=1,size=32G`, ide2: 'none,media=cdrom', ...state.pveCfg[g.vmid] } });
+      if (one[3] === 'config' && req.method === 'PUT' && one[1] === 'lxc') { const b = await read(); did.push(['config', g.vmid, b]); state.pveCfg[g.vmid] = { ...state.pveCfg[g.vmid], ...b }; return json(res, 200, { data: null }); }
+      if (one[3] === 'feature') return json(res, 200, { data: { hasFeature: g.vmid === 111 ? 0 : 1 } });
+      if (one[3] === 'interfaces') return json(res, 200, { data: [{ name: 'lo', inet: '127.0.0.1/8' }, { name: 'eth0', inet: '192.168.1.60/24', inet6: 'fe80::1/64' }, { name: 'docker0', inet: '172.17.0.1/16' }] });
+      if (one[3] === 'agent/network-get-interfaces') return json(res, 200, { data: { result: [{ name: 'lo', 'ip-addresses': [{ 'ip-address': '127.0.0.1' }] }, { name: 'enp6s18', 'ip-addresses': [{ 'ip-address': '192.168.1.61' }] }] } });
+      if (one[3] === 'snapshot' && req.method === 'GET') return json(res, 200, { data: [...snaps, { name: 'current', description: 'You are here!', ...(snaps.length ? { parent: snaps.at(-1).name } : {}) }] });
+      if (one[3] === 'snapshot' && req.method === 'POST') { const b = await read(); did.push(['snapshot', g.vmid, b]); snaps.push({ name: b.snapname, description: b.description, snaptime: Math.floor(Date.now() / 1000), vmstate: Number(b.vmstate || 0) }); return json(res, 200, { data: upid('vzsnapshot') }); }
+      const sn = /^snapshot\/([\w-]+)(\/rollback)?$/.exec(one[3]);
+      if (sn && req.method !== 'GET') {
+        const b = await read();
+        did.push([sn[2] ? 'rollback' : 'delsnapshot', g.vmid, sn[1], b]);
+        if (!sn[2]) state.pveSnaps[g.vmid] = snaps.filter((s) => s.name !== sn[1]);
+        return json(res, 200, { data: upid('vzrollback') });
+      }
+      if (one[3] === 'resize' && req.method === 'PUT') { did.push(['resize', g.vmid, await read()]); return json(res, 200, { data: upid('resize') }); }
+      if (one[3] === 'migrate' && req.method === 'POST') { did.push(['migrate', g.vmid, await read()]); return json(res, 200, { data: upid('vzmigrate') }); }
+    }
+    if (p === '/api2/json/nodes/pve/vzdump' && req.method === 'POST') {
+      const b = Object.fromEntries(new URLSearchParams(await body(req)));
+      did.push(['vzdump', b]);
+      state.pveBackups.unshift({ volid: `local:backup/vzdump-lxc-${b.vmid}-2026_12_29-12_00_0${state.pveBackups.length}.tar.zst`, vmid: Number(b.vmid), ctime: Math.floor(Date.now() / 1000), size: 2.1e9, notes: 'made with SignalBox' });
+      const u = `UPID:pve:B0${String(did.length).padStart(6, '0')}:00ABCDEF:6750AB12:vzdump:${b.vmid}:root@pam!signalbox:`;
+      state.pveSlow = { upid: u, looks: 2 };
+      return json(res, 200, { data: u });
+    }
+    if (p === '/api2/json/nodes/pve/storage/local/content' && url.searchParams.get('content') === 'backup') return json(res, 200, { data: state.pveBackups.filter((b) => String(b.vmid) === url.searchParams.get('vmid')) });
+    if (p.startsWith('/api2/json/nodes/pve/storage/local/content/') && req.method === 'DELETE') {
+      const v = decodeURIComponent(p.split('/content/')[1]);
+      did.push(['delbackup', v]);
+      state.pveBackups = state.pveBackups.filter((b) => b.volid !== v);
+      return json(res, 200, { data: 'UPID:pve:00010009:00ABCDEF:6750AB12:imgdel::root@pam!signalbox:' });
+    }
     const cfg = /^\/api2\/json\/nodes\/(\w+)\/qemu\/(\d+)\/config$/.exec(p);
     if (cfg && req.method === 'PUT') {
       state.pveMade.push({ kind: 'config', node: cfg[1], vmid: Number(cfg[2]), params: Object.fromEntries(new URLSearchParams(await body(req))) });
@@ -1261,16 +1344,22 @@ function proxmoxHandler(state) {
     const task = /^\/api2\/json\/nodes\/(\w+)\/tasks\/([^/]+)\/(status|log)$/.exec(p);
     if (task) {
       const upid = decodeURIComponent(task[2]);
-      const failed = upid === state.pveFailed;
+      const slow = state.pveSlow && state.pveSlow.upid === upid ? state.pveSlow : null;
+      if (slow && slow.looks > 0) {
+        if (task[3] === 'log') return json(res, 200, { total: 2, data: [{ n: 1, t: 'INFO: starting new backup job' }, { n: 2, t: 'INFO:  42% (6.7 GiB of 16.0 GiB) in 12s' }] });
+        slow.looks -= 1;
+        return json(res, 200, { data: { upid, status: 'running', starttime: Math.floor(Date.now() / 1000) - 12 } });
+      }
+      const failed = upid === state.pveFailed || upid.includes('FA11ED');
       if (task[3] === 'log') return json(res, 200, { data: [{ n: 1, t: 'Logical volume "vm-120-disk-0" created.' }, { n: 2, t: 'unable to create CT 120 - no space left on device' }, { n: 3, t: 'TASK ERROR: unable to create CT 120 - no space left on device' }] });
       return json(res, 200, { data: { upid, status: 'stopped', exitstatus: failed ? 'unable to create CT 120 - no space left on device' : 'OK' } });
     }
-    const act = /^\/api2\/json\/nodes\/(\w+)\/(qemu|lxc)\/(\d+)\/status\/(start|shutdown|reboot)$/.exec(p);
+    const act = /^\/api2\/json\/nodes\/(\w+)\/(qemu|lxc)\/(\d+)\/status\/(start|shutdown|reboot|stop)$/.exec(p);
     if (act && req.method === 'POST') {
       state.proxmoxActions.push(`${act[2]}/${act[3]}/${act[4]}`);
       const g = guests.find((x) => String(x.vmid) === act[3]);
       if (g && act[4] === 'start') g.status = 'running';
-      if (g && act[4] === 'shutdown') g.status = 'stopped';
+      if (g && (act[4] === 'shutdown' || act[4] === 'stop')) g.status = 'stopped';
       return json(res, 200, { data: `UPID:pve:000ABC:${act[4]}` });
     }
     return json(res, 404, { data: null });
@@ -1288,13 +1377,14 @@ function pveAuth(req, change) {
 function proxmoxUpgrade(state) {
   return (req, socket, head) => {
     const url = new URL(req.url, 'http://mock');
-    const m = /^\/api2\/json(\/nodes\/\w+(?:\/lxc\/\d+)?)\/vncwebsocket$/.exec(url.pathname);
+    const m = /^\/api2\/json(\/nodes\/\w+(?:\/(?:lxc|qemu)\/\d+)?)\/vncwebsocket$/.exec(url.pathname);
     const who = pveAuth(req, false);
     const t = state.pveTickets.get(url.searchParams.get('vncticket') || '');
     if (!m || !who || !t || t.path !== m[1] || String(t.port) !== url.searchParams.get('port')) return ws.refuse(socket, 401, 'Unauthorized');
     if (req.headers['sec-websocket-protocol'] !== 'binary') return ws.refuse(socket, 400, 'Bad Request');
     const c = ws.accept(req, socket, head, 'binary');
     if (!c) return;
+    if (t.vnc) { state.pveTickets.delete(url.searchParams.get('vncticket')); pretendScreen(c, t.vnc, state); return; }
     let authed = false;
     let line = '';
     const prompt = t.path.includes('/lxc/') ? 'root@signalbox:~# ' : 'root@pve:~# ';
@@ -1794,11 +1884,11 @@ function nextcloudHandler() {
 }
 
 // Gluetun control server (3.40+: every route needs a role; this one uses an API key)
-function gluetunHandler() {
+function gluetunHandler(state) {
   return (req, res, url) => {
     if (req.headers['x-api-key'] !== KEYS.gluetun) return json(res, 401, { error: 'unauthorized' });
     const p = url.pathname;
-    if (p === '/v1/vpn/status') return json(res, 200, { status: 'running' });
+    if (p === '/v1/vpn/status') return json(res, 200, { status: state.vpn || 'running' });
     if (p === '/v1/publicip/ip') return json(res, 200, { public_ip: '185.65.134.77', region: 'Zurich', country: 'Switzerland', city: 'Zurich', organization: 'M247 Europe SRL' });
     if (p === '/v1/portforward') return json(res, 200, { port: 51413 });
     if (p === '/v1/dns/status') return json(res, 401, { error: 'unauthorized' }); // not in this role: left out
@@ -1824,7 +1914,7 @@ function scrutinyHandler() {
 }
 
 // Gatus with security.basic turned on
-function gatusHandler() {
+function gatusHandler(state) {
   const ns = (ms) => ms * 1e6;
   const r = (ok, ms, err) => ({ status: ok ? 200 : 0, hostname: 'x', duration: ns(ms), success: ok, timestamp: new Date().toISOString(), ...(err ? { errors: [err] } : {}) });
   const eps = [
@@ -1836,7 +1926,7 @@ function gatusHandler() {
   return (req, res, url) => {
     if (req.headers.authorization !== `Basic ${Buffer.from(`${LOGINS.gatus.username}:${LOGINS.gatus.password}`).toString('base64')}`) { res.writeHead(401); return res.end(); }
     const p = url.pathname;
-    if (p === '/api/v1/endpoints/statuses') return json(res, 200, eps);
+    if (p === '/api/v1/endpoints/statuses') return json(res, 200, state.monitors ? eps.map((e) => ({ ...e, results: [r(state.monitors[e.name] !== 0, 5)] })) : eps);
     const m = /^\/api\/v1\/endpoints\/([^/]+)\/uptimes\/24h$/.exec(p);
     if (m && up[decodeURIComponent(m[1])]) { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end(up[decodeURIComponent(m[1])]); }
     return json(res, 404, {});
@@ -2121,6 +2211,7 @@ function tailscaleHandler(state) {
     if (url.pathname === '/api/v2/tailnet/-/devices') return json(res, 200, { devices: [
       { name: 'pve.tail1234.ts.net', hostname: 'pve', os: 'linux', user: 'tanner@github', addresses: ['100.64.0.1', 'fd7a:115c:a1e0::1'], connectedToControl: true, lastSeen: iso(now), updateAvailable: true, keyExpiryDisabled: true, expires: '0001-01-01T00:00:00Z', clientVersion: '1.90.6-t123', authorized: true },
       { name: 'iphone.tail1234.ts.net', hostname: 'iPhone', os: 'iOS', user: 'tanner@github', addresses: ['100.64.0.2'], connectedToControl: false, lastSeen: iso(now - 3 * 3600000), updateAvailable: false, keyExpiryDisabled: false, expires: iso(now + 5 * DAY), clientVersion: '1.90.4', authorized: true },
+      ...(state.oldKey ? [{ name: 'old-pc.tail1234.ts.net', hostname: 'old-pc', os: 'windows', user: 'tanner@github', addresses: ['100.64.0.9'], connectedToControl: false, lastSeen: iso(now - 90 * DAY), keyExpiryDisabled: false, expires: iso(now - 30 * DAY), clientVersion: '1.60.0' }] : []),
       { name: 'new-laptop.tail1234.ts.net', hostname: 'new-laptop', os: 'windows', user: 'tanner@github', addresses: ['100.64.0.3'], connectedToControl: true, lastSeen: iso(now), keyExpiryDisabled: false, expires: iso(now + 170 * DAY), clientVersion: '1.90.6', authorized: false },
     ] });
     return json(res, 404, {});

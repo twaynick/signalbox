@@ -1,5 +1,68 @@
 # Changelog
 
+## 0.120.0 · 2026-12-29
+Connecting GitHub is a lot easier.
+- Press **Sign in with GitHub** and type a short code on GitHub's page. You don't have to make a token any more.
+- If you'd rather limit SignalBox to a few repos, a token still works. There's now a link that opens GitHub's page with the permissions filled in.
+- Copies of your repos go in SignalBox's own data folder, so there's no folder to make and no `docker-compose.yml` to edit. If you already added a `/repos` folder, SignalBox keeps using that.
+- SignalBox checks that a repo fits on the disk before it copies it, and **Remove from server** deletes a copy again. It tells you first if something in it isn't on GitHub.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.119.0 · 2026-12-29
+The GitHub card now does nearly everything GitHub Desktop does. Click a repo that's on your server to see its new tabs.
+- **Tags:** make one on the newest commit or an older one, and push it to GitHub right away.
+- **History:** look through a branch's commits and what changed in each file. Tag a commit, start a branch from it, revert it or copy it to another branch. Commits you haven't pushed can be reordered, joined or undone.
+- **Branches:** make, switch, rename, merge, rebase and delete them, and open a pull request.
+- **Changes:** see what changed in a file and commit only the lines you pick. Put changes aside and bring them back, discard them, and undo or change your last commit until you push it.
+- When the same lines changed in two places, you can keep yours, keep theirs or edit the text in SignalBox. You don't need a terminal for that any more.
+- Make a new repo, copy any repo by its address, put a repo that's only on your server on GitHub, and try an open pull request before you merge it.
+- On phones, the card shows what's waiting to be pushed or pulled on one line.
+- To make new repos, the token needs more access. [The GitHub page in the docs](https://signalbox.site/docs/services/github/) says what to add. Everything else works with the token from 0.117.0.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.118.0 · 2026-12-29
+A Proxmox VM's screen now opens inside SignalBox.
+- Running VMs have a **Screen** button where containers have **Terminal**. You see the VM from the moment it boots, and use it with your mouse and keyboard.
+- On a phone, tap to click, open the phone's keyboard with **Keyboard**, and use the row at the bottom for Esc, Ctrl, the arrows and Ctrl+Alt+Del. **Zoom** shows the screen at its real size.
+- **Type a text** types a long password for you.
+- It uses the same API token or console sign-in as the terminals. The small arrow next to it still opens Proxmox's own console.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.117.0 · 2026-12-29
+Your GitHub repos are on the dashboard, and you can fetch, pull, commit and push from any browser.
+- New service: **GitHub**. Connect it with an access token, and a card lists your repos, when each was last pushed and whether its latest build passed. A build that failed can be started again from there.
+- Give SignalBox a folder on your server, and it can keep copies of your repos in it. Each copy shows what's waiting to be pulled or pushed, with a button for it, and **Fetch all** checks them all.
+- Click a repo to see its changed files, commit the ones you pick, and see its commits, builds and open pull requests. Files that often hold passwords, like `.env`, aren't picked by themselves.
+- A push is never forced, and a pull never overwrites files you changed.
+- To use the copies, add a line to SignalBox's `docker-compose.yml`. [The GitHub page in the docs](https://signalbox.site/docs/services/github/) has the steps.
+- The Docker image now includes Git.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.116.0 · 2026-12-29
+Look after your Proxmox machines from your phone. Press a VM's, container's or node's name on the Servers card to open it.
+- **Overview:** charts of its CPU, memory and network for the last hour up to the last year, its IP addresses, and its cores, memory and disks, which you can change there. **Force stop** is there for a machine that won't shut down, and with more than one node you can move it to another.
+- **Snapshots:** take one before an update, go back to it, or delete it.
+- **Backups:** see every backup of a machine, make one now and watch how far it is, and restore one as a copy or over the original. It says so when no scheduled backup includes the machine.
+- **Tasks:** what Proxmox did lately, what failed and the log of each.
+- **Nodes:** charts, how full each storage is, updates that are waiting, tasks, and buttons to reboot, shut down or wake it.
+- New alerts when a Proxmox backup, restore or move fails, and when a Proxmox storage is more than 90% full.
+- Your API token may need more permissions for some of this. If one's missing, SignalBox names it. The [Proxmox page](https://signalbox.site/docs/services/proxmox/#what-the-token-may-do) has the list.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.115.1 · 2026-12-29
+- The bell next to **Requests** in the phone's bottom bar and More menu is now the same one as at the top right.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.115.0 · 2026-12-29
+SignalBox now tells you when something goes wrong inside a service, not only when the service stops answering.
+- New alerts, under the bell and on your phone (or ntfy or Gotify): the VPN behind Gluetun stopped, a monitor is down in Uptime Kuma or Gatus, a Proxmox node is offline, and Home Assistant reports smoke, gas, a water leak or an alarm going off. Except for Home Assistant's, you also hear when it's fixed.
+- Downloads that get stuck on the way into Radarr or Sonarr used to be under the bell only. Now you get a notification for those too, once.
+- A lot going wrong at once is one message. If Uptime Kuma and SignalBox both notice the same service is down, you hear it once.
+- **Requests waiting for you** now covers new requests in Seerr, Pulsarr and Ombi. If one of those apps already notifies you, turn it off in one of them.
+- Requests page: a request that Seerr couldn't send to Radarr or Sonarr has a **Try again** button.
+- Fixed: the Tailnet card counted keys that had already expired as "expiring soon".
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.114.0 · 2026-12-28
 Long dashboard cards are shorter on phones.
 - On a phone, a long card like Services, Uptime, Tailnet or Caddy shows its first few rows. A button under it, like **Show 9 more**, opens the rest, and **Show less** closes it again. Your phone remembers which cards you left open.

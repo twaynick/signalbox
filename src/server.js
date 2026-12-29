@@ -53,10 +53,13 @@ import * as arr2 from './services/arr2.js';
 import * as files from './services/files.js';
 import * as network2 from './services/network2.js';
 import * as monitor2 from './services/monitor2.js';
+import * as github from './services/github.js';
+import * as githubSignIn from './services/githubsignin.js';
 import * as everyday2 from './services/everyday2.js';
 import { mergeCards } from './services/kit.js';
 import * as proxmox from './services/proxmox.js';
 import * as pvecreate from './services/pvecreate.js';
+import * as pveguest from './services/pveguest.js';
 import * as homeassistant from './services/homeassistant.js';
 import * as containers from './services/containers.js';
 import * as paperless from './services/paperless.js';
@@ -337,6 +340,7 @@ const routes = [
 
   // Requests (admin)
   ['GET', /^\/api\/requests$/, ADMIN, (_m, _b, _q, u) => synced.everyone(u)],
+  ['POST', /^\/api\/requests\/ext\/seerr\/(\d{1,10})\/retry$/, ADMIN, (m) => synced.retry(m[1])],
   ['POST', /^\/api\/requests\/ext\/(seerr|pulsarr|ombi|ombitv)\/(\d{1,10})\/(approve|deny)$/, ADMIN, (m, b) => synced.decide(m[1], m[2], m[3], b.note)],
   ['POST', /^\/api\/requests\/(\d+)\/approve$/, ADMIN, (m, _b, _q, u) => requests.approve(u, id(m))],
   ['POST', /^\/api\/requests\/(\d+)\/deny$/, ADMIN, (m, b, _q, u) => requests.deny(u, id(m), b.note)],
@@ -427,12 +431,37 @@ const routes = [
   ['GET', /^\/api\/notifications$/, ADMIN, () => section(ntfy.overview)],
   ['GET', /^\/api\/meals$/, ADMIN, () => section(meals)],
   // The simpler cards (0.28.0): one shape for all of them, painted by paintLab() on the dashboard
+  ['GET', /^\/api\/github$/, ADMIN, () => github.card()],
+  ['GET', /^\/api\/github\/repo$/, ADMIN, (_m, _b, q) => github.detail({ dir: q.get('dir'), name: q.get('name') })],
+  ['GET', /^\/api\/github\/(diff|history|refs|conflict|losses)$/, ADMIN, (m, _b, q) => github.look[m[1]](q)],
+  ['POST', /^\/api\/github\/signin$/, ADMIN, (_m, b, _q, u) => (b.id ? githubSignIn.check(b.id, u, (conn) => services.save('github', conn, u)) : githubSignIn.start(u))],
+  ['POST', /^\/api\/github\/act$/, ADMIN, (_m, b) => github.act(b)],
   ['GET', /^\/api\/lab\/([a-z0-9]{2,20})$/, ADMIN, (m) => labCard(m[1])],
   ['POST', /^\/api\/lab\/([a-z0-9]{2,20})\/act$/, ADMIN, (m, b) => labAct(m[1], b)],
   ['GET', /^\/api\/news$/, ADMIN, () => section(freshrss.overview)],
   ['GET', /^\/api\/identity$/, ADMIN, () => section(authentik.overview)],
   ['GET', /^\/api\/servers$/, ADMIN, () => section(proxmox.overview)],
-  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/(start|shutdown|reboot)$/, ADMIN, (m) => proxmox.act(m[1], m[2], m[3], m[4])],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/(start|shutdown|reboot|stop)$/, ADMIN, (m) => proxmox.act(m[1], m[2], m[3], m[4])],
+  // One machine: its settings, history, snapshots, backups and tasks (see services/pveguest.js)
+  ['GET', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)$/, ADMIN, (m) => pveguest.guest(m[1], m[2], m[3])],
+  ['GET', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/chart$/, ADMIN, (m, _b, q) => pveguest.chart({ node: m[1], type: m[2], vmid: m[3] }, q.get('frame') || 'hour')],
+  ['GET', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/snapshots$/, ADMIN, (m) => pveguest.snapshots(m[1], m[2], m[3])],
+  ['GET', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/backups$/, ADMIN, (m) => pveguest.backups(m[1], m[2], m[3])],
+  ['GET', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/tasks$/, ADMIN, (m) => pveguest.tasks({ node: m[1], type: m[2], vmid: m[3] })],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/config$/, ADMIN, (m, b, _q, u) => pveguest.configure(m[1], m[2], m[3], b, u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/grow$/, ADMIN, (m, b, _q, u) => pveguest.grow(m[1], m[2], m[3], b, u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/move$/, ADMIN, (m, b, _q, u) => pveguest.move(m[1], m[2], m[3], b, u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/snapshots$/, ADMIN, (m, b, _q, u) => pveguest.snapshot(m[1], m[2], m[3], b, u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/snapshots\/([\w-]{2,40})\/(rollback|delete)$/, ADMIN, (m, _b, _q, u) => pveguest.snapshotAct(m[1], m[2], m[3], m[4], m[5], u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/backups$/, ADMIN, (m, b, _q, u) => pveguest.backup(m[1], m[2], m[3], b, u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/backups\/restore$/, ADMIN, (m, b, _q, u) => pveguest.restore(m[1], m[2], m[3], b, u)],
+  ['POST', /^\/api\/servers\/([^/]+)\/(qemu|lxc)\/(\d+)\/backups\/delete$/, ADMIN, (m, b, _q, u) => pveguest.deleteBackup(m[1], m[2], m[3], b, u)],
+  // One node, and any task's log
+  ['GET', /^\/api\/servers\/node\/([^/]+)$/, ADMIN, (m) => pveguest.node(m[1])],
+  ['GET', /^\/api\/servers\/node\/([^/]+)\/chart$/, ADMIN, (m, _b, q) => pveguest.chart({ node: m[1] }, q.get('frame') || 'hour')],
+  ['GET', /^\/api\/servers\/node\/([^/]+)\/tasks$/, ADMIN, (m, _b, q) => pveguest.tasks({ node: m[1] }, { failed: q.get('failed') === '1' })],
+  ['POST', /^\/api\/servers\/node\/([^/]+)\/(reboot|shutdown|wake)$/, ADMIN, (m, _b, _q, u) => pveguest.nodePower(m[1], m[2], u)],
+  ['GET', /^\/api\/servers\/task$/, ADMIN, (_m, _b, q) => pveguest.task(q.get('node') || '', q.get('upid') || '')],
   // New containers and VMs: the form's choices, then a job that makes it (see services/pvecreate.js)
   ['GET', /^\/api\/servers\/new$/, ADMIN, (_m, _b, q) => pvecreate.options(q.get('node') || '')],
   ['POST', /^\/api\/servers\/new$/, ADMIN, (_m, b, _q, u) => pvecreate.create(b, u)],
@@ -465,7 +494,7 @@ const routes = [
   ['POST', /^\/api\/downloads\/limit$/, ADMIN, (_m, b) => downloads.setLimit(b.pct)],
 
   // Settings → Services
-  ['GET', /^\/api\/settings\/services$/, ADMIN, () => ({ services: catalog.listForAdmin() })],
+  ['GET', /^\/api\/settings\/services$/, ADMIN, () => ({ services: catalog.listForAdmin().map((s) => (s.id === 'github' ? { ...s, signIn: !!githubSignIn.clientId() } : s)) })],
   ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/test$/, ADMIN, (m, b) => services.test(m[1], b)],
   ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/save$/, ADMIN, (m, b, _q, u) => services.save(m[1], b, u)],
   ['POST', /^\/api\/settings\/services\/([a-z0-9]+)\/remove$/, ADMIN, (m) => services.remove(m[1])],
@@ -1695,7 +1724,7 @@ async function api(req, res, url) {
     if (!m) continue;
     if (req.method !== method) continue;
     if (who === ADMIN && user.role !== 'admin') return send(res, 403, { error: 'Only an admin can do that' });
-    const body = method === 'POST' ? await readJson(req) : {};
+    const body = method === 'POST' ? await readJson(req, p === '/api/github/act' ? 256 * 1024 : MAX_BODY) : {}; // a commit names its files
     const { sessionHash, ...me } = user;
     const result = await fn(m, body, url.searchParams, { ...me, sessionHash }, req, res);
     return send(res, 200, result);

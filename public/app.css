@@ -357,6 +357,66 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .lab-row { align-items: center; gap: 12px; }
 .lab-row a { color: var(--white); font-weight: 600; display: block; }
 .lab-right { flex: none; font-size: 12px; letter-spacing: .06em; color: var(--muted); white-space: nowrap; }
+/* GitHub: a row per repo, and the window with its changes, commits and builds */
+.gh-head { display: flex; align-items: center; gap: 12px; min-height: 34px; }
+.gh-head .lbl { margin: 0; }
+.gh-row { align-items: center; gap: 10px 14px; }
+.gh-title { display: flex; align-items: center; gap: 4px 10px; min-width: 0; flex-wrap: wrap; }
+.gh-open { max-width: 100%; padding: 2px 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--white); text-align: left; cursor: pointer; }
+.gh-open:hover { color: var(--cyan); }
+.gh-build { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.gh-state { flex: none; font-size: 13px; }
+.gh-row .btns { gap: 6px; flex: none; }
+.gh-err { color: var(--red); font-size: 13px; }
+.gh-rest, .gh-part { margin-top: 18px; }
+@media (min-width: 641px) { dialog.sheet.gh-sheet { width: min(760px, calc(100vw - 32px)); } }
+.gh-now p { margin: 0 0 12px; }
+.gh-part h3 { margin: 0 0 6px; }
+.gh-row a { color: var(--white); font-weight: 600; display: block; }
+.gh-tabs { display: flex; flex-wrap: wrap; margin-top: 16px; }
+.gh-tabs button { flex: 1 1 auto; justify-content: center; }
+.gh-files { margin-bottom: 12px; }
+.gh-file { padding: 8px 0; border-top: 1px solid var(--line2); }
+.gh-file:first-child { border-top: 0; }
+.gh-frow { display: flex; align-items: center; gap: 10px; }
+.gh-frow input { flex: none; }
+.gh-frow .grow { min-width: 0; }
+.gh-frow .meta { flex: none; }
+.gh-path { overflow-wrap: anywhere; }
+.gh-open.gh-path { font-weight: 400; font-size: 13px; padding: 6px 0; }
+.gh-under { margin: 6px 0 4px; }
+.gh-under > .btns, .gh-tools { margin-top: 10px; gap: 8px; align-items: center; }
+.gh-tools:empty { display: none; }
+.gh-msg { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-links { display: flex; flex-wrap: wrap; gap: 8px 18px; }
+.gh-body > select.input { width: 100%; margin-bottom: 10px; }
+.gh-diff { border: 1px solid var(--line2); border-radius: 10px; overflow: hidden; font-family: var(--mono); font-size: 12px; line-height: 1.5; background: rgba(0,0,0,.25); }
+.gh-hh { padding: 4px 10px; color: var(--muted); background: rgba(255,255,255,.05); overflow-wrap: anywhere; }
+.gh-l { display: grid; grid-template-columns: 4ch 1ch minmax(0, 1fr); gap: 8px; width: 100%; padding: 0 10px 0 6px; border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+.gh-l .no { color: var(--muted); text-align: right; user-select: none; }
+.gh-l code { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-l.add { background: rgba(0,255,157,.12); }
+.gh-l.del { background: rgba(255,84,112,.14); }
+.gh-l.note { color: var(--muted); }
+button.gh-l { cursor: pointer; }
+button.gh-l[aria-pressed='false'] { background: none; color: var(--muted); }
+button.gh-l[aria-pressed='false'] code { text-decoration: line-through; }
+button.gh-l:focus-visible { outline: 2px solid var(--cyan); outline-offset: -2px; }
+@media (pointer: coarse) { button.gh-l { padding-top: 5px; padding-bottom: 5px; } }
+.gh-edit { width: 100%; font-size: 13px; line-height: 1.5; margin: 10px 0; resize: vertical; }
+.gh-field { display: grid; gap: 6px; }
+.gh-field .input { width: 100%; font-size: 16px; }
+.gh-check { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.gh-part textarea { width: 100%; font-family: inherit; font-size: 16px; margin-bottom: 10px; resize: vertical; }
+.gh-commit { gap: 12px; }
+.gh-c { display: block; }
+.gh-signin { display: grid; gap: 10px; justify-items: start; }
+.gh-signin p { margin: 0; }
+.gh-code { display: block; padding: 12px 18px; border: 1px solid var(--cyan); border-radius: 12px; background: rgba(var(--acc),.08); color: var(--white); font-size: 26px; letter-spacing: .12em; cursor: pointer; }
+.gh-token-in { display: grid; gap: 14px; }
+.gh-token > summary { cursor: pointer; color: var(--muted); padding: 8px 0; }
+.gh-token[open] > summary { margin-bottom: 10px; }
+@media (max-width: 640px) { .gh-row:has(> .btns:not(:empty)) { flex-wrap: wrap; } .gh-row:has(> .btns:not(:empty)):not(:has(> .gh-state)) > .grow { flex: 1 1 60%; } .gh-row > .btns:empty { display: none; } .gh-tabs { flex-wrap: nowrap; } .gh-tabs.small button { padding: 0 3px; gap: 4px; font-size: 11px; letter-spacing: 0; } }
 @media (max-width: 640px) { .lab-halves { grid-template-columns: 1fr; } .lab-row { flex-wrap: wrap; } }
 
 /* Dashboard layout: Edit layout bar, cards in edit mode, and the getting-started guide */
@@ -1452,6 +1512,57 @@ a.meal-name:hover { color: var(--cyan); }
 .tv-rename { width: auto; flex: 1 1 220px; max-width: 340px; }
 .tv-rename-form { flex-wrap: nowrap; width: 100%; max-width: 560px; }
 
+/* A VM's screen (openScreen in app.js) */
+.scr-box { position: relative; flex: 1; min-height: 0; overflow: hidden; background: #000; touch-action: none; }
+.scr-input { position: absolute; left: 0; bottom: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; font-size: 16px; }
+.scr-note { margin: 0; padding: 10px 14px; color: var(--amber); background: #0d1016; }
+.scr-note:empty { display: none; }
+@media (pointer: coarse) { .scr-wide { display: none; } }
+/* One machine or node (openGuest and openNode in app.js) */
+.pve-open { background: none; border: 0; padding: 4px 0; margin: -4px 0; font: inherit; font-weight: 600; color: var(--white); cursor: pointer; text-align: left; max-width: 100%; text-decoration: underline; text-decoration-color: rgba(var(--acc),.45); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.pve-open:hover { color: var(--cyan); }
+@media (min-width: 641px) { dialog.sheet.pve-sheet { width: min(760px, calc(100vw - 32px)); } }
+.pve-tabs { display: flex; width: 100%; margin-bottom: 16px; }
+.pve-tabs button { flex: 1; padding: 0 6px; min-height: 40px; letter-spacing: .06em; }
+.pve-sheet h3 { margin: 10px 0 0; font-size: 16px; color: var(--white); }
+.pve-sheet .btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.pve-state, .pve-ips { flex-wrap: wrap; gap: 8px 10px; }
+.pve-state b { color: var(--white); text-transform: capitalize; }
+.pve-busy { display: flex; align-items: center; gap: 12px; padding: 10px 14px; margin-bottom: 12px; border-radius: 18px; background: rgba(var(--acc),.08); }
+.pve-busy .spin { flex: none; }
+.pve-frames { display: flex; margin-bottom: 12px; }
+.pve-frames button { flex: 1; padding: 0 4px; }
+.pve-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 22px; min-height: 230px; align-content: start; }
+.pve-chart { min-width: 0; }
+.pve-chart .row { gap: 8px; flex-wrap: nowrap; white-space: nowrap; }
+.pve-chart .lbl { font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.pve-chart .meta { font-size: 12px; }
+.pve-chart svg { display: block; width: 100%; height: 72px; margin: 6px 0 4px; touch-action: pan-y; cursor: crosshair; }
+.pve-chart .l { fill: none; stroke: var(--cyan); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.pve-chart .a { fill: var(--cyan); opacity: .12; }
+.pve-chart .g { stroke: var(--line2); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pve-chart .x { stroke: var(--muted); stroke-width: 1; vector-effect: non-scaling-stroke; }
+.pve-axis { font-size: 11px; color: var(--muted); }
+.pve-sub { display: block; font-size: 13px; overflow-wrap: anywhere; }
+.pve-task { width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.divided > .pve-task + .pve-task { border-top: 1px solid var(--line2); }
+.pve-task .dot { flex: none; }
+.pve-task .dot.warn { background: var(--amber); box-shadow: none; }
+.pve-task .dot.run { background: var(--violet); box-shadow: none; }
+.pve-item .btns { flex: none; }
+.pve-grow, .pve-restore { padding: 0 0 14px; }
+.pve-grow .input { width: 96px; }
+.pve-grow .row, .pve-move { flex-wrap: wrap; gap: 10px; }
+.pve-move .input { width: auto; min-width: 160px; }
+.pve-notes { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; }
+.pve-stores { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 22px; }
+.pve-log { margin: 10px 0 0; padding: 14px; max-height: min(60vh, 560px); overflow: auto; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 18px; background: rgba(0,0,0,.35); }
+@media (max-width: 640px) {
+  .pve-stores { grid-template-columns: minmax(0, 1fr); }
+  .pve-charts { gap: 14px 16px; min-height: 0; }
+  .pve-item { flex-wrap: wrap; }
+  .pve-item > .btns { flex: 1 0 100%; justify-content: flex-end; }
+}
 /* New container / New VM (Proxmox) */
 @media (min-width: 641px) { dialog.sheet.pve-new { width: min(680px, calc(100vw - 32px)); } }
 .pve-new textarea.input { min-height: 64px; resize: vertical; font-size: 13px; }
@@ -1745,6 +1856,9 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
   .guest .g-stats, .ct .ct-status, .proxy-target, .drive-info { display: none; }
 }
 @container card (max-width: 400px) {
+  .gh-row { flex-wrap: wrap; }
+  .gh-row > .grow { flex: 1 0 100%; }
+  .gh-row > .gh-state { flex: 1 1 0; min-width: 0; }
   .head-logos > :nth-child(n+6) { display: none; }
   .ha-grid { grid-template-columns: minmax(0, 1fr); }
   .recent-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
@@ -1882,6 +1996,7 @@ a.lk:hover { background-color: rgba(var(--acc),.08); }
 [data-off~='newest'] [data-part='newest'],
 [data-off~='disk'] [data-part='disk'],
 [data-off~='events'] [data-part='events'],
+[data-off~='copies'] [data-part='copies'],
 [data-off~='lists'] [data-part='lists'],
 [data-off~='offline'] [data-part='offline'],
 [data-off~='stats'] [data-part='stats'] { display: none !important; }

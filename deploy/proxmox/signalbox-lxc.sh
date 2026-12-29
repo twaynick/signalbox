@@ -595,6 +595,7 @@ WORK=$(mktemp -d)
   else
     echo "      # - /mnt/media:/media:ro"
   fi
+  echo "      # - /opt/repos:/repos   # optional, for GitHub, see signalbox.site/docs/services/github"
   if [ -n "$RENDER_GID" ]; then
     echo "    devices:"
     echo "      - ${GPU_DEV}:${GPU_DEV}"

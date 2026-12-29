@@ -8,6 +8,8 @@ You'll find almost everything in SignalBox under **Settings**. A few options are
 - `PORT` is the port SignalBox listens on inside the container, `1111` by default.
 - `SB_TRUST_PROXY=1` tells SignalBox it's behind a reverse proxy. It then takes the visitor's address from the proxy and marks cookies `Secure` over HTTPS. Only set this if nobody can reach the port without the proxy. See [Remote access](/docs/remote-access/).
 - `SB_PUBLIC_URL` is the address phones open when they scan a TV's QR code, like `https://signalbox.example.com`.
+- `SB_REPOS_DIR` is where SignalBox looks for your [GitHub repos](/docs/services/github/) inside the container. By default that's `/repos` if you've added that folder, and otherwise `repos` in its data folder.
+- `SB_GITHUB_CLIENT_ID` makes **Sign in with GitHub** use an OAuth app of your own. It needs **Enable Device Flow** ticked and **Expire user access tokens** unticked.
 - `SB_LOCKED_USERS` is a comma-separated list of usernames. Those people can't change their password or name in the app, or turn on two-factor sign-in. It's meant for a public demo server where lots of people share one test account.
 
 These set how much of the config folder each kind of kept file can use, in megabytes. When one goes over, SignalBox deletes its oldest files.

@@ -20,11 +20,14 @@ SignalBox checks your services every minute. It sends an alert when:
 
 - a service stops answering twice in a row, so a quick restart doesn't wake you up (tap the alert to open the service)
 - that service is back
-- someone's request is waiting for your approval
+- the VPN behind Gluetun stops, a monitor goes down in Uptime Kuma or Gatus, or a Proxmox node goes offline (and again when it's fixed)
+- Home Assistant reports smoke, gas, a water leak or an alarm going off
+- a download is stuck on its way into Radarr or Sonarr
+- someone's request is waiting for your approval, here or in Seerr, Pulsarr or Ombi
 - a library disk is almost full, which you only hear about again if it had room in between
 - there's a new version of SignalBox
 
-You can also see all of these under the bell at the top of SignalBox, even without ntfy.
+Apart from the requests, which are on the Requests page, you can also see all of these under the bell at the top of SignalBox, even without ntfy.
 
 ## Docker Compose
 

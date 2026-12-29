@@ -24,15 +24,15 @@ const KEEP = 30 * 60000;
 const jobs = new Map();
 
 const enc = encodeURIComponent;
-const form = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString();
+export const form = (o) => new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => [k, String(v)])).toString();
 
 /** Proxmox's own reason for a refusal, in words that say what to do. */
-function explain(err, what) {
+export function explain(err, what, help = 'Making containers and VMs') {
   const u = err && err.upstream;
   if (!u) return err;
   if (u.status === 403 || /permission check failed/i.test(u.reason)) {
     const m = /\(([^)]+)\)/.exec(u.reason);
-    return new UpstreamError(`Proxmox didn't let the API token ${what}${m ? ` (it needs ${m[1].replace(/^(.*), (.*)$/, '$2 on $1')})` : ''}. See "Making containers and VMs" in the Proxmox VE help page for the permissions.`, 403, u.reason);
+    return new UpstreamError(`Proxmox didn't let the API token ${what}${m ? ` (it needs ${m[1].replace(/^(.*), (.*)$/, '$2 on $1')})` : ''}. See "${help}" in the Proxmox VE help page for the permissions.`, 403, u.reason);
   }
   let detail = '';
   try {

@@ -7,6 +7,8 @@ Overseerr and Jellyseerr merged into Seerr, and SignalBox works with all three. 
 
 Seerr's requests are then on SignalBox's **Requests** page, with live progress from Radarr and Sonarr, and you can approve or decline the ones that are waiting. If someone also asked for the same title in Pulsarr or SignalBox, it's one line with a tag for each app.
 
+When Seerr couldn't send a request to Radarr or Sonarr, it says "Needs the admin". Fix what was wrong, then press **Try again** on that line and Seerr sends it once more.
+
 ## Docker Compose
 
 If you don't have Seerr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.

@@ -7,6 +7,8 @@ The **Uptime** card has a status light for every monitor, its response time and 
 
 SignalBox reads all this from Uptime Kuma's `/metrics` page. You won't see your groups, but the monitors in them are there.
 
+A monitor that goes down is also under the bell, and you get a [notification](/docs/notifications/) if you've turned those on. When SignalBox already told you the same service is down, it doesn't tell you again.
+
 ## Docker Compose
 
 If you don't have Uptime Kuma yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.

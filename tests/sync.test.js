@@ -194,6 +194,22 @@ test('admins approve and decline Seerr and Pulsarr requests from SignalBox', asy
   const items = (await admin('/api/requests')).data.items;
   assert.equal(by(items, 'The Wild Robot').find((x) => x.source === 'seerr').status, 'approved');
   assert.equal(by(items, 'Anora').length, 0);
+  // One that Seerr couldn't send on can be tried again, by an admin
+  const failing = { id: 77, status: 4, type: 'movie', createdAt: new Date().toISOString(), media: { mediaType: 'movie', tmdbId: 999001 }, requestedBy: { id: 3, displayName: 'Mom' }, seasons: [] };
+  mocks.state.seerrRequests.push(failing);
+  mocks.state.seerrTitles['movie:999001'] = { title: 'Failed Movie', releaseDate: '2024-01-01' };
+  (await import('../src/synced.js')).clearCaches();
+  const bad = by((await admin('/api/requests')).data.items, 'Failed Movie')[0];
+  assert.equal(bad.progress.state, 'stuck');
+  assert.equal(bad.members[0].retryId, 77);
+  assert.equal((await mom('/api/requests/ext/seerr/77/retry', {})).status, 403);
+  assert.equal((await admin('/api/requests/ext/seerr/77/retry', {})).status, 200);
+  assert.deepEqual(mocks.state.seerrDecisions.at(-1), [77, 'retry']);
+  assert.equal(by((await admin('/api/requests')).data.items, 'Failed Movie')[0].members[0].retryId, undefined);
+  assert.equal((await admin('/api/requests/ext/seerr/77/retry', {})).status, 409, 'not failed any more');
+  mocks.state.seerrRequests.pop();
+  (await import('../src/synced.js')).clearCaches();
+
   assert.equal((await admin('/api/requests/ext/overseerr/1/approve', {})).status, 404);
   assert.equal((await admin('/api/requests/ext/ombi/1/approve', {})).status, 400, 'Ombi isn\'t connected here');
 });

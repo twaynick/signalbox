@@ -267,7 +267,7 @@ const everything = remember(3000, async () => {
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
   const o = {
     alarms, lights, fans, switches, blinds, locks, garages, climate, sensors, cameras, tvs, doors, echos: echosOf(all, who), routines: routinesOf(all, who),
-    links: links('homeassistant'), safety: safety.slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
+    links: links('homeassistant'), safety: [...safety].sort((a, b) => b.alert - a.alert).slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
     issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length + alarms.length, lowBatteries: lowBatteries.slice(0, 20),
   };
   last = { at: Date.now(), o };

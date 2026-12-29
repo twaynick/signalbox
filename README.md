@@ -2,7 +2,7 @@
 
 SignalBox is a free app you run on your own server, in one Docker container. It plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs. People at home can ask for new things to watch, and you can see how the rest of your homelab is doing. It has no ads and no paid tier, and the only accounts are the ones on your own server.
 
-**v0.114.0.** The [changelog](CHANGELOG.md) says what's new in each version.
+**v0.120.0.** The [changelog](CHANGELOG.md) says what's new in each version.
 
 If you're setting it up for the first time, the docs start with [installing it](https://signalbox.site/docs/install/) and the [first setup](https://signalbox.site/docs/first-setup/).
 
@@ -52,7 +52,7 @@ Each service you connect adds something here, and everyone can choose their own 
 - Now playing shows who's watching or listening on SignalBox, Plex, Jellyfin, Emby and Navidrome.
 - SignalBox stats shows admins who's been watching what in SignalBox over the last week, month or year.
 - Downloads shows every client together. You can pause, move up or remove a single download.
-- On the Proxmox card you can start, shut down and reboot VMs and containers, make new ones, and open a terminal.
+- On the Proxmox card you can start, shut down and reboot VMs and containers, make new ones, open a terminal, and use a VM's screen. Press one's name for its charts, snapshots, backups and settings, or a node's name for its storage and tasks.
 - Docker containers and Compose stacks have Start, Stop and Restart.
 - The Home Assistant card has your lights, locks, thermostat, cameras and alarm.
 - Pi-hole, AdGuard Home and Technitium DNS share a card, with one button to pause blocking on all of them.
@@ -77,7 +77,7 @@ SignalBox tests each service before saving it, and the keys never go back to the
 - **Everyday:** Paperless-ngx, ntfy, Mealie, FreshRSS, Tandoor Recipes, Karakeep, Linkwarden, Actual Budget, n8n, Gotify
 - **Files:** Syncthing, Nextcloud, FileBrowser, Seafile
 - **Security:** authentik, Vaultwarden, Authelia, Pocket ID, CrowdSec
-- **Code:** Gitea, Forgejo
+- **Code:** GitHub, Gitea, Forgejo
 - **Games:** RomM, Minecraft server
 
 ## Install on Proxmox
@@ -226,6 +226,8 @@ You need Node 22. There are no npm dependencies.
 ## License
 
 SignalBox is free software under the **GNU Affero General Public License v3.0 or later** (see `LICENSE`). You can use, change and share it. If you share a changed version, or run one for other people over a network, you have to share your changes under the same license.
+
+The viewer for VM screens is [noVNC](https://novnc.com), under the Mozilla Public License 2.0 (see `public/vendor/novnc/`).
 
 The fonts are Exo 2 and Share Tech Mono, both under the SIL Open Font License (see `public/fonts/`).
 
