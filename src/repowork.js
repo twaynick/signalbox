@@ -536,7 +536,8 @@ export const bringBack = (dir, b) => { const cwd = pathOf(dir); return run(dir, 
   const ref = await stashNo(cwd, b.id);
   if ((await status(cwd)).files.some((f) => f.kind === 'conflict')) throw no('Some files changed on both sides. Settle those first.');
   try { await git(cwd, ['stash', 'pop', '--quiet', ref], { timeout: 120000 }); } catch (err) {
-    if (err instanceof GitError && /conflict/i.test(err.text)) return 'Some of it clashes with newer changes. Pick what to keep under Changes. It also stays under Put aside.';
+    // Newer versions of Git don't say why with --quiet, so look at the files instead
+    if ((await status(cwd)).files.some((f) => f.kind === 'conflict')) return 'Some of it clashes with newer changes. Pick what to keep under Changes. It also stays under Put aside.';
     if (err instanceof GitError && /already exists, no checkout/i.test(err.text)) throw no('A new file with the same name is in the way. Commit or put that aside first.');
     throw err;
   }

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.120.1 · 2026-12-29
+Fixes the 0.120.0 build, which failed its tests and was never published. Everything listed under 0.120.0 is new in this one.
+- **Bring back** works again with newer versions of Git when your changes clash with newer ones. SignalBox asks what to keep, where it used to show an error.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.120.0 · 2026-12-29
 Connecting GitHub is a lot easier.
 - Press **Sign in with GitHub** and type a short code on GitHub's page. You don't have to make a token any more.
