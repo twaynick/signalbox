@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.122.1 · 2026-12-29
+- **Import zip** now says which repo the files go in before you pick a zip, and you can choose one there.
+- The **Import zip** button in a repo's **Changes** tab was missing unless you had commits to push. It's always there now, with that repo already chosen.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.122.0 · 2026-12-29
 Follow a GitHub build without leaving SignalBox.
 - Press a build to open it. You see the commit, the tag and each job with its time and the step it's on, and it all updates while the build runs.

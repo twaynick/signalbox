@@ -4065,6 +4065,7 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
   const dlg = h('dialog', { class: 'sheet gh-sheet', 'aria-label': 'Import zip' }, h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// GitHub' }), h('h2', { text: 'Import zip' })), close), body);
   let turn = 0;
   let sending = false;
+  let want = dir ? `d:${dir}` : ''; // the repo that was chosen: d:folder on the server, n:name on GitHub, or nothing yet
   close.addEventListener('click', () => dlg.close());
   dlg.addEventListener('close', () => { turn++; dlg.remove(); after(); });
   document.body.append(dlg);
@@ -4073,6 +4074,15 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
   const bad = (text) => h('p', { class: 'err-line', text });
   const spin = (text) => h('p', { class: 'muted', role: 'status' }, rolling(), ` ${text}`);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  const repoPick = (card, none) => {
+    const sel = h('select', { class: 'input' }, h('option', { value: '', text: none }),
+      (card.server || []).length ? h('optgroup', { label: 'On your server' }, card.server.filter((r) => !r.broken).map((r) => h('option', { value: `d:${r.dir}`, text: repoName(r) }))) : null,
+      (card.rest || []).length && card.folder.writable ? h('optgroup', { label: 'On GitHub (copied to your server first)' }, card.rest.map((r) => h('option', { value: `n:${r.name}`, text: repoName(r) }))) : null);
+    if ([...sel.options].some((o) => o.value === want)) sel.value = want;
+    return sel;
+  };
+  const goesIn = (sel) => h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Goes in' }), sel);
 
   async function upload(f, bar) {
     const mine = ++turn;
@@ -4109,7 +4119,12 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
       try { const got = await upload(f, bar); if (got) { id = got; choose(); } } catch (err) { pick(err.message); }
     });
     const zips = card.zips || [];
-    clear(body, error ? bad(error) : null, h('p', { class: 'muted', text: 'Puts the files from a zip in one of your repos. You see what changes before anything is committed.' }),
+    const sel = repoPick(card, 'The repo that matches the zip');
+    const hint = h('p', { class: 'meta' });
+    const say = () => { hint.textContent = sel.value ? `The files go in ${sel.selectedOptions[0].text}. You see what changes before anything is committed.` : 'SignalBox looks for the repo with the same files, and shows you which one before anything is committed.'; };
+    sel.addEventListener('change', () => { want = sel.value; say(); });
+    say();
+    clear(body, error ? bad(error) : null, h('p', { class: 'muted', text: 'Puts the files from a zip in one of your repos.' }), goesIn(sel), hint,
       h('div', { class: 'btns' }, file, h('button', { class: 'btn primary', type: 'button', text: 'Pick a zip', onclick: () => file.click() })),
       zips.length ? h('section', { class: 'gh-part' }, h('h3', { class: 'lbl', text: 'Already here' }), h('div', { class: 'divided' }, zips.map((z) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: z.name }), h('span', { class: 'meta', text: `Came in ${ago(z.at)}` })),
         h('span', { class: 'btns' }, h('button', { class: 'btn small', type: 'button', text: 'Open', onclick: () => { id = z.id; choose(); } }), twoStep('Throw away', 'Throw it away?', async () => { await gitAct({ what: 'zipforget', id: z.id }); await pick(); })))))) : null,
@@ -4124,14 +4139,11 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
     try { [z, card] = await Promise.all([api(`/github/zip/${id}`), api('/github')]); } catch (err) { if (mine === turn) pick(err.message); return; }
     if (mine !== turn) return;
     const under = h('div', { class: 'gh-zipbody' });
-    const sel = h('select', { class: 'input' }, h('option', { value: '', text: 'Pick a repo' }),
-      card.server.length ? h('optgroup', { label: 'On your server' }, card.server.filter((r) => !r.broken).map((r) => h('option', { value: `d:${r.dir}`, text: repoName(r) }))) : null,
-      card.rest.length && card.folder.writable ? h('optgroup', { label: 'On GitHub (copied to your server first)' }, card.rest.map((r) => h('option', { value: `n:${r.name}`, text: repoName(r) }))) : null);
-    const first = dir || z.dir;
-    if (first && card.server.some((r) => r.dir === first)) sel.value = `d:${first}`;
+    const sel = repoPick(card, 'Pick a repo');
+    if (!sel.value && z.dir && card.server.some((r) => r.dir === z.dir)) sel.value = `d:${z.dir}`;
     const go = () => { const v = sel.value; if (!v) { turn++; clear(under); return; } look(v, under, sel); };
-    sel.addEventListener('change', go);
-    clear(body, h('div', { class: 'gh-ziphead' }, h('b', { class: 'ellipsis', text: z.name }), h('button', { class: 'btn small ghost', type: 'button', text: 'Another zip', onclick: () => { if (!sending) pick(); } })), h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Goes in' }), sel), under);
+    sel.addEventListener('change', () => { want = sel.value; go(); });
+    clear(body, h('div', { class: 'gh-ziphead' }, h('b', { class: 'ellipsis', text: z.name }), h('button', { class: 'btn small ghost', type: 'button', text: 'Another zip', onclick: () => { if (!sending) pick(); } })), goesIn(sel), under);
     go();
   }
 
@@ -4154,7 +4166,7 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
     let p;
     try {
       let at = v.slice(2);
-      if (v[0] === 'n') { clear(under, spin('Copying the repo to your server…')); at = await bring(at, mine); if (mine !== turn) return; sel.selectedOptions[0].value = `d:${at}`; }
+      if (v[0] === 'n') { clear(under, spin('Copying the repo to your server…')); at = await bring(at, mine); if (mine !== turn) return; sel.selectedOptions[0].value = `d:${at}`; want = sel.value; }
       clear(under, spin('Looking at what changes…'));
       p = await post('/github/act', { what: 'zipplan', id, dir: at });
     } catch (err) {
@@ -4514,7 +4526,7 @@ async function repoSheet(which, after) {
     const mayChange = r.outgoing.length > 0 && !r.midway && !r.conflicts;
     return [r.conflicts ? conflictRows(r) : null,
       r.files.some((f) => f.kind !== 'conflict') || amending ? changes(r) : r.conflicts || r.midway ? null : h('p', { class: 'meta gh-part', text: r.broken ? '' : 'No changed files.' }),
-      mayChange && !amending ? h('div', { class: 'btns gh-tools' }, open('Import zip', () => zipSheet({ dir, after: load }))) : null,
+      !amending && !r.broken && !r.midway && !r.conflicts ? h('div', { class: 'btns gh-tools' }, open('Import zip', () => zipSheet({ dir, after: load }))) : null,
       waiting('To push', r.outgoing, r.waiting, mayChange && !amending ? [twoStep('Undo last commit', 'Undo it?', async () => { const x = await act('undo'); if (x && !words) { words = x.commitMessage || ''; show(); } }),
         btn('Change last commit', () => hold(async () => { try { const [c] = (await look('history')).commits; words = (await look('diff', { commit: c.id })).message; amending = true; show(); } catch (err) { toast('That didn\'t work', err.message, 'err'); } }))] : null),
       waiting('To pull', r.incoming, r.behind, r.ahead && r.behind && !r.midway ? twoStep('Merge', 'Merge GitHub\'s version?', () => act('merge')) : null),

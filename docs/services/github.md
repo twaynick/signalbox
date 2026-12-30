@@ -81,7 +81,7 @@ Press a build to see its jobs, how long each one took and which step it's on. Yo
 
 ## Import a zip
 
-If you have the new version of a project as a zip, you don't need a computer to get it into the repo. Press **Import zip** on the GitHub card, or in a repo's **Changes** tab, and pick the file. SignalBox suggests the repo that has the same files, and you can pick another one. If the repo isn't on your server yet, it's copied there first.
+If you have the new version of a project as a zip, you don't need a computer to get it into the repo. Press **Import zip** on the GitHub card, or in a repo's **Changes** tab, and pick the file. **Goes in** says which repo it's for. From the **Changes** tab that's the repo you're in. From the card, SignalBox looks for the repo that has the same files, or you can choose one yourself, before or after you pick the zip. If the repo isn't on your server yet, it's copied there first.
 
 You then see which files are new, which ones change and which ones aren't in the zip. Nothing has happened to the repo at that point. Files that aren't in the zip stay in the repo, unless you tick the box to delete them. New files that often hold passwords, like `.env`, are left out unless you tick those. Links in a zip are left out as well.
 
