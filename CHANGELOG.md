@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.123.0 · 2026-12-30
+Show trailers that are really for the show.
+- SignalBox now picks a show's trailer much more carefully. It uses the ones TMDB lists for that show, and the first season's trailer comes before later ones. If TMDB has none, it searches YouTube, but only takes a video that has the show's full name and comes from the network's own channel. If nothing fits, there's no trailer.
+- Trailarr used to take the first YouTube result when you pressed **Get the trailer** on a show. SignalBox now tells it which video to get.
+- Under **Settings → Video playback**, **Check show trailers** goes through the trailers Trailarr already saved and lists the ones that look wrong, with a button to replace them.
+- **Only get trailers SignalBox is sure about**, in the same place, stops Trailarr from searching for show trailers by itself. SignalBox gives it the right videos every hour.
+- **Choose the trailer** in a show's ⋯ menu lets you pick one, paste a YouTube link, or have no trailer for that show.
+- Trailers still don't start by themselves on show pages.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.122.2 · 2026-12-29
 - **Throw the zip away** is now next to the commit button, so there's a clear way out of an import.
 - If a repo already has everything in the zip, SignalBox says that instead of showing a gray button.

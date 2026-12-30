@@ -2673,6 +2673,12 @@ function detailsScreen(sc, kind, id) {
       const yt = YT_ID.test(d.youtube || '') ? d.youtube : null;
       if ((trailer || yt) && !actions.querySelector('[data-key="trailer"]')) actions.append(ibtn('movie', 'Trailer', { 'data-key': 'trailer', onclick: () => (trailer ? play('extra', trailer.id) : show(youtubeScreen, yt)) }));
       if (kind === 'movie') startPreview(sc, bd, trailer, yt);
+      // A show's trailer can take a few seconds to look up the first time
+      if (d.later && !trailer && d.extId) {
+        api(`/api/tv/trailer/show/${d.extId}`).then(({ youtube }) => {
+          if (YT_ID.test(youtube || '') && sc.el.isConnected && !actions.querySelector('[data-key="trailer"]')) actions.append(ibtn('movie', 'Trailer', { 'data-key': 'trailer', onclick: () => show(youtubeScreen, youtube) }));
+        }).catch(() => {});
+      }
       if (!items.length) return;
       const r = row('Trailers and extras', items.map((x) => {
         const el = card({ title: x.title, poster: `/api/play/extra/${x.id}/thumb?t=20` }, { sub: x.season ? `${x.label} · Season ${x.season}` : x.label, onclick: () => play('extra', x.id) });

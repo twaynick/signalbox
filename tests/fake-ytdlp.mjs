@@ -1,12 +1,18 @@
 #!/usr/bin/env node
 // Stands in for yt-dlp in tests and the dev server: "downloads" a YouTube video by copying SB_FAKE_YT_SRC
 // to the -o name (with %(ext)s as mp4). Videos whose id starts with "gone" fail the way YouTube does.
-import { appendFileSync, copyFileSync, existsSync } from 'node:fs';
+import { appendFileSync, copyFileSync, existsSync, readFileSync } from 'node:fs';
 
 const args = process.argv.slice(2);
 if (process.env.SB_FAKE_YT_ARGS) appendFileSync(process.env.SB_FAKE_YT_ARGS, `${JSON.stringify(args)}\n`);
 if (args.includes('--update')) process.exit(0);
 if (args.includes('--version')) { process.stdout.write('2026.12.12\n'); process.exit(0); }
+// A search: SB_FAKE_YT_SEARCH is a JSON file with the results, best first
+if (/^ytsearch\d+:/.test(args[args.length - 1])) {
+  const f = process.env.SB_FAKE_YT_SEARCH;
+  if (f && existsSync(f)) for (const v of JSON.parse(readFileSync(f, 'utf8'))) process.stdout.write(`${JSON.stringify(v)}\n`);
+  process.exit(0);
+}
 const out = args[args.indexOf('-o') + 1];
 const url = args[args.length - 1];
 const id = new URL(url).searchParams.get('v') || '';

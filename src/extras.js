@@ -108,6 +108,8 @@ export async function fileOf(id) {
 }
 
 export const clear = () => cache.clear();
+/** Its trailer was just replaced or taken away */
+export const drop = (kind, id) => cache.delete(`${kind === 'movie' ? 'm' : 's'}${Number(id)}`);
 
 /** Look again next time (a trailer Trailarr just saved), but not more than every few seconds */
 export function forget(kind, id) {

@@ -87,6 +87,7 @@ import * as markers from './markers.js';
 import * as extras from './extras.js';
 import * as themes from './themes.js';
 import * as trailers from './trailers.js';
+import * as trailercheck from './trailercheck.js';
 import * as discover from './discover.js';
 import * as people from './people.js';
 import * as credits from './credits.js';
@@ -567,7 +568,14 @@ const routes = [
   ['POST', /^\/api\/settings\/trailers\/test$/, ADMIN, (_m, b) => ytfetch.test(/^[\w-]{6,20}$/.test(b.video || '') ? b.video : undefined)],
   ['POST', /^\/api\/settings\/trailers$/, ADMIN, (_m, b) => { const r = trailers.save(b); if (typeof b.tmdbKey === 'string') discover.clearCaches(); return r; }],
   // Admin: ask Trailarr for this title's trailer now (the ⋯ menu on a movie or show page)
-  ['POST', /^\/api\/trailarr\/get\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => trailarr.getTrailer(m[1], m[2], String(b.youtube || ''))],
+  ['POST', /^\/api\/trailarr\/get\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => askTrailarr(m[1], m[2], String(b.youtube || ''))],
+  // Admin: which trailer a show gets, and the ones Trailarr saved that aren't the show's own
+  ['GET', /^\/api\/trailers\/show\/(\d{1,10})$/, ADMIN, (m) => trailercheck.choices(m[1])],
+  ['POST', /^\/api\/trailers\/show\/(\d{1,10})$/, ADMIN, (m, b) => trailercheck.choose(m[1], b.video)],
+  ['GET', /^\/api\/trailers\/check$/, ADMIN, () => trailercheck.status()],
+  ['POST', /^\/api\/trailers\/check$/, ADMIN, () => trailercheck.start()],
+  ['GET', /^\/api\/trailers\/searching$/, ADMIN, () => trailercheck.searching()],
+  ['POST', /^\/api\/trailers\/searching$/, ADMIN, (_m, b) => trailercheck.setSearching(b.on === true)],
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
   ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
@@ -1155,7 +1163,8 @@ async function extrasOf(u, kind, id) {
   const extId = kind === 'movie' ? x.tmdbId : x.tvdbId;
   if (!youtube && extId) youtube = (await Promise.race([trailers.find(kind, extId, x.tmdbId).catch(() => ({})), new Promise((r) => { setTimeout(() => r({}), 4000).unref?.(); })])).youtube || null;
   // previews: this person's "play trailers behind the page" choice, so a TV needn't ask separately. Only movies do that
-  return { items, youtube, thumbs: true, previews: kind === 'movie' && auth.playPrefsOf(u.id).previews, trailarr: !!catalog.svc('trailarr') };
+  // later: a show's trailer is still being looked up; the page asks /api/trailer/show for it
+  return { items, youtube, later: !youtube && kind === 'show' && !!extId, extId, thumbs: true, previews: kind === 'movie' && auth.playPrefsOf(u.id).previews, trailarr: !!catalog.svc('trailarr') };
 }
 
 async function showOn(u, id) {
@@ -1168,6 +1177,17 @@ async function themeOf(u, id) {
   const x = await showOn(u, id);
   if (!auth.playPrefsOf(u.id).themeMusic) return { url: null };
   return themes.forShow({ id: x.id, title: x.title, year: x.year, ids: { tvdb: x.tvdbId, tmdb: x.tmdbId, imdb: x.imdbId } });
+}
+
+/** Trailarr gets a title's trailer. For a show SignalBox says which video, so the TV and the web have the same one. */
+async function askTrailarr(kind, id, yt) {
+  if (kind === 'show') {
+    const x = (await library.allShows()).find((y) => y.id === Number(id));
+    const d = x && x.tvdbId ? await trailers.find('show', x.tvdbId, x.tmdbId) : {};
+    if (d.none) throw new UpstreamError(d.why, 409);
+    yt = d.youtube || yt;
+  }
+  return trailarr.getTrailer(kind, id, yt);
 }
 
 const asked = new Map(); // "movie:12" → when we asked Trailarr for it
@@ -1190,7 +1210,7 @@ async function trailarrTrailer(u, kind, id, yt) {
     return { state: 'failed', why: (await trailarr.whyFailed(kind, id).catch(() => '')) || 'Trailarr couldn\'t get the trailer' };
   }
   try {
-    await trailarr.getTrailer(kind, id, yt);
+    await askTrailarr(kind, id, yt);
   } catch (err) {
     return { state: 'failed', why: err.message };
   }
@@ -1915,6 +1935,7 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
     startPreviewsAhead();
     startMarkersAhead();
     categories.startAhead();
+    trailercheck.begin();
     photos.start();
     cleanup.start();
     backup.started();

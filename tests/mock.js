@@ -2455,9 +2455,9 @@ function trailarrHandler(state, media) {
     { id: 3, arr_id: 6, is_movie: true, title: 'Wicked', year: 2024, txdb_id: '402431', monitor: true, downloaded_at: null },
   ];
   const profiles = [
-    { id: 1, enabled: true, for_movies: true, per_season: false, video_type: 'trailer', priority: 0, customfilter: { filter_name: 'Movies' } },
+    { id: 1, enabled: true, for_movies: true, per_season: false, video_type: 'trailer', priority: 0, search_youtube: true, customfilter: { filter_name: 'Movies' } },
     { id: 2, enabled: false, for_movies: false, per_season: false, video_type: 'trailer', priority: 5, customfilter: { filter_name: 'Old shows' } },
-    { id: 3, enabled: true, for_movies: false, per_season: false, video_type: 'trailer', priority: 1, customfilter: { filter_name: 'Shows' } },
+    { id: 3, enabled: true, for_movies: false, per_season: false, video_type: 'trailer', priority: 1, search_youtube: true, always_search: true, customfilter: { filter_name: 'Shows' } },
     { id: 4, enabled: true, for_movies: false, per_season: false, video_type: 'featurette', priority: 9, customfilter: { filter_name: 'Featurettes' } },
   ];
   return (req, res, url) => {
@@ -2469,6 +2469,18 @@ function trailarrHandler(state, media) {
     if (p === '/media/downloading') return json(res, 200, state.trailarr.downloads.map((d) => ({ media_id: d.id, profile_id: d.profile, queued: false })));
     if (p === '/media/failing') return json(res, 200, [{ media_id: 3, title: 'Wicked', is_movie: true, profile_id: 1, profile_name: 'Movies', attempt_count: 3, last_error: 'Sign in to confirm you\'re not a bot. Add cookies in Settings > Connections.', next_eligible_at: '2026-12-21T10:00:00', upgrade: false }]);
     if (p === '/trailerprofiles/') return json(res, 200, profiles);
+    if (p === '/media/downloads_raw') return json(res, 200, state.trailarr.files);
+    const set = /^\/trailerprofiles\/(\d+)\/setting$/.exec(p);
+    if (set && req.method === 'POST') {
+      return body(req).then((t) => { const b = JSON.parse(t); const pr = profiles.find((x) => x.id === Number(set[1])); pr[b.key] = b.value; json(res, 200, pr); });
+    }
+    const vid = /^\/media\/(\d+)\/videos$/.exec(p);
+    if (vid && req.method === 'POST') { state.trailarr.videos.push([Number(vid[1]), url.searchParams.get('yt_id')]); return json(res, 201, {}); }
+    if (p === '/files/delete' && req.method === 'DELETE') {
+      state.trailarr.deleted.push(url.searchParams.get('path'));
+      state.trailarr.files = state.trailarr.files.filter((f) => f.path !== url.searchParams.get('path'));
+      return json(res, 200, true);
+    }
     const dl = /^\/media\/(\d+)\/download$/.exec(p);
     if (dl && req.method === 'POST') {
       const it = items.find((x) => x.id === Number(dl[1]));
@@ -2493,7 +2505,10 @@ function trailarrHandler(state, media) {
 
 export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
-  state.trailarr = { downloads: [] };
+  state.trailarr = { downloads: [], files: [], videos: [], deleted: [] };
+  // YouTube is never really asked in tests: a pretend yt-dlp, and pretend titles for videos
+  process.env.SB_YTDLP ||= new URL('./fake-ytdlp.mjs', import.meta.url).pathname;
+  state.youtube = { 'wrongMovie1': ['The Bear (1988) Official Trailer', 'Classic Trailers'], 'networkOwn1': ['The Bear | Official Trailer | FX', 'FX Networks'] };
   state.v2 = makeState2();
   if (art) addArt(state);
   const handlers = {
@@ -2512,6 +2527,11 @@ export async function startMocks({ media = null, hostile = false, art = false } 
     synology: synologyHandler(state), rtorrent: rtorrentHandler(state), dockge: (req, res) => json(res, 404, {}), komodo: komodoHandler(state),
     ntfy: ntfyHandler(state), mealie: mealieHandler(state), freshrss: freshrssHandler(state), authentik: authentikHandler(state),
     trailarr: trailarrHandler(state, media),
+    oembed: (req, res, url) => {
+      const v = state.youtube[new URL(url.searchParams.get('url')).searchParams.get('v')];
+      if (v === null) return json(res, 404, {});
+      return json(res, 200, { title: v ? v[0] : 'Some video', author_name: v ? v[1] : 'Someone' });
+    },
     // Stands in for the dashboard-icons site: a square PNG for every name, except "missing" and names
     // that site doesn't use (it has home-assistant.png, not homeassistant.png)
     ...handlers2(state.v2),
@@ -2544,5 +2564,6 @@ export async function startMocks({ media = null, hostile = false, art = false } 
   urls.minecraft = `http://127.0.0.1:${mc.address().port}`;
   // The Trending list asks TVmaze by itself, so no test may reach the real one
   process.env.SB_TVMAZE_URL = urls.tvmaze;
+  process.env.SB_OEMBED_URL = urls.oembed;
   return { state, urls, stop: () => Promise.all(Object.values(servers).map((s) => new Promise((r) => s.close(r)))) };
 }

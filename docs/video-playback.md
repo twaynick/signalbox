@@ -194,7 +194,9 @@ The folders can be called Trailers, Featurettes, Behind The Scenes, Deleted Scen
 
 ### Trailers from YouTube
 
-If you don't have a trailer on disk, the **Trailer** button plays one from YouTube, using YouTube's privacy-enhanced player. SignalBox gets movie trailers from Radarr and show trailers from Seerr. If you don't use Seerr, you can add a free TMDB key under **Settings → Video playback → Trailers**. To get one, make an account at themoviedb.org and copy the key from its Settings → API page.
+If you don't have a trailer on disk, the **Trailer** button plays one from YouTube, using YouTube's privacy-enhanced player. SignalBox gets movie trailers from Radarr. Show trailers are the ones TMDB lists, which SignalBox gets through Seerr. If you don't use Seerr, you can add a free TMDB key under **Settings → Video playback → Trailers**. To get one, make an account at themoviedb.org and copy the key from its Settings → API page.
+
+If TMDB has no trailer for a show, your server searches YouTube with yt-dlp. It only takes a video that has the show's full name and comes from the network's own channel, so some shows don't get a trailer at all. An admin can pick one with **Choose the trailer** in the ⋯ menu on the show's page. Turning off **Play YouTube trailers on Roku TVs** also turns off this search.
 
 There's also a **Trailer** button in search results, on your Watchlist and on Requests, so you can watch it before you add or approve something. On a TV, it's on the title's page.
 

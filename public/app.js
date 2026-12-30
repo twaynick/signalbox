@@ -7779,6 +7779,15 @@ function extrasRow(kind, id, btns) {
       if (menu) buttons.insertBefore(tb, menu); else buttons.append(tb);
     }
     if (kind === 'movie') preview(local, d.youtube);
+    // A show's trailer can take a few seconds to look up the first time
+    if (d.later && !local) {
+      api(`/trailer/show/${d.extId}`).then(({ youtube }) => {
+        const bs = btns || document.querySelector('.dbtns');
+        if (!youtube || !sec.isConnected || !bs) return;
+        const more = bs.querySelector('.menu-wrap');
+        bs.insertBefore(ibtn('button', 'trailer', 'Trailer', { onclick: () => youtubeTrailer(youtube) }), more);
+      }).catch(() => {});
+    }
     if (!d.items.length) return;
     clear(row, d.items.map((x) => h('a', { class: 'xcard', href: `#/watch/extra/${x.id}`, 'aria-label': `Play ${x.label}: ${x.title}` },
       h('div', { class: 'xthumb' }, h('img', { src: `/api/play/extra/${x.id}/thumb?t=20`, alt: '', loading: 'lazy', onerror: (e) => { e.currentTarget.remove(); } }), h('span', { class: 'go', text: '▶' })),
@@ -7786,6 +7795,123 @@ function extrasRow(kind, id, btns) {
     sec.hidden = false;
   }).catch(() => {});
   return sec;
+}
+
+/** Admin: which trailer a show gets. What TMDB lists comes first, then what YouTube finds, and a link works too.
+ *  done: called once something was chosen (the list in Settings takes the show off). */
+function trailerPicker(show, done) {
+  const out = h('div');
+  const list = h('div', { class: 'rel-list' }, h('p', { class: 'muted' }, rolling(), ' Looking for trailers…'));
+  const link = h('input', { class: 'input', type: 'text', inputmode: 'url', autocomplete: 'off', spellcheck: false, placeholder: 'https://www.youtube.com/watch?v=…', 'aria-label': 'YouTube link' });
+  const use = h('button', { class: 'btn', type: 'submit', text: 'Use this link' });
+  const auto = h('button', { class: 'btn small ghost', type: 'button', text: 'Let SignalBox choose' });
+  const none = h('button', { class: 'btn small ghost', type: 'button', text: 'No trailer for this show' });
+  const close = () => { if (dlg.open) dlg.close(); };
+  const send = async (video, btn) => {
+    busy(btn, true, 'Saving…');
+    try {
+      const r = await api(`/trailers/show/${show.id}`, { method: 'POST', body: { video } });
+      toast('Saved', r.message);
+      close();
+      if (done) done(); else if (location.hash.startsWith(`#/show/${show.id}`)) renderShow(show.id);
+    } catch (err) { msg(out, err.message); busy(btn, false); }
+  };
+  auto.addEventListener('click', () => send('auto', auto));
+  none.addEventListener('click', () => send('none', none));
+  const dlg = h('dialog', { class: 'sheet tr-sheet', 'aria-label': `Choose the trailer for ${show.title}` },
+    h('div', { class: 'sheet-head' },
+      h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Choose the trailer' }), h('h2', { text: show.title })),
+      h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })),
+    out, list,
+    h('form', { class: 'tr-link', onsubmit: (e) => { e.preventDefault(); if (link.value.trim()) send(link.value.trim(), use); } }, h('label', { class: 'f grow' }, h('span', { class: 'lbl', text: 'Or paste a YouTube link' }), link), use),
+    S.connected.trailarr ? h('p', { class: 'hint', text: 'Trailarr deletes the trailer it saved before and downloads the one you choose.' }) : null,
+    h('div', { class: 'btns', style: 'margin-top:12px' }, auto, none));
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+  api(`/trailers/show/${show.id}`).then((d) => {
+    if (!d.videos.length) { clear(list, h('p', { class: 'muted', text: d.searched ? 'Nothing turned up. You can still paste a link.' : 'TMDB lists none for this show. You can still paste a link.' })); return; }
+    clear(list, d.videos.map((v) => {
+      const mine = d.picked === v.id;
+      const b = h('button', { class: 'btn small', type: 'button', text: mine ? 'Chosen' : 'Use', disabled: mine, 'aria-label': `Use ${v.title}` });
+      b.addEventListener('click', () => send(v.id, b));
+      const length = v.seconds ? `${Math.floor(v.seconds / 60)}:${String(v.seconds % 60).padStart(2, '0')}` : null;
+      return h('div', { class: 'rel-row tr-row' },
+        h('div', { class: 'grow' }, h('b', { text: v.title }),
+          h('span', { class: 'hint', text: [v.from === 'tmdb' ? 'Listed on TMDB for this show' : v.channel, length].filter(Boolean).join(' · ') }),
+          v.sure ? null : h('span', { class: 'hint tr-doubt', text: 'Might not be this show\'s trailer' })),
+        h('div', { class: 'btns' }, watchLink(v.id, v.title), b));
+    }));
+  }).catch((err) => clear(list, h('p', { class: 'err-line', text: err.message })));
+}
+const watchLink = (id, title) => h('a', { class: 'btn small ghost', href: `https://www.youtube.com/watch?v=${id}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch ${title || 'it'} on YouTube`, text: 'Watch ↗' });
+
+/** Settings, with Trailarr connected: stop it from guessing show trailers, and go through the ones it already saved */
+function showTrailerCare() {
+  const box = h('section', { class: 'card', style: 'margin-top:20px', id: 'show-trailers', 'aria-label': 'Show trailers from Trailarr' });
+  const out = h('div');
+  const sw = h('input', { type: 'checkbox', disabled: true });
+  const swHint = h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Trailarr takes the first YouTube result when it searches by itself, and that can be another show or a movie. With this on, SignalBox tells it which video to get. If SignalBox isn\'t sure, the show stays without a trailer until you choose one.' });
+  api('/trailers/searching').then((d) => {
+    if (!d) return;
+    sw.checked = !d.guessing;
+    sw.disabled = !d.can;
+    if (!d.can) swHint.append(' This needs a trailer profile for shows in Trailarr 0.14 or newer.');
+  }).catch((err) => msg(out, err.message));
+  sw.addEventListener('change', async () => {
+    sw.disabled = true;
+    try { await api('/trailers/searching', { method: 'POST', body: { on: !sw.checked } }); msg(out, 'Saved in Trailarr.', 'ok'); } catch (err) { msg(out, err.message); sw.checked = !sw.checked; }
+    sw.disabled = false;
+  });
+  const go = h('button', { class: 'btn', type: 'button', text: 'Check show trailers' });
+  const res = h('div', { role: 'status' });
+  const paint = (d) => {
+    busy(go, d.state === 'running', d.state === 'running' ? 'Checking…' : d.state === 'none' ? 'Check show trailers' : 'Check again');
+    if (d.state === 'none') return;
+    if (d.state === 'running') { clear(res, h('p', { class: 'hint', text: d.total ? `${d.done} of ${d.total}` : 'Asking Trailarr…' })); return; }
+    if (d.state === 'failed') { clear(res, h('p', { class: 'err-line', text: d.why })); return; }
+    const some = d.unknown ? ` SignalBox couldn't tell for ${d.unknown}, because Trailarr or YouTube doesn't say which video it is.` : '';
+    if (!d.items.length) { clear(res, h('p', { class: 'muted', text: `No wrong trailers found in ${plural(d.total, 'show trailer')}.${some}` })); return; }
+    const send = async (x, video) => { await api(`/trailers/show/${x.id}`, { method: 'POST', body: { video } }); d.items = d.items.filter((y) => y !== x); };
+    const sure = d.items.filter((x) => x.next);
+    const all = sure.length > 1 ? h('button', { class: 'btn small primary', type: 'button', text: `Replace all ${sure.length}` }) : null;
+    if (all) all.addEventListener('click', async () => {
+      busy(all, true, 'Replacing…');
+      let bad = null;
+      for (const x of sure) { try { await send(x, 'auto'); } catch (err) { bad = bad || `${x.title}: ${err.message}`; } }
+      if (bad) toast('Not all of them worked', bad, 'err'); else toast('Trailarr is getting the right trailers', 'It downloads them one at a time.');
+      paint(d);
+    });
+    const video = (label, v) => h('p', { class: 'hint tr-line' }, h('b', { text: `${label} ` }), v.title ? `${v.title}${v.channel ? ` · ${v.channel}` : ''} ` : 'A YouTube video ', watchLink(v.id, v.title));
+    clear(res, h('div', { class: 'tr-top' }, h('p', { class: 'muted', text: `${plural(d.items.length, 'trailer')} out of ${d.total} ${d.items.length === 1 ? 'looks' : 'look'} wrong.${some}` }), all),
+      h('div', { class: 'rel-list' }, d.items.map((x) => {
+        const act = (text, video, cls = '') => {
+          const b = h('button', { class: `btn small ${cls}`, type: 'button', text, 'aria-label': `${text}: ${x.title}` });
+          b.addEventListener('click', async () => { busy(b, true); try { await send(x, video); paint(d); } catch (err) { toast('That didn\'t work', err.message, 'err'); busy(b, false); } });
+          return b;
+        };
+        return h('div', { class: 'rel-row tr-row' },
+          h('div', { class: 'grow' }, h('b', { text: `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}` }), video('Now:', x.now),
+            x.next ? video('Instead:', x.next) : h('p', { class: 'hint tr-line', text: 'SignalBox found nothing it\'s sure about.' })),
+          h('div', { class: 'btns' }, x.next ? act('Replace', 'auto', 'primary') : null,
+            h('button', { class: 'btn small', type: 'button', text: 'Choose…', 'aria-label': `Choose a trailer: ${x.title}`, onclick: () => trailerPicker(x, () => { d.items = d.items.filter((y) => y !== x); paint(d); }) }), act('Keep it', x.now.id, 'ghost')));
+      })));
+  };
+  const poll = async () => {
+    if (!box.isConnected) return;
+    try { const d = await api('/trailers/check'); paint(d); if (d.state === 'running') setTimeout(poll, 1200); } catch (err) { paint({ state: 'failed', why: err.message }); }
+  };
+  go.addEventListener('click', async () => {
+    try { paint(await api('/trailers/check', { method: 'POST', body: {} })); setTimeout(poll, 600); } catch (err) { msg(out, err.message); }
+  });
+  setTimeout(poll, 0);
+  box.append(h('div', { class: 'card-head' }, h('h2', { text: 'Show trailers from Trailarr' })),
+    h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Only get trailers SignalBox is sure about' }), swHint), sw),
+    out, h('p', { class: 'muted', style: 'margin-top:16px', text: 'This goes through the trailers Trailarr already saved and lists the ones that look like they\'re for something else. Nothing changes until you say so.' }),
+    h('div', { class: 'btns', style: 'margin-top:10px' }, go), res);
+  return box;
 }
 
 /** After a few seconds on a movie's page (not a show's), the trailer plays muted behind the artwork, like Plex.
@@ -8136,6 +8262,7 @@ async function renderShow(id) {
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
           S.connected.bazarr && start ? { label: 'Find subtitles', post: `/subtitles/show/${s.id}/search`, sub: 'Bazarr looks for every missing episode subtitle.' } : null,
           S.connected.trailarr ? { label: 'Get the trailer (Trailarr)', post: `/trailarr/get/show/${s.id}`, sub: 'Trailarr saves it next to the show. It shows up here in a minute or two.' } : null,
+          { label: 'Choose the trailer…', run: () => trailerPicker(s) },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: s.title, app: 'Sonarr', options: [
             seasons.length ? { what: 'files', head: 'Pick episodes to delete', text: 'Tick the ones you\'re done with. The rest stay.', unmonitor: true } : null,
@@ -12388,13 +12515,13 @@ async function settingsTrailers(box) {
   });
   const form = h('form', { class: 'card', style: 'margin-top:20px', onsubmit: (e) => { e.preventDefault(); if (key.value.trim()) send(key.value.trim(), save, 'Save'); } },
     h('div', { class: 'card-head' }, h('h2', { text: 'Trailers' }), h('span', { class: 'lbl', text: d.hasKey ? 'TMDB key saved' : 'No TMDB key' })),
-    h('p', { class: 'muted', text: 'Trailer files next to your movies and shows play everywhere, Roku included. Trailarr saves those for you: connect it under Services. For anything else (search results, requests), movie trailers come from Radarr and show trailers from Seerr. Without Seerr, a free TMDB key finds them.' }),
+    h('p', { class: 'muted', text: 'Trailer files next to your movies and shows play everywhere, Roku included. Trailarr saves those for you: connect it under Services. For anything else (search results, requests), movie trailers come from Radarr. Show trailers come from TMDB, through Seerr or with a free key here, and from the network\'s own YouTube channel when TMDB has none.' }),
     h('label', { class: 'f', style: 'margin-top:14px;max-width:520px' }, h('span', { class: 'lbl', text: 'TMDB key (optional)' }), key,
       h('p', { class: 'hint' }, 'Make a free account at themoviedb.org, then copy the API key from ', h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer', text: 'Settings → API' }), '.')),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play YouTube trailers on Roku TVs' }),
-      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone.' })), fetchIt),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for show trailers.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for show trailers.' })), fetchIt),
     ytBox(d), out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, remove));
-  clear(box, form);
+  clear(box, form, S.connected.trailarr ? showTrailerCare() : null);
 }
 
 /** How the server's YouTube fetching is doing: the last fetch that worked or didn't (in yt-dlp's own words), and a Test button */

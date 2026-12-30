@@ -1,7 +1,8 @@
 // Trailers for any movie or show, owned or not: a YouTube video id, found in this order:
-//   1. Radarr (movies only: it keeps the trailer TMDB lists)
-//   2. Seerr / Overseerr / Jellyseerr, if connected (movies and shows, from TMDB)
+//   1. Radarr (it keeps the trailer TMDB lists)
+//   2. Seerr / Overseerr / Jellyseerr, if connected (from TMDB)
 //   3. TMDB itself, if the admin added a free TMDB API key under Settings → Video playback
+// Shows have their own, stricter way: showtrailers.js.
 // Trailer files kept next to the movie (see extras.js) are played instead of these where they exist.
 
 import * as store from './store.js';
@@ -9,6 +10,8 @@ import { svc } from './services/catalog.js';
 import { client } from './services/arr.js';
 import * as seerr from './services/seerr.js';
 import * as ytfetch from './ytfetch.js';
+import * as shows from './showtrailers.js';
+import { rank } from './trailermatch.js';
 import { cached, isInt, num, request, UpstreamError } from './util.js';
 
 const YT = /^[\w-]{6,20}$/;
@@ -29,23 +32,12 @@ export function save(b) {
   if (typeof b.fetch === 'boolean') db.trailers.fetch = b.fetch;
   store.save();
   found.clear();
+  shows.forget();
   return settings();
 }
 
 /** The best of a list of TMDB-style videos: YouTube, official trailers first, then teasers. */
-export function pickVideo(list) {
-  const yt = (list || []).filter((v) => v && /youtube/i.test(v.site || '') && YT.test(v.key || ''));
-  const score = (v) => (/^trailer$/i.test(v.type || '') ? 4 : /teaser/i.test(v.type || '') ? 2 : 0) + (v.official === false ? 0 : 1) + (/official trailer/i.test(v.name || '') ? 1 : 0);
-  yt.sort((a, b) => score(b) - score(a));
-  return yt[0] ? yt[0].key : null;
-}
-
-/** A show's TMDB id from its TVDB id (Sonarr knows both). */
-async function showTmdb(tvdbId) {
-  if (!svc('sonarr')) return null;
-  const list = await client('show').call('/series/lookup', { params: { term: `tvdb:${tvdbId}` } }).catch(() => null);
-  return num(list && list[0] && list[0].tmdbId) || null;
-}
+export const pickVideo = (list) => (rank(list)[0] || {}).key || null;
 
 async function fromRadarr(tmdbId) {
   if (!svc('radarr')) return null;
@@ -54,16 +46,16 @@ async function fromRadarr(tmdbId) {
   return m && YT.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null;
 }
 
-function askTmdb(path) {
+export function askTmdb(path) {
   const key = (store.get().trailers || {}).tmdbKey;
   // v4 read tokens are long JWTs (Bearer); v3 keys are 32 hex characters (?api_key=)
   const bearer = key.length > 40;
   const url = `${tmdbBase()}${path}${bearer ? '' : `${path.includes('?') ? '&' : '?'}api_key=${encodeURIComponent(key)}`}`;
   return request(url, { timeout: 6000, service: 'TMDB', headers: bearer ? { Authorization: `Bearer ${key}` } : {} });
 }
-async function fromTmdb(kind, tmdbId) {
+async function fromTmdb(tmdbId) {
   if (!tmdb.ready()) return null;
-  const d = await askTmdb(`/${kind === 'movie' ? 'movie' : 'tv'}/${tmdbId}/videos`).catch(() => null);
+  const d = await askTmdb(`/movie/${tmdbId}/videos`).catch(() => null);
   return pickVideo(d && d.results);
 }
 
@@ -110,16 +102,14 @@ export const tmdb = {
 
 /** kind movie|show, extId = TMDB id (movies) or TVDB id (shows), like everywhere else in SignalBox. Kept a day. */
 const found = cached(24 * 3600e3, async (kind, extId, tmdbHint) => {
-  const tmdbId = kind === 'movie' ? extId : (tmdbHint || await showTmdb(extId));
-  if (kind === 'movie') {
-    const r = await fromRadarr(tmdbId);
-    if (r) return r;
+  if (kind === 'show') {
+    const r = await shows.forShow(extId, tmdbHint);
+    if (!r) throw new UpstreamError('none', 404);
+    return r;
   }
-  if (tmdbId && svc('seerr')) {
-    const r = pickVideo(await seerr.videos(kind, tmdbId).catch(() => null));
-    if (r) return r;
-  }
-  const t = tmdbId ? await fromTmdb(kind, tmdbId) : null;
+  let t = await fromRadarr(extId);
+  if (!t && svc('seerr')) t = pickVideo(await seerr.videos('movie', extId).catch(() => null));
+  if (!t) t = await fromTmdb(extId);
   // Nothing found isn't kept, so connecting Seerr or adding a key later works straight away
   if (!t) throw new UpstreamError('none', 404);
   return t;
@@ -128,8 +118,10 @@ const found = cached(24 * 3600e3, async (kind, extId, tmdbHint) => {
 /** { youtube } for a movie or show, or { youtube: null, why } when nothing could look one up. */
 export async function find(kind, extId, tmdbHint) {
   if (!['movie', 'show'].includes(kind) || !isInt(extId)) throw new UpstreamError('Bad id', 400);
+  const mine = kind === 'show' && shows.pickOf(extId);
+  if (mine) return mine === 'none' ? { youtube: null, none: true, why: 'An admin chose not to have a trailer for this one' } : { youtube: mine };
   const youtube = await found(kind, Number(extId), tmdbHint ? Number(tmdbHint) : null).catch(() => null);
   if (youtube) return { youtube };
-  const canLook = kind === 'movie' ? (svc('radarr') || svc('seerr') || settings().hasKey) : (svc('seerr') || settings().hasKey);
-  return { youtube: null, why: canLook ? 'No trailer found for this one' : 'Show trailers need Seerr connected, or a TMDB key in Settings → Video playback' };
+  const canLook = kind === 'movie' ? (svc('radarr') || svc('seerr') || settings().hasKey) : (svc('seerr') || settings().hasKey || ytfetch.enabled());
+  return { youtube: null, why: canLook ? (kind === 'show' ? 'No trailer found that\'s sure to be for this show' :  'No trailer found for this one') : 'Show trailers need Seerr connected, or a TMDB key in Settings → Video playback' };
 }

@@ -136,6 +136,27 @@ async function download(id) {
   trim();
 }
 
+let line = Promise.resolve(); // one search at a time, so a page full of shows doesn't look like a bot to YouTube
+/** YouTube's first results for a search: [{ id, title, channel, verified, seconds }]. Nothing is downloaded. */
+export function search(text, n = 15) {
+  const go = async () => {
+    const r = await run(await tool(), [...baseArgs().filter((a) => a !== '--no-playlist'), '--flat-playlist',
+      '--print', '%(.{id,title,channel,uploader,channel_is_verified,duration,live_status})j', `ytsearch${n}:${text}`], 25e3);
+    const out = [];
+    for (const l of (r.out || '').split('\n')) {
+      let v;
+      try { v = JSON.parse(l); } catch { continue; }
+      if (!v || !YT.test(v.id || '') || /is_live|is_upcoming/.test(v.live_status || '')) continue;
+      out.push({ id: v.id, title: String(v.title || '').slice(0, 200), channel: String(v.channel || v.uploader || '').slice(0, 100), verified: !!v.channel_is_verified, seconds: v.duration == null ? null : Math.round(Number(v.duration)) });
+    }
+    if (!r.ok && !out.length) throw new UpstreamError(why(r.err || r.out), 502);
+    return out;
+  };
+  const p = line.then(go);
+  line = p.catch(() => {});
+  return p;
+}
+
 /** Where a trailer is: ready (with its file), fetching, or failed (with why). Starts fetching it when asked to. */
 export function status(id, { start = true } = {}) {
   if (!YT.test(id || '')) throw new UpstreamError('Bad video', 400);

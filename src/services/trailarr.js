@@ -9,6 +9,7 @@ import { num, request, UpstreamError } from '../util.js';
 import { cacheSet, base, tested, str } from './kit.js';
 import { allMovies, allShows } from '../library.js';
 
+const YT = /^[\w-]{6,20}$/;
 const { remember, clear } = cacheSet();
 export const clearCaches = () => clear();
 
@@ -75,19 +76,27 @@ async function itemFor(kind, libraryId) {
   return { item: hit, title: x.title, known: x.trailer || '' };
 }
 
-/** Asks Trailarr for one title's trailer, with its trailer profile for movies or shows (the highest priority one turned on).
- *  ytId: the YouTube video SignalBox already knows for it, so Trailarr gets the same one people see on the web. */
+const forTrailers = (list, isMovie) => (Array.isArray(list) ? list : [])
+  .filter((p) => p && p.enabled !== false && (p.for_movies === undefined || !!p.for_movies === isMovie) && String(p.video_type || 'trailer').toLowerCase() === 'trailer');
+
+/** Trailarr's trailer profile for movies or shows: the highest priority one turned on */
+async function profileFor(isMovie) {
+  const fits = forTrailers(await call('/trailerprofiles/'), isMovie).filter((p) => !p.per_season).sort((a, b) => num(b.priority) - num(a.priority));
+  if (!fits.length) throw new UpstreamError(`Trailarr has no trailer profile for ${isMovie ? 'movies' : 'shows'} turned on. Add one under Trailarr → Settings → Profiles.`, 409);
+  return fits[0];
+}
+
+/** Asks Trailarr for one title's trailer.
+ *  ytId: the YouTube video SignalBox already knows for it, so Trailarr gets the same one people see on the web. A show
+ *  always needs one: left to itself Trailarr takes the first search result, which can be anything with that name. */
 export async function getTrailer(kind, libraryId, ytId) {
   const { item, title, known } = await itemFor(kind, libraryId);
   if (!ytId) ytId = known;
   const isMovie = kind === 'movie';
-  const profiles = await call('/trailerprofiles/');
-  const fits = (Array.isArray(profiles) ? profiles : [])
-    .filter((p) => p && p.enabled !== false && (p.for_movies === undefined || !!p.for_movies === isMovie) && !p.per_season && String(p.video_type || 'trailer').toLowerCase() === 'trailer')
-    .sort((a, b) => num(b.priority) - num(a.priority));
-  if (!fits.length) throw new UpstreamError(`Trailarr has no trailer profile for ${isMovie ? 'movies' : 'shows'} turned on. Add one under Trailarr → Settings → Profiles.`, 409);
-  const q = new URLSearchParams({ profile_id: String(fits[0].id) });
-  if (/^[\w-]{6,20}$/.test(ytId || '')) q.set('yt_id', ytId);
+  if (!isMovie && !YT.test(ytId || '')) throw new UpstreamError(`SignalBox couldn't find a trailer that's sure to be for ${title}. An admin can pick one with "Choose the trailer" in the show's ⋯ menu.`, 404);
+  const profile = await profileFor(isMovie);
+  const q = new URLSearchParams({ profile_id: String(profile.id) });
+  if (YT.test(ytId || '')) q.set('yt_id', ytId);
   try {
     await call(`/media/${num(item.id)}/download?${q}`, null, { method: 'POST', timeout: 15000 });
   } catch (err) {
@@ -96,6 +105,91 @@ export async function getTrailer(kind, libraryId, ytId) {
   }
   clear();
   return { ok: true, message: `Trailarr is getting the trailer for ${title}`, title };
+}
+
+/** Every trailer file Trailarr has for whole shows (not one season's): [{ item, path, video }]. video is null when Trailarr doesn't know which one it is. */
+export async function showTrailers() {
+  const [media, files] = await Promise.all([allMedia(), call('/media/downloads_raw', null, { timeout: 15000 })]);
+  const shows = new Map(media.filter((m) => !m.is_movie).map((m) => [num(m.id), m]));
+  return (Array.isArray(files) ? files : [])
+    .filter((d) => d && shows.has(num(d.media_id)) && d.file_exists !== false && d.season_number == null && String(d.video_type || 'trailer').toLowerCase() === 'trailer')
+    .map((d) => ({ item: shows.get(num(d.media_id)), path: String(d.path || ''), video: YT.test(d.youtube_id || '') && d.youtube_id !== 'unknown0000' ? d.youtube_id : null }));
+}
+
+/** Tells Trailarr which video is a show's trailer. It tries that one before anything else. */
+async function setVideo(itemId, ytId, language = '') {
+  const q = new URLSearchParams({ yt_id: ytId });
+  if (language) q.set('language', language);
+  try {
+    await call(`/media/${num(itemId)}/videos?${q}`, null, { method: 'POST' });
+  } catch (err) {
+    if (/answered 409/.test(err.message)) return; // TMDB lists it, so Trailarr has it already
+    if (!/answered 40[45]/.test(err.message)) throw err;
+    await call(`/media/${num(itemId)}/update?${new URLSearchParams({ yt_id: ytId })}`, null, { method: 'POST' }); // before Trailarr 0.13
+  }
+}
+
+/** Puts another trailer in place of the one Trailarr saved for a show. ytId null: only takes the old one away.
+ *  Files Trailarr didn't download itself are never touched; `left` says how many of those there are. */
+export async function replaceTrailer(libraryId, ytId) {
+  const { item, title } = await itemFor('show', libraryId);
+  if (ytId) await profileFor(false); // nothing is deleted when Trailarr couldn't get the new one
+  const files = (await showTrailers()).filter((d) => num(d.item.id) === num(item.id));
+  if (ytId) await setVideo(item.id, ytId);
+  const old = files.filter((d) => d.video && d.video !== ytId && d.path);
+  for (const d of old) {
+    const ok = await call(`/files/delete?${new URLSearchParams({ path: d.path, media_id: String(num(item.id)) })}`, null, { method: 'DELETE', timeout: 15000 });
+    if (ok === false) throw new UpstreamError(`Trailarr couldn't delete the old trailer for ${title}`, 502);
+  }
+  if (ytId && !files.some((d) => d.video === ytId)) await getTrailer('show', libraryId, ytId);
+  clear();
+  return { title, removed: old.length, left: files.filter((d) => !d.video).length };
+}
+
+const canStop = (p) => typeof p.search_youtube === 'boolean';
+/** Does Trailarr search YouTube by itself for show trailers? { guessing, can }. can: false when this Trailarr is too old to be told not to. */
+export async function guessing() {
+  const list = forTrailers(await call('/trailerprofiles/'), false);
+  return { guessing: list.some((p) => !canStop(p) || p.search_youtube || p.always_search === true), can: list.length > 0 && list.every(canStop), language: list.map((p) => String(p.language || '')) };
+}
+/** Turns that searching off, or on again, in every profile for show trailers. `always`: the profiles that had Always Search on. */
+export async function setGuessing(on, always = []) {
+  const list = forTrailers(await call('/trailerprofiles/'), false);
+  if (!list.length) throw new UpstreamError('Trailarr has no trailer profile for shows turned on', 409);
+  if (!list.every(canStop)) throw new UpstreamError('Trailarr can only do that from version 0.14 on. Update Trailarr first.', 409);
+  const set = (id, key, value) => call(`/trailerprofiles/${num(id)}/setting`, null, { method: 'POST', body: { key, value } });
+  const had = [];
+  for (const p of list) {
+    if (!!p.search_youtube !== on) await set(p.id, 'search_youtube', on);
+    if (!on && p.always_search) { had.push(num(p.id)); await set(p.id, 'always_search', false); }
+    if (on && always.includes(num(p.id)) && !p.always_search) await set(p.id, 'always_search', true);
+  }
+  return had;
+}
+
+const told = new Map(); // Trailarr's id → when it was given a video, or when none was found (looked for again after a day)
+/** Gives Trailarr the right video for shows it's still looking for. find(show) → a video id or null; show: one from Sonarr. */
+export async function handOver(find, max = 40) {
+  const st = await guessing();
+  if (st.guessing) return 0; // only when it's been told to leave shows to SignalBox
+  const language = st.language.every((l) => l === 'en') && st.language.length ? 'en' : '';
+  const have = new Set((await showTrailers()).map((d) => num(d.item.id)));
+  const want = (await allMedia()).filter((m) => !m.is_movie && m.monitor !== false && !have.has(num(m.id)));
+  const shows = await allShows();
+  let n = 0;
+  for (const m of want) {
+    if (n >= max) break;
+    const x = showOf(m, shows);
+    if (!x || Date.now() - (told.get(num(m.id)) || 0) < 24 * 3600e3) continue;
+    n++;
+    const yt = await find(x).catch(() => null);
+    try { if (yt) await setVideo(m.id, yt, language); told.set(num(m.id), Date.now()); } catch { /* next time */ }
+  }
+  return n;
+}
+/** The Sonarr show behind one of Trailarr's items */
+export function showOf(item, shows) {
+  return shows.find((x) => (x.tvdbId && String(x.tvdbId) === String(item.txdb_id)) || (x.imdbId && x.imdbId === item.imdb_id)) || null;
 }
 
 /** Trailarr's last error for this title, if it keeps failing ("" when it isn't on that list) */

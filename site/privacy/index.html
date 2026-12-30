@@ -15,7 +15,7 @@
   <nav><a href="/">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a></nav>
 </header>
 <main>
-<p class="lbl">// Effective December 29, 2026</p>
+<p class="lbl">// Effective December 30, 2026</p>
 <h1>Privacy policy</h1>
 <p>This policy covers the SignalBox web app, the TV apps for Roku, Android TV, Google TV, Fire TV, LG and Samsung, the SignalBox server software, and this website. <b>SignalBox runs on a server that you, or someone in your household, control. What you do in the apps goes to that server, and the SignalBox project doesn't collect, receive or store any of it.</b></p>
 <p>Some things do come from other companies, like posters and YouTube trailers. This page lists those, along with what each app keeps on your device.</p>
@@ -52,7 +52,7 @@
 <p>Your server talks to the services the admin connects, like Radarr, Plex or Home Assistant. Most of them run at home, but some, like Tailscale or Cloudflare, are online. Your server can also contact these sites, which see its IP address:</p>
 <ul>
   <li>GitHub, every 6 hours, to see if there's a new version of SignalBox. It also gets yt-dlp there, the program that downloads trailers for Roku. If the admin connects a GitHub account, your server also reads its repos and builds there, and copies, fetches, pulls and pushes them. The sign-in goes straight between your server and GitHub. A zip file the admin adds for a repo stays on the server for a day at most.</li>
-  <li>YouTube, to download a trailer when someone plays one on a Roku.</li>
+  <li>YouTube, to download a trailer when someone plays one on a Roku. For show trailers, it also searches there by the show's name and network when TMDB has none, and checks that a video still exists.</li>
   <li>TVmaze, for the week's TV schedule and for show casts, and Wikidata, for the movies and shows on a cast member's page. They get the id of the show or person being looked up, or the person's name, but not who's looking.</li>
   <li>The Movie Database, if the admin adds a key for it.</li>
   <li>Plex, if someone connects their Plex account or the server reads Plex watchlists.</li>
