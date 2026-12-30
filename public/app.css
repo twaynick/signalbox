@@ -388,6 +388,7 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .gh-log { max-height: 340px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: rgba(0,0,0,.25); font-family: var(--mono); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .gh-log .bad { color: var(--red); }
 @media (max-width: 640px) { .gh-job .gh-under { padding-left: 0; } .gh-facts { grid-template-columns: 1fr 1fr; } }
+.gh-same { margin: 14px 0; color: var(--green); }
 .gh-state { flex: none; font-size: 13px; }
 .gh-row .btns { gap: 6px; flex: none; }
 .gh-err { color: var(--red); font-size: 13px; }

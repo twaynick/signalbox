@@ -62,7 +62,7 @@ function add(user, name, size) {
   const id = randomBytes(16).toString('hex');
   const path = join(dir(), `${id}.zip`);
   writeFileSync(path, '', { mode: 0o600 });
-  box.set(id, { user: user.id, name: name || 'Shared zip', size, path, at: Date.now(), done: false, busy: false, plans: new Map() });
+  box.set(id, { user: user.id, name, size, path, at: Date.now(), done: false, busy: false, plans: new Map() });
   return id;
 }
 function mine(user, id) {
@@ -71,10 +71,25 @@ function mine(user, id) {
   if (z.busy) throw no('SignalBox is still busy with that zip');
   return z;
 }
+const NONAME = 'Shared zip';
+/** A Shortcut sends a file without its name. What's in it usually says what it is: a package.json, or the one folder. */
+function nameFor(zip) {
+  try {
+    const { files, top } = contents(zip);
+    const f = files.find((x) => x.path === 'package.json');
+    let p = {};
+    try { if (f) p = JSON.parse(zip.get(f.e.name).toString('utf8')) || {}; } catch { /* not one we can read */ }
+    if (typeof p.name === 'string' && /^(@[\w.-]+\/)?[\w.-]{1,80}$/.test(p.name)) return `${p.name.replace(/^@.*\//, '')}${typeof p.version === 'string' && /^\d[\w.+-]{0,30}$/.test(p.version) ? ` ${p.version}` : ''}`;
+    return top.slice(0, 80);
+  } catch { return ''; } // choosing a repo says what's wrong with it
+}
 /** Opens it once, so what isn't a zip is turned away before it's kept */
 function finish(id) {
   const z = box.get(id);
-  try { openZip(z.path).close(); } catch (err) { drop(id); throw err instanceof ZipError ? no(err.message, 400) : err; }
+  let zip;
+  try { zip = openZip(z.path, { max: 1024 * 1024, guess: true }); } catch (err) { drop(id); throw err instanceof ZipError ? no(err.message, 400) : err; }
+  if (!z.name) z.name = nameFor(zip) || NONAME;
+  zip.close();
   z.done = true;
   z.at = Date.now();
   return { id, name: z.name, size: z.size };
@@ -292,7 +307,7 @@ export async function plan(user, id, repo) {
     return {
       plan: key, repo, branch: s.branch, name: z.name, added: cut(added), changed: cut(changed), missing: cut(missing), secret, ignored: cut([...left]), same: files.length - added.length - changed.length - left.size,
       links: c.links, few: tracked.size > 5 && files.filter((f) => tracked.has(f.path)).length < Math.min(files.length, tracked.size) * 0.2, remote: !!(await repos.remoteOf(cwd, s.branch)),
-      message: fresh ? `Version ${now}` : z.name === 'Shared zip' ? 'Update from a zip' : `Update from ${z.name}`, tag: style != null && !tags.has(`${style}${now}`) ? `${style}${now}` : '',
+      message: fresh ? `Version ${now}` : z.name === NONAME ? 'Update from a zip' : `Update from ${z.name}`, tag: style != null && !tags.has(`${style}${now}`) ? `${style}${now}` : '',
     };
   } finally {
     if (zip) zip.close();

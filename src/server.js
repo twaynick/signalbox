@@ -1422,8 +1422,11 @@ async function api(req, res, url) {
     return send(res, 200, { setup: auth.needsSetup(), user: auth.who(req), version: VERSION });
   }
   // A zip shared from a phone, with a key that's good for nothing else (zipimport.js). The answer is a sentence to show.
-  if (p === '/api/import' && req.method === 'POST') {
-    const say = (status, text) => { res.writeHead(status, headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(status === 200 ? {} : { Connection: 'close' }) })); res.end(text); };
+  if (p.startsWith('/api/import')) {
+    const say = (status, text) => { res.writeHead(status, headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' })); res.end(text); };
+    // What goes wrong most when somebody makes the Shortcut
+    if (p !== '/api/import') return say(404, 'The address is wrong: there\'s something after /api/import. In the Shortcut, take Shortcut Input out of the address. It belongs under Request Body, as the File.');
+    if (req.method !== 'POST') return say(405, 'In the Shortcut, open the options of Get Contents of URL and set Method to POST.');
     try { const z = await zipimport.receive(req, url.searchParams.get('name')); return say(200, `${z.name} is in SignalBox. Open the GitHub card to see what changes.`); } catch (err) { if (!(err instanceof UpstreamError)) throw err; return say(err.status || 400, err.message); }
   }
   if (req.method === 'POST') {
@@ -1857,9 +1860,15 @@ async function staticFile(req, res, url) {
   res.end(req.method === 'HEAD' ? undefined : body);
 }
 
+const QUIET = Number(process.env.SB_UPLOAD_QUIET_MS) || 60000;
 export function createServer() {
   year.begin();
   const server = http.createServer(async (req, res) => {
+    // A request has two minutes to come in. A zip may take longer on a slow connection, as long as it keeps coming.
+    const zip = /^\/api\/(import|github\/zip\/)/.test(req.url);
+    let had = -1;
+    const late = setInterval(() => { if (req.complete) clearInterval(late); else if (!zip || req.socket.bytesRead === had) req.destroy(); else had = req.socket.bytesRead; }, zip ? QUIET : 120000).unref();
+    req.on('close', () => clearInterval(late));
     let url;
     try {
       url = new URL(req.url, 'http://signalbox');
@@ -1880,6 +1889,7 @@ export function createServer() {
       else res.destroy();
     }
   });
+  server.requestTimeout = 0; // the timer above does this
   // WebSockets: only the terminal uses one
   server.on('upgrade', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
@@ -1896,7 +1906,6 @@ if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).
   store.load();
   gone.tidy();
   const server = createServer();
-  server.requestTimeout = 120000;
   server.listen(PORT, () => {
     console.log(`[signalbox] v${VERSION} listening on :${PORT}`);
     alerts.start();

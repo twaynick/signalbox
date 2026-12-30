@@ -4082,6 +4082,7 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
     if ([...sel.options].some((o) => o.value === want)) sel.value = want;
     return sel;
   };
+  const throwAway = () => { const b = h('button', { class: 'btn danger', type: 'button', text: 'Throw the zip away' }); b.addEventListener('click', async () => { busy(b, true); if (await gitAct({ what: 'zipforget', id })) dlg.close(); else busy(b, false); }); return b; };
   const goesIn = (sel) => h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Goes in' }), sel);
 
   async function upload(f, bar) {
@@ -4141,7 +4142,7 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
     const under = h('div', { class: 'gh-zipbody' });
     const sel = repoPick(card, 'Pick a repo');
     if (!sel.value && z.dir && card.server.some((r) => r.dir === z.dir)) sel.value = `d:${z.dir}`;
-    const go = () => { const v = sel.value; if (!v) { turn++; clear(under); return; } look(v, under, sel); };
+    const go = () => { const v = sel.value; if (!v) { turn++; clear(under, h('div', { class: 'btns' }, throwAway())); return; } look(v, under, sel); };
     sel.addEventListener('change', () => { want = sel.value; go(); });
     clear(body, h('div', { class: 'gh-ziphead' }, h('b', { class: 'ellipsis', text: z.name }), h('button', { class: 'btn small ghost', type: 'button', text: 'Another zip', onclick: () => { if (!sending) pick(); } })), goesIn(sel), under);
     go();
@@ -4170,7 +4171,7 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
       clear(under, spin('Looking at what changes…'));
       p = await post('/github/act', { what: 'zipplan', id, dir: at });
     } catch (err) {
-      if (mine === turn) clear(under, bad(err.message), h('div', { class: 'btns' }, h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => look(sel.value, under, sel) })));
+      if (mine === turn) clear(under, bad(err.message), h('div', { class: 'btns' }, h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => look(sel.value, under, sel) }), throwAway()));
       return;
     }
     if (mine === turn) show(p, under, sel);
@@ -4191,8 +4192,15 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
     const doPush = () => p.remote && push.el.checked;
     const n = () => p.added.n + p.changed.n - (secrets.el.checked ? 0 : p.secret.length) + (remove.el.checked ? p.missing.n : 0);
     const tagRow = h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Tag it (optional)' }), tag);
+    const same = h('p', { class: 'gh-same', role: 'status' });
+    const rest = h('div', null, h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Message' }), text), p.remote ? push.row : null, tagRow);
     function paint() {
       const t = tag.value.trim();
+      const none = !n();
+      same.hidden = !none;
+      if (none) same.textContent = `${p.secret.length ? `Apart from ${p.secret.join(', ')}, ` : ''}${p.repo.split('/').pop()} already has everything in this zip, so there's nothing to commit.${p.missing.n ? ` It also has ${count(p.missing.n, 'file')} that ${p.missing.n === 1 ? 'isn\'t' : 'aren\'t'} in the zip.` : ''}`;
+      rest.hidden = none;
+      go.hidden = none;
       tagRow.hidden = !doPush();
       go.textContent = !doPush() ? 'Commit' : t ? 'Commit, push and tag' : 'Commit and push';
       go.disabled = sending || !text.value.trim() || !n();
@@ -4222,12 +4230,10 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
       under.inert = false;
       if (dlg.isConnected) paint();
     });
-    const nothing = !p.added.n && !p.changed.n && !p.missing.n;
     clear(under, p.few ? h('p', { class: 'warn-text', text: 'Hardly any of these files are in this repo already. Is it the right one?' }) : null,
-      nothing ? h('p', { class: 'meta', text: 'Nothing would change: the repo already has all of this.' }) : [
-        h('div', { class: 'gh-lists' }, files(p.added.n === 1 ? 'new file' : 'new files', p.added, 'add'), files(p.changed.n === 1 ? 'changed file' : 'changed files', p.changed, 'chg'), files('not in the zip', p.missing, 'mis'), files('left out by .gitignore', p.ignored, 'ign')),
+      [same, p.added.n || p.changed.n || p.missing.n || p.ignored.n ? h('div', { class: 'gh-lists' }, files(p.added.n === 1 ? 'new file' : 'new files', p.added, 'add'), files(p.changed.n === 1 ? 'changed file' : 'changed files', p.changed, 'chg'), files('not in the zip', p.missing, 'mis'), files('left out by .gitignore', p.ignored, 'ign')) : null,
         p.links ? h('p', { class: 'meta', text: `${count(p.links, 'link')} in the zip ${p.links === 1 ? 'is' : 'are'} left out.` }) : null,
-        p.missing.n ? remove.row : null, p.secret.length ? secrets.row : null, h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Message' }), text), p.remote ? push.row : null, tagRow, out, h('div', { class: 'btns' }, go)]);
+        p.missing.n ? remove.row : null, p.secret.length ? secrets.row : null, rest, out, h('div', { class: 'btns' }, go, throwAway())]);
     paint();
   }
 
@@ -4240,9 +4246,9 @@ async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
       h('li', null, 'Open the Shortcuts app, press + and name it “Send to SignalBox”.'),
       h('li', null, 'Press the i at the bottom, turn on Show in Share Sheet and press Done.'),
       h('li', null, 'At the top it says it receives input from the Share Sheet. Tap the kinds of input and leave only Files on.'),
-      h('li', null, 'Add the action Get Contents of URL, with this address:', copy('Address', `${location.origin}/api/import`)),
+      h('li', null, 'Add the action Get Contents of URL, with this address. If the Shortcuts app put Shortcut Input in the address, take that out first.', copy('Address', `${location.origin}/api/import`)),
       h('li', null, 'Open the action\'s options. Set Method to POST, and add a header:', copy('Key', 'Authorization'), copy('Text', secret ? `Bearer ${secret}` : 'Bearer …')),
-      h('li', null, 'Set Request Body to File, and pick Shortcut Input for the file.'),
+      h('li', null, 'Set Request Body to File, and pick Shortcut Input for the file. This is the only place it goes.'),
       h('li', null, 'Add the action Show Notification with Contents of URL, so you see whether it worked.'));
     function draw(k, secret = '') {
       clear(box, h('p', { class: 'hint', text: 'iPhones don\'t let a web app into the Share menu, but a Shortcut can be there. The one you make here sends a zip to SignalBox. After that you pick the repo and look at the changes here, like with any other zip.' }),

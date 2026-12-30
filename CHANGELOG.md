@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.122.2 · 2026-12-29
+- **Throw the zip away** is now next to the commit button, so there's a clear way out of an import.
+- If a repo already has everything in the zip, SignalBox says that instead of showing a gray button.
+- A zip shared from the iPhone is named after the project and version in it, like "signalbox 0.122.2". It used to say "Shared zip".
+- If the Shortcut has the wrong address, method or key, it now shows what to fix. The steps also warn about Shortcut Input ending up in the address.
+- A big zip on a slow connection isn't cut off after two minutes any more.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.122.1 · 2026-12-29
 - **Import zip** now says which repo the files go in before you pick a zip, and you can choose one there.
 - The **Import zip** button in a repo's **Changes** tab was missing unless you had commits to push. It's always there now, with that repo already chosen.

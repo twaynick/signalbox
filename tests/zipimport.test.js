@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
@@ -12,6 +13,7 @@ import { git, startGithub, TOKEN } from './mock-github.js';
 const CONFIG = process.env.SB_CONFIG_DIR = mkdtempSync(join(tmpdir(), 'sb-zip-'));
 const REPOS = process.env.SB_REPOS_DIR = mkdtempSync(join(tmpdir(), 'sb-zipr-'));
 process.env.SB_LOGOS = 'off';
+process.env.SB_UPLOAD_QUIET_MS = '600';
 process.env.SB_UPDATE_URL = 'off';
 
 /** files: { path: text } or { path: { text, mode, flags, size, crc } }. Made on Unix unless `windows`. */
@@ -207,6 +209,18 @@ test('sharing from a phone: the key drops off a zip and does nothing else', asyn
   assert.equal(bad.status, 400);
   assert.match(await bad.text(), /isn't a ZIP/);
   assert.equal((await share(key, undefined)).status, 400);
+  // Mistakes in the Shortcut get an answer that says what to do
+  const wrong = await fetch(`${base}/api/import/signalbox-0.122.1.zip`, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: Buffer.alloc(5e6, 7) });
+  assert.equal(wrong.status, 404);
+  assert.match(await wrong.text(), /something after \/api\/import/);
+  assert.match(await (await fetch(`${base}/api/import`)).text(), /set Method to POST/);
+  const noKey = await fetch(`${base}/api/import`, { method: 'POST', body: Buffer.alloc(5e6, 7) });
+  assert.match(await noKey.text(), /key doesn't work/, 'also after a file that nobody read');
+  // Without a file name, what's in it gives it one
+  for (const [files, name] of [[{ 'package.json': '{"name":"signalbox","version":"0.122.1"}' }, 'signalbox 0.122.1'], [{ 'homelab-main/a': 'x' }, 'homelab-main'], [{ 'package.json': '{"name":"<b>"}' }, 'Shared zip'], [{ a: 'x', b: 'y' }, 'Shared zip']]) {
+    await share(key, zipOf(files));
+    assert.equal((await admin('/api/github')).data.zips[0].name, name);
+  }
   for (const path of ['/api/github', '/api/me', '/api/github/zipkey']) assert.equal((await fetch(base + path, { headers: { Authorization: `Bearer ${key}` } })).status, 401);
   assert.ok((await admin('/api/github/zipkey')).data.key.used > 0);
   const next = (await admin('/api/github/zipkey', {})).data.key;
@@ -215,6 +229,21 @@ test('sharing from a phone: the key drops off a zip and does nothing else', asyn
   assert.equal((await admin('/api/github')).data.zips.length, 5, 'not more than a few wait');
   await admin('/api/github/zipkey', { off: true });
   assert.equal((await share(next, zipOf({ a: 'x' }))).status, 401);
+});
+
+test('a slow zip gets in, and one that stops coming is dropped', async () => {
+  const { key } = (await admin('/api/github/zipkey', {})).data;
+  const buf = zipOf({ 'slow.txt': 'x'.repeat(100) });
+  const send = (parts, wait) => new Promise((done) => {
+    const req = http.request(`${base}/api/import`, { method: 'POST', headers: { Authorization: `Bearer ${key}`, 'Content-Length': buf.length } }, (res) => { res.resume(); res.on('end', () => done(res.statusCode)); });
+    req.on('error', () => done(0));
+    let i = 0;
+    const next = () => { if (i < parts) { req.write(buf.subarray(Math.floor(buf.length * i / 8), Math.floor(buf.length * (i + 1) / 8))); i++; setTimeout(next, wait); } };
+    next();
+  });
+  assert.equal(await send(8, 250), 200, 'two seconds in all, with a limit of 0.6 s for silence');
+  assert.equal(await send(3, 10), 0);
+  assert.equal(await send(8, 1), 200, 'and there\'s room for the next one');
 });
 
 test('old zips go, and an empty repo takes one', async () => {

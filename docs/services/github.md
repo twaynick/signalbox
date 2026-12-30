@@ -85,6 +85,8 @@ If you have the new version of a project as a zip, you don't need a computer to 
 
 You then see which files are new, which ones change and which ones aren't in the zip. Nothing has happened to the repo at that point. Files that aren't in the zip stay in the repo, unless you tick the box to delete them. New files that often hold passwords, like `.env`, are left out unless you tick those. Links in a zip are left out as well.
 
+If the repo already has everything in the zip, it says so. **Throw the zip away** gets rid of the zip and leaves the repo alone. If you press **Done** instead, the zip waits on the GitHub card for a day.
+
 When it looks right, write a message and press the button. It can commit, push and make a tag in one go. If the zip has a `package.json` with a new version, the message is filled in, and so is the tag if your other tags look like `v1.2.3`. Clear the tag if you don't want one.
 
 A zip can be up to 500 MB, and up to 1 GB unpacked. SignalBox keeps it for a day, or until you've used it or thrown it away. It's also gone after a restart.
@@ -95,14 +97,14 @@ Apple doesn't let web apps show up in the Share menu, but you can make a Shortcu
 
 1. Press **Import zip**, open **Send zips from the iPhone's Share button** and press **Make a key**. Keep that page open, because the key only shows once.
 2. In the Shortcuts app, make a new shortcut called **Send to SignalBox**. In its details, turn on **Show in Share Sheet**, and let it receive only **Files**.
-3. Add the action **Get Contents of URL**. Copy the address from SignalBox into it.
+3. Add the action **Get Contents of URL**. Copy the address from SignalBox into it. The Shortcuts app may have put **Shortcut Input** in the address by itself. Take that out, because the address has to end with `/api/import`.
 4. In the action's options, set **Method** to **POST**. Add a header called `Authorization`, and copy the text that starts with `Bearer` from SignalBox.
-5. Set **Request Body** to **File** and pick **Shortcut Input**.
+5. Set **Request Body** to **File** and pick **Shortcut Input**. This is the only place it goes.
 6. Add **Show Notification** with **Contents of URL**, so you see whether it worked.
 
 Apple changes the wording now and then, so the names may be a little different on your iPhone. The first time, iOS asks if the shortcut may connect to your server.
 
-Now you can share a zip from the Files app to **Send to SignalBox**. It then waits on the GitHub card. If you've turned on [notifications](/docs/notifications/) on that phone, you also get one that opens it. The address has to be one your phone can reach, so if you want this to work away from home, open SignalBox at its outside address when you copy it.
+Now you can share a zip from the Files app to **Send to SignalBox**. It then waits on the GitHub card. A Shortcut doesn't send the file's name, so SignalBox names the zip after the project and version in it. If you've turned on [notifications](/docs/notifications/) on that phone, you also get one that opens it. The address has to be one your phone can reach, so if you want this to work away from home, open SignalBox at its outside address when you copy it.
 
 The key can only drop off a zip. Somebody who finds it can't see your repos, commit or push, and you still look at every zip before it goes anywhere. **Turn it off** stops it from working.
 
