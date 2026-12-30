@@ -125,7 +125,7 @@ test('nobody gets anything until they turn it on', async () => {
   const s = (await mom('/api/me/push')).data;
   assert.deepEqual(s.devices, []);
   assert.deepEqual(s.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'offline', 'answers'], 'members only see what is theirs');
-  assert.deepEqual((await admin('/api/me/push')).data.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'offline', 'requests', 'alerts']);
+  assert.deepEqual((await admin('/api/me/push')).data.kinds.map((k) => k.id), ['ready', 'episodes', 'together', 'offline', 'zip', 'requests', 'alerts']);
   assert.equal(Buffer.from(s.key, 'base64url').length, 65);
   assert.equal((await mom('/api/list', { type: 'movie', extId: 693134 })).data.request.status, 'pending');
   await look();

@@ -54,6 +54,7 @@ import * as files from './services/files.js';
 import * as network2 from './services/network2.js';
 import * as monitor2 from './services/monitor2.js';
 import * as github from './services/github.js';
+import * as zipimport from './zipimport.js';
 import * as githubSignIn from './services/githubsignin.js';
 import * as everyday2 from './services/everyday2.js';
 import { mergeCards } from './services/kit.js';
@@ -431,11 +432,15 @@ const routes = [
   ['GET', /^\/api\/notifications$/, ADMIN, () => section(ntfy.overview)],
   ['GET', /^\/api\/meals$/, ADMIN, () => section(meals)],
   // The simpler cards (0.28.0): one shape for all of them, painted by paintLab() on the dashboard
-  ['GET', /^\/api\/github$/, ADMIN, () => github.card()],
+  ['GET', /^\/api\/github$/, ADMIN, async (_m, _b, _q, u) => ({ ...await github.card(), zips: zipimport.waiting(u) })],
   ['GET', /^\/api\/github\/repo$/, ADMIN, (_m, _b, q) => github.detail({ dir: q.get('dir'), name: q.get('name') })],
   ['GET', /^\/api\/github\/(diff|history|refs|conflict|losses)$/, ADMIN, (m, _b, q) => github.look[m[1]](q)],
   ['POST', /^\/api\/github\/signin$/, ADMIN, (_m, b, _q, u) => (b.id ? githubSignIn.check(b.id, u, (conn) => services.save('github', conn, u)) : githubSignIn.start(u))],
-  ['POST', /^\/api\/github\/act$/, ADMIN, (_m, b) => github.act(b)],
+  ['POST', /^\/api\/github\/act$/, ADMIN, (_m, b, _q, u) => github.act(b, u)],
+  ['GET', /^\/api\/github\/zip\/([0-9a-f]{32})$/, ADMIN, (m, _b, _q, u) => zipimport.look(u, m[1])],
+  ['POST', /^\/api\/github\/zip$/, ADMIN, (_m, b, _q, u) => zipimport.start(u, b)],
+  ['GET', /^\/api\/github\/zipkey$/, ADMIN, (_m, _b, _q, u) => ({ key: zipimport.keyInfo(u) })],
+  ['POST', /^\/api\/github\/zipkey$/, ADMIN, (_m, b, _q, u) => (b.off === true ? zipimport.dropKey(u) : zipimport.newKey(u))],
   ['GET', /^\/api\/lab\/([a-z0-9]{2,20})$/, ADMIN, (m) => labCard(m[1])],
   ['POST', /^\/api\/lab\/([a-z0-9]{2,20})\/act$/, ADMIN, (m, b) => labAct(m[1], b)],
   ['GET', /^\/api\/news$/, ADMIN, () => section(freshrss.overview)],
@@ -1416,6 +1421,11 @@ async function api(req, res, url) {
   if (p === '/api/state' && req.method === 'GET') {
     return send(res, 200, { setup: auth.needsSetup(), user: auth.who(req), version: VERSION });
   }
+  // A zip shared from a phone, with a key that's good for nothing else (zipimport.js). The answer is a sentence to show.
+  if (p === '/api/import' && req.method === 'POST') {
+    const say = (status, text) => { res.writeHead(status, headers({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', ...(status === 200 ? {} : { Connection: 'close' }) })); res.end(text); };
+    try { const z = await zipimport.receive(req, url.searchParams.get('name')); return say(200, `${z.name} is in SignalBox. Open the GitHub card to see what changes.`); } catch (err) { if (!(err instanceof UpstreamError)) throw err; return say(err.status || 400, err.message); }
+  }
   if (req.method === 'POST') {
     // Every change must come from this app's own pages (a header other sites can't send without asking)
     if (req.headers['x-signalbox'] !== '1') return send(res, 403, { error: 'Missing app header' });
@@ -1717,6 +1727,13 @@ async function api(req, res, url) {
     const body = await readJson(req, backup.MAX_REQUEST);
     if (bak[1] === 'restore') return restored(res, await backup.restore(user, body, clientIp(req), VERSION));
     return send(res, 200, await backup.look(body, VERSION));
+  }
+
+  // A zip for a repo, in parts
+  const zipPart = /^\/api\/github\/zip\/([0-9a-f]{32})\/part$/.exec(p);
+  if (zipPart && req.method === 'POST') {
+    if (user.role !== 'admin') return send(res, 403, { error: 'Only an admin can do that' });
+    return send(res, 200, await zipimport.part(req, user, zipPart[1], Number(url.searchParams.get('at'))));
   }
 
   for (const [method, re, who, fn] of routes) {

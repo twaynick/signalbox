@@ -19,6 +19,7 @@ import * as subs from './subs.js';
 import * as offline from './offline.js';
 import * as photos from './photos.js';
 import * as immichlib from './immichlib.js';
+import * as zipimport from './zipimport.js';
 import * as links from './links.js';
 import * as themes from './themes.js';
 import * as transcode from './transcode.js';
@@ -124,6 +125,7 @@ export function run({ now = Date.now() } = {}) {
     fit(kept, a.cap(), tally);
   }
   for (const r of [offline.dropHalfMade(), offline.makeRoom()]) { tally.files += r.files; tally.bytes += r.bytes; }
+  zipimport.sweep(now); // zips nobody put in a repo
   immichlib.sweep(now); // uploads to Immich that stopped halfway
   tempLeftovers(tally, now);
   bif.pruneMissing(tally);

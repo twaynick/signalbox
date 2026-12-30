@@ -69,11 +69,38 @@ You can make, switch, rename, merge, rebase and delete branches here. If you hav
 
 ### Tags
 
-**New tag** names the newest commit, and **Tag** in the history names an older one. A tag is pushed to GitHub right away unless you turn that off. If the repo builds a release for each tag, that starts the build. You can delete a tag until it's on GitHub. After that, delete it on GitHub's own page.
+**New tag** names the newest commit, and **Tag** in the history names an older one. A tag is pushed to GitHub right away unless you turn that off. If the repo builds a release for each tag, that starts the build. **Delete** removes a tag, and if it's on GitHub, it's deleted there too after you confirm it. The commit it was on stays, and so do images and packages that were built from it. If the tag has a release on GitHub, GitHub turns that release into a draft.
 
 ### GitHub
 
 Here are the latest builds and the open pull requests. **Try it** switches your copy to a pull request, so you can look at its files on the server before you merge it on GitHub.
+
+## Import a zip
+
+If you have the new version of a project as a zip, you don't need a computer to get it into the repo. Press **Import zip** on the GitHub card, or in a repo's **Changes** tab, and pick the file. SignalBox suggests the repo that has the same files, and you can pick another one. If the repo isn't on your server yet, it's copied there first.
+
+You then see which files are new, which ones change and which ones aren't in the zip. Nothing has happened to the repo at that point. Files that aren't in the zip stay in the repo, unless you tick the box to delete them. New files that often hold passwords, like `.env`, are left out unless you tick those. Links in a zip are left out as well.
+
+When it looks right, write a message and press the button. It can commit, push and make a tag in one go. If the zip has a `package.json` with a new version, the message is filled in, and so is the tag if your other tags look like `v1.2.3`. Clear the tag if you don't want one.
+
+A zip can be up to 500 MB, and up to 1 GB unpacked. SignalBox keeps it for a day, or until you've used it or thrown it away. It's also gone after a restart.
+
+### From the iPhone's Share button
+
+Apple doesn't let web apps show up in the Share menu, but you can make a Shortcut that's in there. You only do this once.
+
+1. Press **Import zip**, open **Send zips from the iPhone's Share button** and press **Make a key**. Keep that page open, because the key only shows once.
+2. In the Shortcuts app, make a new shortcut called **Send to SignalBox**. In its details, turn on **Show in Share Sheet**, and let it receive only **Files**.
+3. Add the action **Get Contents of URL**. Copy the address from SignalBox into it.
+4. In the action's options, set **Method** to **POST**. Add a header called `Authorization`, and copy the text that starts with `Bearer` from SignalBox.
+5. Set **Request Body** to **File** and pick **Shortcut Input**.
+6. Add **Show Notification** with **Contents of URL**, so you see whether it worked.
+
+Apple changes the wording now and then, so the names may be a little different on your iPhone. The first time, iOS asks if the shortcut may connect to your server.
+
+Now you can share a zip from the Files app to **Send to SignalBox**. It then waits on the GitHub card. If you've turned on [notifications](/docs/notifications/) on that phone, you also get one that opens it. The address has to be one your phone can reach, so if you want this to work away from home, open SignalBox at its outside address when you copy it.
+
+The key can only drop off a zip. Somebody who finds it can't see your repos, commit or push, and you still look at every zip before it goes anywhere. **Turn it off** stops it from working.
 
 ## When both sides changed
 

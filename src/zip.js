@@ -6,6 +6,9 @@ import { openSync, readSync, closeSync, fstatSync } from 'node:fs';
 import { inflateRawSync } from 'node:zlib';
 
 const MAX_ENTRY = 64 * 1024 * 1024; // no single page or chapter is bigger than this
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+/** A Mac writes names in UTF-8 without saying so */
+const guessed = (b) => { try { return utf8.decode(b); } catch { return b.toString('latin1'); } };
 
 function read(fd, pos, len) {
   const b = Buffer.alloc(len);
@@ -20,8 +23,9 @@ function read(fd, pos, len) {
 
 export class ZipError extends Error {}
 
-/** Opens a ZIP and lists its entries: { name, method, size, csize, offset }. Call close() when done. */
-export function openZip(file) {
+/** Opens a ZIP and lists its entries: { name, method, size, csize, offset, mode, crc }. Call close() when done.
+ *  `mode` is the file's Unix mode, or 0 when the zip was made somewhere without those. `max` is the biggest entry it reads. */
+export function openZip(file, { max = MAX_ENTRY, guess = false } = {}) {
   const fd = openSync(file, 'r');
   try {
     const size = fstatSync(fd).size;
@@ -37,6 +41,8 @@ export function openZip(file) {
     if (cdOff + cdSize > size || cdSize > 32 * 1024 * 1024) throw new ZipError('That ZIP is damaged');
     const cd = read(fd, cdOff, cdSize);
     const entries = new Map();
+    let locked = 0;
+    let twice = false;
     let p = 0;
     for (let i = 0; i < count && p + 46 <= cd.length; i++) {
       if (cd.readUInt32LE(p) !== 0x02014b50) throw new ZipError('That ZIP is damaged');
@@ -48,24 +54,31 @@ export function openZip(file) {
       const xlen = cd.readUInt16LE(p + 30);
       const clen = cd.readUInt16LE(p + 32);
       const offset = cd.readUInt32LE(p + 42);
-      const name = cd.subarray(p + 46, p + 46 + nlen).toString(flags & 0x800 ? 'utf8' : 'latin1');
+      const raw = cd.subarray(p + 46, p + 46 + nlen);
+      const name = flags & 0x800 ? raw.toString('utf8') : guess ? guessed(raw) : raw.toString('latin1');
+      const mode = cd[p + 5] === 3 || cd[p + 5] === 19 ? cd.readUInt16LE(p + 40) : 0;
+      const crc = cd.readUInt32LE(p + 16);
       p += 46 + nlen + xlen + clen;
-      if (name.endsWith('/') || flags & 1) continue; // folders and encrypted entries
-      entries.set(name, { name, method, size: usize, csize, offset });
+      if (name.endsWith('/')) continue; // folders
+      if (flags & 1) { locked++; continue; } // encrypted entries
+      if (entries.has(name)) twice = true;
+      entries.set(name, { name, method, size: usize, csize, offset, mode, crc });
     }
     return {
       entries,
+      locked,
+      twice,
       /** The bytes of one entry, or null if it isn't there. */
       get(name) {
         const e = entries.get(name);
         if (!e) return null;
-        if (e.size > MAX_ENTRY || e.csize > MAX_ENTRY) throw new ZipError(`${name} is too big`);
+        if (e.size > max || e.csize > max) throw new ZipError(`${name} is too big`);
         const h = read(fd, e.offset, 30);
         if (h.length < 30 || h.readUInt32LE(0) !== 0x04034b50) throw new ZipError('That ZIP is damaged');
         const start = e.offset + 30 + h.readUInt16LE(26) + h.readUInt16LE(28);
         const data = read(fd, start, e.csize);
         if (e.method === 0) return data;
-        if (e.method === 8) return inflateRawSync(data, { maxOutputLength: Math.max(1, Math.min(MAX_ENTRY, e.size || MAX_ENTRY)) });
+        if (e.method === 8) return inflateRawSync(data, { maxOutputLength: Math.max(1, Math.min(max, e.size || max)) });
         throw new ZipError(`${name} uses a compression this reader doesn't know`);
       },
       close() { try { closeSync(fd); } catch { /* already closed */ } },

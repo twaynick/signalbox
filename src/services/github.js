@@ -6,6 +6,7 @@
 import { links, need, svc } from './catalog.js';
 import * as repos from '../repos.js';
 import * as work from '../repowork.js';
+import * as zipimport from '../zipimport.js';
 import * as offline from '../offline.js';
 import { num, request, UpstreamError } from '../util.js';
 import { base, bearer, cacheSet, safeUrl, str, tested } from './kit.js';
@@ -138,6 +139,17 @@ async function clone(b) {
   return repos.clone(name);
 }
 
+/** What a zip would change, compared with the newest version on GitHub. */
+async function zipPlan(b, user) {
+  let s = await repos.state(b.dir);
+  if (s.remote && s.upstream) {
+    await repos.fetch(b.dir);
+    s = await repos.state(b.dir);
+    if (s.behind && !s.ahead) await repos.pull(b.dir, me);
+  }
+  return zipimport.plan(user, b.id, b.dir);
+}
+
 const DO = {
   fetch: (b) => repos.fetch(b.dir),
   fetchall: () => repos.fetchAll(),
@@ -145,6 +157,7 @@ const DO = {
   push: async (b) => { const r = await repos.push(b.dir); clear(); return r; },
   commit: (b) => repos.commit(b.dir, b.message, b.files, me),
   clone,
+  zipplan: zipPlan, zip: (b, user) => zipimport.commit(user, b, me), zipforget: (b, user) => zipimport.forget(user, b.id),
   remove: (b) => repos.remove(b.dir, b.sure === true),
   rerun,
   create,
@@ -163,9 +176,9 @@ export const look = {
   refs: (q) => work.refs(q.get('dir')),
   conflict: (q) => work.conflict(q.get('dir'), q.get('path')),
 };
-export async function act(body) {
+export async function act(body, user) {
   const b = body || {};
   need('github');
   if (!Object.hasOwn(DO, b.what)) throw new UpstreamError('Unknown action', 400);
-  return DO[b.what](b);
+  return DO[b.what](b, user);
 }

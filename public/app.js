@@ -1371,6 +1371,7 @@ function renderDashboard() {
   const mealsOn = c.mealie || c.tandoor;
   if (admin && mealsOn) labCard('meals', { title: 'Meals', logos: ['mealie', 'tandoor'] }, h('span', { class: 'lbl', id: 'meals-sum' }), c.freshrss ? 's7' : 's12');
   if (admin && c.freshrss) labCard('news', { title: 'News', logos: ['freshrss'] }, h('span', { class: 'lbl', id: 'news-sum' }), mealsOn ? 's5' : 's12');
+  if (admin && c.github && /^#\/\?zip=[0-9a-f]{32}$/.test(location.hash)) { const id = location.hash.slice(7); history.replaceState(history.state, '', '#/'); zipSheet({ id }); }
   if (admin && c.github) labCard('github', { title: 'GitHub', logos: ['github'] }, h('span', { class: 'lbl', id: 'github-sum' }), 's12');
   // 0.28.0: the simpler services share one card shape (paintLab)
   for (const [key, title, ids] of LAB_CARDS) {
@@ -3979,7 +3980,7 @@ async function paintGithub(body) {
   fetchAll.addEventListener('click', async () => { busy(fetchAll, true, 'Fetching…'); await gitAct({ what: 'fetchall' }); await load(); busy(fetchAll, false, 'Fetch all'); });
   const head = h('div', { class: 'gh-head' }, h('p', { class: 'lbl grow', text: 'On your server' }), fetchAll);
   const openRepo = (r, title) => { const b = h('button', { class: 'gh-open ellipsis', type: 'button', title: r.name || r.dir, text: title }); b.addEventListener('click', () => repoSheet(r.dir ? { dir: r.dir } : { name: r.name }, load)); return b; };
-  const lock = (r) => (r && r.private ? h('span', { class: 'tag', text: 'Private' }) : null);
+  const lock = (r) => (r && r.private ? h('span', { class: 'gh-lock', role: 'img', 'aria-label': 'Private', title: 'Private' }, icon('lock')) : null);
   function draw(d) {
     last = d;
     const sum = document.getElementById('github-sum');
@@ -3990,28 +3991,30 @@ async function paintGithub(body) {
       const [text, color] = repoState(r);
       return h('div', { class: 'li gh-row', 'data-repo': r.dir },
         h('div', { class: 'grow', style: 'min-width:0' },
-          h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), r.branch ? h('span', { class: 'mono meta ellipsis', text: r.branch }) : null, lock(r.hub), r.hub ? buildNote(r.hub.build) : null),
-          h('div', { class: 'meta ellipsis', text: r.last ? `${r.last.title} · ${ago(r.last.at)}` : 'Nothing committed yet' }),
+          h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), r.branch ? h('span', { class: 'mono meta ellipsis', text: r.branch }) : null, lock(r.hub)),
+          h('div', { class: 'gh-meta meta' }, r.hub ? buildNote(r.hub.build) : null, h('span', { class: 'ellipsis', text: r.last ? `${ago(r.last.at)} · ${r.last.title}` : 'Nothing committed yet' })),
           r.error ? h('div', { class: 'gh-err', text: r.error }) : null),
         h('span', { class: 'mono gh-state', style: `color:${color}`, text }),
         h('span', { class: 'btns' }, gitButtons(r, load)));
     });
     const copying = d.clones.map((c) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { text: c.dir }), c.error ? h('div', { class: 'gh-err', text: c.error }) : null), h('span', { class: 'mono gh-state', style: `color:var(--${c.busy ? 'cyan' : 'red'})`, text: c.busy ? 'Copying…' : 'Didn\'t work' })));
+    const zips = (d.zips || []).map((z) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: z.name }), h('div', { class: 'meta', text: `Came in ${ago(z.at)} · not in a repo yet` })), h('span', { class: 'btns' }, h('button', { class: 'btn small primary', type: 'button', text: 'Open', 'aria-label': `Open ${z.name}`, onclick: () => zipSheet({ id: z.id, after: load }) }))));
     const rest = (all ? d.rest : d.rest.slice(0, 6)).map((r) => h('div', { class: 'li gh-row' },
       h('div', { class: 'grow', style: 'min-width:0' },
-        h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), lock(r), buildNote(r.build)),
-        h('div', { class: 'meta ellipsis', text: [r.pushedAt ? `Pushed ${ago(r.pushedAt)}` : '', r.open ? `${r.open} open` : '', r.about].filter(Boolean).join(' · ') })),
-      d.folder.writable ? h('span', { class: 'btns' }, twoStep('Copy to server', `Copy ${repoName(r)}?`, async () => { await gitAct({ what: 'clone', name: r.name }); await load(); })) : null));
+        h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), lock(r)),
+        h('div', { class: 'gh-meta meta' }, buildNote(r.build), h('span', { class: 'ellipsis', text: [r.pushedAt ? `Pushed ${ago(r.pushedAt)}` : '', r.open ? `${r.open} open` : '', r.about].filter(Boolean).join(' · ') }))),
+      d.folder.writable ? h('span', { class: 'btns' }, twoStep('Copy to server', `Copy ${repoName(r)}?`, async () => { await gitAct({ what: 'clone', name: r.name }); await load(); }, 'btn small gh-copy')) : null));
     const more = d.rest.length > 6 ? h('button', { class: 'ha-morebtn', type: 'button', text: all ? 'Show fewer' : `Show all ${d.rest.length}` }) : null;
     if (more) more.addEventListener('click', () => { all = !all; draw(last); });
     fetchAll.hidden = !d.server.some((r) => r.remote);
     refill(body, [d, all], d.error ? h('p', { class: 'err-line', text: d.error }) : null,
+      zips.length ? h('div', { class: 'divided' }, zips) : null,
       h('div', { 'data-part': 'copies' }, h('div', { class: 'gh-headslot' }),
         !d.folder.there ? h('p', { class: 'meta warn-text' }, 'SignalBox can\'t find its repos folder. ', h('a', { href: 'https://signalbox.site/docs/services/github/', target: '_blank', rel: 'noopener noreferrer', text: 'How to set it up ↗' }))
           : [!d.folder.writable ? h('p', { class: 'meta warn-text', text: 'SignalBox can\'t write in the repos folder. On the server, make user 10001 its owner.' }) : null,
             mine.length || copying.length ? h('div', { class: 'divided' }, mine, copying) : h('p', { class: 'meta', text: 'Nothing here yet. Copy a repo from the list below.' })]),
       d.rest.length ? h('div', { class: 'gh-rest', 'data-part': 'lists' }, h('p', { class: 'lbl', text: d.server.length ? 'Only on GitHub' : 'On GitHub' }), h('div', { class: 'divided' }, rest), more) : null,
-      h('div', { class: 'btns gh-tools' }, h('button', { class: 'btn small', type: 'button', text: 'New repo', onclick: () => newRepo(load) }), d.folder.writable ? h('button', { class: 'btn small', type: 'button', text: 'Copy another repo', onclick: () => copyByName(load) }) : null));
+      h('div', { class: 'btns gh-tools' }, h('button', { class: 'btn small', type: 'button', text: 'New repo', onclick: () => newRepo(load) }), h('button', { class: 'btn small', type: 'button', text: 'Import zip', onclick: () => zipSheet({ after: load }) }), d.folder.writable ? h('button', { class: 'btn small', type: 'button', text: 'Copy another repo', onclick: () => copyByName(load) }) : null));
     // Made once and moved, so pressing Fetch all isn't undone by a redraw
     const slot = body.querySelector('.gh-headslot');
     if (slot && head.parentElement !== slot) slot.replaceChildren(head);
@@ -4054,6 +4057,193 @@ const newRepo = (after, dir) => askGit({ title: dir ? 'Put it on GitHub' : 'New 
   send: async (v) => { const r = await gitAct({ what: 'create', ...(dir ? { dir } : {}), ...v }); if (r) await after(); return r; } });
 const copyByName = (after) => askGit({ title: 'Copy another repo', yes: 'Copy to server', hint: 'Any repo on GitHub that your token can read, also somebody else\'s.', fields: [['name', 'Address, or owner/name', { need: true, placeholder: 'https://github.com/owner/name' }]],
   send: async (v) => { const r = await gitAct({ what: 'clone', name: v.name }); if (r) await after(); return r; } });
+
+/** Puts a zip in a repo: pick it (or take one that was shared), see what changes, then commit, push and tag in one go. */
+async function zipSheet({ id = '', dir = '', after = () => {} } = {}) {
+  const close = h('button', { class: 'btn small', type: 'button', text: 'Done' });
+  const body = h('div', { class: 'gh-body gh-zip' }, h('p', { class: 'muted' }, rolling(), ' Loading…'));
+  const dlg = h('dialog', { class: 'sheet gh-sheet', 'aria-label': 'Import zip' }, h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// GitHub' }), h('h2', { text: 'Import zip' })), close), body);
+  let turn = 0;
+  let sending = false;
+  close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('close', () => { turn++; dlg.remove(); after(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  const post = (path, b) => api(path, { method: 'POST', body: b });
+  const bad = (text) => h('p', { class: 'err-line', text });
+  const spin = (text) => h('p', { class: 'muted', role: 'status' }, rolling(), ` ${text}`);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  async function upload(f, bar) {
+    const mine = ++turn;
+    const u = await post('/github/zip', { name: f.name, size: f.size });
+    for (let at = 0; at < f.size; at += u.part) {
+      for (let tries = 0; ; tries++) {
+        if (mine !== turn) return '';
+        try {
+          const res = await fetch(`/api/github/zip/${u.id}/part?at=${at}`, { method: 'POST', credentials: 'same-origin', headers: { 'X-SignalBox': '1', 'Content-Type': 'application/octet-stream' }, body: f.slice(at, at + u.part) });
+          if (res.ok) break;
+          const d = await res.json().catch(() => ({}));
+          throw Object.assign(new Error(d.error || `Error ${res.status}`), { final: res.status !== 409 && res.status < 500 });
+        } catch (err) {
+          if (err.final || tries >= 4) throw new Error(err instanceof TypeError ? 'The connection dropped' : err.message);
+          await wait(1000 * 2 ** tries);
+        }
+      }
+      bar.style.width = `${Math.round(Math.min(1, (at + u.part) / f.size) * 100)}%`;
+    }
+    return u.id;
+  }
+
+  async function pick(error = '') {
+    const mine = ++turn;
+    id = '';
+    const [card, key] = await Promise.all([api('/github').catch(() => ({})), api('/github/zipkey').catch(() => ({ key: null }))]);
+    if (mine !== turn) return;
+    const file = h('input', { type: 'file', accept: '.zip,application/zip', hidden: true, 'aria-label': 'Zip file' });
+    file.addEventListener('change', async () => {
+      const f = file.files[0];
+      if (!f) return;
+      const bar = h('i', { style: 'width:0%' });
+      clear(body, h('p', { class: 'ellipsis', text: f.name }), h('div', { class: 'bar' }, bar), h('p', { class: 'meta', role: 'status', text: 'Sending it to your server…' }));
+      try { const got = await upload(f, bar); if (got) { id = got; choose(); } } catch (err) { pick(err.message); }
+    });
+    const zips = card.zips || [];
+    clear(body, error ? bad(error) : null, h('p', { class: 'muted', text: 'Puts the files from a zip in one of your repos. You see what changes before anything is committed.' }),
+      h('div', { class: 'btns' }, file, h('button', { class: 'btn primary', type: 'button', text: 'Pick a zip', onclick: () => file.click() })),
+      zips.length ? h('section', { class: 'gh-part' }, h('h3', { class: 'lbl', text: 'Already here' }), h('div', { class: 'divided' }, zips.map((z) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('b', { class: 'ellipsis', style: 'display:block', text: z.name }), h('span', { class: 'meta', text: `Came in ${ago(z.at)}` })),
+        h('span', { class: 'btns' }, h('button', { class: 'btn small', type: 'button', text: 'Open', onclick: () => { id = z.id; choose(); } }), twoStep('Throw away', 'Throw it away?', async () => { await gitAct({ what: 'zipforget', id: z.id }); await pick(); })))))) : null,
+      shareHelp(key.key));
+  }
+
+  async function choose() {
+    const mine = ++turn;
+    clear(body, spin('Opening the zip…'));
+    let z;
+    let card;
+    try { [z, card] = await Promise.all([api(`/github/zip/${id}`), api('/github')]); } catch (err) { if (mine === turn) pick(err.message); return; }
+    if (mine !== turn) return;
+    const under = h('div', { class: 'gh-zipbody' });
+    const sel = h('select', { class: 'input' }, h('option', { value: '', text: 'Pick a repo' }),
+      card.server.length ? h('optgroup', { label: 'On your server' }, card.server.filter((r) => !r.broken).map((r) => h('option', { value: `d:${r.dir}`, text: repoName(r) }))) : null,
+      card.rest.length && card.folder.writable ? h('optgroup', { label: 'On GitHub (copied to your server first)' }, card.rest.map((r) => h('option', { value: `n:${r.name}`, text: repoName(r) }))) : null);
+    const first = dir || z.dir;
+    if (first && card.server.some((r) => r.dir === first)) sel.value = `d:${first}`;
+    const go = () => { const v = sel.value; if (!v) { turn++; clear(under); return; } look(v, under, sel); };
+    sel.addEventListener('change', go);
+    clear(body, h('div', { class: 'gh-ziphead' }, h('b', { class: 'ellipsis', text: z.name }), h('button', { class: 'btn small ghost', type: 'button', text: 'Another zip', onclick: () => { if (!sending) pick(); } })), h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Goes in' }), sel), under);
+    go();
+  }
+
+  /** The repo has to be on the server first */
+  async function bring(name, mine) {
+    const r = await post('/github/act', { what: 'clone', name });
+    for (let last = !r.running; ; last = false) {
+      const c = await api('/github');
+      const got = c.server.find((x) => x.name.toLowerCase() === name.toLowerCase());
+      if (got) return got.dir;
+      const failed = c.clones.find((x) => x.error && x.dir === name.split('/')[1].replace(/^\.+/, ''));
+      if (failed || last) throw new Error(failed ? failed.error : 'The copy didn\'t work');
+      if (mine !== turn) return '';
+      await wait(3000);
+    }
+  }
+
+  async function look(v, under, sel) {
+    const mine = ++turn;
+    let p;
+    try {
+      let at = v.slice(2);
+      if (v[0] === 'n') { clear(under, spin('Copying the repo to your server…')); at = await bring(at, mine); if (mine !== turn) return; sel.selectedOptions[0].value = `d:${at}`; }
+      clear(under, spin('Looking at what changes…'));
+      p = await post('/github/act', { what: 'zipplan', id, dir: at });
+    } catch (err) {
+      if (mine === turn) clear(under, bad(err.message), h('div', { class: 'btns' }, h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => look(sel.value, under, sel) })));
+      return;
+    }
+    if (mine === turn) show(p, under, sel);
+  }
+
+  function show(p, under, sel) {
+    const files = (label, l, cls) => (l.n ? h('details', { class: `gh-list ${cls}` }, h('summary', null, h('b', { text: String(l.n) }), ` ${label}`), h('div', { class: 'mono' }, l.files.map((f) => h('div', { class: 'gh-path', text: f })), l.n > l.files.length ? h('div', { class: 'meta', text: `and ${l.n - l.files.length} more` }) : null)) : null);
+    const check = (text, on) => { const el = h('input', { type: 'checkbox', checked: on ? '' : null }); el.addEventListener('change', paint); return { el, row: h('label', { class: 'gh-check' }, el, h('span', { text })) }; };
+    const text = h('textarea', { class: 'input', rows: 2, maxlength: 5000, 'aria-label': 'Commit message', placeholder: 'What did you change?' });
+    text.value = p.message;
+    const remove = check(`Also delete the ${count(p.missing.n, 'file')} that ${p.missing.n === 1 ? 'isn\'t' : 'aren\'t'} in the zip`, false);
+    const secrets = check(`Also add ${p.secret.join(', ')}. ${p.secret.length === 1 ? 'It' : 'They'} may hold a password.`, false);
+    const push = check(`Push ${p.branch} to GitHub`, true);
+    const tag = h('input', { class: 'input', type: 'text', maxlength: 200, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'No tag', 'aria-label': 'Tag (optional)' });
+    tag.value = p.tag;
+    const go = h('button', { class: 'btn primary', type: 'button' });
+    const out = h('div');
+    const doPush = () => p.remote && push.el.checked;
+    const n = () => p.added.n + p.changed.n - (secrets.el.checked ? 0 : p.secret.length) + (remove.el.checked ? p.missing.n : 0);
+    const tagRow = h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Tag it (optional)' }), tag);
+    function paint() {
+      const t = tag.value.trim();
+      tagRow.hidden = !doPush();
+      go.textContent = !doPush() ? 'Commit' : t ? 'Commit, push and tag' : 'Commit and push';
+      go.disabled = sending || !text.value.trim() || !n();
+    }
+    for (const el of [text, tag]) el.addEventListener('input', paint);
+    go.addEventListener('click', async () => {
+      const t = doPush() ? tag.value.trim() : '';
+      const message = text.value.trim();
+      sending = true;
+      sel.disabled = true;
+      under.inert = true;
+      busy(go, true, 'Committing…');
+      const act = async (b) => { const r = await post('/github/act', { dir: p.repo, ...b }); if (r.running) { let s; do { await wait(2000); s = (await api(`/github/repo?${new URLSearchParams({ dir: p.repo })}`)).local; } while (s.busy); if (s.error) throw new Error(s.error); } return r; };
+      let did = '';
+      try {
+        await act({ what: 'zip', id, plan: p.plan, message, remove: remove.el.checked, secrets: secrets.el.checked });
+        did = 'Committed';
+        if (doPush()) { go.textContent = 'Pushing…'; await act({ what: 'push' }); did = 'Committed and pushed'; }
+        if (t) { go.textContent = 'Tagging…'; await act({ what: 'tag', name: t, message, push: true }); did = `Committed, pushed and tagged ${t}`; }
+        toast(did);
+        dlg.close();
+      } catch (err) {
+        if (did) { toast(did === 'Committed' ? 'Committed, but not pushed' : 'Pushed, but not tagged', err.message, 'err'); dlg.close(); } else { busy(go, false); clear(out, bad(err.message)); }
+      }
+      sending = false;
+      sel.disabled = false;
+      under.inert = false;
+      if (dlg.isConnected) paint();
+    });
+    const nothing = !p.added.n && !p.changed.n && !p.missing.n;
+    clear(under, p.few ? h('p', { class: 'warn-text', text: 'Hardly any of these files are in this repo already. Is it the right one?' }) : null,
+      nothing ? h('p', { class: 'meta', text: 'Nothing would change: the repo already has all of this.' }) : [
+        h('div', { class: 'gh-lists' }, files(p.added.n === 1 ? 'new file' : 'new files', p.added, 'add'), files(p.changed.n === 1 ? 'changed file' : 'changed files', p.changed, 'chg'), files('not in the zip', p.missing, 'mis'), files('left out by .gitignore', p.ignored, 'ign')),
+        p.links ? h('p', { class: 'meta', text: `${count(p.links, 'link')} in the zip ${p.links === 1 ? 'is' : 'are'} left out.` }) : null,
+        p.missing.n ? remove.row : null, p.secret.length ? secrets.row : null, h('label', { class: 'gh-field' }, h('span', { class: 'lbl', text: 'Message' }), text), p.remote ? push.row : null, tagRow, out, h('div', { class: 'btns' }, go)]);
+    paint();
+  }
+
+  /** How to send a zip here from the iPhone's Share button. A web app can't be in that list, but a Shortcut can. */
+  function shareHelp(key) {
+    const box = h('div', { class: 'gh-token-in' });
+    const copy = (label, v) => h('div', { class: 'gh-copyline' }, h('span', { class: 'lbl', text: label }), h('button', { class: 'btn small mono ellipsis', type: 'button', title: 'Copy', text: v, 'aria-label': `Copy ${label}`, onclick: async () => { if (await copyText(v)) toast('Copied'); } }));
+    const make = async () => { try { const r = await post('/github/zipkey', {}); draw({ at: Date.now(), used: 0 }, r.key); } catch (err) { toast('That didn\'t work', err.message, 'err'); } };
+    const steps = (secret) => h('ol', { class: 'gh-steps' },
+      h('li', null, 'Open the Shortcuts app, press + and name it “Send to SignalBox”.'),
+      h('li', null, 'Press the i at the bottom, turn on Show in Share Sheet and press Done.'),
+      h('li', null, 'At the top it says it receives input from the Share Sheet. Tap the kinds of input and leave only Files on.'),
+      h('li', null, 'Add the action Get Contents of URL, with this address:', copy('Address', `${location.origin}/api/import`)),
+      h('li', null, 'Open the action\'s options. Set Method to POST, and add a header:', copy('Key', 'Authorization'), copy('Text', secret ? `Bearer ${secret}` : 'Bearer …')),
+      h('li', null, 'Set Request Body to File, and pick Shortcut Input for the file.'),
+      h('li', null, 'Add the action Show Notification with Contents of URL, so you see whether it worked.'));
+    function draw(k, secret = '') {
+      clear(box, h('p', { class: 'hint', text: 'iPhones don\'t let a web app into the Share menu, but a Shortcut can be there. The one you make here sends a zip to SignalBox. After that you pick the repo and look at the changes here, like with any other zip.' }),
+        secret ? [h('p', { class: 'hint warn-text', text: 'Copy the key now. SignalBox doesn\'t show it again.' }), steps(secret)] : k ? h('p', { class: 'meta', text: `There's a key from ${ago(k.at)}, ${k.used ? `last used ${ago(k.used)}` : 'not used yet'}.` }) : null,
+        h('p', { class: 'hint', text: 'The key can only drop off a zip. It can\'t see your repos, commit or push.' }),
+        h('div', { class: 'btns' }, k ? twoStep('Make a new key', 'Replace the old key?', make) : h('button', { class: 'btn small', type: 'button', text: 'Make a key', onclick: make }), k ? twoStep('Turn it off', 'Turn the key off?', async () => { try { toast((await post('/github/zipkey', { off: true })).message); draw(null); } catch (err) { toast('That didn\'t work', err.message, 'err'); } }) : null));
+    }
+    draw(key);
+    return h('details', { class: 'gh-token' }, h('summary', { text: 'Send zips from the iPhone\'s Share button' }), box);
+  }
+
+  if (id) choose(); else pick();
+}
 
 /** What changed in a file: added lines green, removed ones red. With `pick`, a tap on a line takes it in or out of the commit. */
 function diffView(d, pick) {
@@ -4201,6 +4391,7 @@ async function repoSheet(which, after) {
     const mayChange = r.outgoing.length > 0 && !r.midway && !r.conflicts;
     return [r.conflicts ? conflictRows(r) : null,
       r.files.some((f) => f.kind !== 'conflict') || amending ? changes(r) : r.conflicts || r.midway ? null : h('p', { class: 'meta gh-part', text: r.broken ? '' : 'No changed files.' }),
+      mayChange && !amending ? h('div', { class: 'btns gh-tools' }, open('Import zip', () => zipSheet({ dir, after: load }))) : null,
       waiting('To push', r.outgoing, r.waiting, mayChange && !amending ? [twoStep('Undo last commit', 'Undo it?', async () => { const x = await act('undo'); if (x && !words) { words = x.commitMessage || ''; show(); } }),
         btn('Change last commit', () => hold(async () => { try { const [c] = (await look('history')).commits; words = (await look('diff', { commit: c.id })).message; amending = true; show(); } catch (err) { toast('That didn\'t work', err.message, 'err'); } }))] : null),
       waiting('To pull', r.incoming, r.behind, r.ahead && r.behind && !r.midway ? twoStep('Merge', 'Merge GitHub\'s version?', () => act('merge')) : null),
@@ -4281,8 +4472,9 @@ async function repoSheet(which, after) {
   /* --- Tags --- */
   const tagForm = (c) => ask({ what: 'tag', with: c ? { commit: c.id } : {}, title: 'New tag', yes: 'Make tag', hint: c ? `On “${c.title}”.` : 'On the newest commit of the branch you\'re on.', fields: [['name', 'Name', { need: true, placeholder: refs && refs.tags[0] ? `The last one is ${refs.tags[0].name}` : 'v1.0.0' }], ['message', 'What\'s in it (optional)', { big: true }], ...(d.local.remote ? [['push', 'Push it to GitHub right away', { check: true, value: true }]] : [])] });
   const tagsTab = (r) => [h('div', { class: 'btns gh-tools' }, r.empty ? null : open('New tag', () => tagForm())),
-    refs.tags.length ? h('div', { class: 'divided' }, refs.tags.map((t) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('div', { class: 'gh-title' }, h('b', { class: 'gh-path', text: t.name }), t.pushed === false ? h('span', { class: 'meta warn-text', text: 'Not on GitHub' }) : null), h('div', { class: 'meta ellipsis', text: `${t.title} · ${ago(t.at)}` })),
-      h('span', { class: 'btns' }, t.pushed === false ? [twoStep('Push', 'Push this tag?', () => act('pushtag', { name: t.name })), twoStep('Delete', 'Delete it?', () => act('deltag', { name: t.name }))] : null)))) : h('p', { class: 'meta', text: 'No tags yet. A tag gives a commit a name, like v1.0.0.' })];
+    refs.tags.length ? h('div', { class: 'divided' }, refs.tags.map((t) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('div', { class: 'gh-title' }, h('b', { class: 'gh-path', text: t.name }), t.pushed === false ? h('span', { class: 'meta warn-text', text: 'Not on GitHub' }) : null), h('div', { class: 'meta ellipsis', text: [t.title === t.name ? '' : t.title, ago(t.at)].filter(Boolean).join(' · ') })),
+      h('span', { class: 'btns' }, t.pushed === false ? [twoStep('Push', 'Push this tag?', () => act('pushtag', { name: t.name })), twoStep('Delete', 'Delete it?', () => act('deltag', { name: t.name }))]
+        : open('Delete', () => ask({ what: 'deltag', with: { name: t.name, hub: true }, title: `Delete the tag ${t.name}?`, yes: 'Delete', hint: r.remote ? 'It goes from your server and from GitHub. The commit it\'s on stays. If there\'s a release for it, GitHub turns that into a draft. Images and packages that were built from it stay.' : 'The commit it\'s on stays.', fields: [] }), `Delete ${t.name}`))))) : h('p', { class: 'meta', text: 'No tags yet. A tag gives a commit a name, like v1.0.0.' })];
 
   /* --- GitHub --- */
   function hubTab() {
@@ -6939,6 +7131,7 @@ const ICON = {
   plus: 'M10.75 4h2.5v6.75H20v2.5h-6.75V20h-2.5v-6.75H4v-2.5h6.75z',
   search: 'M10.5 3a7.5 7.5 0 0 1 6 12l4.75 4.75-1.75 1.75-4.75-4.75A7.5 7.5 0 1 1 10.5 3zm0 2.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10z',
   check: 'M9.5 16.2 5.3 12l-1.8 1.8 6 6L20.5 8.8 18.7 7z',
+  lock: 'M12 2.5a4.75 4.75 0 0 0-4.75 4.75V10H5.5v11.5h13V10h-1.75V7.25A4.75 4.75 0 0 0 12 2.5zm-2.4 7.5V7.25a2.4 2.4 0 0 1 4.8 0V10z',
   trash: 'M9 3h6l1 1.5h4V7H4V4.5h4zM5.5 8.5h13L17.6 21H6.4zM9.25 11v7.5h1.5V11zM13.25 11v7.5h1.5V11z', top: 'M4 3h16v2.5H4zM12 7l6.65 6.6-1.8 1.8-3.6-3.6V21h-2.5v-9.2l-3.6 3.6-1.8-1.8z',
   more: 'M4 10h4v4H4zM10 10h4v4h-4zM16 10h4v4h-4z',
   playlist: 'M3 5h12v2.3H3zM3 10h12v2.3H3zM3 15h7.5v2.3H3zM16.85 12.5h2.3v3.35h3.35v2.3h-3.35v3.35h-2.3v-3.35H13.5v-2.3h3.35z',
@@ -6957,7 +7150,7 @@ function icon(name) {
   s.setAttribute('aria-hidden', 'true');
   const p = document.createElementNS(SVG, 'path');
   p.setAttribute('d', ICON[name]);
-  if (['remote', 'trailer', 'checked', 'trash', 'heartline', 'archive', 'unarchive'].includes(name)) p.setAttribute('fill-rule', 'evenodd');
+  if (['lock', 'remote', 'trailer', 'checked', 'trash', 'heartline', 'archive', 'unarchive'].includes(name)) p.setAttribute('fill-rule', 'evenodd');
   s.append(p);
   return s;
 }

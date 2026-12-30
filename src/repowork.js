@@ -222,7 +222,14 @@ export const deleteTag = (dir, b) => { const cwd = pathOf(dir); return run(dir, 
   const name = await aTag(cwd, b.name);
   const remote = await remoteOf(cwd, '');
   hubTags.delete(dir);
-  if (remote && (await tagsOnHub(dir, cwd, remote)).has(name)) throw no('That tag is on GitHub, so it stays. Other people may be using it.');
+  if (remote && (await tagsOnHub(dir, cwd, remote)).has(name)) {
+    // Off GitHub first: if that doesn't work, it's still in both places
+    if (b.hub !== true) throw no('That tag is on GitHub too. Look at the list again.');
+    await git(cwd, ['push', '--no-recurse-submodules', '--delete', '--end-of-options', remote, `refs/tags/${name}`], { net: true, timeout: NETWORK_MS });
+    hubTags.delete(dir);
+    await git(cwd, ['tag', '--delete', '--end-of-options', name]);
+    return `Deleted the tag ${name}, on GitHub too`;
+  }
   await git(cwd, ['tag', '--delete', '--end-of-options', name]);
   return `Deleted the tag ${name}`;
 }); };

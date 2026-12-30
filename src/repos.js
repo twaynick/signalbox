@@ -86,7 +86,7 @@ export function plain(err) {
   const t = err.text;
   const say = (m, status = 409) => new UpstreamError(m, status);
   if (/without `?workflows?`? (scope|permission)/i.test(t)) return say('GitHub didn\'t take it because a file in .github/workflows changed. Give the token Workflows: Read and write.');
-  if (/protected branch|GH006|GH013|repository rule violations/i.test(t)) return say('GitHub didn\'t take it: this branch is protected');
+  if (/protected branch|GH006|GH013|repository rule violations/i.test(t)) return say('GitHub didn\'t take it: this branch or tag is protected');
   if (/push protection|GH009/i.test(t)) return say('GitHub didn\'t take it because it looks like there\'s a password or key in one of the commits');
   if (/file size limit|GH001/i.test(t)) return say('GitHub didn\'t take it: a file is over 100 MB');
   if (/non-fast-forward|fetch first|\[rejected\]/i.test(t)) return say('GitHub has commits this copy doesn\'t have yet. Pull first.');

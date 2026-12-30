@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.121.0 · 2026-12-29
+Put a zip in one of your GitHub repos, right from your phone.
+- **Import zip** on the GitHub card takes a zip and shows which files are new and which ones change. When it looks right, one button commits it, pushes it and makes the tag.
+- You can send a zip to SignalBox with the iPhone's Share button. That takes a Shortcut you make once, and [the GitHub page in the docs](https://signalbox.site/docs/services/github/) has the steps. Its key can only drop off a zip. It can't see your repos or push.
+- Tags can be deleted, also when they're already on GitHub. SignalBox asks first.
+- On phones, the list of repos is a lot tidier. A lock shows which ones are private, each build status is on the same line as the date, and **Copy to server** is a small round button.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.120.1 · 2026-12-29
 Fixes the 0.120.0 build, which failed its tests and was never published. Everything listed under 0.120.0 is new in this one.
 - **Bring back** works again with newer versions of Git when your changes clash with newer ones. SignalBox asks what to keep, where it used to show an error.

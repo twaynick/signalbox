@@ -43,7 +43,7 @@ beforeEach(async () => {
   g('reset', '-q', '--hard'); g('clean', '-qfd'); g('switch', '-q', 'main'); g('fetch', '-q', join(hub.root, 'tanner/homelab.git'), '+refs/heads/main:refs/remotes/origin/main'); g('reset', '-q', '--hard', 'origin/main'); g('stash', 'clear');
 });
 
-test('tags: make, push, and never delete one that\'s on GitHub', async () => {
+test('tags: make, push and delete, and off GitHub only when asked', async () => {
   assert.match((await act('tag', { name: 'v1.0.0', message: 'First\nrelease' })).message, /only on the server/);
   assert.equal(g('cat-file', '-t', 'v1.0.0'), 'tag');
   let t = (await refs()).tags[0];
@@ -52,10 +52,13 @@ test('tags: make, push, and never delete one that\'s on GitHub', async () => {
   assert.match(bare('tag', '-l'), /v1\.0\.0/);
   t = (await refs()).tags[0];
   assert.equal(t.pushed, true);
-  await refused(act('deltag', { name: 'v1.0.0' }), /is on GitHub, so it stays/);
+  await refused(act('deltag', { name: 'v1.0.0' }), /is on GitHub too/);
   await refused(act('tag', { name: 'v1.0.0' }), /already one/);
   await act('tag', { name: 'v1.1.0', push: true });
   assert.match(bare('tag', '-l'), /v1\.1\.0/);
+  assert.match((await act('deltag', { name: 'v1.1.0', hub: true })).message, /on GitHub too/);
+  assert.doesNotMatch(bare('tag', '-l'), /v1\.1\.0/);
+  assert.doesNotMatch(g('tag', '-l'), /v1\.1\.0/);
   await act('tag', { name: 'oops' });
   assert.match((await act('deltag', { name: 'oops' })).message, /Deleted/);
   for (const name of ['', '-d', 'a b', 'a..b', 'x^{}', '--force', 'HEAD', '@{u}']) await refused(act('tag', { name }), /name/);
