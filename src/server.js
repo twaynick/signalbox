@@ -434,7 +434,7 @@ const routes = [
   // The simpler cards (0.28.0): one shape for all of them, painted by paintLab() on the dashboard
   ['GET', /^\/api\/github$/, ADMIN, async (_m, _b, _q, u) => ({ ...await github.card(), zips: zipimport.waiting(u) })],
   ['GET', /^\/api\/github\/repo$/, ADMIN, (_m, _b, q) => github.detail({ dir: q.get('dir'), name: q.get('name') })],
-  ['GET', /^\/api\/github\/(diff|history|refs|conflict|losses)$/, ADMIN, (m, _b, q) => github.look[m[1]](q)],
+  ['GET', /^\/api\/github\/(diff|history|refs|conflict|losses|builds|build|joblog)$/, ADMIN, (m, _b, q) => github.look[m[1]](q)],
   ['POST', /^\/api\/github\/signin$/, ADMIN, (_m, b, _q, u) => (b.id ? githubSignIn.check(b.id, u, (conn) => services.save('github', conn, u)) : githubSignIn.start(u))],
   ['POST', /^\/api\/github\/act$/, ADMIN, (_m, b, _q, u) => github.act(b, u)],
   ['GET', /^\/api\/github\/zip\/([0-9a-f]{32})$/, ADMIN, (m, _b, _q, u) => zipimport.look(u, m[1])],

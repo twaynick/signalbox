@@ -176,5 +176,5 @@ if (!blank) {
   store.saveNow();
 }
 
-console.log(JSON.stringify({ base, code, repos: process.env.SB_REPOS_DIR, mocks: mocks.urls, media: media && media.root }));
+console.log(JSON.stringify({ base, code, hub: hub && hub.git, repos: process.env.SB_REPOS_DIR, mocks: mocks.urls, media: media && media.root }));
 process.on('SIGTERM', async () => { server.close(); await mocks.stop(); process.exit(0); });

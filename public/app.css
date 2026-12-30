@@ -365,6 +365,29 @@ a.linky:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; bor
 .gh-open { max-width: 100%; padding: 2px 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--white); text-align: left; cursor: pointer; }
 .gh-open:hover { color: var(--cyan); }
 .gh-build { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.gh-build { padding: 2px 0; border: 0; background: none; font-family: inherit; cursor: pointer; }
+.gh-build:hover { color: var(--white); }
+.gh-bopen { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.gh-bopen .grow { min-width: 0; display: block; }
+.gh-bopen .grow > * { display: block; }
+.gh-bopen:hover b { color: var(--cyan); }
+.gh-chev { flex: none; color: var(--muted); font-size: 20px; line-height: 1; transition: transform .15s; }
+[aria-expanded="true"] > .gh-chev { transform: rotate(90deg); }
+.gh-mark { flex: none; display: inline-flex; width: 14px; justify-content: center; }
+.gh-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 18px; margin: 14px 0 6px; }
+.gh-facts .lbl { display: block; margin: 0 0 3px; }
+.gh-fact { font-size: 14px; overflow-wrap: anywhere; }
+.gh-fact a { color: var(--cyan); }
+.gh-step { display: flex; align-items: baseline; gap: 10px; padding: 5px 0; font-size: 13px; }
+.gh-step .grow { min-width: 0; overflow-wrap: anywhere; }
+.gh-step .meta { flex: none; font-size: 12px; }
+.gh-step .dot { width: 6px; height: 6px; }
+.gh-step .spin { width: 10px; height: 10px; }
+.gh-job .gh-under { padding: 0 0 14px 26px; }
+.gh-loghead { display: flex; align-items: center; gap: 10px; margin: 12px 0 8px; }
+.gh-log { max-height: 340px; overflow: auto; padding: 10px 12px; border: 1px solid var(--line2); border-radius: 10px; background: rgba(0,0,0,.25); font-family: var(--mono); font-size: 11.5px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.gh-log .bad { color: var(--red); }
+@media (max-width: 640px) { .gh-job .gh-under { padding-left: 0; } .gh-facts { grid-template-columns: 1fr 1fr; } }
 .gh-state { flex: none; font-size: 13px; }
 .gh-row .btns { gap: 6px; flex: none; }
 .gh-err { color: var(--red); font-size: 13px; }

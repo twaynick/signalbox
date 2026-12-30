@@ -80,6 +80,56 @@ test('running a build again', async () => {
   hub.state.readOnly = false;
 });
 
+test('one build: its jobs, steps and files', async () => {
+  const get = (id, name = 'tanner/signalbox') => admin(`/api/github/build?name=${name}&id=${id}`);
+  assert.equal((await mom('/api/github/build?name=tanner/signalbox&id=2')).status, 403);
+  assert.equal((await get('2/../3')).status, 400);
+  assert.equal((await get(2, '../x')).status, 400);
+  const b = (await get(2)).data;
+  assert.deepEqual([b.state, b.result, b.number, b.by, b.message, b.on], ['failed', 'failed', 72, 'tanner', 'Version 0.121.0', 'v0.116.0']);
+  assert.deepEqual(b.jobs.map((j) => [j.name, j.state, j.result]), [['test', 'failed', 'failed'], ['image', 'other', 'skipped']]);
+  assert.deepEqual(b.jobs[0].steps.map((s) => s.state), ['ok', 'failed', 'ok']);
+  assert.equal(b.jobs[0].to - b.jobs[0].from, 120000);
+  assert.ok(b.to > b.from);
+  assert.equal((await get(3)).data.files[0].name, 'signalbox-roku');
+});
+
+test('a build that GitHub calls queued between two jobs is running, and can be stopped', async () => {
+  const iso = (m) => new Date(Date.now() - m * 60000).toISOString();
+  hub.state.live = { status: 'queued', conclusion: null };
+  hub.state.jobs = [{ id: 400, name: 'test', status: 'completed', conclusion: 'success', started_at: iso(3), completed_at: iso(1) }, { id: 401, name: 'image', status: 'queued', conclusion: null, started_at: iso(0), completed_at: null }];
+  (await import('../src/services/github.js')).clearCaches();
+  const [first] = (await admin('/api/github/repo?name=tanner/signalbox')).data.builds;
+  assert.deepEqual([first.state, first.result, first.done, first.jobs], ['running', 'running', 1, 2]);
+  const d = (await admin('/api/github/build?name=tanner/signalbox&id=4')).data;
+  assert.deepEqual([d.state, d.to, d.jobs[1].result, d.jobs[1].from], ['running', 0, 'waiting to start', 0]);
+  assert.match((await admin('/api/github/joblog?name=tanner/signalbox&job=401')).data.error, /once the job is done/);
+  assert.equal((await act('stopbuild', { name: 'tanner/signalbox', id: '4' })).status, 200);
+  assert.deepEqual(hub.state.stopped, [4]);
+  assert.equal((await admin('/api/github/build?name=tanner/signalbox&id=4')).data.result, 'cancelled', 'seen right away');
+  assert.match((await act('stopbuild', { name: 'tanner/signalbox', id: '4' })).data.error, /already done/);
+  assert.equal((await act('stopbuild', { name: 'tanner/signalbox', id: '4/x' })).status, 400);
+  hub.state.live = null;
+  (await import('../src/services/github.js')).clearCaches();
+});
+
+test('why a job failed: the step that did, without the token leaving GitHub', async () => {
+  const log = (job) => admin(`/api/github/joblog?name=tanner/signalbox&job=${job}`);
+  const { data } = await log(201);
+  assert.equal(data.step, 'Run npm test');
+  assert.deepEqual(data.lines, ['Run npm test', 'npm test', 'ok 1 - fine', 'ok 2 - fine', 'ok 3 - fine', 'not ok 24 - a conflict is <b>noticed</b>', 'Error: Process completed with exit code 1.']);
+  assert.equal(data.more, false);
+  assert.equal((await log(301)).data.lines.at(-1), 'Post job cleanup.');
+  hub.state.logLines = 90000; // about 5 MB
+  const long = (await log(201)).data;
+  assert.deepEqual([long.lines.length, long.more, long.lines.at(-1)], [250, true, 'Error: Process completed with exit code 1.']);
+  hub.state.logLines = 0;
+  assert.deepEqual([...new Set(hub.state.logAuth)], ['']);
+  hub.state.logAt = 'http://169.254.169.254/x';
+  assert.equal((await log(201)).status, 502);
+  hub.state.logAt = '';
+});
+
 test('copying a repo to the server; the token stays out of it', async () => {
   const r = await act('clone', { name: 'tanner/homelab' });
   assert.equal(r.status, 200, JSON.stringify(r.data));

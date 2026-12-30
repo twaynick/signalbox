@@ -16,7 +16,7 @@ const iso = (minsAgo) => new Date(Date.now() - minsAgo * 60000).toISOString();
 export async function startGithub() {
   const root = mkdtempSync(join(tmpdir(), 'sb-hub-'));
   const work = mkdtempSync(join(tmpdir(), 'sb-pc-')); // "your computer"
-  const state = { reruns: [], requests: 0, failing: true, readOnly: false, device: '', extra: {}, big: 0, tokenSeen: [] };
+  const state = { reruns: [], requests: 0, live: null, stopped: [], logAuth: [], failing: true, readOnly: false, device: '', extra: {}, big: 0, tokenSeen: [] };
   /** Commits files on "your computer" and pushes them to the pretend GitHub. */
   const commit = (repo, files, message) => {
     const at = join(work, repo.split('/')[1]);
@@ -42,6 +42,7 @@ export async function startGithub() {
       req.on('data', (d) => { body += d; });
       req.on('end', () => {
         if (p.endsWith('/login/ok')) { state.device = 'ok'; return send(res, 200, {}); } // somebody typed the code in
+        if (p.endsWith('/login/state')) { Object.assign(state, JSON.parse(body)); return send(res, 200, { stopped: state.stopped, reruns: state.reruns }); } // for the browser tests
         const f = Object.fromEntries(new URLSearchParams(body));
         state.asked = f;
         if (f.client_id !== 'test-client') return send(res, 404, { error: 'Not Found' });
@@ -69,12 +70,19 @@ export async function startGithub() {
       });
       return undefined;
     }
+    if (p.startsWith('/blob/')) { // where GitHub keeps logs: not a place for the token
+      state.logAuth.push(req.headers.authorization || '');
+      const l = (s, t) => `${new Date(Date.parse('2026-12-30T00:20:00Z') + s * 1000).toISOString().replace('Z', '1234Z')} ${t}`;
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      return res.end(`\ufeff${[l(0, 'Current runner version'), l(1, '##[error]not this one'), l(3, '##[group]Run npm test'), l(3, '\u001b[36;1mnpm test\u001b[0m'), l(3, '##[endgroup]'), ...Array.from({ length: state.logLines || 3 }, (_, i) => l(10, `ok ${i + 1} - fine`)), l(50, 'not ok 24 - a conflict is <b>noticed</b>'), l(59, '##[error]Process completed with exit code 1.'), l(63, 'Post job cleanup.')].join('\r\n')}\r\n`);
+    }
     state.requests++;
     if (![TOKEN, SIGNED_IN].some((t) => req.headers.authorization === `Bearer ${t}`)) return send(res, 401, { message: 'Bad credentials' });
     if (p === '/user') return send(res, 200, { login: 'tanner', id: 42, name: 'Tanner' });
     if (p === '/user/repos' && req.method === 'GET') return send(res, 200, [repo('tanner/signalbox', { open_issues_count: 2, description: 'A home for your homelab' }), repo('tanner/homelab', { private: true, pushed_at: iso(200) }), repo('tanner/dotfiles', { pushed_at: iso(9000) }), repo('tanner/old', { archived: true })]);
     if (p === '/repos/tanner/signalbox/actions/runs') {
       const one = (id, name, conclusion, x = {}) => ({ id, name, display_title: 'v0.116.0', head_branch: 'v0.116.0', head_sha: 'a'.repeat(40), event: 'push', status: 'completed', conclusion, run_started_at: iso(12), html_url: `https://github.com/tanner/signalbox/actions/runs/${id}`, ...x });
+      if (state.live) return send(res, 200, { workflow_runs: [one(4, 'Release image', state.live.conclusion || null, { ...state.live, display_title: 'v0.121.0', head_branch: 'v0.121.0', head_sha: 'c'.repeat(40) }), one(2, 'Release image', 'failure')] });
       return send(res, 200, { workflow_runs: [one(9, 'Check', 'failure', { event: 'pull_request' }), one(3, 'Tests', 'success'), one(2, 'Release image', state.failing ? 'failure' : 'success'), one(1, 'Release image', 'success', { head_sha: 'b'.repeat(40), display_title: 'v0.115.0', run_started_at: iso(2000) })] });
     }
     if (p === '/user/repos' && req.method === 'POST') {
@@ -89,6 +97,28 @@ export async function startGithub() {
         return send(res, 201, { full_name: `tanner/${b.name}` });
       });
       return undefined;
+    }
+    // One build. state.live = { status, conclusion } is build 4, with its jobs in state.jobs; the others are done.
+    const b = /^\/repos\/tanner\/signalbox\/actions\/runs\/(\d+)(\/jobs|\/artifacts|\/cancel)?$/.exec(p);
+    if (b) {
+      const id = Number(b[1]);
+      const live = id === 4;
+      if (id > 4 || (live && !state.live)) return send(res, 404, {});
+      if (b[2] === '/cancel') { if (state.readOnly) return send(res, 403, {}); if (!live || state.live.status === 'completed') return send(res, 409, {}); state.stopped.push(id); state.live = { status: 'completed', conclusion: 'cancelled' }; for (const j of state.jobs) if (j.status !== 'completed') Object.assign(j, { status: 'completed', conclusion: 'cancelled', completed_at: iso(0) }); return send(res, 202, {}); }
+      if (b[2] === '/artifacts') return send(res, 200, { artifacts: id === 3 ? [{ name: 'signalbox-roku', size_in_bytes: 1204974, expired: false }] : [] });
+      const failed = id === 2 && state.failing;
+      const step = (name, conclusion, from, to) => ({ name, status: 'completed', conclusion, started_at: iso(from), completed_at: iso(to) });
+      if (b[2] === '/jobs') return send(res, 200, { jobs: live ? state.jobs : [
+        { id: id * 100 + 1, name: 'test', status: 'completed', conclusion: failed ? 'failure' : 'success', started_at: iso(11.9), completed_at: iso(9.9), html_url: `https://github.com/tanner/signalbox/actions/runs/${id}/job/1`, steps: [step('Set up job', 'success', 11.9, 11.8), step('Run npm test', failed ? 'failure' : 'success', 11.8, 10), step('Complete job', 'success', 10, 9.9)] },
+        { id: id * 100 + 2, name: 'image', status: 'completed', conclusion: failed ? 'skipped' : 'success', started_at: iso(9.8), completed_at: iso(8), steps: [] }] });
+      return send(res, 200, { id, name: 'Release image', run_number: 70 + id, run_attempt: 1, display_title: live ? 'v0.121.0' : 'v0.116.0', head_branch: live ? 'v0.121.0' : 'v0.116.0', event: 'push', triggering_actor: { login: 'tanner' }, head_sha: '1c57d27'.padEnd(40, '0'), head_commit: { message: 'Version 0.121.0\n\nMore' }, run_started_at: iso(live ? 3 : 12), updated_at: iso(8), html_url: `https://github.com/tanner/signalbox/actions/runs/${id}`, ...(live ? state.live : { status: 'completed', conclusion: failed ? 'failure' : 'success' }) });
+    }
+    const job = /^\/repos\/tanner\/signalbox\/actions\/jobs\/(\d+)(\/logs)?$/.exec(p);
+    if (job) {
+      if (job[2]) { res.writeHead(302, { Location: state.logAt || `${base}/blob/${job[1]}` }); return res.end(); }
+      const t = (s) => new Date(Date.parse('2026-12-30T00:20:00Z') + s * 1000).toISOString();
+      if (job[1] === '401') return send(res, 200, { id: 401, status: 'in_progress', conclusion: null, steps: [] });
+      return send(res, 200, { id: Number(job[1]), status: 'completed', conclusion: job[1] === '201' ? 'failure' : 'success', steps: [{ name: 'Set up job', status: 'completed', conclusion: 'success', started_at: t(0), completed_at: t(2) }, { name: 'Run npm test', status: 'completed', conclusion: job[1] === '201' ? 'failure' : 'success', started_at: t(3), completed_at: t(60) }] });
     }
     if (/\/actions\/runs$/.test(p)) return send(res, 200, { workflow_runs: [] });
     if (p === '/repos/tanner/signalbox/pulls') return send(res, 200, [{ title: 'Fix a typo', number: 12, user: { login: 'mom' }, html_url: 'https://github.com/tanner/signalbox/pull/12' }]);

@@ -3946,7 +3946,7 @@ async function paintLab(body, key) {
 const BUILD = { ok: ['', 'Build passed'], failed: [' down', 'Build failed'], running: [' warn', 'Building'], other: [' off', 'Build stopped'] };
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const repoName = (r) => (r.name || r.dir).split('/').pop();
-const buildNote = (b) => (b ? h('span', { class: 'gh-build', title: `${b.name}: ${b.title}` }, h('span', { class: `dot${BUILD[b.state][0]}` }), BUILD[b.state][1]) : null);
+const buildNote = (b, repo, after) => (b ? h('button', { class: 'gh-build', type: 'button', title: `${b.name}: ${b.title}`, onclick: () => buildSheet(repo, b, after) }, h('span', { class: `dot${BUILD[b.state][0]}` }), BUILD[b.state][1]) : null);
 /** Where a copy on the server stands, in a few words, and its color. */
 function repoState(r) {
   if (r.busy) return [`${r.busy}…`, 'var(--cyan)'];
@@ -3992,7 +3992,7 @@ async function paintGithub(body) {
       return h('div', { class: 'li gh-row', 'data-repo': r.dir },
         h('div', { class: 'grow', style: 'min-width:0' },
           h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), r.branch ? h('span', { class: 'mono meta ellipsis', text: r.branch }) : null, lock(r.hub)),
-          h('div', { class: 'gh-meta meta' }, r.hub ? buildNote(r.hub.build) : null, h('span', { class: 'ellipsis', text: r.last ? `${ago(r.last.at)} · ${r.last.title}` : 'Nothing committed yet' })),
+          h('div', { class: 'gh-meta meta' }, r.hub ? buildNote(r.hub.build, r.hub.name, load) : null, h('span', { class: 'ellipsis', text: r.last ? `${ago(r.last.at)} · ${r.last.title}` : 'Nothing committed yet' })),
           r.error ? h('div', { class: 'gh-err', text: r.error }) : null),
         h('span', { class: 'mono gh-state', style: `color:${color}`, text }),
         h('span', { class: 'btns' }, gitButtons(r, load)));
@@ -4002,7 +4002,7 @@ async function paintGithub(body) {
     const rest = (all ? d.rest : d.rest.slice(0, 6)).map((r) => h('div', { class: 'li gh-row' },
       h('div', { class: 'grow', style: 'min-width:0' },
         h('div', { class: 'gh-title' }, openRepo(r, repoName(r)), lock(r)),
-        h('div', { class: 'gh-meta meta' }, buildNote(r.build), h('span', { class: 'ellipsis', text: [r.pushedAt ? `Pushed ${ago(r.pushedAt)}` : '', r.open ? `${r.open} open` : '', r.about].filter(Boolean).join(' · ') }))),
+        h('div', { class: 'gh-meta meta' }, buildNote(r.build, r.name, load), h('span', { class: 'ellipsis', text: [r.pushedAt ? `Pushed ${ago(r.pushedAt)}` : '', r.open ? `${r.open} open` : '', r.about].filter(Boolean).join(' · ') }))),
       d.folder.writable ? h('span', { class: 'btns' }, twoStep('Copy to server', `Copy ${repoName(r)}?`, async () => { await gitAct({ what: 'clone', name: r.name }); await load(); }, 'btn small gh-copy')) : null));
     const more = d.rest.length > 6 ? h('button', { class: 'ha-morebtn', type: 'button', text: all ? 'Show fewer' : `Show all ${d.rest.length}` }) : null;
     if (more) more.addEventListener('click', () => { all = !all; draw(last); });
@@ -4267,6 +4267,129 @@ function diffView(d, pick) {
 }
 
 /** One repo in its own window. A copy on the server has everything a Git app does; one that's only on GitHub has its builds and pull requests. */
+const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+/** 125 s as "2m 5s" */
+const took = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`; };
+const BY = { push: 'A push', pull_request: 'A pull request', schedule: 'Its schedule', workflow_dispatch: 'Hand', release: 'A release' };
+/** One build: how each job is doing, what went wrong, and stopping it or running it again. b: the build as a list has it. */
+function buildSheet(repo, b, after) {
+  let d = null;
+  let timer = 0;
+  let off = 0; // how far this device's clock is from the server's
+  let changed = false;
+  const rows = new Map();
+  const line = h('p', { class: 'gh-now', 'aria-live': 'polite' });
+  const facts = h('div', { class: 'gh-facts' });
+  const jobsBox = h('div', { class: 'divided' });
+  const files = h('div', { class: 'gh-part', hidden: true });
+  const btns = h('div', { class: 'btns gh-tools' });
+  const err = h('div');
+  const dlg = h('dialog', { class: 'sheet gh-sheet gh-build-sheet', 'aria-label': `Build ${b.title || b.name}` },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow', style: 'min-width:0' }, h('p', { class: 'lbl ellipsis', text: `// ${repo}` }), h('h2', { class: 'ellipsis', text: b.title || b.name })), h('button', { class: 'btn small', type: 'button', text: 'Done', onclick: () => dlg.close() })),
+    line, facts, err, jobsBox, files, btns);
+  const now = () => Date.now() - off;
+  const live = (x) => x.state === 'running' || x.state === 'waiting';
+  const time = (x) => (x.from ? took((x.to || now()) - x.from) : '');
+  const mark = (x) => (x.state === 'running' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : h('span', { class: `dot${x.state === 'waiting' ? ' off' : BUILD[x.state][0]}`, 'aria-hidden': 'true' }));
+  const says = (x) => { const t = time(x); return x.state === 'running' ? `Running${t ? ` for ${t}` : ''}` : x.state === 'ok' ? `Passed${t ? ` in ${t}` : ''}` : x.state === 'failed' ? `${cap(x.result)}${t ? ` after ${t}` : ''}` : cap(x.result); };
+
+  function jobRow(id) {
+    let j;
+    let logged = false;
+    const dot = h('span', { class: 'gh-mark' });
+    const name = h('b', { class: 'ellipsis' });
+    const sub = h('span', { class: 'meta ellipsis' });
+    const steps = h('div', { class: 'gh-steplist' });
+    const log = h('div');
+    const under = h('div', { class: 'gh-under', hidden: true }, steps, log);
+    const head = h('button', { class: 'li gh-bopen', type: 'button', 'aria-expanded': 'false', onclick: () => open(under.hidden) }, dot, h('span', { class: 'grow' }, name, sub), h('span', { class: 'gh-chev', 'aria-hidden': 'true', text: '›' }));
+    function open(yes) { under.hidden = !yes; head.setAttribute('aria-expanded', String(yes)); if (yes) { tick(); offerLog(); } }
+    function offerLog() {
+      if (logged || !j || live(j) || j.result === 'skipped') return;
+      logged = true;
+      if (j.state === 'failed') readLog();
+      else clear(log, h('div', { class: 'btns gh-tools' }, h('button', { class: 'btn small', type: 'button', text: 'Show the log', onclick: readLog })));
+    }
+    async function readLog() {
+      clear(log, h('p', { class: 'meta', text: 'Getting the log…' }));
+      let x;
+      try { x = await api(`/github/joblog?${new URLSearchParams({ name: repo, job: id })}`); } catch (e) { clear(log, h('p', { class: 'err-line', text: e.message }), h('div', { class: 'btns gh-tools' }, h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: readLog }))); return; }
+      const bad = /^\s*(not ok\b|✖|✗|Error:|\w*Error\b|FAIL|npm ERR!|npm error)/;
+      const pre = h('div', { class: 'gh-log', tabindex: '0', role: 'region', 'aria-label': `Log of ${j.name}` }, x.lines.map((t) => h('div', { class: bad.test(t) ? 'bad' : null, text: t || ' ' })));
+      const all = `${repo} · ${d.title} · ${j.name}${x.step ? ` · ${x.step}` : ''}\n\n${x.lines.join('\n')}`;
+      clear(log, h('div', { class: 'gh-loghead' }, h('span', { class: 'meta grow', text: x.step ? `“${x.step}” ${x.more ? `went wrong. The last ${x.lines.length} lines:` : 'went wrong:'}` : x.more ? `The last ${x.lines.length} lines of the log:` : 'The log:' }),
+        h('button', { class: 'btn small', type: 'button', text: 'Copy', 'aria-label': 'Copy the log', onclick: async () => { if (await copyText(all)) toast('Copied'); } })), x.lines.length ? pre : h('p', { class: 'meta', text: 'It\'s empty.' }));
+      pre.scrollTop = pre.scrollHeight;
+    }
+    const tick = () => {
+      const at = j.state === 'running' ? j.steps.find((s) => s.state === 'running') : null;
+      const text = `${says(j)}${at ? ` · ${at.name}` : ''}`;
+      if (sub.textContent !== text) sub.textContent = text;
+      if (!under.hidden) j.steps.forEach((s, i) => { const el = steps.children[i] && steps.children[i].lastChild; const t = s.state === 'waiting' ? '' : s.state === 'other' ? cap(s.result) : time(s); if (el && el.textContent !== t) el.textContent = t; });
+    };
+    return { el: h('div', { class: 'gh-job' }, head, under), tick, update(x) {
+      const first = !j;
+      const was = j && j.state;
+      j = x;
+      name.textContent = j.name;
+      if (was !== j.state) clear(dot, mark(j));
+      refill(steps, j.steps.map((s) => [s.name, s.state]), j.steps.map((s) => h('div', { class: 'gh-step' }, h('span', { class: 'gh-mark' }, mark(s)), h('span', { class: 'grow', text: s.name }), h('span', { class: 'mono meta' }))));
+      if (j.state === 'failed' && (first || was !== 'failed')) open(true); else if (!under.hidden) offerLog();
+      tick();
+    } };
+  }
+  const act = async (body) => { const r = await gitAct({ name: repo, id: b.id, ...body }); if (r) { changed = true; await new Promise((ok) => { setTimeout(ok, 1500); }); } await load(); };
+  function draw() {
+    const jobs = d.jobs;
+    const done = jobs.filter((j) => !live(j)).length;
+    const [cls, color] = { ok: ['', 'green'], failed: ['', 'red'], running: ['', 'amber'], waiting: ['', 'amber'], other: ['', 'muted'] }[d.state];
+    refill(line, [d.state, d.result, done, jobs.length], h('b', { class: cls, style: `color:var(--${color})`, text: cap(d.result) }), live(d) && jobs.length ? ` · ${done} of ${count(jobs.length, 'job')} done` : '');
+    const web = `${d.url.split('/actions/')[0]}/commit/${d.sha}`;
+    const fact = (label, ...v) => h('div', null, h('span', { class: 'lbl', text: label }), h('span', { class: 'gh-fact' }, v));
+    refill(facts, [d.attempt, d.from, ago(d.from), d.sha], fact('Build', `${d.name} #${d.number}${d.attempt > 1 ? `, try ${d.attempt}` : ''}`), fact('Time', h('span', { 'data-time': '' })),
+      fact('Started', cap(ago(d.from))), fact('Started by', [d.by, BY[d.event] && `(${BY[d.event].toLowerCase()})`].filter(Boolean).join(' ')), fact(/^v?\d+\./.test(d.on) ? 'Tag' : 'Branch', d.on), fact('Commit', h('a', { class: 'mono', href: web, target: '_blank', rel: 'noopener noreferrer', text: d.sha.slice(0, 7) }), ` ${d.message}`));
+    for (const [id, r] of rows) if (!jobs.some((j) => j.id === id)) { r.el.remove(); rows.delete(id); }
+    for (const j of jobs) { if (!rows.has(j.id)) { rows.set(j.id, jobRow(j.id)); jobsBox.append(rows.get(j.id).el); } rows.get(j.id).update(j); }
+    files.hidden = !d.files.length;
+    refill(files, d.files, h('p', { class: 'lbl', text: 'Files it made' }), h('div', { class: 'divided' }, d.files.map((f) => h('div', { class: 'li gh-row' }, h('span', { class: 'grow gh-path', text: f.name }), h('span', { class: 'meta', text: f.gone ? 'Gone from GitHub' : fmtBytes(f.size) })))));
+    if (!btns.querySelector('.btn.warn') || btns.dataset.state !== d.state) {
+      btns.dataset.state = d.state;
+      refill(btns, [d.state, d.attempt], live(d) ? twoStep('Cancel build', 'Stop this build?', () => act({ what: 'stopbuild' }), 'btn small danger') : null,
+        d.state === 'failed' ? twoStep('Run failed jobs again', 'Start them again?', () => act({ what: 'rerun', failed: true }), 'btn small primary') : null,
+        live(d) ? null : twoStep('Run again', 'Start the whole build again?', () => act({ what: 'rerun' })),
+        h('a', { class: 'btn small', href: d.url, target: '_blank', rel: 'noopener noreferrer', text: 'On GitHub ↗' }));
+    }
+    tick();
+  }
+  function tick() {
+    if (!d) return;
+    const t = facts.querySelector('[data-time]');
+    const text = time(d);
+    if (t && t.textContent !== text) t.textContent = text;
+    for (const r of rows.values()) r.tick();
+  }
+  async function load() {
+    clearTimeout(timer);
+    try {
+      const x = await api(`/github/build?${new URLSearchParams({ name: repo, id: b.id })}`);
+      if (!dlg.isConnected) return;
+      if (d && d.state !== x.state) changed = true;
+      d = x;
+      if (x.now) off = Date.now() - x.now;
+      clear(err);
+      draw();
+    } catch (e) { if (!dlg.isConnected) return; clear(err, h('p', { class: 'err-line', text: e.message })); }
+    clearTimeout(timer);
+    timer = setTimeout(again, !d || live(d) ? 6000 : 30000);
+  }
+  const again = () => { if (document.hidden) timer = setTimeout(again, 3000); else load(); };
+  const clock = setInterval(() => { if (d && live(d) && !document.hidden) tick(); }, 1000);
+  dlg.addEventListener('close', () => { clearTimeout(timer); clearInterval(clock); dlg.remove(); if (changed && after) after(); });
+  clear(line, 'Loading…');
+  document.body.append(dlg);
+  dlg.showModal();
+  load();
+}
 async function repoSheet(which, after) {
   const title = h('h2', { class: 'ellipsis', text: (which.dir || which.name).split('/').pop() });
   const sub = h('p', { class: 'lbl', text: '// GitHub' });
@@ -4477,14 +4600,28 @@ async function repoSheet(which, after) {
         : open('Delete', () => ask({ what: 'deltag', with: { name: t.name, hub: true }, title: `Delete the tag ${t.name}?`, yes: 'Delete', hint: r.remote ? 'It goes from your server and from GitHub. The commit it\'s on stays. If there\'s a release for it, GitHub turns that into a draft. Images and packages that were built from it stay.' : 'The commit it\'s on stays.', fields: [] }), `Delete ${t.name}`))))) : h('p', { class: 'meta', text: 'No tags yet. A tag gives a commit a name, like v1.0.0.' })];
 
   /* --- GitHub --- */
+  /** The newest builds, kept up to date on their own while they're in view. */
+  function buildsPart(name) {
+    if (!name) return null;
+    const list = h('div', { class: 'divided' });
+    const box = part('Builds', list);
+    const draw = (l) => {
+      box.hidden = !l.length;
+      refill(list, l.map((b) => [b, ago(b.at)]), l.map((b) => h('button', { class: 'li gh-bopen', type: 'button', onclick: () => buildSheet(name, b, () => { look2(); if (after) after(); }) }, h('span', { class: `dot${BUILD[b.state][0]}` }),
+        h('span', { class: 'grow' }, h('b', { class: 'ellipsis', text: b.title || b.name }), h('span', { class: 'meta ellipsis', text: [b.title === b.name ? '' : b.name, b.on === b.title ? '' : b.on, cap(b.result), b.done && b.jobs ? `${b.done} of ${count(b.jobs, 'job')} done` : '', ago(b.at)].filter(Boolean).join(' · ') })),
+        h('span', { class: 'gh-chev', 'aria-hidden': 'true', text: '›' }))));
+    };
+    const look2 = async () => { try { const x = await api(`/github/builds?${new URLSearchParams({ name })}`); d.builds = x.builds; if (box.isConnected) draw(x.builds); } catch { /* the next one may work */ } };
+    const t = setInterval(() => { if (!dlg.isConnected || (box.parentNode && !box.isConnected)) clearInterval(t); else if (!document.hidden && box.isConnected && !document.querySelector('.gh-build-sheet')) look2(); }, 10000);
+    draw(d.builds);
+    return box;
+  }
   function hubTab() {
     const r = d.local;
     const url = hubUrl();
     return [!r && d.hub && d.hub.about ? h('p', { class: 'muted', text: d.hub.about }) : null,
       r && !r.remote && !r.broken ? h('div', { class: 'gh-part' }, h('p', { class: 'meta', text: 'This repo is only on your server.' }), h('div', { class: 'btns gh-tools' }, open('Put it on GitHub', () => newRepo(load, dir)))) : null,
-      d.builds.length ? part('Builds', h('div', { class: 'divided' }, d.builds.map((b) => h('div', { class: 'li gh-row' }, h('span', { class: `dot${BUILD[b.state][0]}` }),
-        h('div', { class: 'grow', style: 'min-width:0' }, h('a', { class: 'ellipsis', href: b.url, target: '_blank', rel: 'noopener noreferrer', text: b.title || b.name }), h('div', { class: 'meta ellipsis', text: `${b.name} · ${b.on} · ${b.result} · ${ago(b.at)}` })),
-        b.state === 'running' ? null : h('span', { class: 'btns' }, twoStep('Run again', 'Start this build again?', async () => { await gitAct({ what: 'rerun', name: (d.hub || r).name, id: b.id, failed: b.state === 'failed' }); await load(); })))))) : null,
+      buildsPart((d.hub || r || which).name),
       d.pulls.length ? part('Open pull requests', h('div', { class: 'divided' }, d.pulls.map((p) => h('div', { class: 'li gh-row' }, h('div', { class: 'grow', style: 'min-width:0' }, h('a', { class: 'ellipsis', href: p.url, target: '_blank', rel: 'noopener noreferrer', text: p.title }), h('div', { class: 'meta', text: `#${p.number} · ${p.by}` })), r && !r.midway && !r.conflicts ? h('span', { class: 'btns' }, goTo('trypull', { number: p.number }, 'Try it')) : null)))) : null,
       url ? h('div', { class: 'gh-part gh-links' }, ext('Open on GitHub', url), ext('New issue', `${url}/issues/new`), ext('Releases', `${url}/releases`)) : null,
       r && !r.broken ? h('div', { class: 'btns gh-tools' }, open('Change where it goes', () => ask({ what: 'remote', title: 'Which repo on GitHub?', yes: 'Save', hint: 'Fetch, pull and push use this repo from now on.', fields: [['url', 'Address, or owner/name', { need: true, value: r.name }]] })), open('Remove from server', removeIt)) : null];

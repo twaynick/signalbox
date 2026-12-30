@@ -4,6 +4,7 @@
 // Pull requests (read), plus Workflows (write) to push changes to .github/workflows.
 
 import { links, need, svc } from './catalog.js';
+import * as build from './githubbuild.js';
 import * as repos from '../repos.js';
 import * as work from '../repowork.js';
 import * as zipimport from '../zipimport.js';
@@ -16,7 +17,7 @@ export const clearCaches = clear;
 
 /** Signed in with a code: that token has no permissions to change, but an organization may keep the app out. */
 const signedIn = () => /^gho_/.test((svc('github') || {}).key || '');
-const NAME = /^[\w.-]{1,100}\/[\w.-]{1,100}$/;
+const NAME = /^(?!\.{1,2}\/)[\w.-]{1,100}\/(?!\.{1,2}$)[\w.-]{1,100}$/;
 const BUILDS_FOR = 10; // how many repos the card asks about builds, to stay far below GitHub's hourly limit
 
 function gh(path, { conn, ...opts } = {}) {
@@ -48,13 +49,27 @@ const mine = remember(60000, async () => {
 
 const run = (r) => ({
   id: String(r.id), name: str(r.name, 80), title: str(r.display_title, 160), on: str(r.head_branch, 80), at: Date.parse(r.run_started_at || r.created_at) || 0, url: safeUrl(r.html_url), sha: str(r.head_sha, 40),
-  state: r.status !== 'completed' ? 'running' : r.conclusion === 'success' ? 'ok' : ['failure', 'timed_out', 'startup_failure'].includes(r.conclusion) ? 'failed' : 'other',
-  result: str(r.status !== 'completed' ? r.status : r.conclusion, 30).replace(/_/g, ' '),
+  ...build.standing(r), ...(r.status === 'completed' ? {} : { state: 'running' }),
 });
-const runs = remember(120000, async (name) => {
+let hot = 0; // until when builds may be starting because of something done here
+const soon = () => { hot = Date.now() + 180000; clear(); };
+const runsNow = remember(8000, async (name) => {
   const r = await gh(`/repos/${name}/actions/runs?per_page=10`);
   return ((r && r.workflow_runs) || []).filter((x) => x.event !== 'pull_request').map(run);
 });
+const runsThen = remember(120000, (name) => runsNow(name));
+/** Two minutes old is fine for the card, unless something is running or was just pushed. */
+const runs = async (name) => { if (Date.now() < hot) return runsNow(name); const l = await runsThen(name); return l.some((r) => r.state === 'running') ? runsNow(name) : l; };
+const theBuild = remember(4000, (name, id) => build.read(gh, name, id));
+/** The newest builds of one repo. A running one says how far it is, which takes a look at its jobs. */
+async function newest(name) {
+  return Promise.all((await runsNow(name)).slice(0, 5).map(async (r, i) => {
+    if (r.state !== 'running' || i > 2) return r;
+    const b = await theBuild(name, r.id).catch(() => null);
+    return b ? { ...r, state: b.state === 'waiting' ? 'running' : b.state, result: b.result, done: b.jobs.filter((j) => !['running', 'waiting'].includes(j.state)).length, jobs: b.jobs.length } : r;
+  }));
+}
+const known = (name, id) => { if (!NAME.test(String(name)) || !/^\d{1,20}$/.test(String(id))) throw new UpstreamError('Unknown build', 400); };
 /** How the newest push went: if it started several builds, the one that needs looking at. */
 export function latest(list) {
   if (!list.length) return null;
@@ -85,23 +100,36 @@ export async function detail({ dir, name }) {
   if (!NAME.test(full)) throw new UpstreamError('Unknown repo', 400);
   const [hub, builds, pulls] = await Promise.all([
     mine().then((l) => l.find((r) => r.name.toLowerCase() === full.toLowerCase()) || null, () => null),
-    runs(full).catch(() => []),
+    newest(full).catch(() => []),
     gh(`/repos/${full}/pulls?state=open&per_page=10`).then((l) => (Array.isArray(l) ? l : []).map((p) => ({ title: str(p.title, 160), number: num(p.number), by: str(p.user && p.user.login, 40), url: safeUrl(p.html_url) })), () => []),
   ]);
-  return { local, hub, builds: builds.slice(0, 5), pulls };
+  return { local, hub, builds, pulls };
 }
 
 async function rerun(b) {
   const name = String(b.name || '');
-  if (!NAME.test(name) || !/^\d{1,20}$/.test(String(b.id))) throw new UpstreamError('Unknown build', 400);
+  known(name, b.id);
   try {
     await gh(`/repos/${name}/actions/runs/${b.id}/${b.failed ? 'rerun-failed-jobs' : 'rerun'}`, { method: 'POST' });
   } catch (err) {
     if (/answered 403/.test(err.message)) throw new UpstreamError(signedIn() ? 'GitHub said no. Builds older than a month can\'t run again, and an organization may have to let SignalBox in first.' : 'GitHub said no. Give the token Actions: Read and write. Builds older than a month can\'t run again.', 409);
     throw err;
   }
-  runs.clear();
+  soon();
   return { message: 'The build is starting again' };
+}
+async function stop(b) {
+  const name = String(b.name || '');
+  known(name, b.id);
+  try {
+    await gh(`/repos/${name}/actions/runs/${b.id}/cancel`, { method: 'POST' });
+  } catch (err) {
+    if (/answered 409/.test(err.message)) throw new UpstreamError('That build is already done', 409);
+    if (/answered 403/.test(err.message)) throw new UpstreamError(signedIn() ? 'GitHub said no. An organization may have to let SignalBox in first.' : 'GitHub said no. Give the token Actions: Read and write.', 409);
+    throw err;
+  }
+  soon();
+  return { message: 'Stopping the build' };
 }
 
 /** Makes a new repo on GitHub. With { dir } a copy that has no remote yet goes in it, otherwise it's copied to the server. */
@@ -154,14 +182,14 @@ const DO = {
   fetch: (b) => repos.fetch(b.dir),
   fetchall: () => repos.fetchAll(),
   pull: (b) => repos.pull(b.dir, me),
-  push: async (b) => { const r = await repos.push(b.dir); clear(); return r; },
+  push: async (b) => { const r = await repos.push(b.dir); soon(); return r; },
   commit: (b) => repos.commit(b.dir, b.message, b.files, me),
   clone,
   zipplan: zipPlan, zip: (b, user) => zipimport.commit(user, b, me), zipforget: (b, user) => zipimport.forget(user, b.id),
   remove: (b) => repos.remove(b.dir, b.sure === true),
-  rerun,
+  rerun, stopbuild: stop,
   create,
-  tag: (b) => work.tag(b.dir, b, me), pushtag: (b) => work.pushTag(b.dir, b), deltag: (b) => work.deleteTag(b.dir, b),
+  tag: async (b) => { const r = await work.tag(b.dir, b, me); soon(); return r; }, pushtag: async (b) => { const r = await work.pushTag(b.dir, b); soon(); return r; }, deltag: (b) => work.deleteTag(b.dir, b),
   switch: (b) => work.switchTo(b.dir, b, me), branch: (b) => work.newBranch(b.dir, b, me), rename: (b) => work.renameBranch(b.dir, b), delbranch: (b) => work.deleteBranch(b.dir, b),
   merge: (b) => work.merge(b.dir, b, me), rebase: (b) => work.rebase(b.dir, b, me), settle: (b) => work.settle(b.dir, b), finish: (b) => work.finish(b.dir, b, me), cancel: (b) => work.cancel(b.dir),
   commitlines: (b) => work.commitLines(b.dir, b, me), undo: (b) => work.undo(b.dir), amend: (b) => work.amend(b.dir, b, me), revert: (b) => work.revert(b.dir, b, me), copyto: (b) => work.copyTo(b.dir, b, me), resetto: (b) => work.resetTo(b.dir, b), rearrange: (b) => work.rearrange(b.dir, b, me),
@@ -174,6 +202,9 @@ export const look = {
   history: (q) => work.history(q.get('dir'), { skip: q.get('skip'), branch: q.get('branch') || '' }),
   losses: (q) => repos.losses(q.get('dir')),
   refs: (q) => work.refs(q.get('dir')),
+  builds: async (q) => { known(q.get('name'), 1); return { builds: await newest(q.get('name')) }; },
+  build: (q) => { known(q.get('name'), q.get('id')); return theBuild(q.get('name'), q.get('id')).then((b) => ({ ...b, now: Date.now() })); },
+  joblog: (q) => { known(q.get('name'), q.get('job')); return build.log(gh, q.get('name'), q.get('job'), base(need('github'))); },
   conflict: (q) => work.conflict(q.get('dir'), q.get('path')),
 };
 export async function act(body, user) {

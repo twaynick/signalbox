@@ -73,7 +73,11 @@ You can make, switch, rename, merge, rebase and delete branches here. If you hav
 
 ### GitHub
 
-Here are the latest builds and the open pull requests. **Try it** switches your copy to a pull request, so you can look at its files on the server before you merge it on GitHub.
+Here are the latest builds and the open pull requests. The list keeps itself up to date while you look at it.
+
+Press a build to see its jobs, how long each one took and which step it's on. You can also get there from the build status on the dashboard card. If a job failed, it's already open and shows what the step that failed wrote, with a **Copy** button. For the other jobs there's **Show the log**. **Cancel build** stops one that's still going, **Run failed jobs again** only does the part that went wrong, and **Run again** does all of it. GitHub gives out a job's log once that job is done, and for as long as it keeps logs, which is 90 days unless you changed that.
+
+**Try it** switches your copy to a pull request, so you can look at its files on the server before you merge it on GitHub.
 
 ## Import a zip
 

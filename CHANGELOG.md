@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.122.0 · 2026-12-29
+Follow a GitHub build without leaving SignalBox.
+- Press a build to open it. You see the commit, the tag and each job with its time and the step it's on, and it all updates while the build runs.
+- If a job failed, you see what it wrote right there, and you can copy that.
+- You can cancel a build, run it again, or only run the jobs that failed.
+- A build that was running could show as queued, and be up to two minutes behind. The list now says how many jobs are done and keeps itself up to date.
+- Nothing changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.121.0 · 2026-12-29
 Put a zip in one of your GitHub repos, right from your phone.
 - **Import zip** on the GitHub card takes a zip and shows which files are new and which ones change. When it looks right, one button commits it, pushes it and makes the tag.
