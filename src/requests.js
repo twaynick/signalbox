@@ -7,7 +7,7 @@ import * as store from './store.js';
 import * as arr from './services/arr.js';
 import { svc } from './services/catalog.js';
 import { liveItems, postStages } from './services/downloads.js';
-import { userById, avatarOf, avatarBgOf } from './auth.js';
+import { userById, avatarOf, avatarBgOf, autoOf } from './auth.js';
 import { clearCaches as libraryClear, limitAge, ratingOk, allMovies, allShows } from './library.js';
 import * as push from './push.js';
 import { isInt, UpstreamError } from './util.js';
@@ -36,10 +36,26 @@ function settings() {
   return store.get().requestSettings;
 }
 
+/** What everyone may add without an admin's OK: { movie, show }. One switch did both up to 0.131.5, see autoOf(). */
+export function everyoneAuto() {
+  const s = settings();
+  return { movie: s.memberAutoMovies ?? !!s.memberAutoApprove, show: s.memberAutoShows ?? !!s.memberAutoApprove };
+}
+export function setEveryoneAuto(want) {
+  const s = settings();
+  const now = everyoneAuto();
+  const each = want && typeof want === 'object' ? want : { movie: !!want, show: !!want };
+  s.memberAutoMovies = each.movie === undefined ? now.movie : each.movie === true;
+  s.memberAutoShows = each.show === undefined ? now.show : each.show === true;
+  s.memberAutoApprove = s.memberAutoMovies && s.memberAutoShows;
+}
+
 /* ---------- Make, approve, deny, remove ---------- */
 
 /** The note on a title that was in the library before it went on somebody's Watchlist: nobody had to get it. */
 export const SAVED = 'Already in the library';
+/** Notes on titles nobody has searched for: an admin picks a copy by hand */
+const BY_HAND = ['Added without searching', 'Approved without searching'];
 
 /** This title in Radarr/Sonarr, if it's there. Their lookup sometimes misses that, so ask the library's own list,
  *  then make sure it wasn't removed since that list was made. */
@@ -77,7 +93,7 @@ export async function create(user, body) {
   const twin = db.requests.find((r) => r !== req && r.type === type && r.extId === extId && r.status === 'approved' && r.libraryId);
   if (info.libraryId || twin) {
     Object.assign(req, { status: 'approved', libraryId: info.libraryId || twin.libraryId, decidedAt: Date.now(), note: SAVED });
-  } else if (user.role === 'admin' || (!limited && (user.autoApprove || settings().memberAutoApprove))) {
+  } else if (user.role === 'admin' || (!limited && (autoOf(userById(user.id))[type] || everyoneAuto()[type]))) {
     // Admins can add without searching, to pick a season pack by hand. Members' requests always search.
     const search = !(user.role === 'admin' && body.search === false);
     await sendToLibrary(req, user, search ? 'Approved automatically' : 'Added without searching', { search });
@@ -92,6 +108,8 @@ async function sendToLibrary(req, by, note, opts = {}) {
   try {
     const lib = await inLibrary(req.type, req.extId);
     const added = lib ? { libraryId: lib.id } : await arr.add(req.type, req.extId, settings()[req.type], opts);
+    // It was in there already, so it may well have been searched for
+    if (opts.search === false && (lib || added.alreadyAdded)) note = 'Approved';
     Object.assign(req, { status: 'approved', libraryId: added.libraryId, decidedAt: Date.now(), decidedBy: by.id, note, error: '' });
   } catch (err) {
     req.error = err.message;
@@ -104,7 +122,7 @@ async function sendToLibrary(req, by, note, opts = {}) {
   // Anyone else waiting on the same title gets it too
   for (const r of store.get().requests) {
     if (r !== req && r.status === 'pending' && r.type === req.type && r.extId === req.extId) {
-      Object.assign(r, { status: 'approved', libraryId: req.libraryId, decidedAt: Date.now(), decidedBy: by.id, note: 'Approved with another request for the same title', error: '' });
+      Object.assign(r, { status: 'approved', libraryId: req.libraryId, decidedAt: Date.now(), decidedBy: by.id, note: BY_HAND.includes(note) ? BY_HAND[1] : 'Approved with another request for the same title', error: '' });
       answer(r, by);
     }
   }
@@ -116,7 +134,7 @@ function answer(r, by) {
   const yes = r.status === 'approved';
   push.notify(r.userId, 'answers', {
     title: yes ? `${r.title} was approved` : `${r.title} wasn't approved`,
-    body: yes ? 'It downloads as soon as there\'s a copy.' : r.note ? `The admin said: ${r.note}` : 'The admin passed on this one.',
+    body: yes ? (BY_HAND.includes(r.note) ? 'The admin is picking a copy for it.' : 'It downloads as soon as there\'s a copy.') : r.note ? `The admin said: ${r.note}` : 'The admin passed on this one.',
     page: yes && r.libraryId ? `#/${r.type}/${r.libraryId}` : '#/list', tag: `answer:${r.id}`,
   }).catch(() => {});
 }
@@ -127,10 +145,12 @@ function find(id) {
   return r;
 }
 
-export async function approve(admin, id) {
+/** body.search false: add it without a search, so the admin can pick a season pack by hand */
+export async function approve(admin, id, body = {}) {
   const r = find(id);
   if (r.status === 'approved') return { request: r };
-  await sendToLibrary(r, admin, 'Approved');
+  const search = body.search !== false;
+  await sendToLibrary(r, admin, search ? 'Approved' : BY_HAND[1], { search });
   answer(r, admin);
   return { request: r };
 }
@@ -180,7 +200,7 @@ async function movieProgress(r) {
     if (theaters) return out('unreleased', 'In theaters soon', 0, `In theaters ${dayYear(theaters)}. It downloads automatically when the digital release comes out.`, { date: theaters });
     return out('unreleased', 'Not out yet', 0, 'No digital release date yet. It downloads automatically once it\'s out.');
   }
-  if (r.note === 'Added without searching') return out('searching', 'Not searched yet', 0, 'Added without searching, so the admin can pick a copy by hand.');
+  if (BY_HAND.includes(r.note)) return out('searching', 'Not searched yet', 0, 'Added without searching, so the admin can pick a copy by hand.');
   return out('searching', 'Searching', 12, `No copy found yet. SignalBox checks again every ${rss} minutes, no need to ask.`);
 }
 
@@ -217,7 +237,7 @@ async function showProgress(r) {
       `${have} ready to watch. Sonarr is still looking for the other ${want - have} and checks every ${rss} minutes.`, { have, want });
   }
   if (!s.monitored) return out('paused', 'Not wanted', 0, 'Sonarr isn\'t looking for this one right now. The admin can turn it back on.');
-  if (r.note === 'Added without searching') return out('searching', 'Not searched yet', 0, 'Added without searching, so the admin can pick a season pack. New episodes still download as they air.', { have, want });
+  if (BY_HAND.includes(r.note)) return out('searching', 'Not searched yet', 0, 'Added without searching, so the admin can pick a season pack. New episodes still download as they air.', { have, want });
   return out('searching', 'Searching', 12, `No copies found yet. SignalBox checks again every ${rss} minutes, no need to ask.`, { have, want });
 }
 

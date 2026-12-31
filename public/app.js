@@ -6168,6 +6168,15 @@ function pendingRow(it, after) {
     busy(approve, true, 'Approving…');
     try { await answer('approve'); toast(`Approved ${it.title}`, sentTo); answeredRow(); } catch (err) { msg(out, err.message); busy(approve, false); }
   });
+  // Shows can go to Sonarr without a search, to pick a season pack by hand. Seerr, Pulsarr and Ombi decide that for their own.
+  const quiet = it.type === 'show' && asks.every((m) => !m.synced)
+    ? h('button', { class: 'btn small ghost', type: 'button', text: 'Approve without searching', title: 'Sonarr won\'t search yet, so you can pick a season pack under Find releases' }) : null;
+  if (quiet) {
+    quiet.addEventListener('click', async () => {
+      busy(quiet, true, 'Approving…');
+      try { await answer('approve', { search: false }); toast(`Approved ${it.title} without searching`, 'Open it and use ⋯ → Find releases to pick a season pack.'); answeredRow(); } catch (err) { msg(out, err.message); busy(quiet, false, 'Approve without searching'); }
+    });
+  }
   deny.addEventListener('click', () => { denyRow.hidden = !denyRow.hidden; if (!denyRow.hidden) note.focus(); });
   confirmDeny.addEventListener('click', async () => {
     busy(confirmDeny, true, 'Denying…');
@@ -6180,7 +6189,7 @@ function pendingRow(it, after) {
       h('b', { style: 'display:block', text: `${it.title}${it.year ? ` (${it.year})` : ''}` }),
       h('div', { class: 'row wrap', style: 'margin:4px 0 10px;font-size:13px' }, faces(it, 20), h('span', { class: 'muted', text: `${askers(it)} · ${it.type === 'movie' ? 'Movie' : 'Show'}${it.seasons ? ` · season ${it.seasons.join(', ')}` : ''}${it.is4k ? ' · 4K' : ''} · ${ago(it.createdAt)}` }), sourceChips(it)),
       it.error ? h('p', { class: 'err-line', style: 'margin-bottom:8px', text: `Last try: ${it.error}` }) : null,
-      h('div', { class: 'btns' }, approve, deny, trailerBtn(it)), denyRow, out));
+      h('div', { class: 'btns' }, approve, deny, trailerBtn(it), quiet), denyRow, out));
   return line;
 }
 
@@ -7167,7 +7176,8 @@ async function settingsPeople(body) {
   const user = h('input', { class: 'input', placeholder: 'mom', autocomplete: 'off', autocapitalize: 'off', spellcheck: false });
   const pw = h('input', { class: 'input', type: 'text', autocomplete: 'off', spellcheck: false });
   const role = h('select', { class: 'input' }, h('option', { value: 'member', text: 'Member' }), h('option', { value: 'admin', text: 'Admin' }));
-  const auto = h('input', { type: 'checkbox' });
+  const autoMovie = h('input', { type: 'checkbox' });
+  const autoShow = h('input', { type: 'checkbox' });
   const gen = h('button', { class: 'btn', type: 'button', text: 'Make one up' });
   gen.addEventListener('click', () => {
     const words = ['amber', 'signal', 'harbor', 'pixel', 'cedar', 'comet', 'river', 'maple', 'orbit', 'tango', 'velvet', 'lantern'];
@@ -7181,13 +7191,15 @@ async function settingsPeople(body) {
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Username' }), user),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Password' }), h('div', { class: 'row' }, pw, gen), h('p', { class: 'hint', text: 'At least 10 characters. Give it to them; they can change it under Account.' })),
       h('label', { class: 'f' }, h('span', { class: 'lbl', text: 'Role' }), role, h('p', { class: 'hint', text: 'Members request things and follow them on their own Watchlist. Only admins approve, see downloads and change settings.' }))),
-    h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve their requests automatically' }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Skip your OK for this person.' })), auto),
+    h('div', null,
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve their movie requests automatically' }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Skip your OK when this person asks for a movie.' })), autoMovie),
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve their show requests automatically' }), h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Sonarr searches for the episodes right away. Leave it off if you\'d rather pick season packs yourself.' })), autoShow)),
     out, h('div', { class: 'btns' }, addBtn));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     busy(addBtn, true, 'Adding…');
     try {
-      const r = await api('/people', { method: 'POST', body: { displayName: name.value, username: user.value.trim(), password: pw.value, role: role.value, autoApprove: auto.checked } });
+      const r = await api('/people', { method: 'POST', body: { displayName: name.value, username: user.value.trim(), password: pw.value, role: role.value, autoApprove: { movie: autoMovie.checked, show: autoShow.checked } } });
       msg(out, `Added ${r.person.displayName}. They sign in as “${r.person.username}”.`, 'ok');
       form.reset(); load();
     } catch (err) { msg(out, err.message); }
@@ -7343,10 +7355,19 @@ function removePerson(p, done) {
 function personRow(p, reload, links) {
   const self = p.id === S.me.id;
   const out = h('div');
-  const auto = h('input', { type: 'checkbox', checked: p.autoApprove || p.role === 'admin', disabled: p.role === 'admin', 'aria-label': `Approve ${p.displayName}'s requests automatically` });
-  auto.addEventListener('change', async () => {
-    try { await api(`/people/${p.id}`, { method: 'POST', body: { autoApprove: auto.checked } }); toast(auto.checked ? `${p.displayName}'s requests go straight through now` : `${p.displayName}'s requests wait for your OK now`); } catch (err) { msg(out, err.message); auto.checked = !auto.checked; }
-  });
+  // Movies and shows apart, because a show that goes straight through is searched for episode by episode
+  const autoSwitch = (kind) => {
+    const what = kind === 'movie' ? 'movie' : 'show';
+    const auto = h('input', { type: 'checkbox', checked: p.autoApprove[kind], 'aria-label': `Approve ${p.displayName}'s ${what} requests automatically` });
+    auto.addEventListener('change', async () => {
+      try {
+        await api(`/people/${p.id}`, { method: 'POST', body: { autoApprove: { [kind]: auto.checked } } });
+        p.autoApprove[kind] = auto.checked;
+        toast(auto.checked ? `${p.displayName}'s ${what} requests go straight through now` : `${p.displayName}'s ${what} requests wait for your OK now`);
+      } catch (err) { msg(out, err.message); auto.checked = !auto.checked; }
+    });
+    return h('label', { class: 'row', style: 'font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), `Approve ${what}s automatically`);
+  };
   const role = h('select', { class: 'input', style: 'width:auto;min-height:34px', 'aria-label': `${p.displayName}'s role`, disabled: self },
     h('option', { value: 'member', text: 'Member', selected: p.role === 'member' }), h('option', { value: 'admin', text: 'Admin', selected: p.role === 'admin' }));
   role.addEventListener('change', async () => {
@@ -7425,7 +7446,8 @@ function personRow(p, reload, links) {
         p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null,
         p.twoFactor ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Two-factor' }) : null,
         p.nameLocked && p.role !== 'admin' ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'Name locked' }) : null),
-      h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:12px' }, h('span', { class: 'switch', style: 'padding:0' }, auto), p.role === 'admin' ? 'Admins never need approval' : 'Approve automatically'),
+      p.role === 'admin' ? h('p', { class: 'muted', style: 'margin-top:10px;font-size:14px', text: 'Admins never need approval' })
+        : h('div', { class: 'row wrap', style: 'margin-top:10px;gap:10px 24px' }, autoSwitch('movie'), autoSwitch('show')),
       accounts(),
       limit ? h('label', { class: 'row', style: 'margin-top:10px;font-size:14px;gap:10px' }, h('span', { class: 'muted', style: 'white-space:nowrap', text: 'Can watch' }), limit) : null,
       h('div', { class: 'btns', style: 'margin-top:10px' }, role, nameBtn, pwBtn, pinBtn, tfaBtn, rm), nameRow, pwRow, pinRow, out));
@@ -7436,7 +7458,8 @@ async function settingsRequests(body) {
   try { d = await api('/settings/requests'); } catch (err) { return clear(body, h('p', { class: 'err-line', text: err.message })); }
   const s = d.settings;
   const out = h('div');
-  const auto = h('input', { type: 'checkbox', checked: !!s.memberAutoApprove });
+  const autoMovie = h('input', { type: 'checkbox', checked: s.memberAutoApprove.movie });
+  const autoShow = h('input', { type: 'checkbox', checked: s.memberAutoApprove.show });
   const trend = h('input', { type: 'checkbox', checked: s.discover !== false });
   const sel = (choices, current, label) => h('select', { class: 'input', 'aria-label': label }, choices.map(([v, t]) => h('option', { value: v, text: t, selected: String(v) === String(current) })));
   const blocks = [];
@@ -7460,15 +7483,18 @@ async function settingsRequests(body) {
   const save = h('button', { class: 'btn primary', type: 'submit', text: 'Save' });
   const form = h('form', null,
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Approvals' })),
-      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve everyone\'s requests automatically' }),
-        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When off, members\' requests wait for an admin\'s OK (unless you turned on auto-approve for that person in People). Admins never need approval.' })), auto)),
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve everyone\'s movie requests automatically' }),
+        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Radarr starts looking right away.' })), autoMovie),
+      h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Approve everyone\'s show requests automatically' }),
+        h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Sonarr starts looking for the episodes right away. Leave this off if you\'d rather pick season packs yourself.' })), autoShow),
+      h('p', { class: 'hint', text: 'When one is off, those requests wait for an admin\'s OK, unless you turned it on for that person in People. Admins never need approval. Requests made in Seerr, Pulsarr or Ombi follow the rules in that app.' })),
     h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Trending' })),
       h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Show a Trending row on the dashboard' }),
         h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Popular movies and shows, here and on the TV apps, even if they aren\'t in your library. Movies come from Radarr. Shows come from Seerr if it\'s connected, or TMDB if you saved a key under Video playback, and otherwise from TVmaze.' })), trend)),
     blocks, h('div', { style: 'margin-top:20px' }, out, h('div', { class: 'btns', style: 'margin-top:10px' }, save)));
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
-    const b = { memberAutoApprove: auto.checked, discover: trend.checked };
+    const b = { memberAutoApprove: { movie: autoMovie.checked, show: autoShow.checked }, discover: trend.checked };
     for (const kind of ['movie', 'show']) {
       if (!picks[kind]) continue;
       b[kind] = { qualityProfileId: Number(picks[kind].prof.value), rootFolderPath: picks[kind].folder.value };

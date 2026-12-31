@@ -351,7 +351,7 @@ const routes = [
   ['POST', /^\/api\/problems\/(\d{1,10})$/, ADMIN, (m, b) => synced.answerProblem(m[1], b)],
   ['POST', /^\/api\/requests\/ext\/seerr\/(\d{1,10})\/retry$/, ADMIN, (m) => synced.retry(m[1])],
   ['POST', /^\/api\/requests\/ext\/(seerr|pulsarr|ombi|ombitv)\/(\d{1,10})\/(approve|deny)$/, ADMIN, (m, b) => synced.decide(m[1], m[2], m[3], b.note)],
-  ['POST', /^\/api\/requests\/(\d+)\/approve$/, ADMIN, (m, _b, _q, u) => requests.approve(u, id(m))],
+  ['POST', /^\/api\/requests\/(\d+)\/approve$/, ADMIN, (m, b, _q, u) => requests.approve(u, id(m), b)],
   ['POST', /^\/api\/requests\/(\d+)\/deny$/, ADMIN, (m, b, _q, u) => requests.deny(u, id(m), b.note)],
 
   // Indexers (Prowlarr) and subtitles (Bazarr)
@@ -519,11 +519,11 @@ const routes = [
       c.radarr ? section(() => arr.getOptions('movie')) : null,
       c.sonarr ? section(() => arr.getOptions('show')) : null,
     ]);
-    return { settings: store.get().requestSettings, options: { movie, show }, monitorChoices: arr.SHOW_MONITOR };
+    return { settings: { ...store.get().requestSettings, memberAutoApprove: requests.everyoneAuto() }, options: { movie, show }, monitorChoices: arr.SHOW_MONITOR };
   }],
   ['POST', /^\/api\/settings\/requests$/, ADMIN, (_m, b) => {
     const s = store.get().requestSettings;
-    if (b.memberAutoApprove !== undefined) s.memberAutoApprove = !!b.memberAutoApprove;
+    if (b.memberAutoApprove !== undefined) requests.setEveryoneAuto(b.memberAutoApprove);
     if (b.discover !== undefined) s.discover = b.discover === true;
     for (const kind of ['movie', 'show']) {
       const x = b[kind];

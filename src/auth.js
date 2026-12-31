@@ -136,6 +136,19 @@ export function setOwnName(actor, name) {
   return { displayName: u.displayName };
 }
 
+/** Whose requests go straight through without an admin's OK, movies and shows apart: { movie, show }.
+ *  Up to 0.131.5 there was one switch for both (autoApprove). It's still written, and only true when both are on, so
+ *  going back to an older version never lets through what somebody turned off. Takes the stored user, not publicUser(). */
+export const autoOf = (u) => ({ movie: u.autoMovies ?? u.autoApprove === true, show: u.autoShows ?? u.autoApprove === true });
+/** want: true or false for both, or { movie, show } with just the ones to change */
+function setAuto(u, want) {
+  const now = autoOf(u);
+  const each = want && typeof want === 'object' ? want : { movie: !!want, show: !!want };
+  u.autoMovies = each.movie === undefined ? now.movie : each.movie === true;
+  u.autoShows = each.show === undefined ? now.show : each.show === true;
+  u.autoApprove = u.autoMovies && u.autoShows;
+}
+
 async function newUser({ username, password, displayName, role, autoApprove = false }) {
   const db = store.get();
   if (db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) throw new UpstreamError('Someone already has that username', 409);
@@ -145,18 +158,18 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
     displayName: cutName(cleanName(displayName)) || username,
     role: role === 'admin' ? 'admin' : 'member',
     pass: await hashPassword(password),
-    autoApprove: !!autoApprove,
     color: COLORS[db.users.length % COLORS.length],
     createdAt: Date.now(),
     greet: true, // how should it look? Asked on their first web sign-in (needsWelcome)
   };
+  setAuto(user, autoApprove);
   db.users.push(user);
   store.saveNow();
   return user;
 }
 
 export const publicUser = (u) => u && ({
-  id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: !!u.autoApprove, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), createdAt: u.createdAt,
+  id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: autoOf(u), color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), createdAt: u.createdAt,
   links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
   limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash, twoFactor: !!u.tfa,
   nameLocked: !!u.nameLocked, canRename: canRename(u),
@@ -225,7 +238,7 @@ export async function updateUser(actor, id, body) {
     if (next !== u.displayName) { u.displayName = next; delete u.matchName; }
   }
   if (body.nameLocked !== undefined) { if (body.nameLocked === true) u.nameLocked = true; else delete u.nameLocked; }
-  if (body.autoApprove !== undefined) u.autoApprove = !!body.autoApprove;
+  if (body.autoApprove !== undefined) setAuto(u, body.autoApprove);
   // Kids' limit (members only) and the PIN for their profile on shared TVs (an admin can set or clear anyone's)
   if (body.limit !== undefined) {
     if (body.limit === null || body.limit === '') delete u.limit;

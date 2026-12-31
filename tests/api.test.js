@@ -302,6 +302,52 @@ test('auto-approve for one person sends their requests straight through', async 
   assert.equal(r.data.request.status, 'approved');
 });
 
+test('movies can go straight through while shows wait, for one person or everyone', async () => {
+  const dadId = (await admin.call('/api/people')).data.people.find((p) => p.username === 'dad').id;
+  const auto = async () => (await admin.call('/api/people')).data.people.find((p) => p.id === dadId).autoApprove;
+  assert.deepEqual(await auto(), { movie: true, show: true }, 'the old single switch covers both');
+  await admin.call(`/api/people/${dadId}`, { method: 'POST', body: { autoApprove: { show: false } } });
+  assert.deepEqual(await auto(), { movie: true, show: false }, 'only the one that was changed');
+  const u = store.get().users.find((x) => x.id === dadId);
+  assert.equal(u.autoApprove, false, 'an older version would make shows wait too');
+
+  // Someone from before the split, who never had either touched
+  const was = { ...u };
+  delete u.autoMovies; delete u.autoShows; u.autoApprove = true;
+  assert.deepEqual(await auto(), { movie: true, show: true });
+  Object.assign(u, was);
+
+  const n = mocks.state.series.length;
+  const show = await dad.call('/api/list', { method: 'POST', body: { type: 'show', extId: 450001 } });
+  assert.equal(show.data.request.status, 'pending');
+  assert.equal(mocks.state.series.length, n, 'nothing reaches Sonarr before the OK');
+
+  // The same two switches for everyone
+  const set = (memberAutoApprove) => admin.call('/api/settings/requests', { method: 'POST', body: { memberAutoApprove } });
+  const get = async () => (await admin.call('/api/settings/requests')).data.settings.memberAutoApprove;
+  assert.deepEqual(await get(), { movie: false, show: false });
+  await set({ movie: true });
+  assert.deepEqual(await get(), { movie: true, show: false });
+  await mom.call('/api/list', { method: 'POST', body: { type: 'show', extId: 450001 } });
+  const waits = (await mom.call('/api/list')).data.items.find((x) => x.extId === 450001);
+  assert.equal(waits.status, 'pending', 'movies for everyone doesn\'t let shows through');
+  await set(true);
+  assert.deepEqual(await get(), { movie: true, show: true });
+  await set(false);
+
+  // Approving without searching: in Sonarr, for both of them, and nobody is told it's searching
+  assert.equal((await admin.call(`/api/requests/${show.data.request.id}/approve`, { method: 'POST', body: { search: false } })).status, 200);
+  assert.equal(mocks.state.series.find((x) => x.tvdbId === 450001).addOptions.searchForMissingEpisodes, false);
+  for (const who of [dad, mom]) {
+    const it = (await who.call('/api/list')).data.items.find((x) => x.extId === 450001);
+    assert.equal(it.status, 'approved');
+    assert.equal(it.progress.label, 'Not searched yet');
+    await who.call(`/api/list/${it.id}/remove`, { method: 'POST' });
+  }
+  mocks.state.series = mocks.state.series.filter((x) => x.tvdbId !== 450001); // later tests add it themselves
+  await admin.call(`/api/people/${dadId}`, { method: 'POST', body: { autoApprove: true } });
+});
+
 test('downloads from both clients show together, and pause/resume reaches both', async () => {
   const d = await admin.call('/api/downloads');
   assert.equal(d.status, 200);

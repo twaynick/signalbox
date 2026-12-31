@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.132.0 · 2026-12-31
+Approve movies automatically and keep shows waiting for you.
+- **Movies and shows have their own switch** for automatic approval, for each person in **Settings → People** and for everyone in **Settings → Requests**. If you had automatic approval on, both start out on.
+- **Approve without searching** is a new button for shows on the Requests page. The show is added to Sonarr but Sonarr doesn't search, so you can pick a season pack under **⋯ → Find releases**. New episodes still download as they air.
+- Requests made in Seerr, Pulsarr or Ombi still follow the rules in those apps.
+- Nothing has changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.131.5 · 2026-12-31
 Your place in downloaded movies and episodes gets back to your server more reliably.
 - SignalBox sends your place as soon as it notices the connection is back. Before, that could wait until you closed SignalBox and opened it again. It also leaves offline mode by itself, but never in the middle of a video.

@@ -50,7 +50,11 @@ If someone forgets theirs, an admin can use **Settings → People → Clear PIN*
 
 Search for a movie or show and press **Add to Watchlist**, and SignalBox sends it to Radarr or Sonarr. You don't need Seerr or Pulsarr for this.
 
-When an admin asks for something, it goes straight through. When a member does, it waits on the **Requests** page for an admin to OK it. If there's someone whose requests you'd always approve, turn on **Approve their requests automatically** for them. **Approve everyone's requests automatically**, in **Settings → Requests**, does it for the whole house. That page also has the quality profile, the folder things are saved to, and which episodes Sonarr gets when someone adds a show.
+When an admin asks for something, it goes straight through. When a member does, it waits on the **Requests** page for an admin to OK it. If there's someone whose requests you'd always approve, turn on **Approve movies automatically** or **Approve shows automatically** under their name in **Settings → People**. **Settings → Requests** has the same two switches for the whole house.
+
+Movies and shows are separate because Sonarr starts searching as soon as a show goes through, and it often ends up with single episodes. If you'd rather pick season packs yourself, leave shows off. When one is waiting on the **Requests** page, press **Approve without searching**. It's added to Sonarr, and you can open it and choose a pack under **⋯ → Find releases**. New episodes still download as they air. For a show you add yourself, search for it on the **Watchlist** page and press **Add without searching**.
+
+**Settings → Requests** also has the quality profile, the folder things are saved to, and which episodes Sonarr gets when someone adds a show.
 
 Sometimes the same title gets asked for more than once, by different people, or in Seerr or Pulsarr as well as here. The **Requests** page shows it on one line with everyone's name and a tag for each app, and **Approve** and **Deny** answer all of them. Radarr and Sonarr only keep one entry per title, so it won't download twice. A 4K request in Seerr is on its own line, because that's a separate copy.
 
@@ -157,4 +161,4 @@ The first time you open it, a long Plex history can take a little while. You'll 
 
 ## Seerr and Pulsarr
 
-If you already use [Seerr](/docs/services/seerr/) (or Overseerr or Jellyseerr) or [Pulsarr](/docs/services/pulsarr/), connect it and its requests join SignalBox's own on the Requests page. You can approve or decline them there without opening the other app.
+If you already use [Seerr](/docs/services/seerr/) (or Overseerr or Jellyseerr) or [Pulsarr](/docs/services/pulsarr/), connect it and its requests join SignalBox's own on the Requests page. You can approve or decline them there without opening the other app. The switches for automatic approval only cover requests made in SignalBox. Seerr and Pulsarr have their own rules for what goes straight through and whether Sonarr searches, so set those in the app itself.

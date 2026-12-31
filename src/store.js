@@ -15,7 +15,7 @@ const blank = () => ({
   sessions: {},
   services: {},
   requestSettings: {
-    memberAutoApprove: false,
+    memberAutoApprove: false, // both kinds; the two apart are memberAutoMovies and memberAutoShows once they've been set (src/requests.js)
     discover: true, // the Trending row
     movie: { qualityProfileId: null, rootFolderPath: null },
     show: { qualityProfileId: null, rootFolderPath: null, monitor: 'all' },

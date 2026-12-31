@@ -41,7 +41,7 @@ The last few are about converting video:
 
 **Settings → People** is where you add people, make them admins or members, change their names and turn on automatic approval for someone. To pick which Plex and Jellyfin accounts are theirs, open **Plex and Jellyfin** under their name.
 
-**Settings → Requests** has the quality profile and root folder for Radarr and Sonarr, and which episodes to get for a new show. The switch called **Approve everyone's requests automatically** is here too, and so is the one for the **Trending** row.
+**Settings → Requests** has the quality profile and root folder for Radarr and Sonarr, and which episodes to get for a new show. The switches for approving everyone's movie requests and show requests automatically are here too, and so is the one for the **Trending** row.
 
 **Settings → Video playback** is where you map your media folders and pick how to convert video (software, VA-API or NVIDIA). There's a button to test whichever you pick.
 
