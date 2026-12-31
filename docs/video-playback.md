@@ -160,7 +160,9 @@ If your phone can't play the file as it is (MKV, HEVC, Dolby audio and so on), y
 
 The **Offline** page shows how each download is going. While your server converts the file, you see how fast that goes and how much time is left. `2.0× speed` means an hour of video takes half an hour. While the file saves to your device, you see the download speed, how much of it is there, and the time left.
 
-If the file has subtitles, they're saved with it, and you turn them on in the phone's own player. SignalBox keeps your place while you're offline and updates Continue watching the next time it can reach your server. Kids' limits still apply, so nobody can download something they aren't allowed to watch.
+If the file has subtitles, they're saved with it, and you turn them on in the phone's own player. Kids' limits still apply, so nobody can download something they aren't allowed to watch.
+
+SignalBox keeps your place while you're offline. When your phone has a connection again, it sends that place to your server the next time SignalBox is on the screen, and you can pick up from there on your TV. You don't have to close and reopen it. If you've watched further on another screen in the meantime, the newest place counts, and your downloads go on from there too. A phone only finds out about other screens while it's connected, so open SignalBox once before you leave.
 
 ## Casting to a TV
 

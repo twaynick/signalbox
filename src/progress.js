@@ -17,6 +17,25 @@ const OLD = 16 * 7 * 24 * 3600e3; // Continue watching leaves out Plex and Jelly
 const heard = new Map(); // 'uid|key' → the last place in a book that a player here reported
 const HEARD_MAX = 2000;
 
+/** When an offline place was reached. `ago` is what the phone counted itself, so it's right even if the phone's clock isn't. */
+function whenSeen(body) {
+  const now = Date.now();
+  if (Number.isFinite(body.ago)) return now - Math.max(0, body.ago);
+  return num(body.at) > 0 ? Math.min(now, num(body.at)) : now; // a page from before 0.131.5
+}
+
+/** How far someone is in these titles, for the ones downloaded on their phone. `ago` instead of a time, as above. */
+export function places(user, keys) {
+  const mine = store.get().progress[user.id] || {};
+  const out = {};
+  for (const key of String(keys || '').split(',').slice(0, 200)) {
+    if (!KEY.test(key)) continue;
+    const p = Object.hasOwn(mine, key) ? mine[key] : null;
+    out[key] = p && { pos: p.pos, dur: p.dur, done: !!p.done, ago: Math.max(0, Date.now() - p.at) };
+  }
+  return { places: out };
+}
+
 /** Saves a position. Finished = near the end (credits count as finished for video). */
 export function save(user, body, tvName = '') {
   const key = String(body.key || '');
@@ -40,17 +59,24 @@ export function save(user, body, tvName = '') {
     if (heard.size > HEARD_MAX) heard.delete(heard.keys().next().value);
     if (again) return { ok: true, done: false };
   }
-  mine[key] = { pos: done ? 0 : Math.round(pos * 10) / 10, dur: Math.round(dur), at: Date.now(), done };
+  const offline = body.offline === true && !isBook; // a downloaded video; it may have been watched hours ago
+  const at = offline ? whenSeen(body) : Date.now();
+  const on = tvName || (stats.SCREENS.includes(body.on) ? body.on : '');
+  // Since then they watched it on another screen, or marked it unwatched: that's newer, so it stays
+  if (offline && ((before && before.at > at) || watchsync.clearedAt(user.id, key) > at)) {
+    stats.seenOffline(user, { key, pos, dur, done, on, before, at });
+    return { ok: true, done, older: true };
+  }
+  mine[key] = { pos: done ? 0 : Math.round(pos * 10) / 10, dur: Math.round(dur), at, done };
   // Keep the file small: forget the oldest finished items past the limit
   const keys = Object.keys(mine);
   if (keys.length > MAX_PER_PERSON) {
     keys.sort((a, b) => mine[a].at - mine[b].at).slice(0, keys.length - MAX_PER_PERSON).forEach((k) => delete mine[k]);
   }
   store.save();
-  if (isBook) booksync.changed(user, key, { now: done || body.now === true }); else watchsync.changed(user, [key], { now: done });
+  if (isBook) booksync.changed(user, key, { now: done || body.now === true }); else watchsync.changed(user, [key], { now: done || Date.now() - at > 15000 });
   if (!isBook) {
-    const on = tvName || (stats.SCREENS.includes(body.on) ? body.on : '');
-    if (body.offline === true) { stats.seenOffline(user, { key, pos, dur, done, on, before, at: num(body.at) }); return { ok: true, done }; }
+    if (offline) { stats.seenOffline(user, { key, pos, dur, done, on, before, at }); return { ok: true, done }; }
     stats.seen(user, { key, pos, dur, done, on });
   }
   if (!isBook) live.set(user.id, { userId: user.id, name: user.displayName, key, pos, dur, at: Date.now(), mode: ['direct', 'audio', 'full', 'hls'].includes(body.mode) ? body.mode : 'direct', paused: !!body.paused });

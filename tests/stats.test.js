@@ -162,3 +162,14 @@ test('removing someone removes what they watched', async () => {
   auth.removeUser({ id: 1 }, id);
   assert.ok(plays().length && !plays().some((p) => p.u === id));
 });
+
+test('half of it without a connection, then on with one: still one play', async () => {
+  const n = plays().length;
+  await admin('/api/progress', { key: 'episode:303', pos: 600, dur: 1920, offline: true, ago: 5000, on: 'iPhone' });
+  const both = plays().at(-1);
+  assert.deepEqual([both.key, both.sec, plays().length], ['episode:303', 600, n + 1]);
+  tick(5);
+  await watch(admin, 'episode:303', 610, 200, 1920, { offline: true, ago: 0, on: 'iPhone' });
+  assert.equal(plays().length, n + 1);
+  assert.ok(both.sec >= 790 && both.sec <= 815, String(both.sec));
+});

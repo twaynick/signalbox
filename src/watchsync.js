@@ -263,6 +263,9 @@ export function start() {
 
 /* ---------- Out: SignalBox → Plex and Jellyfin ---------- */
 
+/** When someone marked this unwatched, 0 if they didn't. */
+export const clearedAt = (uid, key) => stateOf(uid).hidden[key] || 0;
+
 const queue = new Map(); // 'uid|key' → { uid, key, due, tries }
 let timer = null;
 let sending = false;

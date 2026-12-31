@@ -215,6 +215,7 @@ async function boot() {
   let st;
   try {
     st = await api('/state');
+    if (!st.version) throw new Error('Something else answered instead of SignalBox. On public Wi-Fi, you may have to sign in to the Wi-Fi first.');
   } catch (err) {
     // No connection: what's downloaded on this device still plays
     if (offlineList().length || offStored().length) { S.offline = true; await offlineSettle().catch(() => {}); window.addEventListener('hashchange', offlineRoute); offlineRoute(); return; }
@@ -227,7 +228,6 @@ async function boot() {
   await loadMe();
   await window.sbDrawn;
   route();
-  offlineSync();
   pushSync();
 }
 
@@ -247,6 +247,11 @@ async function loadMe() {
   setTheme(d.theme);
   setLetters(d.letters);
   S.welcome = !!d.welcome;
+  try { localStorage.setItem('sb.offlineWho', String(d.user.id)); } catch { /* private mode */ }
+  // What they watched with no connection goes first (but nobody waits long for it), so Continue watching has it right away
+  const waiting = offUnsent().length > 0;
+  const sent = offlineSync({ places: true });
+  if (waiting) await Promise.race([sent, new Promise((r) => setTimeout(r, 1500))]);
   offlineResume();
 }
 
@@ -11321,6 +11326,7 @@ async function offFinish(job, cache) {
   offlineSave(list);
   offForget(job);
   offPaint();
+  if (!S.offline) offlineSync({ places: true }); // they may be halfway through it already
   toast('Downloaded', `${offName(x)} is ready to watch offline.`);
 }
 
@@ -11350,21 +11356,115 @@ async function offlineRemove(x) {
   await offClear(x);
 }
 
-/** Places reached while offline, sent to the server once it's back (newest wins). */
-function offlineProgress(key, pos, dur) {
+/* Your place in downloads: localStorage sb.offlinePos, { 'person/movie:2': { pos, dur, at, sent, done } }. A place is written there
+   first, and sent as soon as the server can be reached. It stays after that (sent), brought up to date with how far they got on
+   other screens, so a download goes on from the right place with no connection too. The newest one wins, on the server as well
+   (src/progress.js). The server hears how long ago it was, not what time, because a phone's clock can be wrong. */
+const offWho = () => { if (S.me) return S.me.id; try { return Number(localStorage.getItem('sb.offlineWho')) || 0; } catch { return 0; } };
+function offPlaces(who = offWho()) {
   let q = {};
   try { q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; } catch { /* start fresh */ }
-  q[key] = { pos, dur, at: Date.now() };
-  try { localStorage.setItem('sb.offlinePos', JSON.stringify(q)); } catch { /* full */ }
+  if (who) for (const k of Object.keys(q)) if (!k.includes('/')) { q[`${who}/${k}`] = q[`${who}/${k}`] || q[k]; delete q[k]; } // from before 0.131.5
+  return q;
 }
-async function offlineSync() {
-  let q = {};
-  try { q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; } catch { return; }
-  for (const [key, v] of Object.entries(q)) {
-    try { await api('/progress', { method: 'POST', body: { key, pos: v.pos, dur: v.dur, at: v.at, offline: true, on: thisScreen() } }); delete q[key]; } catch { break; }
+const offPlacesSave = (q) => { try { localStorage.setItem('sb.offlinePos', JSON.stringify(q)); } catch { /* full */ } };
+const offUnsent = (who = offWho()) => Object.entries(offPlaces(who)).filter(([id, v]) => id.startsWith(`${who}/`) && !v.sent);
+const offPlace = (x) => offPlaces()[`${offWho()}/${offKey(x)}`] || null;
+function offlineProgress(key, pos, dur) {
+  const q = offPlaces();
+  q[`${offWho()}/${key}`] = { pos, dur, at: Date.now() };
+  offPlacesSave(q);
+}
+
+/** Like api(), but quiet: being signed out doesn't take a playing download off the screen. Fails only without a connection. */
+async function offCall(path, body) {
+  const res = await fetch(`/api${path}`, { credentials: 'same-origin', cache: 'no-store', ...(AbortSignal.timeout ? { signal: AbortSignal.timeout(15000) } : {}),
+    ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-SignalBox': '1' }, body: JSON.stringify(body) } : {}) });
+  let data = {};
+  try { data = (await res.json()) || {}; } catch { /* not SignalBox: a Wi-Fi sign-in page, or a proxy in between */ }
+  return { status: res.status, data };
+}
+async function offSend(who) {
+  const tried = new Set();
+  for (;;) {
+    const next = offUnsent(who).find(([id, v]) => !tried.has(`${id} ${v.at}`));
+    if (!next) return;
+    const [id, v] = next;
+    tried.add(`${id} ${v.at}`);
+    const r = await offCall('/progress', { key: id.slice(id.indexOf('/') + 1), pos: v.pos, dur: v.dur, ago: Date.now() - v.at, offline: true, on: thisScreen() });
+    if (r.status === 401 || r.status === 429) return; // later
+    // One the server will never take doesn't hold up the others. With any other trouble it's tried again next time.
+    if (r.data.ok !== true && ![400, 404].includes(r.status)) continue;
+    const q = offPlaces(who);
+    if (q[id] && q[id].at === v.at) { q[id].sent = true; offPlacesSave(q); } // not when they've watched on in the meantime
   }
-  try { localStorage.setItem('sb.offlinePos', JSON.stringify(q)); } catch { /* full */ }
 }
+/** How far they are in what's downloaded here, also when that was on another screen */
+async function offFetch(who) {
+  const keys = [...new Set([...offlineList(), ...offStored().map((r) => r.item)].map(offKey))];
+  for (let i = 0; i < keys.length; i += 100) {
+    const some = keys.slice(i, i + 100);
+    const { data } = await offCall(`/offline/places?keys=${some.join(',')}`);
+    if (!data.places) return;
+    const q = offPlaces(who);
+    for (const key of some) {
+      const id = `${who}/${key}`;
+      const p = data.places[key];
+      if (q[id] && !q[id].sent) continue; // newer than what the server knows
+      if (p) q[id] = { pos: p.pos, dur: p.dur, at: Date.now() - p.ago, sent: true, ...(p.done ? { done: true } : {}) }; else delete q[id];
+    }
+    offPlacesSave(q);
+  }
+  const q = offPlaces(who);
+  for (const [id, v] of Object.entries(q)) if (v.sent && id.startsWith(`${who}/`) && !keys.includes(id.slice(id.indexOf('/') + 1))) delete q[id]; // no longer downloaded
+  offPlacesSave(q);
+  offPaint();
+}
+let offSyncing = null;
+let offSyncNext = null;
+/** Sends the places the server doesn't have yet. places: also asks how far they are on other screens. Never fails. */
+function offlineSync({ places = false, who = S.me && S.me.id } = {}) {
+  if (!who) return Promise.resolve();
+  if (offSyncing) { // once more after this one, with what's new by then
+    offSyncNext = { places: places || !!(offSyncNext && offSyncNext.places), who };
+    return offSyncing;
+  }
+  offSyncing = (async () => {
+    for (let job = { places, who }; job; job = offSyncNext, offSyncNext = null) {
+      try { await offSend(job.who); if (job.places) await offFetch(job.who); } catch { /* no connection */ }
+    }
+  })().finally(() => { offSyncing = null; });
+  return offSyncing;
+}
+
+/** Is the server there again? Then the places go to it, and offline mode ends, but not in the middle of a video. */
+let offLooking = false;
+async function offlineBack() {
+  if (!S.offline) { offlineSync({ places: true }); return; }
+  if (offLooking) return;
+  offLooking = true;
+  try {
+    const { data: st } = await offCall('/state');
+    if (!st.version || st.setup) return;
+    if (!st.user) { // signed out in the meantime: the downloads still play, and signing in can wait
+      const said = document.getElementById('off-said');
+      if (said) { said.textContent = 'Your server is back, but you were signed out. Sign in to send it your place.'; document.getElementById('off-again').textContent = 'Sign in'; }
+      return;
+    }
+    await offlineSync({ places: true, who: st.user.id });
+    if (!S.offline || document.querySelector('.offwatch')) return;
+    S.offline = false;
+    window.removeEventListener('hashchange', offlineRoute);
+    OFF.paint = null;
+    await boot();
+    if (!S.offline) toast('You\'re back online');
+  } catch { /* not yet */ } finally { offLooking = false; }
+}
+// Phones don't always say when the connection is back (a VPN that reconnects, an app that was in the background), so it also looks
+window.addEventListener('online', offlineBack);
+window.addEventListener('pageshow', (e) => { if (e.persisted) offlineBack(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) offlineBack(); });
+setInterval(() => { if (!document.hidden && (S.offline || (S.me && offUnsent().length))) offlineBack(); }, 30000);
 
 /** With no connection, only the Offline pages work */
 function offlineRoute() {
@@ -11383,7 +11483,7 @@ function renderOffline() {
     offlineCan() ? h('section', { class: 'card offset' }, h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Delete after watching' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'When you\'ve watched a download to the end here, it\'s deleted from this device. The one on your server stays.' })), auto)) : null];
   const main = S.offline
-    ? (clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/offline', 'aria-label': 'SignalBox' }, logo(), wordmark())), h('main', { class: 'page', id: 'main' }, h('div', { class: 'offbanner' }, icon('saved'), h('span', { text: 'You\'re offline. Your downloads still play.' }), h('button', { class: 'btn small', type: 'button', text: 'Try again', onclick: () => location.reload() })), head, box)), app)
+    ? (clear(app, h('header', { class: 'top' }, h('a', { class: 'brand', href: '#/offline', 'aria-label': 'SignalBox' }, logo(), wordmark())), h('main', { class: 'page', id: 'main' }, h('div', { class: 'offbanner' }, icon('saved'), h('span', { id: 'off-said', text: 'You\'re offline. Your downloads still play.' }), h('button', { class: 'btn small', id: 'off-again', type: 'button', text: 'Try again', onclick: () => location.reload() })), head, box)), app)
     : shell('/offline', head, box);
   const jobRow = (j) => {
     const note = h('div', { class: j.item.kind === 'episode' ? 'hint' : 'muted' });
@@ -11405,7 +11505,7 @@ function renderOffline() {
     const jobs = [...OFF.jobs.values()];
     const list = offlineList();
     // Same downloads as before: only the numbers change, so Stop and Delete can be pressed while they do
-    const now = JSON.stringify([jobs.map((j) => [offKey(j.item), j.state === 'failed']), list.map((x) => [offKey(x), x.savedAt])]);
+    const now = JSON.stringify([jobs.map((j) => [offKey(j.item), j.state === 'failed']), list.map((x) => [offKey(x), x.savedAt, (offPlace(x) || {}).pos])]);
     if (now === drawn) { for (const r of rows) r._show(); return; }
     if (drawn) space().catch(() => {});
     drawn = now;
@@ -11413,9 +11513,10 @@ function renderOffline() {
     clear(box,
       jobs.length ? h('section', { class: 'card offjobs', 'aria-label': 'Downloading' }, h('h2', { class: 'lbl', text: 'Downloading' }), rows) : null,
       list.length ? h('section', { class: 'offlist', 'aria-label': 'On this device' }, list.map((x) => {
-        const pos = offlinePos(x);
+        const at = offPlace(x);
+        const pct = !at ? 0 : at.done ? 100 : Math.min(100, (at.pos / (at.dur || x.duration || Infinity)) * 100);
         const pic = h('div', { class: 'still', 'aria-hidden': 'true' }, x.picture ? h('img', { src: `${offBase(x)}.jpg`, alt: '', loading: 'lazy' }) : h('span', { class: 'ph', text: x.title.slice(0, 2) }), h('span', { class: 'go', text: '▶' }),
-          pos && x.duration ? h('div', { class: 'pbar' }, h('i', { style: `width:${Math.min(100, (pos / x.duration) * 100)}%` })) : null);
+          pct ? h('div', { class: 'pbar' }, h('i', { style: `width:${pct}%` })) : null);
         return h('div', { class: 'offrow' },
           h('a', { class: 'offplay', href: `#/offline/${x.kind}/${x.id}`, 'aria-label': `Play ${x.title}${x.kind === 'episode' ? `, ${x.sub}` : ''}` }, pic,
             h('div', { class: 'etext' }, h('b', { class: 'etitle', text: x.title }), h('div', { class: 'muted', text: x.sub }),
@@ -11437,9 +11538,10 @@ function renderOffline() {
   return main;
 }
 
-function offlinePos(x) {
-  try { const q = JSON.parse(localStorage.getItem('sb.offlinePos')) || {}; const v = q[offKey(x)]; if (v) return v.pos; } catch { /* none */ }
-  return x.pos || 0;
+/** Where a download goes on. Barely started, or watched to the end: from the beginning. */
+function offlineFrom(x, dur) {
+  const p = offPlace(x);
+  return p && !p.done && p.pos > 30 && p.pos < dur - 30 ? p.pos : 0;
 }
 
 /** Plays a download with the device's own player (it works in full screen and with the lock screen). */
@@ -11470,19 +11572,30 @@ function renderOfflineWatch(kind, id) {
   };
   for (const ev of ['mousemove', 'touchstart', 'touchmove', 'keydown', 'focusin']) root.addEventListener(ev, poke, { capture: true, passive: true });
   for (const ev of ['play', 'pause', 'seeked']) video.addEventListener(ev, poke);
-  const from = offlinePos(x);
-  video.addEventListener('loadedmetadata', () => { if (from > 30 && from < video.duration - 30) video.currentTime = from; video.play().catch(() => {}); }, { once: true });
+  let from = 0;
+  let last = 0; // the place that's kept already
+  const goTo = (sec) => { from = last = sec; if (Math.abs(video.currentTime - sec) > 1) video.currentTime = sec; };
+  video.addEventListener('loadedmetadata', () => { goTo(offlineFrom(x, video.duration)); video.play().catch(() => {}); }, { once: true });
+  // They got further on another screen a moment ago: go there, if this one has only just started
+  if (!S.offline) offlineSync({ places: true }).then(() => {
+    if (!video.duration || !video.isConnected || video.currentTime < from - 1 || video.currentTime > from + 5) return;
+    const p = offPlace(x);
+    const now = offlineFrom(x, video.duration);
+    if (p && p.sent && Math.abs(now - from) > 10) goTo(now);
+  });
   const save = () => {
     if (!video.duration) return;
     const key = offKey(x);
-    offlineProgress(key, Math.floor(video.currentTime), Math.floor(video.duration));
     offMark(x, video.currentTime, video.duration);
+    if (Math.abs(video.currentTime - last) < 1) return; // opened or paused, not watched: a newer place on another screen stays
+    last = video.currentTime;
+    offlineProgress(key, Math.floor(video.currentTime), Math.floor(video.duration));
     if (!S.offline) offlineSync();
   };
   const t = setInterval(() => { if (!video.paused) save(); }, 10000);
   video.addEventListener('pause', save);
   video.addEventListener('ended', save);
-  const stop = () => { clearInterval(t); clearTimeout(idleT); save(); window.removeEventListener('hashchange', stop); offSweep().catch(() => {}); };
+  const stop = () => { clearInterval(t); clearTimeout(idleT); save(); window.removeEventListener('hashchange', stop); offSweep().catch(() => {}); if (S.offline) offlineBack(); };
   if (S.offline) window.addEventListener('hashchange', stop);
   else onLeave(stop);
 }

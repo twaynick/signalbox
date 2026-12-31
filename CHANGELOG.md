@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.131.5 · 2026-12-31
+Your place in downloaded movies and episodes gets back to your server more reliably.
+- SignalBox sends your place as soon as it notices the connection is back. Before, that could wait until you closed SignalBox and opened it again. It also leaves offline mode by itself, but never in the middle of a video.
+- A download goes on from where you left off, also after that place has been sent. Before, it started at the beginning again. If you got further on your TV, the download goes on from there.
+- The newest place wins. An older one from your phone no longer replaces what you've watched on another screen since, and it isn't passed on to Plex or Jellyfin either. It still works if the phone's clock is wrong.
+- Opening a download for a moment without watching it doesn't change your place anymore.
+- One place the server won't take doesn't hold up the others, and a Wi-Fi sign-in page isn't mistaken for your server.
+- If two people use the same phone or tablet, each one's place in a download is kept and sent separately.
+- If you were signed out while you were away, your downloads keep playing until you're ready to sign in.
+- Nothing has changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.131.4 · 2026-12-31
 TVs sign in like a streaming app.
 - After you pick your server, the Roku app, the /tv page and the other TV apps ask **How do you want to sign in?** **Sign in on this TV** comes first and takes your username and password, then you're on Home. Two-factor codes work the same as before.

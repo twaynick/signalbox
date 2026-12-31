@@ -83,13 +83,16 @@ export function seen(user, { key, pos, dur, done, on }) {
   if (p.sec >= least(dur)) keep(p);
 }
 
-/** Watched on a phone without a connection, and sent afterwards in one go: from where they were to where they got. */
-export function seenOffline(user, { key, pos, dur, done, on, before, at }) {
-  const sec = Math.max(0, pos - (before && !before.done ? num(before.pos) : 0));
-  if (sec < least(dur)) return;
-  const end = at > 0 && at < Date.now() ? at : Date.now();
+/** A downloaded video. Without a connection it's sent afterwards in one go: from where they were to where they got, but never
+ *  more than the time that went by. With one, it checks in every 10 seconds like any other player. */
+export function seenOffline(user, { key, pos, dur, done, on, before, at = Date.now() }) {
+  let sec = Math.max(0, pos - (before && !before.done ? num(before.pos) : 0));
+  if (before && before.at < at) sec = Math.min(sec, (at - before.at) / 1000);
+  const end = Math.min(at, Date.now());
+  if (sec < least(dur)) { if (Date.now() - end < 15000) seen(user, { key, pos, dur, done, on }); return; }
   const p = { u: user.id, key, at: Math.round(end - sec * 1000), end, sec: Math.round(sec), pos, done };
   if (on) p.on = on;
+  going.set(`${user.id}|${key}`, p); // watching on with a connection adds to this one
   keep(p);
 }
 

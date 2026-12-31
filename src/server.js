@@ -594,6 +594,7 @@ const routes = [
   ['GET', /^\/api\/trailers\/searching$/, ADMIN, () => trailercheck.searching()],
   ['POST', /^\/api\/trailers\/searching$/, ADMIN, (_m, b) => trailercheck.setSearching(b.on === true)],
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
+  ['GET', /^\/api\/offline\/places$/, ANY, (_m, _b, q, u) => progress.places(u, q.get('keys'))],
   ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
     await library.guard(u, m[1], m[2]);
     return offline.status(await offline.fileOf(m[1], m[2], library.fileFor), { height: q.get('height'), audio: q.get('audio'), who: offlineWho(u, q.get('me')), tell: offlineTell(u, q.get('push'), q.get('name')) });

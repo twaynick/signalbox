@@ -115,6 +115,53 @@ test('the newest one wins, and something older on a server doesn\'t overwrite it
   assert.equal(mine()['movie:2'].done, false);
 });
 
+test('a download watched with no connection: the newest place wins by when it was watched, not when it was sent', async () => {
+  const send = (key, pos, ago, extra = {}) => admin('/api/progress', { key, pos, dur: 6960, ago, offline: true, on: 'iPhone', ...extra });
+  const hour = 3600e3;
+  // Half watched two hours ago, and nothing since: it counts, with its own time, and goes on to Plex and Jellyfin
+  await admin('/api/progress/clear', { key: 'movie:5' });
+  store.get().watch[1].hidden['movie:5'] = Date.now() - 9 * hour;
+  assert.deepEqual((await send('movie:5', 3000, 2 * hour)).data, { ok: true, done: false });
+  assert.equal(mine()['movie:5'].pos, 3000);
+  assert.ok(Math.abs(mine()['movie:5'].at - (Date.now() - 2 * hour)) < 5000);
+  await until(() => w.jellyfin.some((x) => ((x.users || {})[T] || {}).PlaybackPositionTicks === 3000e7), 'in Jellyfin');
+  // Further on the TV since
+  await admin('/api/progress', { key: 'movie:5', pos: 5000, dur: 6960 });
+  await until(() => w.jellyfin.some((x) => ((x.users || {})[T] || {}).PlaybackPositionTicks === 5000e7), 'the TV\'s place in Jellyfin');
+  const n = w.writes.length;
+  assert.equal((await send('movie:5', 4123, hour)).data.older, true);
+  assert.equal((await send('movie:5', 6950, hour)).data.older, true, 'also when it was finished before that');
+  assert.equal(mine()['movie:5'].pos, 5000);
+  // Finished on the TV since
+  await admin('/api/progress', { key: 'movie:5', pos: 6950, dur: 6960 });
+  await send('movie:5', 4123, hour);
+  assert.equal(mine()['movie:5'].done, true);
+  // Marked unwatched since: it stays that way
+  await admin('/api/progress/clear', { key: 'movie:5' });
+  assert.equal((await send('movie:5', 4123, hour)).data.older, true);
+  assert.equal(mine()['movie:5'], undefined);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.ok(!w.jellyfin.some((x) => ((x.users || {})[T] || {}).PlaybackPositionTicks === 4123e7), 'nothing old reached Jellyfin');
+  assert.ok(w.writes.length >= n);
+  // Finished offline after all that
+  await send('movie:5', 6950, 0);
+  assert.equal(mine()['movie:5'].done, true);
+  // A clock that's ahead, and a page from before 0.131.5
+  await send('movie:5', 100, -hour);
+  assert.ok(mine()['movie:5'].at <= Date.now());
+  await admin('/api/progress', { key: 'movie:5', pos: 200, dur: 6960, at: Date.now() + hour, offline: true });
+  assert.ok(mine()['movie:5'].at <= Date.now() && mine()['movie:5'].pos === 200);
+  await admin('/api/progress', { key: 'movie:5', pos: 300, dur: 6960, at: Date.now() - hour, offline: true });
+  assert.equal(mine()['movie:5'].pos, 200);
+  // What the phone asks for its downloads: only their own
+  const { places } = (await admin('/api/offline/places?keys=movie:5,movie:999,nonsense,__proto__')).data;
+  assert.deepEqual(Object.keys(places), ['movie:5', 'movie:999']);
+  assert.equal(places['movie:999'], null);
+  assert.equal(places['movie:5'].pos, 200);
+  assert.ok(places['movie:5'].ago >= 0 && places['movie:5'].ago < 5000);
+  assert.equal((await mom('/api/offline/places?keys=movie:5')).data.places['movie:5']?.pos === 200, false);
+});
+
 test('marked unwatched on either side: gone on the other, and it stays gone', async () => {
   await admin('/api/progress/clear', { key: 'movie:2' });
   await until(() => !plex('901').viewOffset && !plex('901').viewCount, 'unwatched in Plex');
