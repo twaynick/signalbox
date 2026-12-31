@@ -1491,7 +1491,8 @@ async function api(req, res, url) {
     }
   }
   // A TV asking for a code, then checking whether someone has typed it in yet
-  if (p === '/api/tv/pair/start' && req.method === 'POST') return send(res, 200, tv.startPair(tv.tvBody(await readJson(req))));
+  if (p === '/api/tv/pair/start' && req.method === 'POST') return send(res, 200, { ...tv.startPair(tv.tvBody(await readJson(req))), ...(tv.demoUser() ? { demo: true } : {}) });
+  if (p === '/api/tv/pair/demo' && req.method === 'POST') return send(res, 200, tv.linkDemo(tv.tvBody(await readJson(req))));
   if (p === '/api/tv/pair/poll' && req.method === 'POST') return send(res, 200, tv.pollPair(tv.tvBody(await readJson(req))));
   // …or signing in on the TV itself, with the remote's keyboard
   if (p === '/api/tv/pair/password' && req.method === 'POST') return send(res, 200, await tv.linkWithPassword(tv.tvBody(await readJson(req)), clientIp(req)));

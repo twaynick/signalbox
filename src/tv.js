@@ -126,6 +126,26 @@ export async function linkWithPassword(body, ip) {
   return pollPair(body);
 }
 
+/** A public demo server (SB_DEMO_USER=<username>): its TVs can link as that one member account with a
+ *  single button, no typing. Meant for a demo whose password is published anyway, like the one Roku's
+ *  reviewers use. Never an admin, and nothing happens unless the server's owner sets the variable. */
+export function demoUser() {
+  const name = String(process.env.SB_DEMO_USER || '').trim().toLowerCase();
+  if (!name) return null;
+  const u = store.get().users.find((x) => x.username.toLowerCase() === name);
+  return u && u.role !== 'admin' ? u : null;
+}
+
+export function linkDemo(body) {
+  prune();
+  const u = demoUser();
+  if (!u) throw new UpstreamError('This server has no demo account', 404);
+  const p = pending.get(String(body.pairId || ''));
+  if (!p || p.result || !safeEqual(sha(body.poll || ''), p.pollHash)) throw new UpstreamError('This code has expired. Get a new one and try again.', 410);
+  link(u, { code: p.code, shared: false });
+  return pollPair(body);
+}
+
 const shape = (tv) => {
   const owner = userById(tv.userId);
   return { id: tv.id, name: tv.name, model: tv.model, shared: tv.shared, owner: owner ? owner.displayName : 'Removed person', ownerId: tv.userId, created: tv.created, lastSeen: tv.lastSeen };

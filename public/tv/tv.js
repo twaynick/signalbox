@@ -536,7 +536,7 @@ window.sbBack = () => back();
 
 async function boot() {
   clearScreens();
-  if (!S.token) { show(pairScreen); return; }
+  if (!S.token) { show(signInChoice); return; }
   let me;
   try {
     me = await api('/api/tv/me');
@@ -732,12 +732,13 @@ function errorScreen(sc, message, retry) {
 
 /* ---------- Linking this TV ---------- */
 
+// Use my phone: a code typed on a phone (or the QR)
 function pairScreen(sc) {
   let pair = null, timer = 0, stopped = false;
   const codeEl = h('div', { class: 'code', text: '···-···' });
   const qr = h('img', { alt: 'QR code to link this TV', width: 376, height: 376 });
   const err = h('div', { class: 'err' });
-  const signIn = h('button', { class: 'btn f', type: 'button', text: 'Sign in on the TV', onclick: () => show(signInScreen, pair, () => { stopped = true; }) });
+  const signIn = h('button', { class: 'btn f', type: 'button', text: 'Sign in on this TV', onclick: () => replace(signInScreen) });
   const other = shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null;
   sc.el.append(h('div', { class: 'pair' },
     h('div', {},
@@ -782,8 +783,46 @@ function linked(r) {
   boot();
 }
 
-function signInScreen(sc, pair, pausePairing) {
-  if (pausePairing) pausePairing();
+// First screen on a TV that isn't linked: how do you want to sign in? Like a streaming app.
+// A public demo server (SB_DEMO_USER) adds Try the demo as the first button.
+function signInChoice(sc) {
+  let held = null, busy = false;
+  const fresh = async () => (held = await api('/api/tv/pair/start', { method: 'POST', body: { deviceName: deviceName(), model: modelName(), ...(held ? { pairId: held.pairId, poll: held.poll } : {}) } }));
+  const err = h('div', { class: 'err' });
+  const tv = h('button', { class: 'btn primary f', type: 'button', text: 'Sign in on this TV', onclick: () => show(signInScreen) });
+  const phone = h('button', { class: 'btn f', type: 'button', text: 'Use my phone', onclick: () => show(pairScreen) });
+  const other = shell && shell.changeServer ? h('button', { class: 'btn f', type: 'button', text: 'Change server', onclick: () => shell.changeServer() }) : null;
+  const actions = h('div', { class: 'actions' }, tv, phone, other);
+  sc.el.append(h('div', { class: 'signin' },
+    h('div', { class: 'logo' }, h('img', { src: '../logo.svg', alt: '' }), h('span', { class: 'word' }, 'SIGNAL', h('span', { class: 'b', text: 'BOX' }))),
+    h('h1', { text: 'How do you want to sign in?' }),
+    h('p', { class: 'note', text: `On this TV, type the username and password you use for SignalBox. With your phone, scan a QR code or type a short code instead. Server: ${location.host}` }),
+    err, actions));
+  focus(tv);
+  // Only a demo server says demo: true here
+  fresh().then((p) => {
+    if (!p || !p.demo || !sc.el.isConnected) return;
+    const demo = h('button', { class: 'btn primary f', type: 'button', text: 'Try the demo', onclick: async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const q = await fresh();
+        const r = await api('/api/tv/pair/demo', { method: 'POST', body: { pairId: q.pairId, poll: q.poll } });
+        if (r && r.status === 'linked') { linked(r); return; }
+      } catch (e) { err.textContent = e.message; }
+      busy = false;
+    } });
+    tv.classList.remove('primary');
+    actions.prepend(demo);
+    if (current === tv) focus(demo);
+  }).catch(() => {});
+}
+
+// Username and password on the TV, from "How do you want to sign in?"
+function signInScreen(sc) {
+  // A fresh code for each try (it gives up the one before, so they don't pile up on the server)
+  let held = null;
+  const fresh = async () => (held = await api('/api/tv/pair/start', { method: 'POST', body: { deviceName: deviceName(), model: modelName(), ...(held ? { pairId: held.pairId, poll: held.poll } : {}) } }));
   const user = h('input', { class: 'f', id: 'tv-user', type: 'text', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false' });
   const pw = h('input', { class: 'f', id: 'tv-pw', type: 'password', autocomplete: 'current-password' });
   const err = h('div', { class: 'err' });
@@ -797,8 +836,7 @@ function signInScreen(sc, pair, pausePairing) {
     busy = true;
     go.textContent = 'Signing in…';
     try {
-      // A fresh code each time, so this works even after the link screen's code ran out
-      const p = await api('/api/tv/pair/start', { method: 'POST', body: { deviceName: deviceName(), model: modelName() } });
+      const p = await fresh();
       const body = { pairId: p.pairId, poll: p.poll, username: user.value.trim(), password: pw.value };
       let r = null;
       for (let problem = ''; ;) {
@@ -814,19 +852,19 @@ function signInScreen(sc, pair, pausePairing) {
       if (r && r.status === 'linked') { linked(r); return; }
       err.textContent = r ? 'That didn\'t work. Try again.' : '';
     } catch (e) {
-      err.textContent = e.status === 404 ? 'This SignalBox is too old for signing in on the TV. Update it, or link with the code.' : e.message;
+      err.textContent = e.status === 404 ? 'This SignalBox is too old for signing in on the TV. Update it, or go back and choose Use my phone.' : e.message;
     }
     busy = false;
     go.textContent = 'Sign in';
   };
+  const actions = h('div', { class: 'actions' }, go, h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() }));
   sc.el.append(h('div', { class: 'signin' },
-    h('h1', { text: 'Sign in on the TV' }),
-    h('p', { class: 'note', text: 'Use the username and password you use for SignalBox. This links the TV to you.' }),
+    h('h1', { text: 'Sign in on this TV' }),
+    h('p', { class: 'note', text: 'Use the username and password you use for SignalBox on your phone or computer.' }),
     h('div', { class: 'field' }, h('label', { for: 'tv-user', text: 'Username' }), user),
     h('div', { class: 'field' }, h('label', { for: 'tv-pw', text: 'Password' }), pw),
-    err, h('div', { class: 'actions' }, go, h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() }))));
+    err, actions));
   focus(user);
-  void pair;
 }
 
 /* ---------- Who's watching (shared TVs) ---------- */
@@ -1820,7 +1858,7 @@ function npFit() {
   if (!MU.np) return;
   const top = screens[screens.length - 1];
   const make = top && top.make;
-  let on = npWant && ![playerScreen, profileScreen, welcomeScreen, pairScreen, errorScreen].includes(make);
+  let on = npWant && ![playerScreen, profileScreen, welcomeScreen, pairScreen, signInChoice, signInScreen, errorScreen].includes(make);
   if (on && make === photoViewer) on = npTimer !== 0;
   if (!on && current && current === MU.np) npLeave();
   MU.np.hidden = !on;

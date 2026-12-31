@@ -22,6 +22,8 @@ services:
       - SB_TRUST_PROXY=1
       - SB_PUBLIC_URL=${DEMO_URL}
       - SB_LOCKED_USERS=${DEMO_USER:-demo}
+      # TVs get a "Try the demo" button that signs in to this account without typing (see README)
+      - SB_DEMO_USER=${DEMO_USER:-demo}
     volumes:
       - ./signalbox:/config
       - ./media:/media:ro

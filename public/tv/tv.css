@@ -199,8 +199,8 @@ img { display: block; }
 
 /* ---------- Pairing ---------- */
 .pair { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 80px; align-items: center; padding: 0 140px; }
-.pair .logo { display: flex; align-items: center; gap: 26px; margin-bottom: 56px; }
-.pair .logo img { width: 92px; height: 92px; }
+.pair .logo, .signin .logo { display: flex; align-items: center; gap: 26px; margin-bottom: 56px; }
+.pair .logo img, .signin .logo img { width: 92px; height: 92px; }
 .word { font-family: var(--mono); font-size: 46px; letter-spacing: .18em; }
 .word .b { color: var(--cyan); text-shadow: 0 0 18px rgba(var(--acc), .6); }
 .pair h1 { font-size: 64px; font-weight: 800; margin-bottom: 26px; }
@@ -361,7 +361,7 @@ img { display: block; }
 .nofgap .btn.ib > :not(:last-child) { margin-right: 0; }
 .nofgap .seasons > :not(:last-child) { margin-right: 16px; }
 .nofgap .ep > :not(:last-child) { margin-right: 30px; }
-.nofgap .pair .logo > :not(:last-child) { margin-right: 26px; }
+.nofgap .pair .logo > :not(:last-child), .nofgap .signin .logo > :not(:last-child) { margin-right: 26px; }
 .nofgap .faces > :not(:last-child) { margin-right: 60px; }
 .nofgap .toast > :not(:last-child) { margin-right: 24px; }
 .nofgap .rail > :not(:last-child) { margin-bottom: 14px; }

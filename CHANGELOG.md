@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.131.4 · 2026-12-31
+TVs sign in like a streaming app.
+- After you pick your server, the Roku app, the /tv page and the other TV apps ask **How do you want to sign in?** **Sign in on this TV** comes first and takes your username and password, then you're on Home. Two-factor codes work the same as before.
+- **Use my phone** shows the QR code and short code, for when typing with the remote is too slow, or to set up a Shared TV. Back returns to the question.
+- On a demo server, **Try the demo** stays the first button, so Roku's sign-in script doesn't change.
+- The Roku and other TV guides, the two-factor page and the privacy policy describe the new screen.
+
+## 0.131.3 · 2026-12-31
+A sign-in for Roku's tests that doesn't depend on Roku's keyboards.
+- **Try the demo:** a server with `SB_DEMO_USER` set offers a **Try the demo** button first on the Roku link screen. One press signs the TV in to that demo account. It never works for an admin account, and normal servers don't show it. The demo kit turns it on.
+- The demo's sign-in script now types the server address and presses **Try the demo**, so there's no username or password keyboard to get through.
+
+## 0.131.2 · 2026-12-31
+For Roku's Static Analysis, which won't publish an app with a sign-in unless it shows Roku's "share your info" screen.
+- On the Roku, **Sign in on the TV** now opens Roku's own screen asking whether to share your Roku email with SignalBox, then the username keyboard as before. SignalBox doesn't use the answer. Continue and Cancel both carry on, and the email isn't saved or sent anywhere.
+- The privacy policy and the Roku guide say so.
+- The demo's sign-in script answers that screen with OK.
+
 ## 0.131.1 · 2026-12-31
 Fixes for Roku's App Behavior Analysis, which kept ending up on the Link this TV screen.
 - On the Roku, the keyboards for the server address, your username, your password and a two-factor code now have just one button (Connect, Next or Sign in). Press Back to cancel. Roku's sign-in script presses Down to reach the button, and with two buttons a different keyboard layout could leave it on a key or on Cancel, so the TV never signed in. Now extra Down presses always stop on the one button.

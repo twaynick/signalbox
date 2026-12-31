@@ -6,21 +6,25 @@ The Roku app has your Watchlist, your library and a player, along with pages for
 
 SignalBox is in Roku's Streaming Store. Press **Home** on the remote, go to **Streaming Store** (or search for "SignalBox"), pick it and choose **Add app**. You'll find it at the end of your home screen. Roku keeps it up to date for you.
 
-## Link the TV to your server
+## Sign in
 
 When you open the app for the first time, it looks for SignalBox on your home network, which takes up to about 20 seconds. Pick **Use** when it finds your server. If you run more than one, they're all listed.
 
 It only checks port 1111, on the same network as the TV (the usual `192.168.1.x` kind of thing). If you use Docker, publishing port 1111 on the host is enough. If your server is on another port, subnet or VLAN, or you only reach it through a reverse proxy, the TV won't find it. Pick **Enter the address** and type what you'd use in a browser, like `192.168.1.130:1111`.
 
-The TV then shows a QR code and a short code. Scan the QR code with your phone and confirm. You can also type the short code into **Settings → TVs** in SignalBox, or at `http://<your-server>:1111/link`.
+Then the TV asks how you want to sign in, the same way most streaming apps do: **Sign in on this TV** or **Use my phone**.
+
+### Sign in on this TV
+
+Roku first asks whether to share your Roku account's email with SignalBox. Roku makes every app with a sign-in show that screen, and SignalBox doesn't use the answer, so Continue and Cancel both just move you on. Then enter your SignalBox username and password with the remote. You can say them if your remote has a mic. The password is hidden as you type. If you use [two-factor sign-in](/docs/two-factor/), it asks for your 6-digit code next, and then you're on Home. Five wrong passwords lock that name out for 15 minutes, just like on the web.
+
+A TV you sign in to this way is always your own, not a Shared TV. Your server needs SignalBox 0.31 or newer. If the TV says your server is older than the app, update the server, or use your phone.
+
+### Use my phone
+
+Typing a password with a remote is slow, so you can do it on your phone. Pick **Use my phone** and the TV shows a QR code and a short code. Scan the QR code with your phone and confirm. You can also type the short code into **Settings → TVs** in SignalBox, or at `http://<your-server>:1111/link`. This is also the way to set up a Shared TV, since an admin can pick that while confirming. Back takes you to the question again.
 
 > If the QR code opens an address your phone can't reach, set `SB_PUBLIC_URL` to one it can. This happens when the TV uses a LAN IP but you'd rather use your HTTPS name. It's in the [settings reference](/docs/settings-reference/).
-
-### Without a phone
-
-Pick **Sign in on the TV** and enter your SignalBox username and password with the remote. You can say them if your remote has a mic. The password is hidden as you type. If you use [two-factor sign-in](/docs/two-factor/), it asks for your 6-digit code next. Five wrong passwords lock that name out for 15 minutes, just like on the web.
-
-A TV you link this way is always your own, not a Shared TV. Your server needs SignalBox 0.31 or newer. If the TV says your server is older than the app, update the server and try again.
 
 ### Shared TVs
 

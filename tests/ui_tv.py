@@ -63,7 +63,7 @@ try:
         p.wait_for_timeout(1500)
         check(p.evaluate("!!document.querySelector('#splash:not(.out) img') && document.querySelector('#splash img').src.endsWith('/splash.svg')"), "the startup logo is still drawing after 1.5 s")
         p.wait_for_selector("#splash", state="detached", timeout=5000)
-        check(p.is_visible(".code"), "then the first screen is there")
+        check(p.is_visible("text=How do you want to sign in?"), "then the first screen is there")
         p.reload()
         p.wait_for_selector("#splash", state="detached", timeout=2000)
         check(True, "a reload doesn't draw it again")
@@ -89,10 +89,20 @@ try:
         else:
             p.goto(base + "/tv")
             check(p.url.endswith("/tv/"), "/tv sends you to /tv/")
+        p.wait_for_selector("text=How do you want to sign in?")
+        check(p.evaluate("document.querySelector('.f.on, .f:focus') && document.querySelector('.f.on, .f:focus').textContent") == "Sign in on this TV", "an unlinked TV asks how to sign in, with Sign in on this TV first")
+        check(not p.query_selector("text=Try the demo"), "no demo button on a normal server")
+        shot("59-tv-signin-choice")
+        k("ArrowRight")
+        k("Enter")  # Use my phone
         wait_js(p, "(() => { const c = document.querySelector('.code'); return c && c.textContent.includes('-') && !c.textContent.includes('·'); })()")
-        check(bool(p.query_selector(".pair img")) or bool(p.query_selector("img.qr")), "setup code screen shows a QR code")
+        check(bool(p.query_selector(".pair img")) or bool(p.query_selector("img.qr")), "Use my phone shows the code and a QR code")
         shot("60-tv-pair")
-        k("Enter")  # Sign in on the TV
+        k("Escape")
+        p.wait_for_selector("text=How do you want to sign in?")
+        check(True, "Back from the phone screen asks again")
+        k("ArrowLeft")
+        k("Enter")  # Sign in on this TV
         p.wait_for_selector("#tv-user")
         p.keyboard.type("tanner")
         k("Enter")

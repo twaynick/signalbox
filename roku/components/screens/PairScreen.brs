@@ -8,7 +8,6 @@ sub init()
   m.buttons = m.top.FindNode("buttons")
   m.buttons.textFont = fnt("mono", 28)
   m.buttons.focusedTextFont = fnt("mono", 28)
-  m.buttons.buttons = ["NEW CODE", "SIGN IN ON THE TV", "CHANGE SERVER"]
   m.buttons.ObserveField("buttonSelected", "onButton")
   m.poll = m.top.FindNode("poll")
   m.poll.ObserveField("fire", "doPoll")
@@ -17,8 +16,33 @@ sub init()
   m.top.FindNode("scanLbl").font = fnt("mono", 24)
   m.qr = m.top.FindNode("qr")
   m.qr.ObserveField("loadStatus", "onQr")
-  host = m.global.server
-  m.top.FindNode("steps").text = "1.  On your phone or computer, open SignalBox:" + Chr(10) + "     " + host + "/link" + Chr(10) + Chr(10) + "2.  Type the code shown here, or scan the QR code with your phone's camera." + Chr(10) + Chr(10) + "3.  This TV links by itself a few seconds later."
+  m.mode = "signin"
+  m.demo = false
+  paint()
+end sub
+
+' First it asks how to sign in, like a streaming app: on this TV with username and password (first),
+' or with your phone (the code and QR). Back from the phone screen comes back to that question.
+' A public demo server (SB_DEMO_USER) also offers its demo account as the first button, ready to press.
+sub paint()
+  if m.mode = "code" then
+    m.top.FindNode("title").text = "Link this TV"
+    m.top.FindNode("steps").text = "1.  On your phone or computer, open SignalBox:" + Chr(10) + "     " + m.global.server + "/link" + Chr(10) + Chr(10) + "2.  Type the code shown here, or scan the QR code with your phone's camera." + Chr(10) + Chr(10) + "3.  This TV links by itself a few seconds later."
+    m.actions = ["code", "signin", "server"]
+    labels = ["NEW CODE", "SIGN IN ON THIS TV", "CHANGE SERVER"]
+  else
+    m.top.FindNode("title").text = "Sign in"
+    m.top.FindNode("steps").text = "How do you want to sign in?" + Chr(10) + Chr(10) + "On this TV, type the username and password you use for SignalBox. With your phone, scan a QR code or type a short code instead." + Chr(10) + Chr(10) + "Server:  " + m.global.server
+    m.actions = ["signin", "phone", "server"]
+    labels = ["SIGN IN ON THIS TV", "USE MY PHONE", "CHANGE SERVER"]
+  end if
+  if m.demo then
+    m.actions.Unshift("demo")
+    labels.Unshift("TRY THE DEMO")
+  end if
+  m.top.FindNode("codePanel").visible = (m.mode = "code")
+  m.buttons.buttons = labels
+  m.buttons.focusButton = 0
 end sub
 
 sub onTakeFocus()
@@ -81,12 +105,24 @@ sub handleApi(id as string, r as object)
     m.left = r.data.expiresIn
     m.poll.control = "start"
     m.tick.control = "start"
+    if r.data.demo = true and not m.demo then
+      m.demo = true
+      paint()
+      if m.top.GetScene().dialog = invalid then m.buttons.SetFocus(true)
+    end if
   else if id = "poll" then
     if not r.ok or r.data = invalid then return
     if r.data.status = "linked" then
       finishLink(r.data)
     else if r.data.status = "expired" then
       startPair()
+    end if
+  else if id = "demo" then
+    if r.ok and r.data <> invalid and r.data.status = "linked" then
+      finishLink(r.data)
+    else
+      m.top.FindNode("status").text = errorText(r)
+      if r.status = 410 then startPair()
     end if
   else if id = "password" then
     if r.ok and r.data <> invalid and r.data.status = "linked" then
@@ -102,7 +138,7 @@ sub handleApi(id as string, r as object)
       st = m.top.FindNode("status")
       st.text = errorText(r)
       ' A server from before 0.31 doesn't know this sign-in and answers as if you weren't signed in
-      if r.status = 401 and r.data <> invalid and r.data.error = "Please sign in" then st.text = "Your SignalBox server is older than this app and can't do this yet. Update SignalBox on the server, or use the code above."
+      if r.status = 401 and r.data <> invalid and r.data.error = "Please sign in" then st.text = "Your SignalBox server is older than this app and can't do this yet. Update SignalBox on the server, or choose Use my phone."
       if r.status = 410 then startPair()
     end if
   end if
@@ -204,11 +240,57 @@ sub onDialogClosed()
 end sub
 
 sub onButton()
-  if m.buttons.buttonSelected = 0 then
+  a = m.actions[m.buttons.buttonSelected]
+  if a = "demo" then
+    if m.pairId = invalid then return
+    m.top.FindNode("status").text = "Signing in to the demo…"
+    apiCall("demo", "POST", "/api/tv/pair/demo", keepCase(["pairId", m.pairId, "poll", m.pollSecret]))
+  else if a = "code" then
     startPair()
-  else if m.buttons.buttonSelected = 1 then
-    askUsername()
+  else if a = "phone" then
+    m.mode = "code"
+    paint()
+    m.buttons.SetFocus(true) ' new buttons: make sure Back reaches this screen
+  else if a = "signin" then
+    askRoku()
   else
     go("changeServer")
   end if
 end sub
+
+' Roku asks every app with sign-in to show its own "share your info" screen first (certification RP 2.1).
+' SignalBox accounts use a username, so the answer isn't used: Share or Cancel, the email is
+' never saved or sent anywhere, and the username keyboard comes next either way.
+sub askRoku()
+  if m.store = invalid then
+    m.store = CreateObject("roSGNode", "ChannelStore")
+    if m.store = invalid then
+      askUsername()
+      return
+    end if
+    m.store.ObserveField("userData", "onRokuAnswer")
+    m.top.AppendChild(m.store)
+  end if
+  info = CreateObject("roSGNode", "ContentNode")
+  info.AddFields({ context: "signin" })
+  m.store.requestedUserDataInfo = info
+  m.store.requestedUserData = "email"
+  m.store.command = "getUserData"
+end sub
+
+sub onRokuAnswer()
+  if m.top.GetScene().dialog <> invalid then return ' the username keyboard is already up
+  m.buttons.SetFocus(true)
+  askUsername()
+end sub
+
+' Back on the phone screen returns to "How do you want to sign in?"
+function onKeyEvent(key as string, press as boolean) as boolean
+  if press and key = "back" and m.mode = "code" then
+    m.mode = "signin"
+    paint()
+    m.buttons.SetFocus(true)
+    return true
+  end if
+  return false
+end function

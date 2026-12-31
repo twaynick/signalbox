@@ -29,7 +29,7 @@ Some authenticator apps move your codes to the new phone, and then you don't hav
 
 If you link a TV with its QR code, or by typing its code into SignalBox, nothing changes, because you've already signed in on your phone.
 
-**Sign in on the TV** asks for the 6-digit code after your password. On a Roku, you need version 0.88 of the app or newer for that. Older versions tell you to update, or to link with the code.
+Signing in on the TV with your username and password asks for the 6-digit code after your password. On a Roku, you need version 0.88 of the app or newer for that. Older versions tell you to update, or to link with the code.
 
 ## Lost your phone and your recovery codes?
 

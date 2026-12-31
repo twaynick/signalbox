@@ -4,7 +4,7 @@ There are SignalBox apps for Android TV, Google TV, Fire TV, LG and Samsung TVs.
 
 These apps aren't in the TV makers' stores yet, so you have to install them yourself for now.
 
-They work much like the Roku app. The [Roku guide](/docs/roku/) covers setup codes, the settings you get with **Down** while something plays, Shared TVs, captions, color themes, music, books, photos, choosing your Home rows, the admin Downloads screen and Find releases, and all of that is the same here.
+They work much like the Roku app. The [Roku guide](/docs/roku/) covers signing in, the settings you get with **Down** while something plays, Shared TVs, captions, color themes, music, books, photos, choosing your Home rows, the admin Downloads screen and Find releases, and all of that is the same here.
 
 ## Fire TV
 
@@ -30,7 +30,7 @@ You can also do it from a computer with `adb install signalbox-tv-v….apk`.
 
 The app looks for SignalBox on your home network, on port 1111. Pick your server when it appears. If it doesn't, type the address you'd use in a browser, like `192.168.1.130:1111` or `https://signalbox.example.com`, and press **Connect**. You'll have to do that if SignalBox is on another port or VLAN, or only reachable through a reverse proxy.
 
-Next, link the TV with the setup code, the QR code or **Sign in on the TV**. If you ever need to use a different server, go to **Settings** in the menu on the left and pick **Change server**.
+Next, the app asks how you want to sign in. **Sign in on this TV** takes your SignalBox username and password. **Use my phone** shows a QR code and a short code instead, which is quicker than typing with the remote. If you ever need to use a different server, go to **Settings** in the menu on the left and pick **Change server**.
 
 **Back** on the remote takes you to the previous screen. If you're on Home, it asks whether you want to leave the app.
 

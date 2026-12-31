@@ -40,6 +40,10 @@ Running it again is safe, and prints that list again.
 
 Open your demo address in a browser and sign in as `demo` to check the films play. The demo account can't change its own password (that's `SB_LOCKED_USERS` in the compose file), so the login Roku has keeps working.
 
+## The "Try the demo" button
+
+The compose file sets `SB_DEMO_USER` to the demo account. With that set, the Roku app's sign-in screen gets a **Try the demo** button, first in the list, that signs the TV in to that account without typing anything. It's only for a demo whose password is public anyway: it never works for an admin account, and a normal server doesn't have it. Roku's sign-in script uses it, so the test doesn't depend on Roku's keyboards. Reviewers can still pick **Sign in on this TV** and type the test credentials. The /tv page and the other TV apps get the same button.
+
 ## 3. Roku's Developer Dashboard
 
 1. **Test Credentials:** add `demo` and the password from `.env`.

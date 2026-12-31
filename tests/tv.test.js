@@ -206,6 +206,29 @@ test('a TV can also sign in on the TV itself with a username and password', { sk
   assert.equal((await call(`/api/tvs/${mine.id}/remove`, { method: 'POST', cookie: momCookie })).status, 200);
 });
 
+test('a public demo server links a TV to its demo account with one button, and only that', async () => {
+  const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Review TV', model: 'Roku' } });
+  const poll = { pairId: start.data.pairId, poll: start.data.poll };
+  assert.equal(start.data.demo, undefined, 'no demo unless the server says so');
+  assert.equal((await call('/api/tv/pair/demo', { method: 'POST', body: poll })).status, 404);
+  process.env.SB_DEMO_USER = 'tanner';
+  try {
+    assert.equal((await call('/api/tv/pair/demo', { method: 'POST', body: poll })).status, 404, 'never an admin account');
+    process.env.SB_DEMO_USER = 'MOM';
+    const again = await call('/api/tv/pair/start', { method: 'POST', body: { ...poll, deviceName: 'Review TV', model: 'Roku' } });
+    assert.equal(again.data.demo, true);
+    const p2 = { pairId: again.data.pairId, poll: again.data.poll };
+    assert.equal((await call('/api/tv/pair/demo', { method: 'POST', body: { ...p2, poll: 'nope' } })).status, 410, 'only the TV that asked');
+    const ok = await call('/api/tv/pair/demo', { method: 'POST', body: p2 });
+    assert.equal(ok.data.status, 'linked');
+    assert.equal(ok.data.shared, false);
+    assert.equal((await tvGet('/api/tv/me', ok.data.token)).data.user.name, 'Mom');
+    assert.equal((await call('/api/tv/unlink', { method: 'POST', headers: { Authorization: `Bearer ${ok.data.token}` } })).status, 200);
+  } finally {
+    delete process.env.SB_DEMO_USER;
+  }
+});
+
 test('everyone picks the rows on their TV home screen, on the TV or on the web', async () => {
   const get = async () => (await tvGet('/api/tv/rows', personal.token)).data;
   const post = (body) => call('/api/tv/rows', { method: 'POST', headers: { Authorization: `Bearer ${personal.token}` }, body });
