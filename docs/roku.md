@@ -26,7 +26,7 @@ A TV you link this way is always your own, not a Shared TV. Your server needs Si
 
 A TV belongs to whoever links it, and opens in their profile. An admin can make any TV a **Shared TV**. It then asks "Who's watching?" when it starts, and everyone has their own list and their own place in what they're watching. To switch to someone else, open the side menu, go down past Settings to your picture and name at the bottom and press OK.
 
-The first time each person uses a TV, it asks them to pick a profile picture, a color and how they like subtitles. Press Back to skip that. The picture appears on "Who's watching?" and next to their requests. If you'd rather not have a picture, the first choice is the first letter of your name, and the colors below change what's behind it. You can change it later under **Settings → Picture** on the TV or **Account** on the web. On your own TV, you can also change your name under **Settings → Name**.
+The first time each person uses a TV, it asks them to pick a profile picture, a color and how they like subtitles. Press Back to skip that. The picture appears on "Who's watching?" and next to their requests. It moves for a moment when you highlight it. If you'd rather not have a picture, the first choice is the first letter of your name, and the colors below change what's behind it. You can change it later under **Settings → Picture** on the TV or **Account** on the web. On your own TV, you can also change your name under **Settings → Name**.
 
 ## Getting around
 

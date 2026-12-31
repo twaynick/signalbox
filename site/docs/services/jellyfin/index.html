@@ -35,7 +35,8 @@
 <dt>Don't have it yet?</dt><dd><a href="#docker-compose">Run it with Docker Compose</a></dd>
 </dl>
 </div><ol><li>In Jellyfin, go to <b>Dashboard → API Keys</b> and press <b>+</b>. Call it &quot;SignalBox&quot;.</li><li>In SignalBox, open <b>Settings → Services → Watch → Jellyfin</b>, enter its address (usually port <code>8096</code>), paste the key and press <b>Test and save</b>.</li></ol>
-<p><b>Now playing</b> then shows what people are watching on Jellyfin, with the poster, episode, quality and bandwidth, and whether it's Direct Play or Transcoding. New titles are in <b>Recently added</b>.</p>
+<p><b>Now playing</b> then shows what people are watching on Jellyfin, with the poster, episode, quality and bandwidth, and whether it's Direct Play or Transcoding. Music is there too, with the album cover, artist and album. New titles are in <b>Recently added</b>.</p>
+<p>To stop someone's stream, press the ✕ next to it. You can add a message, which shows up where they're watching if the app can show one. Jellyfin passes this on to the app, and an app can ignore it. SignalBox checks for a few seconds and tells you if it's still playing. If there's no ✕, that app doesn't take commands from Jellyfin.</p>
 <p>SignalBox matches Jellyfin users to people by name. If it gets one wrong, fix it in <b>Settings → People</b>. For everyone it can match, watch progress syncs both ways. <a href="/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin">People and requests</a> explains how that works.</p>
 <p>If you have the Jellyfin Enhanced or KefinTweaks plugin, people also see their Jellyfin watchlist on their Watchlist here. Those plugins use Jellyfin's &quot;liked&quot; flag for it.</p>
 <h2 id="docker-compose">Docker Compose</h2>

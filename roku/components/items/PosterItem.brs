@@ -7,6 +7,7 @@ sub init()
   m.top.FindNode("initials").font = fnt("mono", 48)
   m.top.FindNode("badgeText").font = fnt("mono", 20)
   m.ring = m.top.FindNode("ring")
+  tileInit()
 end sub
 
 sub show()
@@ -18,7 +19,6 @@ sub show()
   ' An album cover is square: it sits in the middle of the tile instead of being cut to a poster
   square = false
   if c.square <> invalid then square = c.square
-  m.top.FindNode("plate").visible = square
   if square then
     art.translation = [0, 55]
     art.height = 220
@@ -29,10 +29,10 @@ sub show()
     art.loadHeight = 330
   end if
   if c.HDPosterUrl = invalid or c.HDPosterUrl = "" then
-    art.uri = "pkg:/images/poster_blank.png"
+    showArt("pkg:/images/poster_blank.png")
     initials.text = UCase(Left(c.title, 2))
   else
-    art.uri = c.HDPosterUrl
+    showArt(c.HDPosterUrl)
   end if
   four = m.top.FindNode("four")
   four.visible = false
@@ -60,7 +60,7 @@ sub show()
   m.top.FindNode("track").visible = pct > 0 and pct < 100
   fill = m.top.FindNode("fill")
   fill.visible = pct > 0 and pct < 100
-  fill.width = Int(220 * pct / 100) + 1 ' never 0: that means the picture's own size
+  showBar(c, pct) ' never 0 wide: that means the picture's own size
   if c.badgeColor <> invalid and c.badgeColor <> "" then fill.blendColor = c.badgeColor
   badge = m.top.FindNode("badge")
   if c.badge <> invalid and c.badge <> "" then
@@ -79,6 +79,7 @@ sub onFocus()
   on = m.top.focusPercent
   if m.top.gridHasFocus <> true and m.top.rowListHasFocus <> true and m.top.listHasFocus <> true then on = 0
   m.ring.opacity = on
+  lift(on)
   if on > 0.5 then
     m.title.color = "0xFFFFFFFF"
   else

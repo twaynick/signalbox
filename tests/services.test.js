@@ -654,7 +654,7 @@ test('Home Assistant: TVs with a remote, plugs, blinds, temperatures, and pickin
   // Picking and ordering, for this person only
   const kinds = (r) => Object.fromEntries(r.kinds.map((k) => [k.kind, k.items.map((x) => [x.id, x.on])]));
   let k = kinds((await admin('/api/home/devices')).data);
-  assert.deepEqual(k.switches, [['switch.christmas_tree', true], ['switch.coffee_maker', true], ['switch.driveway_motion_detection', false], ['input_boolean.guest_mode', false], ['switch.office_echo_do_not_disturb', false]]);
+  assert.deepEqual(k.switches, [['switch.christmas_tree', true], ['switch.coffee_maker', true], ['switch.driveway_motion_detection', false], ['input_boolean.guest_mode', false], ['switch.office_echo_do_not_disturb', false], ['switch.rosie_child_lock', false]]);
   assert.ok(!k.alarms && !k.safety, 'the alarm and smoke sensors can\'t be switched off');
   assert.equal((await mom('/api/home/devices')).status, 403);
   assert.equal((await admin('/api/home/devices', { hide: ['nonsense'] })).status, 400);
@@ -677,6 +677,47 @@ test('Home Assistant: TVs with a remote, plugs, blinds, temperatures, and pickin
     assert.deepEqual(d.switches.map((x) => x.name), ['Coffee maker']);
     assert.deepEqual(d.sensors.map((x) => x.name), ['Bedroom']);
   } finally { mocks.state.haNoSocket = false; homeassistant.clearCaches(); }
+});
+
+test('Home Assistant: scenes, scripts, light colors and a vacuum', async () => {
+  const homeassistant = await import('../src/services/homeassistant.js');
+  const fresh = async () => { homeassistant.clearCaches(); return (await admin('/api/home')).data; };
+  const act = (action, entity, value, who = admin) => who('/api/home/action', { action, entity, ...(value === undefined ? {} : { value }) });
+  const set = (id, attributes, state) => fetch(`${mocks.urls.homeassistant}/__set`, { method: 'POST', headers: { Authorization: `Bearer ${KEYS.homeassistant}` }, body: JSON.stringify({ id, attributes, state }) });
+  await set('light.kitchen', { color_mode: 'color_temp' }, 'on');
+  let d = await fresh();
+  assert.deepEqual(d.scenes.map((x) => [x.name, x.ask]), [['Bright', false], ['Movie night', false]], 'also one that was never used, not one that\'s gone');
+  assert.deepEqual(d.scripts, [{ id: 'script.good_night', name: 'Good night', ask: false, on: false }, { id: 'script.open_garage', name: 'Open the garage', ask: true, on: false }], 'a hidden one is only there to pick');
+  const [kitchen, porch] = d.lights;
+  assert.deepEqual([kitchen.color, kitchen.whites, kitchen.kelvin, kitchen.hs], [true, { min: 2200, max: 6500 }, 2700, null]);
+  assert.deepEqual([porch.color, porch.whites, porch.kelvin, porch.hs, porch.rgb], [false, null, null, null, null]);
+  assert.deepEqual(d.vacuums, [{ id: 'vacuum.rosie', name: 'Rosie', state: 'docked', battery: 86, can: { start: true, pause: true, stop: true, dock: true, find: true }, speeds: ['quiet', 'standard', 'max'], speed: 'standard' }]);
+  assert.ok(!d.switches.some((x) => /Rosie/.test(x.name)), 'not a vacuum\'s own settings');
+  mocks.state.haCalls.length = 0;
+  for (const a of [['scene.run', 'scene.movie_night'], ['script.run', 'script.good_night'], ['script.stop', 'script.good_night'], ['light.color', 'light.kitchen', [230, 100]], ['light.white', 'light.kitchen', 4000],
+    ['vacuum.start', 'vacuum.rosie'], ['vacuum.pause', 'vacuum.rosie'], ['vacuum.dock', 'vacuum.rosie'], ['vacuum.speed', 'vacuum.rosie', 'max']]) assert.equal((await act(...a)).status, 200, a.join());
+  assert.deepEqual(mocks.state.haCalls, ['scene.turn_on {"entity_id":"scene.movie_night"}', 'script.turn_on {"entity_id":"script.good_night"}', 'script.turn_off {"entity_id":"script.good_night"}',
+    'light.turn_on {"entity_id":"light.kitchen","hs_color":[230,100]}', 'light.turn_on {"entity_id":"light.kitchen","color_temp_kelvin":4000}', 'vacuum.start {"entity_id":"vacuum.rosie"}', 'vacuum.pause {"entity_id":"vacuum.rosie"}',
+    'vacuum.return_to_base {"entity_id":"vacuum.rosie"}', 'vacuum.set_fan_speed {"entity_id":"vacuum.rosie","fan_speed":"max"}']);
+  for (const [a, status] of [[['scene.run', 'script.good_night'], 404], [['scene.run', 'scene.gone'], 404], [['script.run', 'script.nope'], 404], [['light.color', 'light.porch', [1, 1]], 400], [['light.white', 'light.porch', 3000], 400],
+    [['light.color', 'light.kitchen', [361, 1]], 400], [['light.color', 'light.kitchen', 'red'], 400], [['light.color', 'light.kitchen', [1, '2']], 400], [['light.white', 'light.kitchen', 1000], 400], [['light.white', 'light.kitchen'], 400],
+    [['vacuum.constructor', 'vacuum.rosie'], 400], [['vacuum.speed', 'vacuum.rosie', 'turbo'], 400]]) assert.equal((await act(...a)).status, status, a.join());
+  assert.equal((await act('scene.run', 'scene.movie_night', undefined, mom)).status, 403);
+  await set('vacuum.rosie', { supported_features: 8192 });
+  homeassistant.clearCaches();
+  for (const what of ['find', 'pause', 'dock', 'speed']) assert.equal((await act(`vacuum.${what}`, 'vacuum.rosie', 'max')).status, 400, what);
+  // A bulb with colors but no whites of its own: Home Assistant mixes them
+  await set('light.kitchen', { supported_color_modes: ['rgb'], color_mode: 'rgb', hs_color: [10, 80], rgb_color: [255, 80, 51] });
+  d = await fresh();
+  assert.deepEqual([d.lights[0].color, d.lights[0].whites, d.lights[0].kelvin, d.lights[0].hs], [true, { min: 2000, max: 6500 }, null, [10, 80]]);
+  // Only warm to cool, and numbers Home Assistant hasn't got yet
+  await set('light.kitchen', { supported_color_modes: ['color_temp'], color_mode: null, hs_color: null, rgb_color: null });
+  d = await fresh();
+  assert.deepEqual([d.lights[0].color, d.lights[0].whites, d.lights[0].kelvin, d.lights[0].hs, d.lights[0].rgb], [false, { min: 2200, max: 6500 }, null, null, null]);
+  assert.equal((await act('light.color', 'light.kitchen', [1, 1])).status, 400);
+  const k = Object.fromEntries((await admin('/api/home/devices')).data.kinds.map((x) => [x.kind, x.items.map((i) => [i.name, i.on])]));
+  assert.deepEqual([k.scripts, k.vacuums], [[['Good night', true], ['Helper', false], ['Open the garage', true]], [['Rosie', true]]]);
+  homeassistant.clearCaches();
 });
 
 test('Home Assistant: commands for an Echo, through either Alexa integration, and each person\'s own list', async () => {

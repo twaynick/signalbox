@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { startMocks, addWatch, KEYS, QB, LOGINS } from './mock.js';
+import { startMocks, addStuck, addWatch, KEYS, QB, LOGINS } from './mock.js';
 import { KEYS2, LOGINS2, CF_ACCOUNT } from './mock2.js';
 import { git, startGithub, TOKEN } from './mock-github.js';
 import { makeMediaRoot, hasFfmpeg, MOVIE_FILES } from './media.js';
@@ -28,6 +28,7 @@ if (media && process.env.SB_MOCK_THEMES === '1') {
   for (const show of ['The Bear', 'Severance']) execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=330:duration=80', join(media.tv, show, 'theme.mp3')]);
 }
 const mocks = await startMocks({ media, art: process.env.SB_MOCK_ART === '1' });
+if (process.env.SB_PODCASTS === '1') mocks.state.pods = true; // Audiobookshelf has podcasts too
 // Severance S2 E3 and E4 in one file, for deleting files
 if (process.env.SB_MOCK_DOUBLE === '1') {
   mocks.state.episodes.find((e) => e.id === 404).episodeFileId = 4003;
@@ -56,12 +57,15 @@ process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;
 if (process.env.SB_MOCK_PVE2) mocks.state.pveOther = process.env.SB_MOCK_PVE2; // a second Proxmox node, online or offline
 // A request Seerr couldn't send on, a stopped VPN and a Tailscale key that ran out (tests/ui_alerts.py)
+// Music on Plex and Jellyfin in Now playing
+if (process.env.SB_MOCK_MUSIC === '1') mocks.state.music = true;
 if (process.env.SB_MOCK_TROUBLE === '1') {
   mocks.state.seerrRequests.push({ id: 77, status: 4, type: 'movie', createdAt: new Date(Date.now() - 3600e3).toISOString(), media: { mediaType: 'movie', tmdbId: 999001 }, requestedBy: { id: 3, displayName: 'Mom' }, seasons: [] });
   mocks.state.seerrTitles['movie:999001'] = { title: 'The Lost Reel', releaseDate: '2024-01-01' };
   mocks.state.vpn = 'stopped';
   mocks.state.oldKey = true;
 }
+if (process.env.SB_MOCK_STUCK === '1') { addStuck(mocks.state); mocks.state.manualDelay = 400; } // stuck imports, warnings and reported problems (tests/ui_imports.py)
 if (process.env.SB_MOCK_WATCH === '1') addWatch(mocks.state); // progress in Plex and Jellyfin, for pictures
 // Something for the alerts bell: a newer version on "GitHub" and a library disk that's getting full
 {

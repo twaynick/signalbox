@@ -61,7 +61,7 @@ try:
         k = lambda key, n=1: [(tv.keyboard.press(key), tv.wait_for_timeout(150)) for _ in range(n)]
         v = lambda: tv.evaluate("(() => { const v = document.querySelector('.player video'); return v ? { t: v.currentTime, paused: v.paused, src: v.src } : { t: 0, paused: true, src: '' }; })()")
         menu = lambda: tv.evaluate("[...document.querySelectorAll('.picklist .btn')].map((b) => [b.firstChild.textContent, (b.querySelector('.val') || {}).textContent || '', !!b.querySelector('svg')])")
-        head = lambda: tv.locator(".dialog h2").inner_text() if tv.locator(".dialog h2").count() else ""
+        head = lambda: tv.locator(".dialog:not([aria-hidden]) h2").inner_text() if tv.locator(".dialog:not([aria-hidden]) h2").count() else ""
         shot = lambda n: (tv.wait_for_timeout(250), tv.screenshot(path=str(OUT / f"{n}.png")))
 
         def until(fn, what, timeout=15):

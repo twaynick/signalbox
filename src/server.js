@@ -100,6 +100,7 @@ import * as immichlib from './immichlib.js';
 import * as logos from './logos.js';
 import * as links from './links.js';
 import * as releases from './releases.js';
+import * as imports from './imports.js';
 import * as term from './term.js';
 import * as ws from './ws.js';
 import { qrPng } from './qr.js';
@@ -313,6 +314,7 @@ const routes = [
     if (play && play.sessions) play = { ...play, totalKbps: play.sessions.reduce((t, x) => t + (Number(x.kbps) || 0), 0) };
     return { at: Date.now(), downloads: dl, playing: play, pending };
   }],
+  ['POST', /^\/api\/playing\/stop$/, ADMIN, (_m, b) => media.stopStream(b)],
   ['GET', /^\/api\/health$/, ADMIN, () => services.health()],
   // The bell: things that need an admin (a service down, a disk almost full, a stuck download, a new version)
   ['GET', /^\/api\/alerts$/, ADMIN, (_m, _b, _q, u) => alerts.forUser(u)],
@@ -342,6 +344,9 @@ const routes = [
 
   // Requests (admin)
   ['GET', /^\/api\/requests$/, ADMIN, (_m, _b, _q, u) => synced.everyone(u)],
+  ['GET', /^\/api\/problems$/, ADMIN, (_m, _b, q) => section(() => synced.problems(q.get('show')))],
+  ['GET', /^\/api\/problems\/(\d{1,10})$/, ADMIN, (m) => synced.problem(m[1])],
+  ['POST', /^\/api\/problems\/(\d{1,10})$/, ADMIN, (m, b) => synced.answerProblem(m[1], b)],
   ['POST', /^\/api\/requests\/ext\/seerr\/(\d{1,10})\/retry$/, ADMIN, (m) => synced.retry(m[1])],
   ['POST', /^\/api\/requests\/ext\/(seerr|pulsarr|ombi|ombitv)\/(\d{1,10})\/(approve|deny)$/, ADMIN, (m, b) => synced.decide(m[1], m[2], m[3], b.note)],
   ['POST', /^\/api\/requests\/(\d+)\/approve$/, ADMIN, (m, _b, _q, u) => requests.approve(u, id(m))],
@@ -547,6 +552,16 @@ const routes = [
   ['POST', /^\/api\/library\/(movie|show)\/(\d+)\/delete$/, ADMIN, (m, b) => library.removeFiles(m[1], m[2], b)],
   ['POST', /^\/api\/library\/show\/(\d+)\/season\/(\d{1,3})\/search$/, ADMIN, (m) => library.command('show', m[1], 'search', m[2])],
   // Manual release search (admin): start a search, check on it, grab one
+  // Downloads that Radarr or Sonarr can't import by themselves, and what they say is wrong with themselves
+  ['POST', /^\/api\/stuck$/, ADMIN, (_m, b) => imports.open(b)],
+  ['POST', /^\/api\/stuck\/remove$/, ADMIN, (_m, b) => imports.drop(b)],
+  ['GET', /^\/api\/stuck\/episodes\/(\d{1,10})$/, ADMIN, (m) => imports.episodes(m[1])],
+  ['GET', /^\/api\/stuck\/find\/(movie|show)$/, ADMIN, (m, _b, q) => imports.find(m[1], q.get('q'))],
+  ['GET', /^\/api\/stuck\/job\/([\w-]{1,20})$/, ADMIN, (m) => imports.get(m[1])],
+  ['POST', /^\/api\/stuck\/job\/([\w-]{1,20})\/file$/, ADMIN, (m, b) => imports.change(m[1], b)],
+  ['POST', /^\/api\/stuck\/job\/([\w-]{1,20})\/start$/, ADMIN, (m, b) => imports.start(m[1], b)],
+  ['GET', /^\/api\/arr\/health$/, ADMIN, async () => { const c = services.connected(); return { ...await arr.health(c), links: { radarr: catalog.links('radarr'), sonarr: catalog.links('sonarr') } }; }],
+  ['POST', /^\/api\/arr\/health\/check$/, ADMIN, () => arr.recheck(services.connected())],
   ['POST', /^\/api\/releases\/search$/, ADMIN, (_m, b) => releases.start(b)],
   ['GET', /^\/api\/releases\/job\/([\w-]{1,20})$/, ADMIN, (m) => releases.get(m[1])],
   ['POST', /^\/api\/releases\/grab$/, ADMIN, (_m, b) => releases.grab(b)],
@@ -616,17 +631,31 @@ const routes = [
     const map = library.progressMap(u);
     return { ...d, items: d.items.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) })) };
   }],
-  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => bookFor(u, books.item, m[1])],
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)$/, ANY, async (m, _b, _q, u) => bookFor(u, books.item, m[1])],
+
+  // Podcasts, from the same Audiobookshelf. An episode plays as a book does, through the addresses above and below
+  ['GET', /^\/api\/podcasts$/, ANY, async (_m, _b, q, u) => {
+    const [d] = await Promise.all([books.podcasts(q), booksync.fresh(u)]);
+    const map = library.progressMap(u);
+    const recent = d.recent.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) }));
+    // New is what they haven't heard; a search finds everything
+    return { ...d, recent: q.get('q') ? recent : recent.filter((x) => !(x.progress && x.progress.done)).slice(0, 60) };
+  }],
+  ['GET', /^\/api\/podcasts\/([a-zA-Z0-9_-]{1,64})$/, ANY, async (m, _b, _q, u) => {
+    const [d] = await Promise.all([books.podcast(m[1]), booksync.fresh(u, { within: 3000, wait: 2000 })]);
+    const map = library.progressMap(u);
+    return { ...d, episodes: d.episodes.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) })) };
+  }],
 
   // The other books in its series, and the one to play when this one ends (null when they turned that off)
-  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/series$/, ANY, async (m, _b, _q, u) => {
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/series$/, ANY, async (m, _b, _q, u) => {
     const map = library.progressMap(u);
     return { series: (await books.seriesOf(m[1])).map((s) => ({ ...s, items: s.items.map((x) => ({ ...x, progress: library.progressOf(map, `book:${x.id}`) })) })) };
   }],
-  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/next$/, ANY, (m, _b, _q, u) => nextBook(u, books.item, m[1])],
-  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks$/, ANY, (m, _b, _q, u) => booksync.bookmarks(u, m[1])],
-  ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks$/, ANY, async (m, b, _q, u) => { await books.item(m[1]); return booksync.addBookmark(u, m[1], b); }],
-  ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64})\/bookmarks\/(\d{1,7})\/remove$/, ANY, (m, _b, _q, u) => booksync.removeBookmark(u, m[1], m[2])],
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/next$/, ANY, (m, _b, _q, u) => nextBook(u, books.item, m[1])],
+  ['GET', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/bookmarks$/, ANY, (m, _b, _q, u) => booksync.bookmarks(u, m[1])],
+  ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/bookmarks$/, ANY, async (m, b, _q, u) => { await books.item(m[1]); return booksync.addBookmark(u, m[1], b); }],
+  ['POST', /^\/api\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/bookmarks\/(\d{1,7})\/remove$/, ANY, (m, _b, _q, u) => booksync.removeBookmark(u, m[1], m[2])],
 
   // What to do with a file: play it as it is, or convert audio or video while it plays
   ['GET', /^\/api\/play\/(movie|episode)\/(\d{1,10})\/markers$/, ANY, (m, _b, _q, u) => markersLater(u, m[1], m[2])],
@@ -928,12 +957,12 @@ const tvRoutes = [
     return { ...d, reading: reading.items.map((x) => tvBook(x)), recent: d.recent.map((x) => tvBook(x, map)) };
   }],
   ['GET', /^\/api\/tv\/books\/list$/, true, async (_m, _b, q, u) => {
-    const [d] = await Promise.all([books.list(q), booksync.fresh(u)]);
+    const [d] = await Promise.all([books.tvList(q), booksync.fresh(u)]);
     const map = library.progressMap(u);
     return { library: d.library, total: d.total, offset: d.offset, items: d.items.map((x) => tvBook(x, map)) };
   }],
-  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})$/, true, async (m, _b, _q, u) => bookFor(u, books.tvItem, m[1])],
-  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64})\/next$/, true, (m, _b, _q, u) => nextBook(u, books.tvItem, m[1])],
+  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)$/, true, async (m, _b, _q, u) => bookFor(u, books.tvItem, m[1])],
+  ['GET', /^\/api\/tv\/books\/item\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/next$/, true, (m, _b, _q, u) => nextBook(u, books.tvItem, m[1])],
   // Photos: the same timeline and albums as the web, with the picture addresses filled in
   ['GET', /^\/api\/tv\/photos\/home$/, true, async (_m, _b, _q, u) => tvPhotos(await photos.home(u))],
   ['GET', /^\/api\/tv\/photos\/timeline$/, true, async (_m, _b, q, u) => tvPhotos(await photos.timeline(u, { offset: q.get('offset'), limit: q.get('limit') || 120, month: q.get('month') || '' }))],
@@ -1688,7 +1717,7 @@ async function api(req, res, url) {
     try { title = conv[1] === 'movie' ? ((await library.allMovies()).find((x) => x.id === Number(conv[2])) || {}).title : (await library.episode(user, conv[2])).show; } catch { /* only for the admin's list */ }
     return transcode.stream(req, res, user, file, probe, { mode, start: Math.max(0, Math.min(Number(q.get('start')) || 0, probe.duration || 0)), audio: d.audio, height, title });
   }
-  const aud = /^\/api\/stream\/book\/([a-zA-Z0-9_-]{1,64})\/([a-zA-Z0-9_-]{1,64})$/.exec(p);
+  const aud = /^\/api\/stream\/book\/([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)\/([a-zA-Z0-9_-]{1,64})$/.exec(p);
   if (aud && (req.method === 'GET' || req.method === 'HEAD')) {
     const q = url.searchParams;
     return q.get('convert') === '1' ? books.convert(req, res, aud[1], aud[2], { start: q.get('start'), speed: q.get('speed') }) : books.stream(req, res, aud[1], aud[2]);

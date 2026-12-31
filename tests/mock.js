@@ -187,7 +187,7 @@ export function makeState({ hostile = false } = {}) {
       { id: 43, status: 3, type: 'tv', createdAt: iso(now - 50 * 3600e3), media: { mediaType: 'tv', tmdbId: 136315, tvdbId: 403245, status: 1 }, requestedBy: { id: 4, displayName: 'Grandpa Joe' }, seasons: [{ seasonNumber: 1 }] },
     ],
     seerrTitles: { 'movie:1184918': { title: 'The Wild Robot', releaseDate: '2024-09-12', posterPath: '/wild.jpg' }, 'movie:426063': { title: 'Nosferatu', releaseDate: '2024-12-25', posterPath: '/nosf.jpg' }, 'tv:136315': { name: 'Shrinking', firstAirDate: '2023-01-27', posterPath: '/shrink.jpg', externalIds: { tvdbId: 403245 }, credits: { cast: [{ id: 9001, name: 'Ada Brooks', character: 'Dana', profilePath: '/mock-person-0.jpg' }] }, relatedVideos: [{ site: 'YouTube', key: 'teaserShrnk1', type: 'Teaser', name: 'Teaser' }, { site: 'YouTube', key: 'trailShrnk22', type: 'Trailer', name: 'Official Trailer' }] }, 'tv:136316': { keywords: [{ id: 1, name: 'chicago, illinois' }, { id: 2, name: 'chef' }, { id: 3, name: 'christmas' }], name: 'The Bear', firstAirDate: '2022-06-23', posterPath: '/bear.jpg', relatedVideos: [{ site: 'YouTube', key: 'bearTrailer1', type: 'Trailer', name: 'Season 4 Trailer' }] } },
-    seerrDecisions: [],
+    seerrDecisions: [], seerrIssues: [], manualFiles: {}, manualChecks: [], manualHistory: [], manualCommands: new Map(), manualDelay: 50, manualFails: new Set(),
     // Ada Brooks from the mock cast lists, as Seerr knows her
     seerrPeople: { 9001: {
       id: 9001, name: 'Ada Brooks', birthday: '1984-05-02', placeOfBirth: 'Leeds, England', profilePath: '/mock-person-0.jpg',
@@ -253,6 +253,18 @@ function showReleases(seriesId, season, episodeId) {
 
 const lookupMovie = (m) => ({ ...m, images: m.images || [], id: m.id || 0, overview: m.overview || '' });
 const lookupShow = (s) => ({ ...s, images: s.images || [], id: s.id || 0, seasons: [{ seasonNumber: 1 }, { seasonNumber: 2 }], overview: s.overview || '' });
+
+/** Jellyfin and Emby: a message to an app, or asking it to stop. They answer 204 whether the app listens or not. */
+function stopOn(state, server, req, res, url) {
+  const [, id, what] = /\/Sessions\/(\w+)\/(Message|Playing\/Stop)$/.exec(url.pathname);
+  let raw = '';
+  req.on('data', (d) => { raw += d; });
+  req.on('end', () => {
+    state.stops.push(what === 'Message' ? { server, id, text: url.searchParams.get('Text') || JSON.parse(raw).Text } : { server, id, stop: true });
+    if (what !== 'Message' && !state.stopIgnored) state.stopped.push(id);
+    res.writeHead(204).end();
+  });
+}
 
 function json(res, status, data) {
   res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -333,9 +345,29 @@ function arrHandler(state, kind) {
       state.grabs.push({ kind, guid: b.guid, indexerId: b.indexerId, title: r.title });
       return json(res, 200, r);
     }
+    if (p === '/health') return json(res, 200, (state.arrHealth && state.arrHealth[kind]) || []);
+    if (p === '/history' && q.get('downloadId')) return json(res, 200, { records: state.manualHistory.filter((r) => r.downloadId === q.get('downloadId') && q.get('eventType') === '3') });
+    // Manual Import: the files in a finished download, the same files with another title, and the import itself
+    if (p === '/manualimport' && req.method === 'GET') return setTimeout(() => (state.manualDown ? json(res, 500, { message: 'Access to the path is denied.' }) : json(res, 200, state.manualFiles[q.get('downloadId')] || [])), state.manualDelay);
+    if (p === '/manualimport' && req.method === 'POST') {
+      const list = JSON.parse(await body(req));
+      state.manualChecks.push(...list);
+      return json(res, 200, list.map((x) => ({ ...x, quality: x.quality, languages: [{ id: 1, name: 'English' }], rejections: x.movieId === 6 || (x.episodeIds || []).includes(303) ? [{ reason: 'Not an upgrade for existing file', type: 'permanent' }] : [] })));
+    }
+    const cmd = /^\/command\/(\d+)$/.exec(p);
+    if (cmd && req.method === 'GET') { const c = state.manualCommands.get(Number(cmd[1])); return c ? json(res, 200, { id: Number(cmd[1]), status: Date.now() < c.until ? 'started' : 'completed' }) : json(res, 404, { message: 'NotFound' }); }
     if (p === '/command' && req.method === 'POST') {
       const b = JSON.parse(await body(req));
       state.commands.push({ kind, ...b });
+      state.manualCommands.set(state.commands.length, { until: Date.now() + (b.name === 'ManualImport' ? state.manualDelay * 4 : 0) });
+      if (b.name === 'CheckHealth' && state.arrHealth) state.arrHealth[kind] = (state.arrHealth[kind] || []).filter((x) => !x.fixed);
+      if (b.name === 'ManualImport') {
+        // It says "completed" whether or not the files got in; only the history tells
+        const ok = b.files.filter((f) => !state.manualFails.has(f.path));
+        for (const f of ok) state.manualHistory.push({ id: 5000 + state.manualHistory.length, downloadId: f.downloadId, eventType: 'downloadFolderImported', date: new Date().toISOString(), data: { droppedPath: f.path } });
+        const q2 = kind === 'movie' ? 'movieQueue' : 'seriesQueue';
+        if (ok.length) state[q2] = state[q2].filter((r) => r.downloadId !== ok[0].downloadId);
+      }
       return json(res, 201, { id: state.commands.length, name: b.name, status: 'queued' });
     }
 
@@ -396,7 +428,7 @@ function arrHandler(state, kind) {
         return m ? json(res, 200, m) : json(res, 404, { message: 'NotFound' });
       }
       if (p === '/history') return state.historyDown ? json(res, 500, {}) : json(res, 200, { records: state.movieHistory });
-      if (p === '/queue') return json(res, 200, { records: state.movieQueue });
+      if (p === '/queue') return json(res, 200, { records: state.movieQueue.filter((r) => r.movieId || q.get('includeUnknownMovieItems') === 'true') });
       if (/^\/queue\/\d+$/.test(p) && req.method === 'DELETE') {
         state.dlActs.push(`radarr:block:${p.split('/').pop()}:${url.searchParams.get('blocklist')}:${url.searchParams.get('skipRedownload')}`);
         state.movieQueue = state.movieQueue.filter((r) => String(r.id) !== p.split('/').pop());
@@ -449,7 +481,7 @@ function arrHandler(state, kind) {
         return s ? json(res, 200, s) : json(res, 404, { message: 'NotFound' });
       }
       if (p === '/history') return json(res, 200, { records: state.seriesHistory.map((r) => ({ ...r, episode: q.get('includeEpisode') === 'true' ? state.episodes.find((e) => e.id === r.episodeId) : undefined })) });
-      if (p === '/queue') return json(res, 200, { records: state.seriesQueue });
+      if (p === '/queue') return json(res, 200, { records: state.seriesQueue.filter((r) => r.seriesId || q.get('includeUnknownSeriesItems') === 'true') });
       if (/^\/queue\/\d+$/.test(p) && req.method === 'DELETE') {
         state.dlActs.push(`sonarr:block:${p.split('/').pop()}:${url.searchParams.get('blocklist')}:${url.searchParams.get('skipRedownload')}`);
         state.seriesQueue = state.seriesQueue.filter((r) => String(r.id) !== p.split('/').pop());
@@ -575,8 +607,9 @@ function jfHandler(state) {
     const im = /^\/Items\/([a-f0-9]{32})\/Images\/Primary$/.exec(url.pathname);
     if (im) return png(res, im[1]);
     if (url.pathname === '/System/Info') return json(res, 200, { Version: '10.10.3', ServerName: 'mock' });
+    if (req.method === 'POST' && /^\/Sessions\/\w+\/(Message|Playing\/Stop)$/.test(url.pathname)) return stopOn(state, 'jellyfin', req, res, url);
     if (url.pathname === '/Sessions') {
-      return json(res, 200, [{ Id: 's1', UserName: 'mom', DeviceName: 'Living Room Roku', PlayState: { PositionTicks: 26e9, IsPaused: false, PlayMethod: 'DirectPlay' }, NowPlayingItem: { Type: 'Movie', Name: 'Paddington in Peru', ProductionYear: 2024, Id: 'c'.repeat(32), RunTimeTicks: 106 * 60e7, MediaStreams: [{ Type: 'Video', Height: 1080 }], MediaSources: [{ Bitrate: 8200000 }] } }]);
+      return json(res, 200, [...(state.music ? [{ Id: 's2', UserName: 'jake', DeviceName: 'Pixel 9', Client: 'Finamp', SupportsRemoteControl: false, PlayState: { PositionTicks: 60e7, IsPaused: false, PlayMethod: 'DirectPlay' }, NowPlayingItem: { Type: 'Audio', Name: 'Kyoto', Artists: ['Phoebe Bridgers'], AlbumArtist: 'Phoebe Bridgers', Album: 'Punisher', AlbumId: '7'.repeat(32), AlbumPrimaryImageTag: 'x', Id: '8'.repeat(32), RunTimeTicks: 184e7, MediaStreams: [{ Type: 'Audio', Codec: 'flac', BitRate: 912000 }] } }] : []), { Id: 's1', UserName: 'mom', DeviceName: 'Living Room Roku', PlayState: { PositionTicks: 26e9, IsPaused: false, PlayMethod: 'DirectPlay' }, NowPlayingItem: { Type: 'Movie', Name: 'Paddington in Peru', ProductionYear: 2024, Id: 'c'.repeat(32), RunTimeTicks: 106 * 60e7, MediaStreams: [{ Type: 'Video', Height: 1080 }], MediaSources: [{ Bitrate: 8200000 }] } }].filter((x) => !state.stopped.includes(x.Id)));
     }
     if (url.pathname === '/Items') {
       return json(res, 200, { Items: [
@@ -663,6 +696,44 @@ function watchPlex(state, req, res, url, all) {
   return true;
 }
 
+/** Downloads that Radarr and Sonarr can't import by themselves, what they say is wrong with themselves, and problems people
+ *  reported in Seerr (SB_MOCK_STUCK=1, tests/imports.test.js, tests/ui_imports.py). */
+export function addStuck(state) {
+  const q = (n) => ({ quality: { id: n, name: n === 3 ? 'WEBDL-1080p' : 'Bluray-2160p', resolution: n === 3 ? 1080 : 2160 }, revision: { version: 1, real: 0 } });
+  const en = [{ id: 1, name: 'English' }];
+  const row = (id, downloadId, title, why, more) => ({ id, downloadId, title, size: 6e9, sizeleft: 0, status: 'completed', trackedDownloadState: 'importBlocked', trackedDownloadStatus: 'warning', downloadClient: 'SABnzbd', protocol: 'usenet', statusMessages: [{ title, messages: [why] }], ...more });
+  const movie = (id) => state.movies.find((m) => m.id === id);
+  const ep = (id) => state.episodes.find((e) => e.id === id);
+  const dir = '/data/downloads/complete';
+  state.movieQueue.push(
+    row(911, 'SABnzbd_nzo_stuck1', 'Conclave.2024.PROPER.1080p.WEB-DL', 'Found matching movie via grab history, but release was matched to movie by ID. Manual Import required.', { movieId: 1 }),
+    row(912, 'SABnzbd_nzo_stuck2', 'wckd.2160p.x265-GRP', 'Movie title mismatch, automatic import is not possible. Manual Import required.', {}),
+    row(913, 'SABnzbd_nzo_stuck3', 'Nothing.Inside.2024.1080p', 'No files found are eligible for import in /data/downloads/complete/Nothing.Inside.2024.1080p', { movieId: 1 }));
+  for (const [i, e] of [305, 306].entries()) state.seriesQueue.push(row(921 + i, 'SABnzbd_nzo_stuck4', 'The.Bear.S04.Extras.1080p.WEB', 'One or more episodes expected in this release were not imported or missing from the release', { seriesId: 10, episode: { id: e, seasonNumber: 4, episodeNumber: e - 300 } }));
+  Object.assign(state.manualFiles, {
+    SABnzbd_nzo_stuck1: [
+      { id: 1, path: `${dir}/Conclave.2024.PROPER/conclave.mkv`, relativePath: 'conclave.mkv', folderName: 'Conclave.2024.PROPER', name: 'conclave', size: 5.9e9, movie: movie(1), quality: q(3), languages: en, releaseGroup: 'GRP', indexerFlags: 0, rejections: [] },
+      { id: 2, path: `${dir}/Conclave.2024.PROPER/sample.mkv`, relativePath: 'sample.mkv', folderName: 'Conclave.2024.PROPER', name: 'sample', size: 4e7, movie: movie(1), quality: q(3), languages: en, releaseGroup: 'GRP', indexerFlags: 0, rejections: [{ reason: 'Sample', type: 'permanent' }] }],
+    SABnzbd_nzo_stuck2: [{ id: 3, path: `${dir}/wckd/wckd.mkv`, relativePath: 'wckd.mkv', folderName: 'wckd', name: 'wckd', size: 3.1e10, quality: q(19), languages: [{ id: 0, name: 'Unknown' }], releaseGroup: 'GRP', indexerFlags: 0, rejections: [{ reason: 'Unknown Movie', type: 'permanent' }] }],
+    SABnzbd_nzo_stuck4: [
+      { id: 4, path: `${dir}/bear/The.Bear.S04E05.mkv`, relativePath: 'The.Bear.S04E05.mkv', folderName: 'bear', name: 'The.Bear.S04E05', size: 2e9, series: state.series.find((x) => x.id === 10), seasonNumber: 4, episodes: [ep(305)], quality: q(3), languages: en, releaseGroup: 'GRP', indexerFlags: 0, releaseType: 'singleEpisode', rejections: [] },
+      { id: 5, path: `${dir}/bear/bear.special.mkv`, relativePath: 'bear.special.mkv', folderName: 'bear', name: 'bear.special', size: 1.9e9, series: state.series.find((x) => x.id === 10), episodes: [], quality: q(3), languages: en, releaseGroup: 'GRP', indexerFlags: 0, releaseType: 'unknown', rejections: [{ reason: 'Unable to parse file', type: 'permanent' }] }],
+  });
+  state.arrHealth = {
+    movie: [
+      { id: 1, source: 'IndexerStatusCheck', type: 'warning', message: 'Indexers unavailable due to failures: TorrentPlace', wikiUrl: 'https://wiki.servarr.com/radarr/system#indexers-are-unavailable-due-to-failures', fixed: true },
+      { id: 2, source: 'UpdateCheck', type: 'warning', message: 'New update is available: 5.15.0', wikiUrl: 'https://wiki.servarr.com/radarr/system#new-update-is-available' },
+      { id: 3, source: 'ProxyCheck', type: 'ok', message: 'Fine' }],
+    show: [{ id: 4, source: 'RootFolderCheck', type: 'error', message: 'Missing root folder: /data/tv2', wikiUrl: 'https://wiki.servarr.com/sonarr/system#missing-root-folder' }],
+  };
+  const at = (h) => new Date(Date.now() - h * 3600e3).toISOString();
+  const mom = { id: 3, displayName: 'Mom', username: 'mom' };
+  state.seerrIssues.push(
+    { id: 12, issueType: 3, status: 1, problemSeason: 4, problemEpisode: 2, createdAt: at(3), updatedAt: at(3), createdBy: mom, media: { mediaType: 'tv', tmdbId: 136316, tvdbId: 422598 }, comments: [{ id: 21, message: 'The subtitles are about ten seconds late.', createdAt: at(3), user: mom }] },
+    { id: 11, issueType: 1, status: 1, problemSeason: 0, problemEpisode: 0, createdAt: at(30), updatedAt: at(20), createdBy: { id: 4, displayName: 'Grandpa Joe' }, media: { mediaType: 'movie', tmdbId: 426063 }, comments: [{ id: 19, message: 'It stops after an hour.\nEvery time.', createdAt: at(30), user: { id: 4, displayName: 'Grandpa Joe' } }, { id: 20, message: 'Which TV?', createdAt: at(20), user: { id: 1, displayName: 'Tanner' } }] },
+    { id: 9, issueType: 4, status: 2, problemSeason: 0, problemEpisode: 0, createdAt: at(300), updatedAt: at(200), createdBy: mom, media: { mediaType: 'movie', tmdbId: 1184918 }, comments: [{ id: 15, message: 'Wrong movie.', createdAt: at(300), user: mom }] });
+}
+
 /** A few titles in both servers: one half-watched episode in Plex and one half-watched movie in Jellyfin. */
 export function addWatch(state) {
   const ago = (min) => Date.now() - min * 60000;
@@ -695,8 +766,14 @@ function plexHandler(state) {
       const list = state.watch.history.filter((x) => (state.watch.plexIgnoresAccount || String(x.accountID) === q.get('accountID')) && x.viewedAt >= Number(q.get('viewedAt>') || 0)).sort((a, b) => b.viewedAt - a.viewedAt);
       return setTimeout(() => json(res, 200, { MediaContainer: { totalSize: list.length, Metadata: list.slice(from, from + Number(q.get('X-Plex-Container-Size') || 100)) } }), state.watch.historySlow || 0);
     }
+    if (url.pathname === '/status/sessions/terminate') {
+      state.stops.push({ server: 'plex', id: url.searchParams.get('sessionId'), text: url.searchParams.get('reason') });
+      if (state.noPlexPass) return json(res, 403, {});
+      if (!state.stopIgnored) state.stopped.push(url.searchParams.get('sessionId'));
+      return res.writeHead(200).end();
+    }
     if (url.pathname === '/status/sessions') {
-      return json(res, 200, { MediaContainer: { Metadata: [{ type: 'episode', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Session: { bandwidth: 20000 }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }] } });
+      return json(res, 200, { MediaContainer: { Metadata: [...(state.music ? [{ type: 'track', ratingKey: '903', title: 'Weird Fishes/Arpeggi', grandparentTitle: 'Radiohead', parentTitle: 'In Rainbows', parentThumb: '/library/metadata/902/thumb/1', thumb: '/library/metadata/902/thumb/1', sessionKey: '9', viewOffset: 60000, duration: 318000, User: { title: 'dad' }, Player: { title: 'Kitchen speaker', product: 'Plexamp', state: 'playing' }, Session: { id: 'plexmusic9' }, Media: [{ audioCodec: 'flac', bitrate: 920 }] }] : []), { type: 'episode', ratingKey: '551', grandparentTitle: 'Severance', grandparentThumb: '/library/metadata/55/thumb', parentIndex: 2, index: 3, title: 'Who Is Alive?', sessionKey: '7', viewOffset: 900000, duration: 2900000, User: { title: 'tanner' }, Player: { title: 'Bedroom TV', state: 'playing' }, Session: { id: 'plexvideo7', bandwidth: 20000 }, Media: [{ videoResolution: '4k' }], TranscodeSession: { videoDecision: 'transcode' } }].filter((x) => !state.stopped.includes(x.Session.id)) } });
     }
     if (url.pathname === '/photo/:/transcode') return png(res, url.searchParams.get('url'));
     if (state.plexShows && url.pathname.startsWith('/library/metadata/')) {
@@ -782,6 +859,21 @@ function seerrHandler(state) {
       return json(res, 200, { page: 1, results: new URL(req.url, 'http://x').searchParams.get('page') === '1' ? state.seerrTrending : [] });
     }
     if (p === '/api/v1/request') return json(res, 200, { pageInfo: { pages: 1, results: state.seerrRequests.length }, results: state.seerrRequests });
+    if (p === '/api/v1/issue') {
+      if (state.seerrOld) return json(res, 404, { message: 'not found' });
+      const want = url.searchParams.get('filter') === 'resolved' ? 2 : 1;
+      const list = state.seerrIssues.filter((x) => x.status === want);
+      // Like the real list, comments come without who wrote them
+      return json(res, 200, { pageInfo: { results: list.length }, results: list.map((x) => ({ ...x, comments: x.comments.map(({ user: _u, ...c }) => c) })) });
+    }
+    const iss = /^\/api\/v1\/issue\/(\d+)(?:\/(comment|open|resolved))?$/.exec(p);
+    if (iss) {
+      const x = state.seerrIssues.find((y) => y.id === Number(iss[1]));
+      if (!x) return json(res, 500, { message: 'Issue not found.' });
+      if (req.method === 'POST' && iss[2] === 'comment') x.comments.push({ id: 900 + x.comments.length, message: JSON.parse(await body(req)).message, createdAt: new Date().toISOString(), user: { id: 1, displayName: 'Tanner' } });
+      else if (req.method === 'POST' && iss[2]) x.status = iss[2] === 'open' ? 1 : 2;
+      return json(res, 200, x);
+    }
     const d = /^\/api\/v1\/request\/(\d+)\/(approve|decline)$/.exec(p);
     if (d && req.method === 'POST') {
       const r = state.seerrRequests.find((x) => x.id === Number(d[1]));
@@ -895,7 +987,7 @@ function sound(state, res, who) {
   res.end(b);
 }
 
-function embyHandler() {
+function embyHandler(state) {
   return (req, res, url) => {
     if (req.headers['x-emby-token'] !== KEYS.emby) return json(res, 401, {});
     const p = url.pathname.replace(/^\/emby/, '');
@@ -903,8 +995,9 @@ function embyHandler() {
     const im = /^\/Items\/(\d+)\/Images\/Primary$/.exec(p);
     if (im) return png(res, `emby${im[1]}`);
     if (p === '/System/Info') return json(res, 200, { Version: '4.9.1.80', ServerName: 'mock-emby', Id: 'abc' });
+    if (req.method === 'POST' && /^\/Sessions\/\w+\/(Message|Playing\/Stop)$/.test(p)) return stopOn(state, 'emby', req, res, url);
     if (p === '/Sessions') {
-      return json(res, 200, [{ Id: 'e1', UserName: 'grandpa', DeviceName: 'Den TV', Client: 'Emby for Roku', PlayState: { PositionTicks: 12e9, IsPaused: true, PlayMethod: 'Transcode' }, NowPlayingItem: { Type: 'Episode', SeriesName: 'Severance', SeriesId: '512', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Hello, Ms. Cobel', Id: '777', RunTimeTicks: 50 * 60e7, MediaStreams: [{ Type: 'Video', Height: 720 }] }, TranscodingInfo: { Bitrate: 4000000 } }]);
+      return json(res, 200, [{ Id: 'e1', UserName: 'grandpa', DeviceName: 'Den TV', Client: 'Emby for Roku', PlayState: { PositionTicks: 12e9, IsPaused: true, PlayMethod: 'Transcode' }, NowPlayingItem: { Type: 'Episode', SeriesName: 'Severance', SeriesId: '512', ParentIndexNumber: 2, IndexNumber: 1, Name: 'Hello, Ms. Cobel', Id: '777', RunTimeTicks: 50 * 60e7, MediaStreams: [{ Type: 'Video', Height: 720 }] }, TranscodingInfo: { Bitrate: 4000000 } }].filter((x) => !state.stopped.includes(x.Id)));
     }
     if (p === '/Items') {
       return json(res, 200, { Items: [{ Type: 'Movie', Name: 'Wicked', ProductionYear: 2024, Id: '901', DateCreated: new Date(Date.now() - 3600e3).toISOString() }] });
@@ -1462,10 +1555,20 @@ function portainerHandler(state) {
 }
 
 // Home Assistant
+const hsRgb = (hue, sat) => [5, 3, 1].map((n) => { const k = (n + hue / 60) % 6; return Math.round(255 * (1 - (sat / 100) * Math.max(0, Math.min(k, 4 - k, 1)))); });
 function homeAssistantHandler(state) {
   const ents = {
     'alarm_control_panel.house': { state: 'disarmed', attributes: { friendly_name: 'Alarm', code_format: 'number', code_arm_required: false, supported_features: 3 } },
-    'light.kitchen': { state: 'on', attributes: { friendly_name: 'Kitchen', brightness: 191, supported_color_modes: ['brightness'] } },
+    'light.kitchen': { state: 'on', attributes: { friendly_name: 'Kitchen', brightness: 191, supported_color_modes: ['color_temp', 'hs'], color_mode: 'color_temp', color_temp_kelvin: 2700, min_color_temp_kelvin: 2200, max_color_temp_kelvin: 6500, hs_color: [28.391, 65.659], rgb_color: [255, 167, 88] } },
+    'scene.movie_night': { state: 'unknown', attributes: { friendly_name: 'Movie night' } },
+    'scene.bright': { state: '2026-12-30T01:00:00+00:00', attributes: { friendly_name: 'Bright' } },
+    'scene.gone': { state: 'unavailable', attributes: { friendly_name: 'Gone' } },
+    'script.good_night': { state: 'off', attributes: { friendly_name: 'Good night' } },
+    'script.open_garage': { state: 'off', attributes: { friendly_name: 'Open the garage' } },
+    'script.helper': { state: 'off', attributes: { friendly_name: 'Helper' } },
+    'vacuum.rosie': { state: 'docked', attributes: { friendly_name: 'Rosie', supported_features: 13116, fan_speed_list: ['quiet', 'standard', 'max'], fan_speed: 'standard' } },
+    'sensor.rosie_battery': { state: '86', attributes: { friendly_name: 'Rosie Battery', device_class: 'battery' } },
+    'switch.rosie_child_lock': { state: 'off', attributes: { friendly_name: 'Rosie Child lock' } },
     'light.porch': { state: 'off', attributes: { friendly_name: 'Porch', supported_color_modes: ['onoff'] } },
     'light.broken': { state: 'unavailable', attributes: { friendly_name: 'Broken bulb' } },
     'lock.front_door': { state: 'locked', attributes: { friendly_name: 'Front door' } },
@@ -1552,7 +1655,18 @@ function homeAssistantHandler(state) {
         if (sv[2] === 'toggle') e.state = e.state === 'on' ? 'off' : 'on';
         if (sv[2] === 'turn_off') e.state = 'off';
         if (sv[1] === 'media_player' && sv[2] === 'turn_on') e.state = 'idle';
-        else if (sv[2] === 'turn_on') { e.state = 'on'; e.attributes.brightness = Math.round((b.brightness_pct / 100) * 255); }
+        else if (sv[1] === 'scene') e.state = new Date().toISOString();
+        else if (sv[2] === 'turn_on') {
+          e.state = 'on';
+          if (b.brightness_pct) e.attributes.brightness = Math.round((b.brightness_pct / 100) * 255);
+          if (b.hs_color) Object.assign(e.attributes, { color_mode: 'hs', hs_color: b.hs_color, rgb_color: hsRgb(...b.hs_color), color_temp_kelvin: null });
+          if (b.color_temp_kelvin) Object.assign(e.attributes, { color_mode: 'color_temp', color_temp_kelvin: b.color_temp_kelvin, rgb_color: b.color_temp_kelvin > 4500 ? [235, 238, 255] : [255, 167, 88] });
+        }
+        if (sv[1] === 'vacuum') {
+          const to = { start: 'cleaning', pause: 'paused', stop: 'idle', return_to_base: 'returning' }[sv[2]];
+          if (to) e.state = to;
+          if (b.fan_speed) e.attributes.fan_speed = b.fan_speed;
+        }
         if (sv[2] === 'lock' || sv[2] === 'unlock') e.state = `${sv[2]}ed`;
         if (sv[2] === 'open_cover') e.state = 'open';
         if (sv[2] === 'close_cover') e.state = 'closed';
@@ -1584,6 +1698,7 @@ function homeAssistantUpgrade(state) {
     'button.me_example_com_lights_off_at_sunrise': { pl: 'alexa_devices', di: 'dev-account', en: 'Lights off at sunrise' }, 'button.me_example_com_movie_time': { pl: 'alexa_devices', di: 'dev-account' },
     'button.kitchen_echo_restart': { pl: 'alexa_devices', di: 'dev-echo1', ec: 0 },
     'notify.office_echo_speak': { pl: 'alexa_devices', di: 'dev-echo2' }, 'switch.office_echo_do_not_disturb': { pl: 'alexa_devices', di: 'dev-echo2' },
+    'script.helper': { pl: 'script', hb: true }, 'vacuum.rosie': { pl: 'roborock', di: 'dev-rosie' }, 'sensor.rosie_battery': { pl: 'roborock', di: 'dev-rosie', ec: 1 }, 'switch.rosie_child_lock': { pl: 'roborock', di: 'dev-rosie' },
     'media_player.den_dot': { pl: 'alexa_media', di: 'dev-dot' }, 'media_player.tanners_alexa_apps': { pl: 'alexa_media', di: 'dev-apps' },
   }).map(([ei, x]) => ({ ei, ...x }));
   return (req, socket, head) => {
@@ -1709,6 +1824,18 @@ function sendRange(req, res, path, type) {
   createReadStream(path).pipe(res);
 }
 
+// Two podcasts, for the tests that ask for them (state.pods). The files are the books' own, 30 seconds each.
+const ep = (id, title, ago, more = {}) => ({ id, title, subtitle: null, description: null, season: null, episode: null, publishedAt: Date.now() - ago * DAY, addedAt: Date.now() - DAY, duration: 30, chapters: [], audioFile: { ino: 'ino1', duration: 30, codec: 'mp3', mimeType: 'audio/mpeg' }, ...more });
+const PODS = {
+  pod_1: { title: 'Signal Path', author: 'Ada Reyes', type: 'episodic', description: '<p>A weekly show about radios &amp; the people who build them.</p><p>New on Mondays.</p>', genres: ['Technology'],
+    // Not in order, as Audiobookshelf sends them
+    episodes: [ep('ep_2', 'Two antennas, one roof', 9, { chapters: [{ id: 0, start: 0, end: 10, title: 'Hello' }, { id: 1, start: 10, end: 30, title: 'The roof' }] }), ep('ep_1', 'Why we started', 16), ep('ep_3', 'The \u201cquiet\u201d band', 2, { subtitle: 'What lives below 30 MHz', description: '<p>We listen to the <b>quiet</b> band.</p><ul><li>Beacons</li><li>Time signals</li></ul><script>alert(1)</script><p>Thanks &#38; see you</p>' }), ep('ep_4', 'Still downloading', 1, { audioFile: null })] },
+  pod_2: { title: 'Night Radio', author: 'Sam Okafor', type: 'serial', description: 'A story in parts.', genres: [],
+    // Put there by hand: no dates, so their numbers say the order
+    episodes: [ep('n_10', 'Part 10', 0, { publishedAt: null, episode: '10' }), ep('n_2', 'Part 2', 0, { publishedAt: null, episode: '2' }), ep('n_1', 'Part 1', 0, { publishedAt: null, episode: '1' })] },
+};
+const POD = (id, full = true) => { const { episodes, ...metadata } = PODS[id]; return { id, libraryId: 'lib_pods', mediaType: 'podcast', addedAt: Date.now() - 20 * DAY, media: { metadata, ...(full ? { episodes } : { numEpisodes: episodes.length }) } }; };
+
 function absHandler(state, media) {
   return (req, res, url) => {
     if (url.pathname === '/status') return json(res, 200, { serverVersion: '2.17.5', isInit: true });
@@ -1718,7 +1845,20 @@ function absHandler(state, media) {
     // Whose key it is, and where they are in their books (what 3.0.1 does, checked against the real one)
     const abs = state.abs ||= { id: 'abs-root', username: 'root', progress: [{ libraryItemId: 'li_1', progress: 0.42 }, { libraryItemId: 'li_2', progress: 0.08 }], bookmarks: [], sent: [] };
     if (url.pathname === '/api/me') return json(res, 200, { id: abs.id, username: abs.username, mediaProgress: abs.progress, bookmarks: abs.bookmarks });
-    const prog = /^\/api\/me\/progress\/([\w-]+)$/.exec(url.pathname);
+    const prog = /^\/api\/me\/progress\/([\w-]+)(?:\/([\w-]+))?$/.exec(url.pathname);
+    if (state.pods) {
+      const pod = /^\/api\/items\/(pod_\d)(\/file\/ino1)?$/.exec(url.pathname);
+      if (pod && !PODS[pod[1]]) return json(res, 404, {});
+      if (pod && pod[2]) return media ? sendRange(req, res, join(media.books, 'part1.mp3'), 'audio/mpeg') : json(res, 404, {});
+      if (pod) return json(res, 200, POD(pod[1]));
+      if (url.pathname === '/api/libraries/lib_pods/items') return json(res, 200, { total: 2, results: ['pod_1', 'pod_2'].map((id) => POD(id, false)) });
+      // Without the ones this account has finished, like the real one
+      if (url.pathname === '/api/libraries/lib_pods/recent-episodes') return json(res, 200, { episodes: Object.entries(PODS).flatMap(([id, p]) => p.episodes.map((e) => ({ ...e, libraryItemId: id }))).filter((e) => !abs.progress.some((x) => x.episodeId === e.id && x.isFinished)), limit: 100, page: 0 });
+      if (url.pathname === '/api/libraries/lib_pods/search') {
+        const q = (url.searchParams.get('q') || '').toLowerCase();
+        return json(res, 200, { podcast: [], episodes: Object.keys(PODS).flatMap((id) => PODS[id].episodes.filter((e) => e.title.toLowerCase().includes(q)).map((e) => ({ libraryItem: { ...POD(id, false), recentEpisode: e } }))) });
+      }
+    }
     if (prog && req.method === 'DELETE') {
       const n = abs.progress.length;
       abs.progress = abs.progress.filter((p) => p.id !== prog[1]);
@@ -1732,7 +1872,8 @@ function absHandler(state, media) {
       req.on('end', () => {
         const b = raw ? JSON.parse(raw) : {};
         const id = (prog || mark)[1];
-        if (!/^li_\d$/.test(id)) return res.writeHead(404).end('Not Found');
+        const episodeId = (prog && prog[2]) || null;
+        if (episodeId ? !(PODS[id] && PODS[id].episodes.some((e) => e.id === episodeId)) : !/^li_\d$/.test(id)) return res.writeHead(404).end('Not Found');
         if (mark) {
           const at = abs.bookmarks.findIndex((x) => x.libraryItemId === id && x.time === (mark[2] ? Number(mark[2]) : b.time));
           if (req.method === 'POST') abs.bookmarks.push({ libraryItemId: id, time: b.time, title: b.title, createdAt: Date.now() });
@@ -1742,9 +1883,9 @@ function absHandler(state, media) {
           return res.writeHead(200).end('OK');
         }
         abs.sent.push({ id, ...b });
-        let p = abs.progress.find((x) => x.libraryItemId === id);
+        let p = abs.progress.find((x) => x.libraryItemId === id && (x.episodeId || null) === episodeId);
         const fresh = !p;
-        if (!p) abs.progress.push(p = { id: `p-${id}-${Date.now()}`, libraryItemId: id, episodeId: null, currentTime: 0, isFinished: false, hideFromContinueListening: false });
+        if (!p) abs.progress.push(p = { id: `p-${id}-${episodeId || ''}${Date.now()}`, libraryItemId: id, episodeId, currentTime: 0, isFinished: false, hideFromContinueListening: false });
         if (b.isFinished === false && p.isFinished) { b.currentTime = 0; b.progress = 0; } // started over, as Audiobookshelf does
         Object.assign(p, b.isFinished ? { isFinished: true, progress: 1 } : { isFinished: false, currentTime: b.currentTime, progress: b.progress, hideFromContinueListening: false }, b.duration ? { duration: b.duration } : {});
         p.lastUpdate = fresh || !b.lastUpdate ? Date.now() : b.lastUpdate;
@@ -1752,7 +1893,7 @@ function absHandler(state, media) {
       });
       return undefined;
     }
-    if (url.pathname === '/api/libraries') return json(res, 200, { libraries: [{ id: 'lib_books', name: 'Audiobooks', mediaType: 'book' }] });
+    if (url.pathname === '/api/libraries') return json(res, 200, { libraries: [{ id: 'lib_books', name: 'Audiobooks', mediaType: 'book' }, ...(state.pods ? [{ id: 'lib_pods', name: 'Podcasts', mediaType: 'podcast' }] : [])] });
     const item = (id, title, author, narrator, duration, ago) => ({ id, addedAt: Date.now() - ago * DAY, media: { duration, metadata: { title, authorName: author, narratorName: narrator } } });
     if (url.pathname === '/api/me/items-in-progress') return json(res, 200, { libraryItems: [item('li_1', 'Project Hail Mary', 'Andy Weir', 'Ray Porter', 58000, 30), item('li_2', 'Dungeon Crawler Carl', 'Matt Dinniman', 'Jeff Hays', 49000, 12)] });
     const one = /^\/api\/items\/(li_\d)$/.exec(url.pathname);
@@ -2510,6 +2651,8 @@ export async function startMocks({ media = null, hostile = false, art = false } 
   process.env.SB_YTDLP ||= new URL('./fake-ytdlp.mjs', import.meta.url).pathname;
   state.youtube = { 'wrongMovie1': ['The Bear (1988) Official Trailer', 'Classic Trailers'], 'networkOwn1': ['The Bear | Official Trailer | FX', 'FX Networks'] };
   state.v2 = makeState2();
+  // Now playing: music too, the streams that were stopped (by their session's id), and what was asked
+  Object.assign(state, { music: false, stopped: [], stops: [], stopIgnored: false, noPlexPass: false });
   if (art) addArt(state);
   const handlers = {
     radarr: arrHandler(state, 'movie'), sonarr: arrHandler(state, 'show'), sabnzbd: sabHandler(state), qbittorrent: qbHandler(state),

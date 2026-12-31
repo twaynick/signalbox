@@ -806,7 +806,7 @@ try:
         expect(page.get_by_role("button", name="Make VPN a third")).to_have_attribute("aria-pressed", "true")
         # One part of Home has to stay
         shows = page.get_by_role("group", name="What Home shows")
-        for part in ["Locks & doors", "Climate", "Recent activity", "Switches & plugs", "Blinds", "TVs & speakers", "Temperatures", "Alexa"]:
+        for part in ["Locks & doors", "Climate", "Recent activity", "Switches & plugs", "Blinds", "TVs & speakers", "Temperatures", "Alexa", "Scenes & scripts", "Vacuums"]:
             shows.get_by_role("button", name=part).click()
         shows.get_by_role("button", name="Lights & fans").click()
         expect(shows.get_by_role("button", name="Lights & fans")).to_have_attribute("aria-pressed", "true")
@@ -832,9 +832,14 @@ try:
         page.locator("#home").screenshot(path=str(OUT / "18-home-half.png"))
         check(page.locator(".g > .card > .card-head .shelf, .g > .card > .card-head .row-scroll").count() == 0, "posters sit under a card's title, not beside it")
         # A refresh with nothing new leaves the cards alone, so the page can't move while someone scrolls
-        page.evaluate("() => { window._same = [...document.querySelectorAll('.g > .card[data-card=\"my-list\"] .li, .g > .card[data-card=\"waiting-for-your-ok\"] .li')]; }")
-        page.wait_for_timeout(7000)
-        check(page.evaluate("_same.length > 3 && _same.every((n) => n.isConnected)"), "a refresh with nothing new doesn't redraw the cards")
+        same = False
+        for _ in range(2):  # "1 min ago" may turn into "2 min ago" during the first wait, which is a real change
+            page.evaluate("() => { window._same = [...document.querySelectorAll('.g > .card[data-card=\"my-list\"] .li, .g > .card[data-card=\"waiting-for-your-ok\"] .li')]; }")
+            page.wait_for_timeout(7000)
+            same = same or page.evaluate("_same.length > 3 && _same.every((n) => n.isConnected)")
+            if same:
+                break
+        check(same, "a refresh with nothing new doesn't redraw the cards")
         # A narrower card with a long list scrolls inside and keeps its place when it's redrawn; a full-width one doesn't
         box = page.locator('.g > .card[data-card="waiting-for-your-ok"] > .card-scroll')
         check(box.evaluate("(b) => b.clientHeight <= 420 && b.scrollHeight > b.clientHeight && b.classList.contains('more')"), "a narrow Requests card scrolls inside")

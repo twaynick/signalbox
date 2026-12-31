@@ -68,7 +68,7 @@ Everyone has their own Watchlist, and each title on it says how it's doing:
 - Downloading, with how far along it is and the time left
 - Unpacking or importing
 - "3 of 8 ready", for a show you have some of
-- Needs the admin, when an import got stuck
+- Needs the admin, when an import got stuck (admins can [fix it](/docs/services/radarr/) on the Downloads page)
 - Not approved, with the reason the admin gave
 - Ready
 

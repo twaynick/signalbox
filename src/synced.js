@@ -343,6 +343,39 @@ export async function retry(id) {
   return { ok: true };
 }
 
+/* ---------- Problems people reported in Seerr (admins) ---------- */
+
+/** With who that is here, and the title's page in the library when it has one */
+async function withPlace(idx, x) {
+  const lib = libraryHit(idx, x);
+  const base = lib ? `#/${x.type}/${lib.id}` : null;
+  return { ...x, title: lib ? lib.title || x.title : x.title, poster: (lib && lib.poster) || x.poster, year: x.year || (lib && lib.year) || null, libraryId: lib ? lib.id : null, link: base && x.season ? `${base}/season/${x.season}` : base, who: await whoFor(x) };
+}
+
+export async function problems(which) {
+  if (!svc('seerr')) return { connected: false, items: [], total: 0 };
+  const [d, idx] = await Promise.all([seerr.issues(which === 'resolved' ? 'resolved' : 'open'), index()]);
+  return { connected: true, items: await Promise.all(d.items.map((x) => withPlace(idx, x))), total: d.total };
+}
+
+const needSeerr = () => { if (!svc('seerr')) throw new UpstreamError('Seerr isn\'t connected', 400); };
+export async function problem(id) {
+  needSeerr();
+  return withPlace(await index(), await seerr.issue(id));
+}
+
+/** An answer, marking it fixed or opening it again, or an answer and a mark in one go. */
+export async function answerProblem(id, b) {
+  needSeerr();
+  const mark = b.open === true || b.open === false;
+  if (b.message) await seerr.replyIssue(id, b.message);
+  else if (!mark) throw new UpstreamError('Write something first', 400);
+  if (mark) {
+    await seerr.markIssue(id, b.open).catch((err) => { throw b.message ? new UpstreamError(`Your reply was sent, but it couldn't be marked: ${err.message}`, err.status || 502) : err; });
+  }
+  return problem(id);
+}
+
 export function clearCaches() {
   index.clear();
   outside.clear();

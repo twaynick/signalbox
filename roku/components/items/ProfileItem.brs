@@ -1,6 +1,7 @@
 sub init()
   m.top.FindNode("initial").font = fnt("bold", 96)
   m.top.FindNode("name").font = fnt("semibold", 32)
+  m.top.FindNode("mover").ObserveField("showing", "onMoving")
 end sub
 
 sub show()
@@ -22,12 +23,25 @@ sub show()
   if bg <> "" then face.blendColor = bg
   face.visible = (bg <> "" or not has)
   m.top.FindNode("shade").visible = (bg <> "")
+  mover = m.top.FindNode("mover")
+  mover.on = false
+  mover.avatar = orEmpty(c.avatarId)
+  mover.ownColor = (bg = "")
+  onFocus()
+end sub
+
+' The still picture makes way while the moving one plays
+sub onMoving()
+  c = m.top.itemContent
+  m.top.FindNode("pic").visible = c <> invalid and orEmpty(c.pic) <> "" and not m.top.FindNode("mover").showing
 end sub
 
 sub onFocus()
   on = m.top.focusPercent
   if m.top.gridHasFocus = false then on = 0
   m.top.FindNode("ring").opacity = on
+  mover = m.top.FindNode("mover")
+  if mover.on <> (on > 0.5) then mover.on = (on > 0.5)
   if on > 0.5 then
     m.top.FindNode("name").color = "0xFFFFFFFF"
   else

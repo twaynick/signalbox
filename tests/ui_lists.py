@@ -233,7 +233,7 @@ def tv(b):
         p.screenshot(path=str(OUT / f"{name}.png"))
 
     def on():
-        return p.evaluate("(document.querySelector('.dialog .on') || [...document.querySelectorAll('.on')].filter((e) => e.offsetParent).pop() || document.body).textContent")
+        return p.evaluate("(document.querySelector('.dialog:not([aria-hidden]) .on') || [...document.querySelectorAll('.on')].filter((e) => e.offsetParent && !e.closest('.dialog[aria-hidden]')).pop() || document.body).textContent")
 
     def press(label, key="ArrowRight", most=12):
         """Moves until this is highlighted, then OK"""

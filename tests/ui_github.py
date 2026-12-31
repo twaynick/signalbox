@@ -40,7 +40,7 @@ try:
             page.get_by_role("button", name="Sign in").click()
             card = page.locator("#github")
             row = lambda r: card.locator(f'[data-repo="{r}"]')
-            dlg = page.locator("dialog.gh-sheet")
+            dlg = page.locator("dialog.gh-sheet[open]")
             expect(row("homelab")).to_be_visible(timeout=15000)
             page.wait_for_timeout(1000)
             if name == "desktop":

@@ -17,13 +17,21 @@
   <script type="text/brightscript" uri="pkg:/components/widgets/SbDialog.brs" />
   <children>
     <Rectangle id="shade" width="1920" height="1080" color="0x05060ACC" />
-    <Group id="box">
-      <Poster id="card" uri="pkg:/images/panel.9.png" width="900" height="400" />
-      <Poster id="ring" uri="pkg:/images/ring.9.png" width="900" height="400" blendColor="0x00E5FF66" />
-      <Label id="kickerLabel" translation="[56,48]" color="0x00E5FFFF" />
-      <Label id="titleLabel" translation="[56,88]" width="790" color="0xFFFFFFFF" />
-      <Label id="messageLabel" translation="[56,160]" width="790" wrap="true" lineSpacing="8" color="0xC8D6E5FF" />
-      <Group id="btnRow" />
+    <Group id="rise">
+      <Group id="box">
+        <Poster id="card" uri="pkg:/images/panel.9.png" width="900" height="400" />
+        <Poster id="ring" uri="pkg:/images/ring.9.png" width="900" height="400" blendColor="0x00E5FF66" />
+        <Label id="kickerLabel" translation="[56,48]" color="0x00E5FFFF" />
+        <Label id="titleLabel" translation="[56,88]" width="790" color="0xFFFFFFFF" />
+        <Label id="messageLabel" translation="[56,160]" width="790" wrap="true" lineSpacing="8" color="0xC8D6E5FF" />
+        <Group id="btnRow" />
+      </Group>
     </Group>
+    <!-- Eases up into place when it opens -->
+    <Animation id="openAnim" duration="0.2" easeFunction="outCubic">
+      <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="shade.opacity" />
+      <FloatFieldInterpolator key="[0.0, 1.0]" keyValue="[0.0, 1.0]" fieldToInterp="rise.opacity" />
+      <Vector2DFieldInterpolator key="[0.0, 1.0]" keyValue="[[0,28],[0,0]]" fieldToInterp="rise.translation" />
+    </Animation>
   </children>
 </component>

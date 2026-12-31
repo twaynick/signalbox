@@ -94,6 +94,7 @@ try:
         p.wait_for_timeout(4000)
         check(p.locator(".zzmenu").is_visible(), "the menu stays open")
         p.keyboard.press("Escape")
+        p.wait_for_timeout(250)  # it fades out
         check(not p.locator(".zzmenu").is_visible() and "/watch/" in p.url, "Escape closes only the menu")
         pick(p, "30 minutes")
         until(p, lambda: "30 min" in p.locator(".vbtn.zz").inner_text(), "the button says how long", 3)

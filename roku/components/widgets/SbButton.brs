@@ -10,6 +10,12 @@ sub onFocused()
   if m.top.compact then layout() else paint()
 end sub
 
+sub onPressed()
+  if m.top.pressed <> true then return
+  m.top.FindNode("body").scaleRotateCenter = [m.top.width / 2, 40]
+  m.top.FindNode("pressAnim").control = "start"
+end sub
+
 sub layout()
   ' Round and icon only until focused
   if m.top.compact and m.top.icon <> "" and not m.top.focused then

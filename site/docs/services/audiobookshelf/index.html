@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Audiobookshelf · SignalBox docs</title>
-<meta name="description" content="With Audiobookshelf connected, you can listen to your audiobooks in SignalBox, on the web or on a TV.">
+<meta name="description" content="With Audiobookshelf connected, you can listen to your audiobooks and podcasts in SignalBox, on the web or on a TV.">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
@@ -27,14 +27,14 @@
 <div class="card facts">
 <p class="lbl">// Books</p>
 <dl>
-<dt>What SignalBox shows</dt><dd>Your audiobooks to listen to, with your place in them kept the same in both</dd>
+<dt>What SignalBox shows</dt><dd>Your audiobooks and podcasts to listen to, with your place in them kept the same in both</dd>
 <dt>What you need</dt><dd>Audiobookshelf → Settings → API Keys → Add (or Users → your user → API token on older versions)</dd>
 <dt>Usual port</dt><dd><code>13378</code></dd>
 <dt>Signs in with</dt><dd>API key or token</dd>
 <dt>Where in SignalBox</dt><dd>Settings → Services → Books → Audiobookshelf</dd>
 <dt>Don't have it yet?</dt><dd><a href="#docker-compose">Run it with Docker Compose</a></dd>
 </dl>
-</div><p>With Audiobookshelf connected, you can listen to your audiobooks in SignalBox, on the web or on a TV.</p>
+</div><p>With Audiobookshelf connected, you can listen to your audiobooks and podcasts in SignalBox, on the web or on a TV.</p>
 <h2 id="connect-it">Connect it</h2>
 <ol><li>In Audiobookshelf, go to <b>Settings → API Keys → Add</b>. Older versions don't have that page. There, go to <b>Settings → Users</b>, pick your user and copy the <b>API token</b>.</li><li>In SignalBox, open <b>Settings → Services → Books → Audiobookshelf</b>, enter its address (usually port <code>13378</code>), paste the key and press <b>Test and save</b>.</li></ol>
 <h2 id="listening">Listening</h2>
@@ -43,11 +43,17 @@
 <p>If a book is part of a series, the other books are at the bottom of its page. When you get to the end of one, the next one you haven't finished starts by itself after ten seconds, unless you press <b>Not now</b>. If your phone is locked, it starts right away, because a phone doesn't let a page wait in the background. SignalBox goes by the numbers in the series, so a book without a number isn't picked. A sleep timer set to the end of the chapter stops there, also when it's the last chapter. You can turn this off under <b>Account → Playback</b>, for the web and your TVs at once.</p>
 <p><b>Mark as finished</b> on the book's page is for books you've already read somewhere else.</p>
 <p>On a computer, the space bar plays and pauses, the left and right arrows skip, and <b>B</b> adds a bookmark.</p>
+<h2 id="podcasts">Podcasts</h2>
+<p>If Audiobookshelf has a podcast library, the <b>Books</b> page gets a <b>Podcasts</b> tab. At the top are the episodes you're in the middle of, then the new ones, then all your podcasts. New means you haven't finished it, so the list isn't the same for everyone at home.</p>
+<p>Press play next to an episode and it starts right there. The check mark on the right is for one you've already heard, or don't want to. On a podcast's page you can search its episodes, hide the ones you've finished and turn the order around.</p>
+<p>Episodes use the same player as books, so the speed, the sleep timer and the skip buttons are there too, and chapters if the episode has them. When one ends, the episode that came out after it plays, unless you've already finished that one. The setting under <b>Account → Playback</b> that stops the next book from starting is for episodes as well.</p>
+<p>Subscribing to a podcast and downloading episodes still happens in Audiobookshelf. SignalBox plays what it has downloaded.</p>
 <h2 id="your-progress-in-both-places">Your progress in both places</h2>
-<p>Start a book in the Audiobookshelf app and it's under <b>Continue listening</b> in SignalBox, at the same spot. It works the other way around too, and for books you've finished. SignalBox looks when you open a page with books on it, and every two minutes in between. When both have a different spot, the newest one counts. Bookmarks are shared as well.</p>
+<p>Start a book in the Audiobookshelf app and it's under <b>Continue listening</b> in SignalBox, at the same spot. It works the other way around too, and for books you've finished. SignalBox looks when you open a page with books on it, and every two minutes in between. When both have a different spot, the newest one counts. Podcast episodes work the same way. Bookmarks in books are shared as well. The ones in episodes stay in SignalBox, because Audiobookshelf only has bookmarks for books.</p>
 <p>This is for one person, because the key you connected belongs to one Audiobookshelf account. SignalBox gives it to the first admin. If it's somebody else's account, go to <b>Settings → People</b>, open the part with Plex, Jellyfin and Audiobookshelf under their name, and pick <b>Audiobookshelf account of the saved key</b>. You can turn it off there too. Everyone else's spot and bookmarks are kept in SignalBox, separately for each person.</p>
 <h2 id="on-your-tv">On your TV</h2>
 <p><b>Books</b> is in the menu of the Roku app and the <a href="/docs/other-tvs/">other TV apps</a> too, and you can find books through their search. If you start one on your phone, it's under <b>Continue listening</b> on the TV at the same spot. It works the other way around as well.</p>
+<p>Podcasts are on that page as well, under your books: the newest 100 episodes, with the latest first. The search on a TV only finds books.</p>
 <p>The book keeps playing while you look around. <b>Play/Pause</b> on the remote pauses it, and rewind and fast forward skip 30 seconds. The bar on the book's page is for the chapter you're in there too. If your remote doesn't have those buttons, use the ones on the book's page. You can pick a chapter or change the speed there too. At the end, the TV goes straight on to the next book in the series.</p>
 <p>A Roku can't speed up audio by itself. At any speed other than normal, your server converts the book while you listen, and it does the same for files a TV can't play, like Opus. It's very little work for the server.</p>
 <p>The audio goes through SignalBox, so your Audiobookshelf key never leaves the server.</p>

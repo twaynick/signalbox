@@ -39,7 +39,8 @@
 <ol><li>Open any movie in Plex's web app and choose <b>⋯ → Get Info → View XML</b>. In the address of the page that opens, copy everything after <code>X-Plex-Token=</code>.</li><li>In SignalBox, open <b>Settings → Services → Watch → Plex</b>, enter the server's address (usually <code>http://&lt;ip&gt;:32400</code>), paste the token and press <b>Test and save</b>.</li></ol>
 <div class="note">Anyone with that token can use your Plex account. SignalBox keeps it on the server and never sends it to a browser or a TV.</div>
 <h2 id="what-signalbox-does-with-it">What SignalBox does with it</h2>
-<p><b>Now playing</b> shows what people are streaming from Plex, whether it's Direct Play or Transcoding, and how much bandwidth it takes. New titles are in <b>Recently added</b>.</p>
+<p><b>Now playing</b> shows what people are streaming from Plex, whether it's Direct Play or Transcoding, and how much bandwidth it takes. Music is there too, with the album cover, artist and album. New titles are in <b>Recently added</b>.</p>
+<p>To stop someone's stream, press the ✕ next to it. You can add a message, and they see it when the stream ends. Plex only allows this if the server's owner has Plex Pass, and the token has to be the owner's.</p>
 <p>What you started in Plex is in Continue watching here, and what you watch in SignalBox goes back to Plex. This works for your account right away. Other people have to connect their Plex account first, and <a href="/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin">People and requests</a> explains how.</p>
 <p>If Plex has a theme for a show, it plays quietly on <a href="/docs/video-playback/#theme-music">the show's page</a> here too.</p>
 <p>You also see your Plex watchlist on your Watchlist in SignalBox. The token only covers one account, so to get everyone's watchlist, connect <a href="/docs/services/pulsarr/">Pulsarr</a>. For play history and stats, connect <a href="/docs/services/tautulli/">Tautulli</a>.</p>

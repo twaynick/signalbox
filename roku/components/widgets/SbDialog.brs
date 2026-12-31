@@ -1,4 +1,5 @@
 sub init()
+  m.top.FindNode("openAnim").control = "start"
   m.box = m.top.FindNode("box")
   m.top.FindNode("kickerLabel").font = fnt("mono", 24)
   m.top.FindNode("titleLabel").font = fnt("bold", 44)

@@ -1,9 +1,10 @@
-// Keeps someone's place in their audiobooks the same in SignalBox and Audiobookshelf, both ways.
+// Keeps someone's place in their audiobooks and podcasts the same in SignalBox and Audiobookshelf, both ways.
 //
 // SignalBox knows one Audiobookshelf account: the one its API key belongs to. That account's progress goes to one
 // person only: the first admin, unless Settings → People says somebody else or nobody. Everyone else's place stays
 // in SignalBox. For each book the newest one wins. `refs.audiobookshelf` is the id of the progress over there, to
-// notice when it's reset; `from` says the last word on it came from there.
+// notice when it's reset; `from` says the last word on it came from there. A podcast episode is
+// 'book:<podcast>.<episode>' here (src/books.js).
 
 import * as store from './store.js';
 import { need, svc } from './services/catalog.js';
@@ -49,7 +50,7 @@ export const options = () => ({ on: !!svc(S), links: Object.fromEntries(store.ge
 export function status(uid) {
   if (!isOwner(uid)) return [];
   const x = stateOf(uid)[S] || {};
-  return [{ server: S, name: x.name || 'account of the saved key', at: x.at || 0, count: x.count || 0, error: x.error || '', sendError: x.sendError || '' }];
+  return [{ server: S, name: x.name || 'account of the saved key', at: x.at || 0, count: x.count || 0, episodes: x.episodes || 0, error: x.error || '', sendError: x.sendError || '' }];
 }
 
 /** What came from an Audiobookshelf account that isn't theirs (any more) goes away again. */
@@ -76,15 +77,16 @@ export async function relinked(uid) {
 /* ---------- In: Audiobookshelf → SignalBox ---------- */
 
 const alike = (a, b) => !!a.done === !!b.done && (a.done || Math.abs(a.pos - b.pos) < 2);
+const ID = /^[a-zA-Z0-9_-]{1,64}$/;
 const missing = new Set(); // books Audiobookshelf said it doesn't have, so they aren't sent again and again
 
-/** Audiobookshelf's own list, one entry per audiobook. Podcast episodes and ebooks that were only read are left out. */
+/** Audiobookshelf's own list, one entry per audiobook or podcast episode. Ebooks that were only read are left out. */
 function read(list) {
   const out = new Map();
   for (const x of list) {
-    if (!x || !x.libraryItemId || x.episodeId || !/^[a-zA-Z0-9_-]{1,64}$/.test(x.libraryItemId)) continue;
+    if (!x || !ID.test(x.libraryItemId || '') || (x.episodeId && !ID.test(x.episodeId))) continue;
     const it = { ref: String(x.id), pos: Math.max(0, num(x.currentTime)), dur: num(x.duration), done: !!x.isFinished, at: num(x.lastUpdate), hide: !!x.hideFromContinueListening };
-    if (it.done || it.pos > 0) out.set(`book:${x.libraryItemId}`, it);
+    if (it.done || it.pos > 0) out.set(`book:${x.libraryItemId}${x.episodeId ? `.${x.episodeId}` : ''}`, it);
   }
   return out;
 }
@@ -109,6 +111,7 @@ async function pull(u) {
   const st = stateOf(u.id);
   const mine = progressFor(u.id);
   const there = read(me.mediaProgress);
+  const episodes = [...there.keys()].filter((k) => k.includes('.')).length;
   let news = false;
   for (const [key, it] of there) {
     const cur = mine[key];
@@ -126,7 +129,7 @@ async function pull(u) {
     if (p.refs?.[S] && !queue.has(`${u.id}|${key}`)) { delete mine[key]; news = true; } // reset over there
     else push(u.id, key, 0); // started in SignalBox, and Audiobookshelf hasn't heard
   }
-  st[S] = { ...(was && was.who === who && was.url === url ? was : {}), who, url, name: String(me.username || ''), at: started, count: there.size, error: '' };
+  st[S] = { ...(was && was.who === who && was.url === url ? was : {}), who, url, name: String(me.username || ''), at: started, count: there.size - episodes, episodes, error: '' };
   if (news || !was || was.error) store.save();
   return true;
 }
@@ -161,14 +164,15 @@ export function start() {
 
 /* ---------- Bookmarks ---------- */
 // The owner's are kept in Audiobookshelf itself, so its apps have them too. Everyone else's stay in SignalBox,
-// in their own entry, and go when they do.
+// in their own entry, and go when they do. So do the owner's in podcasts: Audiobookshelf only has them for books.
 
 const MAX_MARKS = 200;
+const keptThere = (u, id) => isOwner(u.id) && !String(id).includes('.');
 const cleanTitle = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 120);
 const inOrder = (list) => list.map((b) => ({ time: num(b.time), title: String(b.title || '') })).sort((a, b) => a.time - b.time);
 
 export async function bookmarks(u, id) {
-  if (!isOwner(u.id)) return { items: inOrder((person(u.id)?.bookmarks || {})[id] || []) };
+  if (!keptThere(u, id)) return { items: inOrder((person(u.id)?.bookMarks || {})[id] || []) };
   const me = await call('/api/me', { timeout: 8000 });
   return { items: inOrder(((me && me.bookmarks) || []).filter((b) => b.libraryItemId === id)) };
 }
@@ -178,13 +182,13 @@ export async function addBookmark(u, id, body) {
   const title = cleanTitle(body.title);
   if (time < 0 || time > 400 * 3600) throw new UpstreamError('Bad position', 400);
   if (!title) throw new UpstreamError('Give the bookmark a name', 400);
-  if (isOwner(u.id)) {
+  if (keptThere(u, id)) {
     const there = (await bookmarks(u, id)).items.some((b) => b.time === time);
     await call(`/api/me/item/${encodeURIComponent(id)}/bookmark`, { method: there ? 'PATCH' : 'POST', body: { time, title }, text: true });
   } else {
     const me = person(u.id);
     if (!me) throw new UpstreamError('Sign in again', 401);
-    const list = ((me.bookmarks ||= {})[id] ||= []);
+    const list = ((me.bookMarks ||= {})[id] ||= []);
     const hit = list.find((b) => b.time === time);
     if (hit) hit.title = title;
     else if (list.length >= MAX_MARKS) throw new UpstreamError(`That's ${MAX_MARKS} bookmarks in this book already. Delete one first.`, 400);
@@ -194,9 +198,9 @@ export async function addBookmark(u, id, body) {
   return bookmarks(u, id);
 }
 export async function removeBookmark(u, id, time) {
-  if (isOwner(u.id)) await call(`/api/me/item/${encodeURIComponent(id)}/bookmark/${Number(time)}`, { method: 'DELETE', text: true }).catch((err) => { if (err.status !== 404) throw err; });
+  if (keptThere(u, id)) await call(`/api/me/item/${encodeURIComponent(id)}/bookmark/${Number(time)}`, { method: 'DELETE', text: true }).catch((err) => { if (err.status !== 404) throw err; });
   else {
-    const all = person(u.id)?.bookmarks;
+    const all = person(u.id)?.bookMarks;
     if (all && all[id]) {
       all[id] = all[id].filter((b) => b.time !== Number(time));
       if (!all[id].length) delete all[id];
@@ -266,7 +270,7 @@ async function drain() {
 async function send({ uid, key, ref }) {
   const u = person(uid);
   if (!u || !sends(u) || !isOwner(uid) || !svc(S)) return;
-  const id = encodeURIComponent(key.slice(5));
+  const id = key.slice(5).split('.').map(encodeURIComponent).join('/');
   const p = progressFor(uid)[key];
   if (!p) {
     if (ref) await call(`/api/me/progress/${encodeURIComponent(ref)}`, { method: 'DELETE', text: true }).catch((err) => { if (err.status !== 404) throw err; });

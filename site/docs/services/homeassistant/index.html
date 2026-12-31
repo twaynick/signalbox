@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home Assistant · SignalBox docs</title>
-<meta name="description" content="You can control your lights, plugs, locks, thermostat, alarm and TVs from SignalBox, and see your cameras.">
+<meta name="description" content="You can control your lights, scenes, plugs, locks, thermostat, vacuum, alarm and TVs from SignalBox, and see your cameras.">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
@@ -27,25 +27,30 @@
 <div class="card facts">
 <p class="lbl">// Home</p>
 <dl>
-<dt>What SignalBox shows</dt><dd>Lights, plugs, blinds, locks, garage doors, thermostat, alarm, TVs with a remote, Alexa commands and routines, temperatures, camera snapshots</dd>
+<dt>What SignalBox shows</dt><dd>Lights and their colors, scenes, scripts, plugs, blinds, locks, garage doors, thermostat, vacuums, alarm, TVs with a remote, Alexa commands and routines, temperatures, camera snapshots</dd>
 <dt>What you need</dt><dd>Home Assistant → your profile (bottom left) → Security → Long-lived access tokens → Create token</dd>
 <dt>Usual port</dt><dd><code>8123</code></dd>
 <dt>Signs in with</dt><dd>API key or token</dd>
 <dt>Where in SignalBox</dt><dd>Settings → Services → Home → Home Assistant</dd>
 <dt>Don't have it yet?</dt><dd><a href="#docker-compose">Run it with Docker Compose</a></dd>
 </dl>
-</div><p>You can control your lights, plugs, locks, thermostat, alarm and TVs from SignalBox, and see your cameras.</p>
+</div><p>You can control your lights, scenes, plugs, locks, thermostat, vacuum, alarm and TVs from SignalBox, and see your cameras.</p>
 <h2 id="connect-it">Connect it</h2>
 <ol><li>In Home Assistant, click <b>your profile (bottom left) → Security → Long-lived access tokens → Create token</b>. Call it &quot;SignalBox&quot; and copy it right away, because you can't see it again.</li><li>In SignalBox, open <b>Settings → Services → Home → Home Assistant</b>, enter its address (usually <code>http://&lt;ip&gt;:8123</code>), paste the token and press <b>Test and save</b>.</li></ol>
 <p>The token can do anything your user can. If you'd rather limit that, make a separate Home Assistant user for SignalBox and create the token there. SignalBox itself only calls the Home Assistant services its buttons need, and only for things Home Assistant lists.</p>
 <h2 id="the-home-card">The Home card</h2>
 <p>The top of the card says whether any doors are open, an alarm is going off or a battery is low, and what your smoke, CO and leak sensors report. There's also a button to open Home Assistant. Below that, SignalBox sorts what it finds into sections:</p>
-<ul><li><b>Security</b> has your alarm, locks, garage doors, door and window sensors, and any battery under 20%. <b>Unlock</b> and <b>Open</b> ask you to confirm, but locking doesn't.</li><li><b>Lights &amp; fans</b> has a tile for each one. Tap to switch it, or slide to dim it. <b>All lights off</b> does what it says.</li><li><b>Switches &amp; plugs</b> has a switch for each one. Settings that come with other devices, like a camera's motion detection, are left out until you pick them.</li><li><b>Blinds</b> has Open, Stop and Close, and a slider if yours can stop halfway. If Home Assistant doesn't say what kind of cover something is, SignalBox asks before it moves, since it could be a door.</li><li><b>Climate</b> has your thermostat, with − and + for the temperature and whatever modes it supports (heat, cool, off and so on).</li><li><b>Temperatures</b> shows the temperature and humidity in each room that has a sensor.</li><li><b>Alexa</b> sends commands to your Echos and starts your Alexa routines. More on that below.</li><li><b>Recent activity</b> lists the last three things that happened, and a button under it shows more.</li><li><b>TVs &amp; speakers</b> shows what's on, with power, playback and volume. More on that below.</li><li><b>Cameras</b> shows a snapshot from each one, updated every few seconds. Click one to make it nearly as wide as the screen, with a new picture every second. You can switch cameras from there.</li></ul>
+<ul><li><b>Security</b> has your alarm, locks, garage doors, door and window sensors, and any battery under 20%. <b>Unlock</b> and <b>Open</b> ask you to confirm, but locking doesn't.</li><li><b>Scenes &amp; scripts</b> has a button for each scene and script you've made in Home Assistant. More on that below.</li><li><b>Lights &amp; fans</b> has a tile for each one. Tap to switch it, or slide to dim it. A light that can change color has a round button in the color it is now. Press it for colors, warm to cool whites and brightness. <b>All lights off</b> does what it says.</li><li><b>Switches &amp; plugs</b> has a switch for each one. Settings that come with other devices, like a camera's motion detection, are left out until you pick them.</li><li><b>Blinds</b> has Open, Stop and Close, and a slider if yours can stop halfway. If Home Assistant doesn't say what kind of cover something is, SignalBox asks before it moves, since it could be a door.</li><li><b>Climate</b> has your thermostat, with − and + for the temperature and whatever modes it supports (heat, cool, off and so on).</li><li><b>Temperatures</b> shows the temperature and humidity in each room that has a sensor.</li><li><b>Vacuum</b> says what your robot is doing and how full its battery is, with buttons to start, pause, send it back to its dock and find it, and a menu for the suction. It only has the buttons yours supports.</li><li><b>Alexa</b> sends commands to your Echos and starts your Alexa routines. More on that below.</li><li><b>Recent activity</b> lists the last three things that happened, and a button under it shows more.</li><li><b>TVs &amp; speakers</b> shows what's on, with power, playback and volume. More on that below.</li><li><b>Cameras</b> shows a snapshot from each one, updated every few seconds. Click one to make it nearly as wide as the screen, with a new picture every second. You can switch cameras from there.</li></ul>
 <p>With a cloud thermostat like a Nest or ecobee, Home Assistant can take a few seconds to report a new temperature. The card shows the one you picked until it does.</p>
 <h2 id="pick-what-shows">Pick what shows</h2>
 <p>New devices show up by themselves a few seconds after you add them in Home Assistant. If that's too many, press <b>Customize</b> at the top of the card. You can turn each one on or off there, and put them in the order you like with the arrows or by dragging. The card's sections are at the top of the same list, so you can move Recent activity to the bottom, for example, or leave out Cameras. On a wide card the sections share up to three columns, and the TVs and cameras always go across the whole card. It only changes your own dashboard. <b>Reset</b> goes back to what SignalBox shows by itself.</p>
 <p>The names come from Home Assistant, so rename things there.</p>
 <p>The alarm, smoke and leak sensors and low batteries aren't in the list, so you can't hide one of those by accident.</p>
+<h2 id="scenes-and-scripts">Scenes and scripts</h2>
+<p>One press starts a scene or script. If the name has a word like &quot;open&quot;, &quot;unlock&quot;, &quot;garage&quot; or &quot;restart&quot; in it, you press twice, since it could open a door. That check only looks at the name, so give anything like that a clear one in Home Assistant.</p>
+<p>While a script is running, its button says <b>Stop</b>. SignalBox can't fill in values, so a script that needs some to work won't do much from here.</p>
+<p>A Philips Hue bridge can add a lot of scenes. The card shows the first 12 scenes and the first 12 scripts, and you can pick others under <b>Customize</b>.</p>
+<p>If you want your vacuum to clean just one room, make a script for that in Home Assistant and it gets a button too.</p>
 <h2 id="tvs">TVs</h2>
 <p>Add your TV to Home Assistant first, under <b>Settings → Devices &amp; services</b>. It usually finds a Roku on its own. The TV is on the card after that.</p>
 <p><b>Remote</b> opens a full remote, with arrows, OK, Back, Home, volume and the TV's apps and inputs. On a computer, the arrow keys work too. With a Roku you can also type on your keyboard instead of picking letters on the TV, once a search box is open there.</p>

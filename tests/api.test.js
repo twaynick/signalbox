@@ -338,6 +338,10 @@ test('a locked demo account can\'t change its password', async () => {
     const r = await mom.call('/api/me/password', { method: 'POST', body: { current: 'mom-password-1', password: 'mom-password-9' } });
     assert.equal(r.status, 403);
     assert.match(r.data.error, /demo account/);
+    // and a TV signed in to it skips the first-run questions
+    const id = auth.listUsers().find((u) => u.username === 'mom').id;
+    assert.equal(auth.needsTvWelcome(id), false);
+    assert.equal(auth.needsAvatar(id), false);
   } finally {
     delete process.env.SB_LOCKED_USERS;
   }

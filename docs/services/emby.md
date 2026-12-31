@@ -3,7 +3,9 @@
 1. In Emby, go to **Settings → Advanced → API Keys → New API Key** and call it "SignalBox".
 2. In SignalBox, open **Settings → Services → Watch → Emby**, enter its address (usually port `8096`), paste the key and press **Test and save**.
 
-Whatever people are watching on Emby then shows in **Now playing**, and new titles show in **Recently added**.
+Whatever people are watching on Emby then shows in **Now playing**, and new titles show in **Recently added**. Music is listed too.
+
+To stop someone's stream, press the ✕ next to it. Emby passes this on to the app, so there's no ✕ for apps that don't take commands.
 
 ## Docker Compose
 

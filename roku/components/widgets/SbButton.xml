@@ -10,15 +10,22 @@
     <field id="focused" type="boolean" onChange="onFocused" />
     <!-- Like Plex: only the icon in a round button until it's focused, then the words show -->
     <field id="compact" type="boolean" onChange="layout" />
+    <!-- Set to true when OK is pressed on it: the button gives a little -->
+    <field id="pressed" type="boolean" alwaysNotify="true" onChange="onPressed" />
     <field id="width" type="integer" />
     <field id="minWidth" type="integer" value="220" onChange="layout" />
   </interface>
   <script type="text/brightscript" uri="pkg:/components/common.brs" />
   <script type="text/brightscript" uri="pkg:/components/widgets/SbButton.brs" />
   <children>
-    <Poster id="bg" uri="pkg:/images/btn.9.png" height="80" />
-    <Poster id="ic" width="34" height="34" translation="[30,23]" visible="false" />
-    <Group id="logos" translation="[26,23]" />
-    <Label id="label" height="80" vertAlign="center" horizAlign="center" />
+    <Group id="body">
+      <Poster id="bg" uri="pkg:/images/btn.9.png" height="80" />
+      <Poster id="ic" width="34" height="34" translation="[30,23]" visible="false" />
+      <Group id="logos" translation="[26,23]" />
+      <Label id="label" height="80" vertAlign="center" horizAlign="center" />
+    </Group>
+    <Animation id="pressAnim" duration="0.18" easeFunction="linear">
+      <Vector2DFieldInterpolator key="[0.0, 0.4, 1.0]" keyValue="[[1.0,1.0],[0.94,0.94],[1.0,1.0]]" fieldToInterp="body.scale" />
+    </Animation>
   </children>
 </component>

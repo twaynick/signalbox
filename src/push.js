@@ -24,8 +24,8 @@ export const KINDS = [
   { id: 'offline', name: 'Offline downloads', hint: 'Your server finished converting a video you\'re downloading, so it can be saved to this device.' },
   { id: 'zip', name: 'Shared zip files', hint: 'A zip you shared from your phone is ready to go in a repo.', admin: true },
   { id: 'answers', name: 'Answers to your requests', hint: 'An admin approved or declined something you asked for.', member: true },
-  { id: 'requests', name: 'Requests waiting for you', hint: 'Someone asked for something that needs your OK, here or in Seerr, Pulsarr or Ombi.', admin: true },
-  { id: 'alerts', name: 'Server problems', hint: 'A service stops answering or comes back, the VPN or a monitor is down, a Proxmox backup fails, smoke or a leak, a download is stuck, a disk is almost full, or there\'s a new SignalBox version.', admin: true },
+  { id: 'requests', name: 'Requests waiting for you', hint: 'Someone asked for something that needs your OK, here or in Seerr, Pulsarr or Ombi, or reported a problem in Seerr.', admin: true },
+  { id: 'alerts', name: 'Server problems', hint: 'A service stops answering or comes back, the VPN or a monitor is down, a Proxmox backup fails, smoke or a leak, a download is stuck, Radarr or Sonarr reports an error, a disk is almost full, or there\'s a new SignalBox version.', admin: true },
 ];
 const forRole = (k, role) => (role === 'admin' ? !k.member : !k.admin);
 

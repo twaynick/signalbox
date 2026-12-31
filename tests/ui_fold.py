@@ -89,7 +89,7 @@ try:
         short = card("tailnet")["tall"]
         fold = page.locator("[data-card=tailnet] .card-fold")
         fold.click()
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(500)
         c = card("tailnet")
         check(c["shown"] == c["rows"] and c["text"] == "Show less" and c["open"] == "true", "the button opens the whole card")
         page.reload()
@@ -97,7 +97,7 @@ try:
         check(card("tailnet")["text"] == "Show less" and card("uptime")["text"] != "Show less", "an open card is still open after a reload, and only that one")
         fold.scroll_into_view_if_needed()
         fold.click()
-        page.wait_for_timeout(300)
+        page.wait_for_timeout(500)
         c = card("tailnet")
         check(c["tall"] == short and 0 <= c["top"] < 926 - 200, f"closing it goes back to the card's title ({c['top']} px from the top)")
         # Something further down gets the keyboard: the card opens

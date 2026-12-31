@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Emby · SignalBox docs</title>
-<meta name="description" content="Whatever people are watching on Emby then shows in Now playing, and new titles show in Recently added.">
+<meta name="description" content="Whatever people are watching on Emby then shows in Now playing, and new titles show in Recently added. Music is listed too.">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="stylesheet" href="/site.css">
@@ -35,7 +35,8 @@
 <dt>Don't have it yet?</dt><dd><a href="#docker-compose">Run it with Docker Compose</a></dd>
 </dl>
 </div><ol><li>In Emby, go to <b>Settings → Advanced → API Keys → New API Key</b> and call it &quot;SignalBox&quot;.</li><li>In SignalBox, open <b>Settings → Services → Watch → Emby</b>, enter its address (usually port <code>8096</code>), paste the key and press <b>Test and save</b>.</li></ol>
-<p>Whatever people are watching on Emby then shows in <b>Now playing</b>, and new titles show in <b>Recently added</b>.</p>
+<p>Whatever people are watching on Emby then shows in <b>Now playing</b>, and new titles show in <b>Recently added</b>. Music is listed too.</p>
+<p>To stop someone's stream, press the ✕ next to it. Emby passes this on to the app, so there's no ✕ for apps that don't take commands.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have Emby yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>.</p>
 <pre data-lang="yaml"><code>services:

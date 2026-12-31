@@ -10,7 +10,7 @@ import { userById } from './auth.js';
 import { svc } from './services/catalog.js';
 import { num, UpstreamError } from './util.js';
 
-const KEY = /^(movie|episode):(\d{1,10})$|^book:([a-zA-Z0-9_-]{1,64})$/;
+const KEY = /^(movie|episode):(\d{1,10})$|^book:([a-zA-Z0-9_-]{1,64}(?:\.[a-zA-Z0-9_-]{1,64})?)$/; // a podcast episode is a book with a dot in its id (src/books.js)
 const MAX_PER_PERSON = watchsync.MAX_ENTRIES;
 const OLD = 16 * 7 * 24 * 3600e3; // Continue watching leaves out Plex and Jellyfin history older than this, like Plex does
 
@@ -172,7 +172,7 @@ export async function continueWatching(user) {
   return { items: out };
 }
 
-/** "Continue listening": books started and not finished. */
+/** "Continue listening": books and podcast episodes started and not finished. */
 export async function continueListening(user) {
   if (!svc('audiobookshelf')) return { configured: false, items: [] };
   const mine = store.get().progress[user.id] || {};
@@ -184,7 +184,7 @@ export async function continueListening(user) {
       const b = await books.item(key.slice(5));
       if (b.hasEbookOnly) continue;
       const dur = p.dur || b.durationSec;
-      items.push({ id: b.id, title: b.title, author: b.author, narrator: b.narrator, cover: b.cover, pct: dur ? Math.round((p.pos / dur) * 100) : 0, left: Math.max(0, dur - p.pos), at: p.at });
+      items.push({ id: b.id, ...(b.podcast ? { podcast: b.podcast } : {}), title: b.title, author: b.author, narrator: b.narrator, cover: b.cover, pct: dur ? Math.round((p.pos / dur) * 100) : 0, left: Math.max(0, dur - p.pos), at: p.at });
     } catch { /* removed from Audiobookshelf */ }
   }
   return { configured: true, items };

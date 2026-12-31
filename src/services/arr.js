@@ -185,7 +185,8 @@ export function parseTimeLeft(t) {
 
 export const queue = remember(2000, async (kind) => {
   const { call } = client(kind);
-  const params = kind === 'movie' ? { pageSize: '500', includeMovie: 'false' } : { pageSize: '500', includeSeries: 'false', includeEpisode: 'true' };
+  // The ones it can't match to a title are left out unless you ask, and those are the ones that need a person most
+  const params = kind === 'movie' ? { pageSize: '500', includeMovie: 'false', includeUnknownMovieItems: 'true' } : { pageSize: '500', includeSeries: 'false', includeEpisode: 'true', includeUnknownSeriesItems: 'true' };
   const data = await call('/queue', { params });
   return ((data && data.records) || []).map((r) => {
     const size = num(r.size);
@@ -193,6 +194,7 @@ export const queue = remember(2000, async (kind) => {
     return {
       queueId: num(r.id),
       libraryId: kind === 'movie' ? num(r.movieId) : num(r.seriesId),
+      unknown: !(kind === 'movie' ? num(r.movieId) : num(r.seriesId)), // something it didn't ask for, or can't match
       episode: r.episode ? { season: num(r.episode.seasonNumber), number: num(r.episode.episodeNumber) } : null,
       title: r.title || '',
       percent: size > 0 ? Math.max(0, Math.min(100, Math.round(((size - left) / size) * 100))) : 0,
@@ -206,18 +208,57 @@ export const queue = remember(2000, async (kind) => {
       downloadId: String(r.downloadId || ''), // SABnzbd's nzo_id or the torrent hash, to find it in the client
       protocol: r.protocol || '',
       problem: (r.statusMessages || []).flatMap((s) => s.messages || []).slice(0, 1)[0] || r.errorMessage || '',
+      problems: [...new Set([...(r.statusMessages || []).flatMap((s) => ((s.messages || []).length ? s.messages : [s.title])), r.errorMessage].filter(Boolean).map((x) => String(x).slice(0, 300)))],
     };
   });
 });
 
 /** Take a download off Radarr/Sonarr's queue (and out of the client), block that release and look for another one.
  *  Gives back whether they'll search by themselves: "Redownload Failed" can be switched off in their settings. */
-export async function blockQueued(kind, queueId) {
+export const blockQueued = (kind, queueId) => removeQueued(kind, queueId, true);
+
+/** The same, or without blocking it and looking for another (`again` false). */
+export async function removeQueued(kind, queueId, again) {
   const { call } = client(kind);
-  await call(`/queue/${queueId}`, { method: 'DELETE', params: { removeFromClient: 'true', blocklist: 'true', skipRedownload: 'false' }, timeout: 20000 });
+  await call(`/queue/${queueId}`, { method: 'DELETE', params: { removeFromClient: 'true', blocklist: String(again), skipRedownload: String(!again) }, timeout: 20000 });
   queue.clear();
+  if (!again) return false;
   const c = await call('/config/downloadclient').catch(() => null);
   return !(c && c.autoRedownloadFailed === false);
+}
+
+/* ---------- What Radarr and Sonarr say is wrong with themselves (System → Status over there) ---------- */
+
+const healthOf = remember(60000, async (kind) => ((await client(kind).call('/health', { timeout: 8000 })) || [])
+  .filter((x) => x && x.message && ['warning', 'error'].includes(String(x.type).toLowerCase()))
+  .map((x) => ({
+    app: kind === 'movie' ? 'radarr' : 'sonarr', appName: NAME[kind], level: String(x.type).toLowerCase() === 'error' ? 'bad' : 'warn', source: String(x.source || ''),
+    message: String(x.message).replace(/\s+/g, ' ').trim().slice(0, 400), wiki: /^https:\/\/wiki\.servarr\.com\//.test(x.wikiUrl || '') ? x.wikiUrl : '',
+  })).slice(0, 20));
+
+/** Both lists together, errors first. One that doesn't answer is left out: the service itself is already shown as down. */
+export async function health(connected) {
+  const kinds = [connected.radarr ? 'movie' : null, connected.sonarr ? 'show' : null].filter(Boolean);
+  const parts = await Promise.allSettled(kinds.map((k) => healthOf(k)));
+  return { items: parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])).sort((a, b) => (a.level === 'bad' ? 0 : 1) - (b.level === 'bad' ? 0 : 1)) };
+}
+
+/** Has them check again now. Some of these are only looked at every few hours, so a fixed one can stay on the list. */
+export async function recheck(connected) {
+  const kinds = [connected.radarr ? 'movie' : null, connected.sonarr ? 'show' : null].filter(Boolean);
+  const parts = await Promise.allSettled(kinds.map(async (kind) => {
+    const { call } = client(kind);
+    const cmd = await call('/command', { method: 'POST', body: { name: 'CheckHealth' } });
+    for (let i = 0; i < 20 && cmd && cmd.id; i++) {
+      const c = await call(`/command/${cmd.id}`).catch(() => null);
+      if (!c || ['completed', 'failed'].includes(String(c.status).toLowerCase())) break;
+      await new Promise((r) => { setTimeout(r, 700); });
+    }
+  }));
+  healthOf.clear();
+  const bad = parts.find((p) => p.status === 'rejected');
+  if (bad) throw bad.reason;
+  return health(connected);
 }
 
 export const movie = remember(10000, async (id) => {

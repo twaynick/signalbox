@@ -19,6 +19,16 @@ Every movie in Radarr is in SignalBox's library, with its poster, cast, a **More
 
 Admins have a ⋯ menu on each movie to search for it again, have Radarr re-read the files, delete the files or open the movie in Radarr. **Find releases** is there too, for looking through your indexers and picking a release yourself.
 
+## When an import gets stuck
+
+Sometimes Radarr downloads a movie and then isn't sure what to do with it, so it waits for you. SignalBox says **Needs a manual import** when that happens. Open **Downloads** and press **Fix** next to it.
+
+You'll see the video files in the download, which movie Radarr thinks they are, and what bothered it. If the movie is right, press **Import**. If it's wrong or empty, choose the movie yourself first. It has to be in Radarr already. When you already have a file for that movie, SignalBox tells you, because the new one takes its place.
+
+If the download is no good, press **Remove it instead**. That deletes the downloaded files, and you can have Radarr block that release and look for another one.
+
+Radarr's own warnings, like an indexer that stopped working or a root folder it can't find, are further down the same page. They're under the bell too.
+
 ## Docker Compose
 
 If you don't have Radarr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.

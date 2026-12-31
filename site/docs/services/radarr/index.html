@@ -42,6 +42,11 @@
 <p>When someone finds a movie and presses <b>Add to Watchlist</b>, SignalBox sends it to Radarr. If they're a member, you have to approve it first.</p>
 <p>Every movie in Radarr is in SignalBox's library, with its poster, cast, a <b>More like this</b> row and the player. <b>Coming up</b> and <b>Recently added</b> on the dashboard use Radarr as well.</p>
 <p>Admins have a ⋯ menu on each movie to search for it again, have Radarr re-read the files, delete the files or open the movie in Radarr. <b>Find releases</b> is there too, for looking through your indexers and picking a release yourself.</p>
+<h2 id="when-an-import-gets-stuck">When an import gets stuck</h2>
+<p>Sometimes Radarr downloads a movie and then isn't sure what to do with it, so it waits for you. SignalBox says <b>Needs a manual import</b> when that happens. Open <b>Downloads</b> and press <b>Fix</b> next to it.</p>
+<p>You'll see the video files in the download, which movie Radarr thinks they are, and what bothered it. If the movie is right, press <b>Import</b>. If it's wrong or empty, choose the movie yourself first. It has to be in Radarr already. When you already have a file for that movie, SignalBox tells you, because the new one takes its place.</p>
+<p>If the download is no good, press <b>Remove it instead</b>. That deletes the downloaded files, and you can have Radarr block that release and look for another one.</p>
+<p>Radarr's own warnings, like an indexer that stopped working or a root folder it can't find, are further down the same page. They're under the bell too.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have Radarr yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>.</p>
 <pre data-lang="yaml"><code>services:

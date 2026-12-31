@@ -9,6 +9,12 @@ Seerr's requests are then on SignalBox's **Requests** page, with live progress f
 
 When Seerr couldn't send a request to Radarr or Sonarr, it says "Needs the admin". Fix what was wrong, then press **Try again** on that line and Seerr sends it once more.
 
+## Reported problems
+
+People can report a problem with a movie or show in Seerr, like missing subtitles or bad sound. Admins see those on the **Requests** page, below the requests that are waiting, and under the bell. Open one to read the whole conversation, write back, or mark it as fixed. There's a link to the movie or season as well, so you can look for another release or delete the file.
+
+Your replies show up in Seerr under the name of its owner, whoever wrote them, because SignalBox talks to Seerr with the API key. Reporting a new problem still happens in Seerr.
+
 ## Docker Compose
 
 If you don't have Seerr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.

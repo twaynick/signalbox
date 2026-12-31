@@ -1,4 +1,4 @@
-// Audiobookshelf books for the in-app player: the library, one book's tracks and chapters,
+// Audiobookshelf books and podcasts for the in-app player: the library, one book's tracks and chapters,
 // and its audio, passed through SignalBox so the Audiobookshelf token never reaches the browser.
 
 import { spawn } from 'node:child_process';
@@ -11,7 +11,9 @@ const caches = [];
 const remember = (ttl, fn) => { const c = cached(ttl, fn); caches.push(c); return c; };
 export const clearCaches = () => caches.forEach((c) => c.clear());
 
+// A podcast episode goes everywhere a book does, under '<podcast>.<episode>'. No id of Audiobookshelf's has a dot in it.
 const ID = /^[a-zA-Z0-9_-]{1,64}$/;
+const EPISODE = /^([a-zA-Z0-9_-]{1,64})\.([a-zA-Z0-9_-]{1,64})$/;
 const absCall = (path, opts = {}) => {
   const s = need('audiobookshelf');
   return request(`${s.url}${path}`, { ...opts, service: 'Audiobookshelf', headers: { Authorization: `Bearer ${s.key}` } });
@@ -19,7 +21,11 @@ const absCall = (path, opts = {}) => {
 const cover = (id) => `/api/img/audiobookshelf?id=${id}`;
 const text = (s, n) => String(s || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim().slice(0, n);
 
-const libraries = remember(5 * 60000, async () => (((await absCall('/api/libraries')) || {}).libraries || []).filter((l) => l.mediaType === 'book'));
+const allLibraries = remember(5 * 60000, async () => ((await absCall('/api/libraries')) || {}).libraries || []);
+const librariesOf = async (type) => (await allLibraries()).filter((l) => l.mediaType === type);
+const libraries = () => librariesOf('book');
+/** Which of the two there are, for the tabs on top of the Books page */
+const kinds = async () => ({ hasBooks: (await libraries()).length > 0, hasPodcasts: (await librariesOf('podcast')).length > 0 });
 
 const shape = (it) => {
   const md = (it.media && it.media.metadata) || {};
@@ -32,8 +38,8 @@ const shape = (it) => {
 
 export async function list(q) {
   if (!svc('audiobookshelf')) return { configured: false, items: [], total: 0 };
-  const libs = await libraries();
-  if (!libs.length) return { configured: true, items: [], total: 0, note: 'Audiobookshelf has no book libraries yet' };
+  const [libs, has] = [await libraries(), await kinds()];
+  if (!libs.length) return { configured: true, ...has, items: [], total: 0, note: 'Audiobookshelf has no book libraries yet' };
   const lib = libs.find((l) => l.id === q.get('library')) || libs[0];
   const term = String(q.get('q') || '').trim().slice(0, 80);
   const limit = Math.max(1, Math.min(120, Math.floor(num(q.get('limit'), 60)) || 60));
@@ -41,17 +47,17 @@ export async function list(q) {
   if (term) {
     const r = (await absCall(`/api/libraries/${encodeURIComponent(lib.id)}/search?${new URLSearchParams({ q: term, limit: '40' })}`)) || {};
     const items = (r.book || []).map((x) => shape(x.libraryItem || x));
-    return { configured: true, libraries: libs.map((l) => ({ id: l.id, name: l.name })), library: lib.id, total: items.length, offset: 0, items };
+    return { configured: true, ...has, libraries: libs.map((l) => ({ id: l.id, name: l.name })), library: lib.id, total: items.length, offset: 0, items };
   }
   const sort = q.get('sort') === 'title' ? { sort: 'media.metadata.title', desc: '0' } : { sort: 'addedAt', desc: '1' };
   // Audiobookshelf pages by page number; ask for whole pages and trim
   const pageNo = Math.floor(offset / limit);
   const r = (await absCall(`/api/libraries/${encodeURIComponent(lib.id)}/items?${new URLSearchParams({ limit: String(limit), page: String(pageNo), minified: '1', ...sort })}`)) || {};
-  return { configured: true, libraries: libs.map((l) => ({ id: l.id, name: l.name })), library: lib.id, total: num(r.total), offset: pageNo * limit, items: (r.results || []).map(shape) };
+  return { configured: true, ...has, libraries: libs.map((l) => ({ id: l.id, name: l.name })), library: lib.id, total: num(r.total), offset: pageNo * limit, items: (r.results || []).map(shape) };
 }
 
 /** One book: its audio files in order (with where each starts), chapters and details. */
-export const item = remember(60000, async (id) => {
+const book = remember(60000, async (id) => {
   if (!ID.test(String(id || ''))) throw new UpstreamError('Bad book id', 400);
   let it;
   try {
@@ -80,6 +86,130 @@ export const item = remember(60000, async (id) => {
   };
 });
 
+export const item = (id) => (EPISODE.test(String(id)) ? episode(id) : book(id));
+
+/* ---------- Podcasts ---------- */
+
+const CHARS = { amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'', nbsp: ' ', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“', ndash: '–', mdash: '—', hellip: '…' };
+const letters = (s) => s.replace(/&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|([a-z]{2,6}));/gi, (all, d, x, name) => {
+  if (name) return CHARS[name.toLowerCase()] ?? all;
+  const n = d ? Number(d) : parseInt(x, 16);
+  return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : ' ';
+});
+/** Show notes are HTML. This keeps the words and where the lines end. */
+const notes = (s, n) => letters(String(s || '').replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ').replace(/<li\b[^>]*>/gi, '\n• ').replace(/<\/(p|h[1-6]|ul|ol)>/gi, '\n\n').replace(/<br\b[^>]*>|<\/div>/gi, '\n').replace(/<[^>]*>/g, ' '))
+  .replace(/[^\S\n]+/g, ' ').replace(/ ?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, n);
+const line = (s, n) => notes(s, n * 2).replace(/\s+/g, ' ').slice(0, n);
+
+const showShape = (it) => {
+  const md = (it.media && it.media.metadata) || {};
+  return { id: it.id, title: md.title || 'Untitled', author: md.author || '', cover: cover(it.id), episodes: num(it.media && it.media.numEpisodes), addedAt: num(it.addedAt) };
+};
+const epShape = (e, show) => ({
+  id: `${show.id}.${e.id}`, podcast: show.id, title: line(e.title, 300) || 'Untitled', author: show.title, narrator: '', series: '', cover: show.cover,
+  durationSec: num(e.duration) || num(e.audioFile && e.audioFile.duration), at: num(e.publishedAt), addedAt: num(e.publishedAt) || num(e.addedAt),
+  season: String(e.season || ''), number: String(e.episode || ''), about: line(e.subtitle || e.description, 220),
+});
+
+/** Oldest first. By date, or by number when some episode has no date (files that were put there by hand). */
+function inOrder(list) {
+  const name = (a, b) => String(a.title || '').localeCompare(String(b.title || ''), undefined, { numeric: true });
+  if (list.every((e) => e.publishedAt)) return [...list].sort((a, b) => a.publishedAt - b.publishedAt || name(a, b));
+  const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : Infinity; };
+  const by = (a, b) => (a === b ? 0 : a - b);
+  return [...list].sort((a, b) => by(n(a.season), n(b.season)) || by(n(a.episode), n(b.episode)) || name(a, b));
+}
+
+const rawPodcast = remember(60000, async (id) => {
+  if (!ID.test(String(id || ''))) throw new UpstreamError('Bad podcast id', 400);
+  let it;
+  try {
+    it = await absCall(`/api/items/${id}?expanded=1`);
+  } catch (err) {
+    if (err.status === 404) throw new UpstreamError('That podcast isn\'t in Audiobookshelf anymore', 404);
+    throw err;
+  }
+  if (!it || !it.media || it.mediaType !== 'podcast') throw new UpstreamError('That isn\'t a podcast', 400);
+  const show = showShape(it);
+  const eps = inOrder((it.media.episodes || []).filter((e) => e && e.id && e.audioFile && e.audioFile.ino != null));
+  return { show, md: it.media.metadata || {}, eps, list: eps.map((e) => epShape(e, show)) };
+});
+
+/** One podcast and its episodes, oldest first. */
+export async function podcast(id) {
+  const { show, md, list: items } = await rawPodcast(id);
+  return { ...show, description: notes(md.description, 6000), genres: (md.genres || []).slice(0, 3).map(String), serial: md.type === 'serial', episodes: items };
+}
+
+/** One episode, in the shape of a book: one file, and chapters if it has them. */
+async function episode(id) {
+  const [, showId, epId] = EPISODE.exec(String(id));
+  const { show, md, eps, list: items } = await rawPodcast(showId);
+  const i = eps.findIndex((e) => e.id === epId);
+  if (i < 0) throw new UpstreamError('That episode isn\'t in Audiobookshelf anymore', 404);
+  const e = eps[i];
+  const f = e.audioFile;
+  return {
+    ...items[i], host: md.author || '', durationSec: items[i].durationSec || 0,
+    description: notes(e.description || e.subtitle, 8000), inSeries: [], libraryId: '', publishedYear: '', genres: [],
+    chapters: (e.chapters || []).map((c) => ({ title: text(c.title, 120) || 'Chapter', start: num(c.start), end: num(c.end) })),
+    tracks: [{ ino: String(f.ino), start: 0, duration: items[i].durationSec, mime: f.mimeType || 'audio/mpeg', codec: String(f.codec || '').toLowerCase() }],
+    hasEbookOnly: false,
+    id: `${show.id}.${e.id}`,
+  };
+}
+
+const shows = remember(60000, async (libraryId) => {
+  const qs = new URLSearchParams({ limit: '1000', page: '0', minified: '1', sort: 'media.metadata.title', desc: '0' });
+  return (((await absCall(`/api/libraries/${encodeURIComponent(libraryId)}/items?${qs}`)) || {}).results || []).map(showShape);
+});
+
+const RECENT = 100;
+/** The newest episodes of a library. Audiobookshelf leaves out what the key's own account has finished, but somebody else
+ *  here may not have heard those yet, so the podcasts of the last ones finished are looked at too. */
+const recentEpisodes = remember(60000, async (libraryId) => {
+  const [r, me, mine] = await Promise.all([
+    absCall(`/api/libraries/${encodeURIComponent(libraryId)}/recent-episodes?limit=${RECENT}&page=0`),
+    absCall('/api/me').catch(() => null),
+    shows(libraryId),
+  ]);
+  const here = new Map(mine.map((s) => [s.id, s]));
+  const out = new Map();
+  for (const e of (r && r.episodes) || []) {
+    const show = here.get(e.libraryItemId) || (e.podcast && showShape({ id: e.libraryItemId, media: e.podcast }));
+    if (show && e.audioFile) out.set(e.id, epShape(e, show));
+  }
+  const done = ((me && me.mediaProgress) || []).filter((p) => p.episodeId && p.isFinished && here.has(p.libraryItemId))
+    .sort((a, b) => num(b.finishedAt || b.lastUpdate) - num(a.finishedAt || a.lastUpdate)).slice(0, 60);
+  const heard = new Set(done.map((p) => p.episodeId));
+  const from = [...new Set(done.map((p) => p.libraryItemId))].slice(0, 12);
+  for (const x of await Promise.allSettled(from.map(rawPodcast))) {
+    if (x.status !== 'fulfilled') continue;
+    x.value.eps.forEach((e, i) => { if (heard.has(e.id)) out.set(e.id, x.value.list[i]); });
+  }
+  return [...out.values()].sort((a, b) => b.addedAt - a.addedAt).slice(0, RECENT);
+});
+
+/** The Podcasts page: every podcast A to Z and the newest episodes, or what matches a search. */
+export async function podcasts(q) {
+  if (!svc('audiobookshelf')) return { configured: false, shows: [], recent: [] };
+  const libs = await librariesOf('podcast');
+  const has = await kinds();
+  if (!libs.length) return { configured: true, ...has, shows: [], recent: [], note: 'Audiobookshelf has no podcast library yet' };
+  const each = async (fn) => {
+    const got = await Promise.allSettled(libs.map(fn));
+    if (got.every((r) => r.status === 'rejected')) throw got[0].reason;
+    return got.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+  };
+  const all = (await each((l) => shows(l.id))).sort((a, b) => a.title.localeCompare(b.title));
+  const term = String(q.get('q') || '').trim().slice(0, 80);
+  if (!term) return { configured: true, ...has, shows: all, recent: (await each((l) => recentEpisodes(l.id))).sort((a, b) => b.addedAt - a.addedAt) };
+  const low = term.toLowerCase();
+  const found = await each(async (l) => (((await absCall(`/api/libraries/${encodeURIComponent(l.id)}/search?${new URLSearchParams({ q: term, limit: '24' })}`)) || {}).episodes || [])
+    .flatMap(({ libraryItem: it }) => (it && it.recentEpisode && it.recentEpisode.audioFile ? [epShape(it.recentEpisode, showShape(it))] : [])));
+  return { configured: true, ...has, shows: all.filter((s) => `${s.title}\n${s.author}`.toLowerCase().includes(low)), recent: found };
+}
+
 /** The audiobooks of one series, in order. Books without a number come last, and ebooks are left out. */
 const seriesBooks = remember(60000, async (libraryId, seriesId) => {
   const qs = new URLSearchParams({ limit: '200', page: '0', minified: '1', filter: `series.${Buffer.from(seriesId).toString('base64')}` });
@@ -100,6 +230,14 @@ export async function seriesOf(id) {
 
 /** The id of the book to play after this one: the next number in its series that isn't finished yet, or null. */
 export async function nextOf(id, isDone = () => false) {
+  const ep = EPISODE.exec(String(id));
+  if (ep) {
+    // The episode that came out after this one
+    const { list: items } = await rawPodcast(ep[1]);
+    const i = items.findIndex((x) => x.id === id);
+    const next = i < 0 ? null : items.slice(i + 1).find((x) => !isDone(x.id));
+    return next ? next.id : null;
+  }
   for (const s of await seriesOf(id)) {
     const here = s.items.find((x) => x.id === id);
     if (!here || here.number === null) continue;
@@ -109,17 +247,18 @@ export async function nextOf(id, isDone = () => false) {
   return null;
 }
 
+const fileUrl = (id, ino) => `${need('audiobookshelf').url}/api/items/${encodeURIComponent(String(id).split('.')[0])}/file/${encodeURIComponent(ino)}`;
+
 /** Streams one audio file of a book, passing the browser's Range through so seeking works. */
 export async function stream(req, res, id, ino) {
-  const book = await item(id);
-  const track = book.tracks.find((t) => t.ino === String(ino));
+  const track = (await item(id)).tracks.find((t) => t.ino === String(ino));
   if (!track) throw new UpstreamError('That file isn\'t part of this book', 404);
   const s = need('audiobookshelf');
   const headers = { Authorization: `Bearer ${s.key}` };
   if (typeof req.headers.range === 'string' && /^bytes=\d*-\d*$/.test(req.headers.range)) headers.Range = req.headers.range;
   let up;
   try {
-    up = await openStream(`${s.url}/api/items/${encodeURIComponent(id)}/file/${encodeURIComponent(ino)}`, { headers });
+    up = await openStream(fileUrl(id, ino), { headers });
   } catch {
     throw new UpstreamError('Audiobookshelf is unreachable', 504);
   }
@@ -149,14 +288,27 @@ const formatOf = (t) => {
 
 const mapOver = async (fn) => (await Promise.allSettled((await libraries()).map(fn))).flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
 
+/** Books for a TV, a page at a time. A podcast library is its newest episodes, which play like books. */
+export async function tvList(q) {
+  const pod = (await librariesOf('podcast')).find((l) => l.id === q.get('library'));
+  if (!pod) return list(q);
+  const all = await recentEpisodes(pod.id);
+  const offset = Math.max(0, Math.floor(num(q.get('offset'))));
+  const limit = Math.max(1, Math.min(120, Math.floor(num(q.get('limit'), 60)) || 60));
+  return { library: pod.id, total: all.length, offset, items: all.slice(offset, offset + limit) };
+}
+
 /** The top of a TV's Books page: what's new in every book library, and the libraries themselves. */
 export async function tvHome() {
   const each = await mapOver(async (l) => ({ l, d: await list(new URLSearchParams({ library: l.id, limit: '30' })) }));
   const libs = await libraries();
   if (libs.length && !each.length) throw new UpstreamError('Audiobookshelf didn\'t send its books', 502);
+  const pods = (await Promise.allSettled((await librariesOf('podcast')).map(async (l) => ({ l, eps: await recentEpisodes(l.id) })))).flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  // Podcasts come after the books, and are only what's new when there are no books
+  const fresh = each.length ? each.flatMap((x) => x.d.items) : pods.flatMap((x) => x.eps);
   return {
-    recent: each.flatMap((x) => x.d.items).sort((a, b) => b.addedAt - a.addedAt).slice(0, 30),
-    libraries: each.map(({ l, d }) => ({ id: l.id, name: l.name, total: d.total })),
+    recent: fresh.sort((a, b) => b.addedAt - a.addedAt).slice(0, 30),
+    libraries: [...each.map(({ l, d }) => ({ id: l.id, name: l.name, total: d.total })), ...pods.map(({ l, eps }) => ({ id: l.id, name: l.name, total: eps.length }))],
   };
 }
 
@@ -175,6 +327,8 @@ export async function tvItem(id) {
   });
   // No chapters, but several files: the files are the next best thing to jump between
   const chapters = b.chapters.length || tracks.length < 2 ? b.chapters : tracks.map((t, i) => ({ title: `Part ${i + 1}`, start: t.start, end: t.start + t.duration }));
+  // An episode's page has the podcast's name above it, where a book has its series
+  if (b.podcast) return { ...b, tracks, chapters, series: b.author, author: b.host && b.host !== b.author ? b.host : '', publishedYear: b.at ? new Date(b.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '', description: b.description.replace(/\s+/g, ' ') };
   return { ...b, tracks, chapters };
 }
 
@@ -189,8 +343,7 @@ let converting = 0;
  * for the TV to take what it made, so this costs next to nothing.
  */
 export async function convert(req, res, id, ino, { start = 0, speed = 1 } = {}) {
-  const book = await item(id);
-  const track = book.tracks.find((t) => t.ino === String(ino));
+  const track = (await item(id)).tracks.find((t) => t.ino === String(ino));
   if (!track) throw new UpstreamError('That file isn\'t part of this book', 404);
   const rate = Math.max(0.5, Math.min(2, num(speed, 1) || 1));
   const from = Math.max(0, Math.min(num(start), Math.max(0, (track.duration || Infinity) - 1)));
@@ -206,7 +359,7 @@ export async function convert(req, res, id, ino, { start = 0, speed = 1 } = {}) 
     let gone = false;
     let err = '';
     const proc = spawn(FFMPEG, ['-hide_banner', '-loglevel', 'error', '-nostdin', '-rw_timeout', '30000000', '-headers', `Authorization: Bearer ${s.key}\r\n`,
-      ...(from > 0 ? ['-ss', String(from)] : []), '-i', `${s.url}/api/items/${encodeURIComponent(id)}/file/${encodeURIComponent(ino)}`,
+      ...(from > 0 ? ['-ss', String(from)] : []), '-i', fileUrl(id, ino),
       '-map', '0:a:0', '-vn', '-map_metadata', '-1', ...(rate !== 1 ? ['-filter:a', `atempo=${rate}`] : []),
       '-c:a', 'libmp3lame', '-b:a', '128k', '-f', 'mp3', 'pipe:1'], { stdio: ['ignore', 'pipe', 'pipe'] });
     let counted = true;

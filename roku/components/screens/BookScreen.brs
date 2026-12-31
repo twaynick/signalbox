@@ -144,7 +144,9 @@ sub paint()
   if on >= 0 then
     from_ = b.chapters[on].start
     length = b.chapters[on].end - from_
-    name = b.chapters[on].title + "  ·  " + clockText(b.durationSec - m.at) + " left in the book"
+    what = "book"
+    if b.podcast <> invalid then what = "episode"
+    name = b.chapters[on].title + "  ·  " + clockText(b.durationSec - m.at) + " left in the " + what
   end if
   share = 0
   if length > 0 then share = (m.at - from_) / length

@@ -488,7 +488,8 @@ export const AVATARS = ['robot', 'ghost', 'cat', 'bear', 'fox', 'owl', 'alien', 
 const avatarId = (id) => (id === 'wave' ? 'headphones' : id);
 export const avatarOf = (u) => (u && AVATARS.includes(avatarId(u.avatar)) ? avatarId(u.avatar) : null);
 /** Whether to ask for a picture (on a TV's first run, or once more for people who had their TV set up before pictures) */
-export const needsAvatar = (id) => { const u = userById(id); return !!u && !avatarOf(u) && !u.avatarSkipped; };
+// A shared demo account (SB_LOCKED_USERS) skips the TV's first-run questions, so every test TV goes straight to Home
+export const needsAvatar = (id) => { const u = userById(id); return !!u && !avatarOf(u) && !u.avatarSkipped && !isLocked(u); };
 
 /** Colours for behind the picture (or behind their letter). The clients keep the same list; none = the picture's own colour */
 export const AVATAR_BGS = ['cyan', 'blue', 'violet', 'pink', 'red', 'orange', 'amber', 'lime', 'green', 'teal', 'brown', 'slate'];
@@ -509,7 +510,7 @@ export function setAvatar(actor, avatar, bg) {
 
 /* ---------- The TV apps' first-run questions (colour, subtitles), asked once per person ---------- */
 
-export const needsTvWelcome = (id) => { const u = userById(id); return !!u && !u.tvWelcomed; };
+export const needsTvWelcome = (id) => { const u = userById(id); return !!u && !u.tvWelcomed && !isLocked(u); };
 
 export function tvWelcomed(actor) {
   const u = userById(actor.id);

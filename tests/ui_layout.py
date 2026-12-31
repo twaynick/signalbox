@@ -110,7 +110,7 @@ try:
 
         ctx.route("**/api/live", quiet)
         page.reload()
-        page.locator("#playing").get_by_text("Nobody's watching").wait_for()
+        page.locator("#playing").get_by_text("Nothing's playing").wait_for()
         page.wait_for_timeout(1000)
         check(page.locator("#playing .pcard, #playing img").count() == 0, "no posters in Now playing when nobody's watching")
         check(page.locator(".card").filter(has=page.get_by_role("heading", name="Recently added")).locator(".shelf-x a").count() > 0, "Recently added still has its row")

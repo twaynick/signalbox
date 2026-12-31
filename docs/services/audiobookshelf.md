@@ -1,6 +1,6 @@
 # Audiobookshelf
 
-With Audiobookshelf connected, you can listen to your audiobooks in SignalBox, on the web or on a TV.
+With Audiobookshelf connected, you can listen to your audiobooks and podcasts in SignalBox, on the web or on a TV.
 
 ## Connect it
 
@@ -19,15 +19,27 @@ If a book is part of a series, the other books are at the bottom of its page. Wh
 
 On a computer, the space bar plays and pauses, the left and right arrows skip, and **B** adds a bookmark.
 
+## Podcasts
+
+If Audiobookshelf has a podcast library, the **Books** page gets a **Podcasts** tab. At the top are the episodes you're in the middle of, then the new ones, then all your podcasts. New means you haven't finished it, so the list isn't the same for everyone at home.
+
+Press play next to an episode and it starts right there. The check mark on the right is for one you've already heard, or don't want to. On a podcast's page you can search its episodes, hide the ones you've finished and turn the order around.
+
+Episodes use the same player as books, so the speed, the sleep timer and the skip buttons are there too, and chapters if the episode has them. When one ends, the episode that came out after it plays, unless you've already finished that one. The setting under **Account → Playback** that stops the next book from starting is for episodes as well.
+
+Subscribing to a podcast and downloading episodes still happens in Audiobookshelf. SignalBox plays what it has downloaded.
+
 ## Your progress in both places
 
-Start a book in the Audiobookshelf app and it's under **Continue listening** in SignalBox, at the same spot. It works the other way around too, and for books you've finished. SignalBox looks when you open a page with books on it, and every two minutes in between. When both have a different spot, the newest one counts. Bookmarks are shared as well.
+Start a book in the Audiobookshelf app and it's under **Continue listening** in SignalBox, at the same spot. It works the other way around too, and for books you've finished. SignalBox looks when you open a page with books on it, and every two minutes in between. When both have a different spot, the newest one counts. Podcast episodes work the same way. Bookmarks in books are shared as well. The ones in episodes stay in SignalBox, because Audiobookshelf only has bookmarks for books.
 
 This is for one person, because the key you connected belongs to one Audiobookshelf account. SignalBox gives it to the first admin. If it's somebody else's account, go to **Settings → People**, open the part with Plex, Jellyfin and Audiobookshelf under their name, and pick **Audiobookshelf account of the saved key**. You can turn it off there too. Everyone else's spot and bookmarks are kept in SignalBox, separately for each person.
 
 ## On your TV
 
 **Books** is in the menu of the Roku app and the [other TV apps](/docs/other-tvs/) too, and you can find books through their search. If you start one on your phone, it's under **Continue listening** on the TV at the same spot. It works the other way around as well.
+
+Podcasts are on that page as well, under your books: the newest 100 episodes, with the latest first. The search on a TV only finds books.
 
 The book keeps playing while you look around. **Play/Pause** on the remote pauses it, and rewind and fast forward skip 30 seconds. The bar on the book's page is for the chapter you're in there too. If your remote doesn't have those buttons, use the ones on the book's page. You can pick a chapter or change the speed there too. At the end, the TV goes straight on to the next book in the series.
 

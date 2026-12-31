@@ -3,7 +3,7 @@
 // a service that stops answering (after two checks in a row, so a blip doesn't wake anyone),
 // the same service coming back, what those services themselves say is wrong (the VPN stopped, a monitor or a Proxmox
 // node is down, a Proxmox backup failed, smoke, a leak, the alarm, an import that's stuck), requests waiting for approval here or in Seerr,
-// Pulsarr and Ombi, a disk almost full and a new SignalBox version.
+// Pulsarr and Ombi, problems people report in Seerr, what Radarr and Sonarr say is wrong with themselves, a disk almost full and a new SignalBox version.
 // The same list feeds the bell in the web app's header and the toast on an admin's own TV.
 
 import { readFile } from 'node:fs/promises';
@@ -22,6 +22,7 @@ import * as homeassistant from './services/homeassistant.js';
 import * as proxmox from './services/proxmox.js';
 import * as pveguest from './services/pveguest.js';
 import * as synced from './synced.js';
+import * as seerr from './services/seerr.js';
 import * as uptimekuma from './services/uptimekuma.js';
 import * as requests from './requests.js';
 import * as push from './push.js';
@@ -164,7 +165,21 @@ async function gather() {
   }
   for (const x of (dl && dl.imports) || []) {
     if (!x.problem) continue;
-    add({ key: `stuck:${x.client}:${x.name}`, kind: 'stuck', svc: x.client, svcName: x.by, title: `Stuck in ${x.by}: ${x.name}`, detail: x.detail || `${x.by} couldn't move it into the library.`, href: '#/downloads' });
+    add({ key: `stuck:${x.client}:${x.name}`, kind: 'stuck', svc: x.client, svcName: x.by, title: `Stuck in ${x.by}: ${x.name}`, detail: x.detail || `${x.by} couldn't move it into the library.`, href: x.queueId ? `#/downloads?fix=${x.client}-${x.queueId}` : '#/downloads' });
+  }
+  // What Radarr and Sonarr say is wrong with themselves. Two things are left out: a new version, and a download client that's already on this list as down
+  const clientDown = h.services.some((x) => !x.up && (byId(x.id) || {}).category === 'Downloads');
+  const told = new Set();
+  for (const x of (await arr.health(services.connected()).catch(() => ({ items: [] }))).items) {
+    const key = `health:${x.app}:${x.source || x.message}`;
+    if (told.has(key) || /^UpdateCheck$/i.test(x.source) || (clientDown && /^DownloadClient/i.test(x.source))) continue;
+    told.add(key);
+    add({ key, kind: x.level === 'bad' ? 'health' : 'healthnote', level: x.level, svc: x.app, svcName: x.appName, title: `${x.appName} says something's wrong`, detail: x.message, href: '#/downloads?show=health' });
+  }
+  if (h.services.some((x) => x.id === 'seerr' && x.up)) {
+    for (const x of (await seerr.issues('open').catch(() => ({ items: [] }))).items.slice(0, 10)) {
+      add({ key: `problem:${x.id}`, kind: 'problem', svc: 'seerr', svcName: 'Seerr', title: `Reported: ${x.title}`, detail: `${x.who.name || 'Someone'}: ${x.message || 'no message'}`.slice(0, 200), href: `#/requests?problem=${x.id}` });
+    }
   }
   for (const x of (dl && dl.items) || []) {
     if (x.state !== 'error') continue;
@@ -224,8 +239,8 @@ const ntfyOn = () => { const s = svc('ntfy'); return !!(s && s.alertTopic); };
 const on = () => ntfyOn() || !!svc('gotify') || push.adminsWant('alerts') || push.adminsWant('requests');
 
 /** How many checks in a row (one a minute) something has to be wrong before it's sent. Smoke doesn't wait. */
-const PATIENCE = { danger: 1, vpn: 2, node: 2, monitor: 2, stuck: 3, task: 1 };
-const LOOKS = { danger: ['rotating_light', 5], vpn: ['lock', 4], node: ['rotating_light', 4], monitor: ['rotating_light', 4], stuck: ['package', 3], task: ['floppy_disk', 4] };
+const PATIENCE = { danger: 1, vpn: 2, node: 2, monitor: 2, stuck: 3, task: 1, health: 5 };
+const LOOKS = { danger: ['rotating_light', 5], vpn: ['lock', 4], node: ['rotating_light', 4], monitor: ['rotating_light', 4], stuck: ['package', 3], task: ['floppy_disk', 4], health: ['wrench', 3] };
 
 /** What's wrong inside the services: said once when it has lasted, and once more when it's fixed. */
 async function checkInside({ list, fine }, send) {
@@ -233,8 +248,8 @@ async function checkInside({ list, fine }, send) {
   const news = [];
   for (const [key, a] of wrong) {
     let w = state.watched.get(key);
-    // An import that was already stuck, or a backup that had already failed, when SignalBox started isn't news, or every update would send them all again
-    if (!w) { w = { n: 0, sent: (a.kind === 'stuck' || a.kind === 'task') && !state.primed, a, gone: 0 }; state.watched.set(key, w); }
+    // An import that was already stuck, a backup that had already failed or something Radarr already complained about when SignalBox started isn't news, or every update would send them all again
+    if (!w) { w = { n: 0, sent: ['stuck', 'task', 'health'].includes(a.kind) && !state.primed, a, gone: 0 }; state.watched.set(key, w); }
     w.n += 1;
     w.gone = 0;
     // SignalBox checks this one itself, so its own word goes first
@@ -254,10 +269,10 @@ async function checkInside({ list, fine }, send) {
   for (const kind of Object.keys(PATIENCE)) {
     const some = news.filter((a) => a.kind === kind);
     const [tag, priority] = LOOKS[kind];
-    const page = kind === 'stuck' ? '#/downloads' : '#/';
+    const page = kind === 'stuck' || kind === 'health' ? '#/downloads' : '#/';
     // A power cut or a full disk breaks a lot at once: that's one message, not twenty
     if (more[kind] && some.length > 3) await send({ title: more[kind](some.length), message: some.map((a) => a.title.replace(/ is down$/, '')).join(', ').slice(0, 280), priority, tags: [tag], page, tag: `many:${kind}` });
-    else for (const a of some) await send({ title: a.title, message: a.detail, priority, tags: [tag], click: (links(a.svc) || {}).local || '', page, tag: a.key });
+    else for (const a of some) await send({ title: a.title, message: a.detail, priority, tags: [tag], click: (links(a.svc) || {}).local || '', page: page === '#/' ? page : a.href, tag: a.key });
   }
   if (back.length > 3) await send({ title: `${back.length} things are working again`, message: back.map((a) => a.back).join(', ').slice(0, 280), priority: 3, tags: ['white_check_mark'], page: '#/', tag: 'many:back' });
   else for (const a of back) await send({ title: a.back, message: 'Everything there looks fine again.', priority: 3, tags: ['white_check_mark'], page: '#/', tag: a.key });
@@ -276,6 +291,17 @@ async function checkAsked(sendAsked) {
     }
     state.asked.set(source, ids);
   }
+  // The same for problems people report in Seerr
+  if (!svc('seerr')) return;
+  const { items } = await seerr.issues('open');
+  const known = state.asked.get('problems');
+  if (known) {
+    const fresh = items.filter((x) => !known.has(x.id));
+    if (fresh.length > 3) await sendAsked({ title: `${fresh.length} new problems reported in Seerr`, message: fresh.map((x) => x.title).join(', ').slice(0, 280), tag: 'problems' });
+    else for (const x of fresh) await sendAsked({ title: `${x.who.name || 'Someone'} reported a problem: ${x.title}`, message: x.message.slice(0, 280) || 'They didn\'t say more.', page: `#/requests?problem=${x.id}`, tag: `problem:${x.id}` });
+  }
+  // Ones seen before stay known, so opening an old one again isn't news
+  state.asked.set('problems', new Set([...(known || []), ...items.map((x) => x.id)]));
 }
 
 /** One round: compare with last time and send what changed. Gives back the alerts it sent. */
@@ -331,7 +357,7 @@ export async function check() {
     const done = await Promise.allSettled(ways);
     for (const d of done) if (d.status === 'rejected') console.error(`[signalbox] alert not sent: ${d.reason.message}`);
     const phones = push.adminsWant('requests');
-    if (phones) push.notifyAdmins('requests', { title: m.title, body: m.message, page: '#/requests', tag: m.tag }).catch(() => {});
+    if (phones) push.notifyAdmins('requests', { title: m.title, body: m.message, page: m.page || '#/requests', tag: m.tag }).catch(() => {});
     if (phones || done.some((d) => d.status === 'fulfilled')) sent.push(m.title);
   }).catch(() => {});
   state.primed = true; // the first round only learns what's normal

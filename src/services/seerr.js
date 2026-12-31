@@ -151,3 +151,57 @@ export async function retry(id) {
 }
 export const approve = (id) => decide(id, 'approve');
 export const decline = (id) => decide(id, 'decline');
+
+/* ---------- Issues: what people say is wrong with something in the library ---------- */
+
+const ISSUE = { 1: 'video', 2: 'audio', 3: 'subtitles', 4: 'other' };
+const nameOf = (u) => String((u && (u.displayName || u.username || u.plexUsername || u.jellyfinUsername)) || '').slice(0, 100);
+const TEXT = 4000;
+const notFound = (err) => (/answered (404|500)/.test(err.message) ? new UpstreamError('Seerr doesn\'t have that one any more', 404) : err);
+
+async function issueShape(x) {
+  const media = x.media || {};
+  const type = media.mediaType === 'tv' ? 'show' : 'movie';
+  const info = (await details(type, num(media.tmdbId))) || {};
+  const said = x.comments || [];
+  return {
+    id: num(x.id), open: x.status !== 2, about: ISSUE[x.issueType] || 'other', type, title: info.title || `TMDB ${media.tmdbId}`, year: info.year || null, poster: info.poster || null,
+    ids: { tmdb: num(media.tmdbId) || undefined, tvdb: num(media.tvdbId) || undefined, imdb: media.imdbId || undefined },
+    // 0 means the whole show, or the whole season
+    season: type === 'show' ? num(x.problemSeason) || null : null, episode: type === 'show' ? num(x.problemEpisode) || null : null,
+    who: { name: nameOf(x.createdBy), seerrId: num(x.createdBy && x.createdBy.id) }, createdAt: Date.parse(x.createdAt) || 0, updatedAt: Date.parse(x.updatedAt) || 0,
+    message: String((said[0] && said[0].message) || '').slice(0, TEXT), replies: Math.max(0, said.length - 1),
+  };
+}
+
+/** Reported problems, the newest first: { items, total }. `which` is open or resolved. Versions from before Seerr had them give an empty list. */
+export const issues = remember(20000, async (which = 'open') => {
+  const d = await call(`/issue?take=50&skip=0&sort=added&filter=${which === 'resolved' ? 'resolved' : 'open'}`, null, { timeout: 8000 }).catch((err) => { if (/answered 404/.test(err.message)) return null; throw err; });
+  const list = (d && d.results) || [];
+  const items = [];
+  for (let i = 0; i < list.length; i += 8) items.push(...await Promise.all(list.slice(i, i + 8).map(issueShape)));
+  return { items, total: num(d && d.pageInfo && d.pageInfo.results, items.length) };
+});
+
+/** One of them with everything that was said. (The list doesn't say who wrote what.) */
+export async function issue(id) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const x = await call(`/issue/${id}`).catch((err) => { throw notFound(err); });
+  if (!x || !x.id) throw new UpstreamError('Seerr doesn\'t have that one any more', 404);
+  return { ...await issueShape(x), comments: (x.comments || []).slice(0, 200).map((c) => ({ id: num(c.id), who: nameOf(c.user), message: String(c.message || '').slice(0, TEXT), at: Date.parse(c.createdAt) || 0 })) };
+}
+
+export async function replyIssue(id, message) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  const text = String(message || '').trim();
+  if (!text) throw new UpstreamError('Write something first', 400);
+  if (text.length > 2000) throw new UpstreamError('That\'s too long. Keep it under 2,000 characters.', 400);
+  await call(`/issue/${id}/comment`, null, { method: 'POST', body: { message: text }, timeout: 15000 }).catch((err) => { throw notFound(err); });
+  issues.clear();
+}
+
+export async function markIssue(id, open) {
+  if (!isInt(id)) throw new UpstreamError('Bad id', 400);
+  await call(`/issue/${id}/${open ? 'open' : 'resolved'}`, null, { method: 'POST', timeout: 15000 }).catch((err) => { throw notFound(err); });
+  issues.clear();
+}

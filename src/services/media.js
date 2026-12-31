@@ -76,11 +76,38 @@ export async function testAbs(conn) {
 
 /* ---------- Now playing ---------- */
 
+// `item` is what's playing, so a stop can't hit the next thing by mistake. `stopId` stays on the server.
+const codec = (name, kbps) => (name ? `${String(name).toUpperCase()}${kbps ? ` ${kbps} kbps` : ''}` : '');
+const byline = (artist, album) => [artist, album].filter(Boolean).join(' · ');
+
+function plexTrack(m) {
+  const media = (m.Media && m.Media[0]) || {};
+  const tc = m.TranscodeSession;
+  const kbps = num(media.bitrate);
+  return {
+    kind: 'music', year: null, link: null, square: true,
+    // originalTitle is the track's own artist, when the album has several
+    title: m.title || '', detail: byline(m.originalTitle || m.grandparentTitle, m.parentTitle),
+    quality: codec(media.audioCodec, kbps),
+    method: tc && tc.audioDecision === 'transcode' ? 'Transcoding' : 'Direct Play',
+    kbps: num(m.Session && m.Session.bandwidth) || kbps,
+    poster: plexImg(m.parentThumb) || plexImg(m.thumb) || plexImg(m.grandparentThumb),
+  };
+}
+
 async function plexSessions() {
   const data = await plexCall('/status/sessions');
   return ((data && data.MediaContainer && data.MediaContainer.Metadata) || [])
-    .filter((m) => m.type === 'movie' || m.type === 'episode')
+    .filter((m) => m.type === 'movie' || m.type === 'episode' || m.type === 'track')
     .map((m) => {
+      const stopId = String((m.Session && m.Session.id) || '');
+      const same = { item: String(m.ratingKey || ''), stopId, canStop: !!stopId };
+      if (m.type === 'track') {
+        return {
+          id: `plex-${m.sessionKey || m.ratingKey}`, server: 'plex', user: (m.User && m.User.title) || '', device: (m.Player && (m.Player.title || m.Player.product)) || '',
+          state: (m.Player && m.Player.state) || 'playing', positionMs: num(m.viewOffset), durationMs: num(m.duration), ...plexTrack(m), ...same,
+        };
+      }
       const media = (m.Media && m.Media[0]) || {};
       const tc = m.TranscodeSession;
       const transcoding = !!(tc && (tc.videoDecision === 'transcode' || tc.audioDecision === 'transcode'));
@@ -94,7 +121,7 @@ async function plexSessions() {
         method: transcoding ? 'Transcoding' : tc ? 'Direct Stream' : 'Direct Play',
         positionMs: num(m.viewOffset), durationMs: num(m.duration),
         kbps: num(m.Session && m.Session.bandwidth), // what this stream uses on the network
-        poster: plexImg(m.type === 'episode' ? m.grandparentThumb || m.thumb : m.thumb),
+        poster: plexImg(m.type === 'episode' ? m.grandparentThumb || m.thumb : m.thumb), ...same,
       };
     });
 }
@@ -103,12 +130,14 @@ async function jfSessions(server = 'jellyfin') {
   const emby = server === 'emby';
   const list = (await (emby ? embyCall : jfCall)('/Sessions?ActiveWithinSeconds=120')) || [];
   const img = emby ? embyImg : jfImg;
-  return list.filter((s) => s.NowPlayingItem && ['Movie', 'Episode'].includes(s.NowPlayingItem.Type)).map((s) => {
+  return list.filter((s) => s.NowPlayingItem && ['Movie', 'Episode', 'Audio'].includes(s.NowPlayingItem.Type)).map((s) => {
     const it = s.NowPlayingItem;
     const ps = s.PlayState || {};
     const video = (it.MediaStreams || []).find((x) => x.Type === 'Video');
+    const track = it.Type === 'Audio';
+    const sound = track ? (it.MediaStreams || []).find((x) => x.Type === 'Audio') || {} : null;
     return {
-      id: `${emby ? 'emby' : 'jf'}-${s.Id}`, server, kind: it.Type === 'Episode' ? 'show' : 'movie', year: it.Type === 'Movie' ? num(it.ProductionYear) || null : null,
+      id: `${emby ? 'emby' : 'jf'}-${s.Id}`, server, kind: track ? 'music' : it.Type === 'Episode' ? 'show' : 'movie', year: it.Type === 'Movie' ? num(it.ProductionYear) || null : null,
       title: it.Type === 'Episode' ? it.SeriesName : it.Name,
       detail: it.Type === 'Episode' ? `${ep(it.ParentIndexNumber, it.IndexNumber)} · ${it.Name}` : String(it.ProductionYear || ''),
       user: s.UserName || '', device: s.DeviceName || s.Client || '',
@@ -118,6 +147,13 @@ async function jfSessions(server = 'jellyfin') {
       // Transcodes report their bitrate; for direct play, the file's own bitrate
       kbps: Math.round(num((s.TranscodingInfo && s.TranscodingInfo.Bitrate) || ((it.MediaSources || [])[0] || {}).Bitrate || it.Bitrate) / 1000),
       poster: img(it.Type === 'Episode' ? it.SeriesId : it.Id),
+      ...(track ? {
+        link: null, square: true, detail: byline((it.Artists || [])[0] || it.AlbumArtist, it.Album),
+        quality: codec(sound.Codec, Math.round(num(sound.BitRate) / 1000)),
+        poster: img(it.AlbumPrimaryImageTag && it.AlbumId ? it.AlbumId : it.Id),
+      } : {}),
+      // An app that can't be controlled from outside takes the command and ignores it
+      item: String(it.Id || ''), stopId: String(s.Id), canStop: s.SupportsRemoteControl !== false,
     };
   });
 }
@@ -131,10 +167,55 @@ export const nowPlaying = remember(3000, async () => {
   const parts = await Promise.allSettled([plex ? plexSessions() : [], jf ? jfSessions() : [], emby ? jfSessions('emby') : [], nd ? navidrome.sessions() : []]);
   return {
     configured: true,
-    sessions: parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])),
+    sessions: parts.flatMap((p) => (p.status === 'fulfilled' ? p.value : [])).map(({ stopId, ...s }) => s),
     errors: parts.map((p, i) => (p.status === 'rejected' ? `${['Plex', 'Jellyfin', 'Emby', 'Navidrome'][i]}: ${p.reason.message}` : null)).filter(Boolean),
   };
 });
+
+const SERVER_OF = { plex: ['plex', 'Plex'], jf: ['jellyfin', 'Jellyfin'], emby: ['emby', 'Emby'] };
+
+/**
+ * Stops one stream on Plex, Jellyfin or Emby. `item` is what the person pressing Stop saw playing there.
+ * Plex ends it itself, which needs Plex Pass. Jellyfin and Emby ask the app that's playing, and say nothing about
+ * whether it listened, so this looks again for a few seconds. Resolves with { stopped }.
+ */
+export async function stopStream({ id, item, message } = {}) {
+  const m = /^(plex|jf|emby)-(.{1,200})$/.exec(String(id || ''));
+  if (!m) throw new UpstreamError('That stream can\'t be stopped from here', 400);
+  const [server, name] = SERVER_OF[m[1]];
+  if (!svc(server)) throw new UpstreamError(`${name} isn't connected`, 400);
+  const find = async () => (await (server === 'plex' ? plexSessions() : jfSessions(server))).find((x) => x.id === m[0]);
+  const s = await find();
+  nowPlaying.clear();
+  if (!s) return { stopped: true };
+  if (s.kind !== 'music' && s.item !== String(item || '')) throw new UpstreamError(`That one is over. ${s.title} is playing there now.`, 409);
+  if (!s.canStop) throw new UpstreamError(`${s.device || 'That app'} doesn't let ${name} stop it`, 409);
+  const said = String(message || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  let r;
+  if (server === 'plex') {
+    r = await plexCall(`/status/sessions/terminate?${new URLSearchParams({ sessionId: s.stopId, reason: said || 'The server\'s owner stopped this stream.' })}`, null, { raw: true });
+    if (r.status === 401 || r.status === 403) { await r.arrayBuffer().catch(() => {}); throw new UpstreamError('Plex didn\'t allow it. Stopping a stream needs Plex Pass, and the token of the account that owns the server.', 502); }
+  } else {
+    const call = mbCall(server);
+    const at = `/Sessions/${encodeURIComponent(s.stopId)}`;
+    if (said) {
+      const text = { Header: 'SignalBox', Text: said, TimeoutMs: 10000 };
+      // Not every app shows messages, and that's no reason to leave the stream running
+      await (server === 'emby' ? call(`${at}/Message?${new URLSearchParams(text)}`, null, { method: 'POST', raw: true }) : call(`${at}/Message`, null, { method: 'POST', body: text, raw: true }))
+        .then((x) => x.arrayBuffer()).catch(() => {});
+    }
+    r = await call(`${at}/Playing/Stop`, null, { method: 'POST', raw: true, ...(server === 'emby' ? { body: { Command: 'Stop' } } : {}) });
+  }
+  await r.arrayBuffer().catch(() => {});
+  if (!r.ok && r.status !== 404) throw new UpstreamError(`${name} answered ${r.status}`, 502);
+  for (let i = 0; i < 10; i++) {
+    await new Promise((ok) => setTimeout(ok, 500));
+    const now = await find().catch(() => s);
+    if (!now || (s.kind !== 'music' && now.item !== s.item)) { nowPlaying.clear(); return { stopped: true }; }
+  }
+  nowPlaying.clear();
+  return { stopped: false };
+}
 
 /* ---------- What each media server added lately (src/recent.js makes one list of it, with Radarr and Sonarr) ---------- */
 

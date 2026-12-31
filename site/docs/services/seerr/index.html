@@ -38,6 +38,9 @@
 <ol><li>In Seerr, go to <b>Settings → General</b> and copy the <b>API Key</b>.</li><li>In SignalBox, open <b>Settings → Services → Requests → Seerr</b>, enter its address (usually port <code>5055</code>), paste the key and press <b>Test and save</b>.</li></ol>
 <p>Seerr's requests are then on SignalBox's <b>Requests</b> page, with live progress from Radarr and Sonarr, and you can approve or decline the ones that are waiting. If someone also asked for the same title in Pulsarr or SignalBox, it's one line with a tag for each app.</p>
 <p>When Seerr couldn't send a request to Radarr or Sonarr, it says &quot;Needs the admin&quot;. Fix what was wrong, then press <b>Try again</b> on that line and Seerr sends it once more.</p>
+<h2 id="reported-problems">Reported problems</h2>
+<p>People can report a problem with a movie or show in Seerr, like missing subtitles or bad sound. Admins see those on the <b>Requests</b> page, below the requests that are waiting, and under the bell. Open one to read the whole conversation, write back, or mark it as fixed. There's a link to the movie or season as well, so you can look for another release or delete the file.</p>
+<p>Your replies show up in Seerr under the name of its owner, whoever wrote them, because SignalBox talks to Seerr with the API key. Reporting a new problem still happens in Seerr.</p>
 <h2 id="docker-compose">Docker Compose</h2>
 <p>If you don't have Seerr yet, save this as <code>docker-compose.yml</code> in an empty folder. Go through <a href="/docs/docker-compose/">what to change first</a>, then run <code>docker compose up -d</code>.</p>
 <pre data-lang="yaml"><code>services:

@@ -1,5 +1,78 @@
 # Changelog
 
+## 0.130.0 · 2026-12-30
+Fix stuck imports and answer reported problems without leaving SignalBox.
+- **Needs a manual import:** there's a **Fix** button next to it on the Downloads page. You see the files, what Radarr or Sonarr thinks they are and what bothered it. Pick the right movie or episodes if it guessed wrong, then press **Import**.
+- If the download is no good, remove it there, and have Radarr or Sonarr look for another one if you like.
+- Downloads that Radarr or Sonarr can't match to anything are on the page now too. They were missing before.
+- **Warnings from Radarr and Sonarr**, like an indexer that stopped working, are on the Downloads page and under the bell. Errors that last also go to your phone.
+- **Reported problems:** what people report in Seerr is on the Requests page. Read it, reply, and mark it as fixed. New ones go to your phone with the requests. Replies show up under the name of Seerr's owner.
+- Nothing has changed in the Roku app or the other TV apps.
+
+## 0.129.0 · 2026-12-30
+Podcasts from Audiobookshelf.
+- If your Audiobookshelf has a podcast library, **Books** gets a **Podcasts** tab, with the episodes you've started, the new ones and all your podcasts.
+- Play an episode right from the list, or check it off if you've already heard it. A podcast's page has a search, and you can hide finished episodes or turn the order around.
+- Episodes use the same player as books, with the speed, sleep timer, skip buttons and chapters. When one ends, the one that came out next plays, unless you turned that off for books.
+- Your place in an episode is kept the same in SignalBox and Audiobookshelf, both ways. Started episodes show under **Continue listening**.
+- Search finds podcasts and episodes too.
+- On TVs, the newest episodes are at the bottom of **Books**. That goes for the Roku app as well.
+- Fixed: a bookmark in an audiobook could stop someone's Links card from loading. This happened to people whose bookmarks SignalBox keeps itself, so everyone but the owner of the Audiobookshelf account. Bookmarks they already had are kept.
+
+## 0.128.0 · 2026-12-30
+Stop someone's stream, and see what music is playing.
+- **Now playing** has a ✕ next to streams from Plex, Jellyfin and Emby. It asks first, and you can add a message for the person watching. Only admins can do this.
+- Plex only allows it if the server's owner has Plex Pass. Jellyfin and Emby pass it on to the app, and some apps ignore it, so SignalBox checks and tells you if it's still playing. Apps that can't be stopped this way have no ✕.
+- Music playing on Plex, Jellyfin and Emby is in **Now playing** too, with the album cover, artist, album and format. Before, only Navidrome's was.
+- Fixed: a song with the same name as one of your shows linked to that show.
+- Nothing has changed in the Roku app.
+
+## 0.127.0 · 2026-12-30
+More of Home Assistant on the Home card.
+- **Scenes & scripts:** a button for each one. If its name says it could open, unlock or restart something, you press twice. A running script can be stopped.
+- **Light colors:** a light that can change color has a round button in the color it is now. It opens colors, warm to cool whites and brightness. Lights that only go from warm to cool white have it too.
+- **Vacuums:** what your robot is doing and its battery, with buttons to start, pause, send it back to its dock and find it, and a menu for the suction.
+- They show up by themselves if Home Assistant has them. **Customize** on the card turns them off one by one, or moves the whole section.
+- Recent activity lists scenes, scripts and vacuums too.
+- Nothing has changed in the TV apps.
+
+## 0.126.1 · 2026-12-30
+Brings the Roku demo kit up to date with the newer Roku app.
+- The shared demo account (`SB_LOCKED_USERS`) skips the TV's first-run questions, so a TV signed in to it goes straight to Home. Roku's tests expect Home after signing in.
+- The sign-out script for Roku's App Behavior Analysis goes to **Change server** again. Settings has more buttons now, so the old script landed on Picture.
+- The sign-in script goes down to **Enter the address** first, in case the TV found a SignalBox on its network.
+
+## 0.126.0 · 2026-12-30
+Seven more small animations, and a fix for one of the last ones.
+- **Tabs:** the highlight slides to the tab or season you pick. In the Library and on a season's page, the new list fades in. Also on Fire TV, Google TV, LG and Samsung.
+- **Play:** the page dims to black and the movie comes up out of it. It loads in the meantime, so you don't wait for it. Also on Fire TV, Google TV, LG and Samsung.
+- **Lists:** when a download finishes or you remove one, its line fades out and the ones below move up. Requests you answer do the same.
+- **Cards and settings** that fold open and close smoothly, and the page moves along with them.
+- **Books:** press the small player and the cover grows into its place on the full page. Going back returns it.
+- **Lights and plugs:** when you turn one on, the switch slides over and your theme color spreads across the tile for a moment.
+- **The bell** swings once when there's a new alert.
+- Fixed: after you opened a movie or show and went back, a few buttons could be missing from the page, such as **Edit layout** and **Trailer**. This was new in 0.125.0.
+- The play and skip sign in the web player has the glass look now.
+- Nothing has changed in the Roku app. Reduce motion turns all of this off too.
+
+## 0.125.0 · 2026-12-30
+Small animations, all short, and only when you do something.
+- Open a movie or show and its poster grows into the artwork on its page. Go back and it returns to its place. This is in the web app and the Fire TV, Google TV, LG and Samsung apps. Roku keeps its fade.
+- Pop-ups, menus and messages ease in and out in every app. On Roku, pop-ups ease in and just close.
+- Posters fade in as they load. Ones you've already seen are there right away.
+- Buttons give a little when you press them. The watched check draws itself, the watchlist button bounces, and stars light up one after another. On Roku that's the press and the stars.
+- On Roku, the poster or album you're on is a little bigger than the others. On the other TVs, rows and pages glide instead of jumping.
+- The player shows a quick sign when you play, pause or skip (not on Roku, which has its own).
+- When you come back from watching something, its progress bar moves up to where you are now.
+- If your phone or computer is set to reduce motion, all of this stays off.
+
+## 0.124.0 · 2026-12-30
+The profile pictures move.
+- All 16 have their own little animation. The rocket takes off and comes back from below, the owl looks around, the popcorn pops and the fox winks.
+- They don't move all the time. A picture plays once, for about two and a half seconds, when you point at it, tap it or pick it, and then it's still again.
+- On TVs, it plays when you highlight a picture on **Who's watching** or while choosing one. That goes for the Roku app too.
+- If your phone or computer is set to reduce motion, they stay still.
+
 ## 0.123.0 · 2026-12-30
 Show trailers that are really for the show.
 - SignalBox now picks a show's trailer much more carefully. It uses the ones TMDB lists for that show, and the first season's trailer comes before later ones. If TMDB has none, it searches YouTube, but only takes a video that has the show's full name and comes from the network's own channel. If nothing fits, there's no trailer.

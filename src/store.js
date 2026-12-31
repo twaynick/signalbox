@@ -63,6 +63,8 @@ export function load() {
     const parsed = JSON.parse(readFileSync(FILE, 'utf8'));
     const b = blank();
     data = { ...b, ...parsed, requestSettings: { ...b.requestSettings, ...(parsed.requestSettings || {}) }, playback: { ...b.playback, ...(parsed.playback || {}) } };
+    // Up to 0.126.0 someone's spots in audiobooks were kept where their own links belong, and the two broke each other
+    for (const u of data.users) if (u.bookmarks && !Array.isArray(u.bookmarks)) { u.bookMarks ||= u.bookmarks; delete u.bookmarks; }
   } else {
     data = blank();
     saveNow();

@@ -19,6 +19,12 @@ Admins have a ⋯ menu to search again, or to delete files: the episodes you tic
 
 On the dashboard, **Coming up** shows what's airing over the next 7 days, and new episodes are in **Recently added** once Sonarr has imported them.
 
+## When an import gets stuck
+
+If Sonarr can't tell which episode a file is, or doesn't trust the match, the download waits with **Needs a manual import**. Open **Downloads** and press **Fix**. For each file you can see which episode Sonarr thinks it is, and pick the show, season and episode yourself if that's wrong. Tick the ones you want and press **Import**. A file with two episodes in it can go in as both.
+
+The rest works like it does for [Radarr](/docs/services/radarr/), including removing a bad download and seeing Sonarr's own warnings on the Downloads page.
+
 ## Docker Compose
 
 If you don't have Sonarr yet, save this as `docker-compose.yml` in an empty folder. Go through [what to change first](/docs/docker-compose/), then run `docker compose up -d`.

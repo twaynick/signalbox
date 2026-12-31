@@ -3,6 +3,7 @@
 // 1920 × 1080 page and driven entirely by the remote's arrows, OK and Back. Served by SignalBox at /tv/.
 
 import { watchTogether } from '../together.js';
+import { answered, catchUp, fadeIn, growPoster, leave, move as sway, posterOf, returnPoster, slideTo, spot, starsUp, still } from '../motion.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 
@@ -227,25 +228,59 @@ function focusables(root = scope()) {
 function focus(el, { scroll = true } = {}) {
   if (!el) return;
   if (el === MU.np && current !== el) npWas = current; // where Back, Left and Down go from the now-playing card
+  // From one tab or season to the next, the highlight glides over
+  const tabs = current && current !== el && el.closest('.tabs, .seasons');
+  const from = tabs && current.classList.contains('on') && tabs.contains(current) ? spot(tabs, current) : null;
+  if (tabs && !from && tabs._slide) tabs._slide.end();
   if (current && current !== el) {
+    const g0 = current.closest('.tabs, .seasons');
+    if (g0 && g0 !== tabs && g0._slide) g0._slide.end();
     current.classList.remove('on');
     const g = current.closest('[data-group]');
     if (g) g._last = current;
   }
   current = el;
   el.classList.add('on');
+  if (from) { const cs = getComputedStyle(el); const [on, off] = [cs.color, getComputedStyle(tabs.querySelector('.f:not(.on)')).color]; slideTo(tabs, el, from); sway(el, [{ color: off }, { color: on }], 180); }
   if (el.tagName === 'INPUT') el.focus(); else if (document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
   if (scroll) reveal(el);
   el.dispatchEvent(new CustomEvent('focused'));
 }
+/** Rows and pages glide to their new place. `_to` is where one is going, so a held-down button adds up instead of
+ *  starting from halfway. */
+const gliding = new Set();
+function glide(el, prop, by) {
+  const from = el[prop];
+  const g = el._glide;
+  const to = Math.max(0, Math.min(prop === 'scrollTop' ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth, (g ? g.to : from) + by));
+  if (g) cancelAnimationFrame(g.raf);
+  if (still() || Math.abs(to - from) < 2) { settle(el, prop, to); return; }
+  const me = { to, prop, raf: 0, at: from };
+  el._glide = me;
+  gliding.add(el);
+  const t0 = performance.now();
+  const step = (now) => {
+    if (!el.isConnected || Math.abs(el[prop] - me.at) > 2) { el._glide = null; gliding.delete(el); return; } // something else moved it
+    const k = Math.min(1, Math.max(0, now - t0) / 200);
+    if (k === 1) { settle(el, prop, to); return; }
+    el[prop] = from + (to - from) * (1 - (1 - k) ** 3);
+    me.at = el[prop];
+    me.raf = requestAnimationFrame(step);
+  };
+  me.raf = requestAnimationFrame(step);
+}
+function settle(el, prop, to) { el._glide = null; gliding.delete(el); el[prop] = to; }
+/** How far el still has to go, in stage pixels */
+const ahead = (el, prop) => (el._glide ? el._glide.to - el[prop] : 0);
+
 /** Scrolls the rows and the page so the highlighted thing is on screen, with some room around it */
 function reveal(el) {
   const hs = el.closest('.hs, .seasons');
   if (hs) {
     const r = el.getBoundingClientRect(), c = hs.getBoundingClientRect(), s = scale();
-    const pad = 64 * s;
-    if (r.right > c.right - pad) hs.scrollLeft += (r.right - c.right + pad) / s;
-    else if (r.left < c.left + pad) hs.scrollLeft -= (c.left + pad - r.left) / s;
+    const pad = 64 * s, off = ahead(hs, 'scrollLeft') * s;
+    if (r.right - off > c.right - pad) glide(hs, 'scrollLeft', (r.right - off - c.right + pad) / s);
+    else if (r.left - off < c.left + pad) glide(hs, 'scrollLeft', -(c.left + pad - r.left + off) / s);
   }
   const vs = el.closest('.vs');
   if (vs) {
@@ -255,15 +290,18 @@ function reveal(el) {
     const top = el.closest('[data-top]');
     // Below the now-playing card, not under it
     const clear = Math.max(40 * s, npUp() ? MU.np.getBoundingClientRect().bottom - c.top : 0);
-    if (top) vs.scrollTop = 0;
-    else if (rr.bottom > c.bottom - 40 * s) vs.scrollTop += (rr.bottom - c.bottom + 60 * s) / s;
-    else if (rr.top < c.top + clear) vs.scrollTop -= (c.top + clear + 20 * s - rr.top) / s;
+    const off = ahead(vs, 'scrollTop') * s;
+    if (top) glide(vs, 'scrollTop', -vs.scrollHeight);
+    else if (rr.bottom - off > c.bottom - 40 * s) glide(vs, 'scrollTop', (rr.bottom - off - c.bottom + 60 * s) / s);
+    else if (rr.top - off < c.top + clear) glide(vs, 'scrollTop', -(c.top + clear + 20 * s - rr.top + off) / s);
     void r;
   }
 }
 const scale = () => stage.getBoundingClientRect().width / 1920;
 
 function move(dir) {
+  // Sideways, only the row itself is on its way, and everything in it alike. Up and down compare rows, so those have to be where they're going.
+  if (dir === 'up' || dir === 'down') [...gliding].forEach((el) => { const g = el._glide; if (g && g.prop === 'scrollLeft') { cancelAnimationFrame(g.raf); settle(el, g.prop, g.to); } });
   let list = focusables();
   if (!current || !list.includes(current)) { focus(list[0]); return true; }
   // Up and down in the menu stay in the menu (down past Settings is the name: switch profile), and outside it
@@ -312,19 +350,32 @@ function show(make, ...args) {
   if (make !== mainScreen) hideSplash(); // Home takes it away itself, once its rows are there
   const prev = screens[screens.length - 1];
   if (prev) { prev.focusWas = current; prev.el.hidden = true; if (prev.pause) prev.pause(); }
+  const film = make === playerScreen && prev && !onward && !still();
   const sc = { el: h('div', { class: 'screen' }), make };
   screens.push(sc);
   npFit();
   stage.append(sc.el);
   current = null;
   make(sc, ...args);
+  if (film) lightsDown(prev.el, sc.el);
   themeFollow();
   return sc;
 }
+/** Play: the page goes down to black, and the picture comes up out of it. The player is there from the start, so it can load. */
+function lightsDown(page, film) {
+  const box = film.querySelector('.player');
+  if (!box || !box.animate) return;
+  page.classList.add('going'); // still to be seen, though it's hidden for everything else
+  setTimeout(() => page.classList.remove('going'), 270);
+  sway(box, [{ opacity: 0 }, { opacity: 1 }], 260, { easing: 'ease-in' });
+  [...box.children].forEach((x) => { if (!x.matches('.vmark')) sway(x, [{ opacity: 0 }, { opacity: getComputedStyle(x).opacity }], 380, { delay: 260, fill: 'backwards', easing: 'ease-out' }); });
+}
+let onward = false; // from one video to the next: no page in between
 function replace(make, ...args) {
   const top = screens.pop();
   if (top) { if (top.close) top.close(); top.el.remove(); }
-  return show(make, ...args);
+  onward = !!top && top.make === playerScreen;
+  try { return show(make, ...args); } finally { onward = false; }
 }
 function back() {
   if (layers.length) { closeLayer(); return; }
@@ -336,6 +387,8 @@ function back() {
   top.el.remove();
   const prev = screens[screens.length - 1];
   prev.el.hidden = false;
+  if (top.make === playerScreen && !still()) { const d = h('div', { class: 'blackout' }); stage.append(d); leave(d, [{ opacity: 1 }, { opacity: 0 }], 260); }
+  if (top.make === detailsScreen && prev.focusWas && prev.focusWas.isConnected && prev.focusWas.matches('.card')) returnPoster(prev.focusWas.querySelector('.pic'));
   current = null;
   npFit();
   themeFollow();
@@ -399,7 +452,7 @@ function pinPad(name, problem = '', o = {}) {
 function closeLayer() {
   const el = layers.pop();
   if (!el) return;
-  el.remove();
+  leave(el, [{ opacity: 1 }, { opacity: 0 }], 130);
   if (el._resolve) { const r = el._resolve; el._resolve = null; setTimeout(() => r(), 0); }
   current = null;
   if (el._was && el._was.isConnected) focus(el._was, { scroll: false });
@@ -413,7 +466,7 @@ function toast(title, sub = '', level = 'ok') {
   if (stage.querySelector('.screen:not([hidden]) .player')) t.classList.add('flat');
   stage.append(t);
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.remove(), level === 'ok' ? 4000 : 9000);
+  toastTimer = setTimeout(() => leave(t, [{ opacity: 1 }, { opacity: 0, transform: 'translateY(24px)' }], 200), level === 'ok' ? 4000 : 9000);
 }
 
 async function exitApp() {
@@ -462,7 +515,10 @@ document.addEventListener('keydown', (e) => {
   if (top && top.key && top.key(k, e) === true) return;
   if ((k === 'play' || k === 'ff' || k === 'rew') && !layers.length && muKey(k)) return;
   if (k === 'back') { back(); return; }
-  if (k === 'ok') { if (current) current.click(); return; }
+  if (k === 'ok') {
+    if (current) { if (current.matches('.btn')) sway(current, [{ transform: 'none' }, { transform: 'scale(.95)' }, { transform: 'none' }], 160); current.click(); }
+    return;
+  }
   if (['up', 'down', 'left', 'right'].includes(k)) {
     if (move(k)) return;
     // Past the top or the right edge of a page: the now-playing card, when there is one (holding the button down stops at the edge)
@@ -521,6 +577,36 @@ function face(p, cls = 'av') {
   }
   return h('div', { class: cls, style: `background:${back || (/^#[0-9a-f]{6}$/i.test((p && p.color) || '') ? p.color : '#00e5ff')}`, text: ((p && p.name) || '?').slice(0, 1).toUpperCase() });
 }
+
+/** The picture on the highlighted button moves once (2.4 s): the moving drawing in /avatars/move/ starts and ends on the still one */
+const moves = {};
+let moveNo = 0;
+async function movePic(btn) {
+  const img = btn.querySelector('.pic img');
+  const still = img && img.getAttribute('src');
+  const at = /^\/avatars\/((?:line\/)?[a-z]+)\.svg$/.exec(still || '');
+  if (!at || img.dataset.moving || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  img.dataset.moving = '1';
+  const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  try {
+    await wait(250); // not for the ones you only pass on the way
+    if (current === btn && img.isConnected) {
+      if (!moves[at[1]]) {
+        const r = await fetch(`/avatars/move/${at[1]}.svg`);
+        if (!r.ok) throw new Error('no moving one');
+        moves[at[1]] = await r.text();
+      }
+      // A new address every time, or the second play would start at its end
+      const src = `data:image/svg+xml,${encodeURIComponent(`${moves[at[1]]}<!--${++moveNo}-->`)}`;
+      await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = src; });
+      await wait(2500);
+    }
+  } catch { /* it just stays still */ }
+  img.onload = img.onerror = null;
+  if (img.getAttribute('src') !== still) img.src = still;
+  delete img.dataset.moving;
+}
+document.addEventListener('focused', (e) => { if (e.target.querySelector) movePic(e.target); }, true);
 
 // mode 'pic': only the picture (from Settings, or for people who answered the rest before pictures existed)
 function welcomeScreen(sc, mode) {
@@ -832,9 +918,12 @@ function mainScreen(sc, section) {
 /* A poster card. `sub` is the grey line under the title. */
 function card(x, { sub = '', badge = null, pct = 0, onclick, onfocus, onplay } = {}) {
   const img = x.poster ? h('img', { src: media(x.poster), alt: '', loading: 'lazy', decoding: 'async' }) : null;
+  const fill = pct > 0 ? h('i', { style: `width:${Math.min(100, pct)}%` }) : null;
+  if (fill && x.id != null) catchUp(fill, `${x.kind}:${x.id}`, Math.min(100, pct));
+  if (img) fadeIn(img);
   const pic = h('div', { class: 'pic' }, img || h('div', { class: 'ph', text: x.title || '' }),
     badge ? h('div', { class: `badge c-${badge.color || 'cyan'}`, text: badge.text }) : null,
-    pct > 0 ? h('div', { class: 'bar' }, h('i', { style: `width:${Math.min(100, pct)}%` })) : null);
+    fill ? h('div', { class: 'bar' }, fill) : null);
   if (img) img.addEventListener('error', () => img.replaceWith(h('div', { class: 'ph', text: x.title || '' })), { once: true });
   const el = h('button', { class: 'card f', type: 'button', onclick }, pic, h('div', { class: 't', text: x.title || '' }), h('div', { class: 'd', text: sub || (x.year ? String(x.year) : '') }));
   if (onfocus) el.addEventListener('focused', onfocus);
@@ -848,7 +937,10 @@ function row(title, cards, cls = '') {
 const STATE_COLOR = { ready: 'green', downloading: 'cyan', partial: 'amber', unpacking: 'violet', importing: 'violet', queued: 'cyan', waiting: 'amber', searching: 'amber', unreleased: 'muted', stuck: 'red', denied: 'red', missing: 'red', paused: 'muted' };
 
 function openItem(x) {
-  if (x.kind === 'movie' || x.kind === 'show') show(detailsScreen, x.kind, x.id);
+  if (x.kind !== 'movie' && x.kind !== 'show') return;
+  const p = current && current.matches('.card') ? posterOf(current.querySelector('.pic')) : null;
+  show(detailsScreen, x.kind, x.id);
+  growPoster(p);
 }
 function play(kind, id, opts = {}) { show(playerScreen, kind, id, opts); }
 
@@ -1510,12 +1602,14 @@ function librarySection(main, sec, cat = null) {
   };
   const load = async (id) => {
     const my = ++seq;
+    const swap = tab !== id;
     tab = id; offset = 0; total = 1; loading = false;
     tabs.forEach((b) => b.classList.toggle('sel', b.dataset.tab === id));
     grid.replaceChildren();
     vs.scrollTop = 0;
     if (['categories', 'collections', 'playlists'].includes(id)) { offset = total; await lists(id, my); } else await more();
     if (my !== seq) return;
+    if (swap) sway(grid, [{ opacity: 0 }, { opacity: 1 }], 240);
     if (screens[screens.length - 1].ready) screens[screens.length - 1].ready();
   };
   // Back from a playlist that was changed or deleted
@@ -2114,7 +2208,7 @@ function bookScreen(sc, id) {
     const from = c ? c.start : 0, len = (c ? c.end : b.durationSec) - from;
     fill.style.width = `${len > 0 ? Math.min(100, ((at - from) / len) * 100) : 0}%`;
     tNow.textContent = clock(at - from);
-    tMid.textContent = c ? `${c.title} · ${clock(b.durationSec - at)} left in the book` : '';
+    tMid.textContent = c ? `${c.title} · ${clock(b.durationSec - at)} left in the ${b.podcast ? 'episode' : 'book'}` : '';
     tEnd.textContent = `-${clock(from + len - at)}`;
     rows.forEach((r, i) => r.classList.toggle('now', b.chapters[i] === c && (on || at > 10)));
     // Down from the buttons lands on the chapter you're in
@@ -2541,6 +2635,7 @@ function detailsScreen(sc, kind, id) {
   let saving = false;
   const toggleWatchlist = async () => {
     const w = info.watchlist;
+    const adding = !w.id;
     const other = w.sources.map((x) => (x === 'plex' ? 'Plex' : 'Jellyfin')).join(' and ');
     if (!w.id && other) { toast(`It's on your ${other} watchlist`, `Take it off in ${other}, and it leaves your Watchlist here too.`); return; }
     if (saving) return;
@@ -2554,6 +2649,7 @@ function detailsScreen(sc, kind, id) {
         toast('Added to your Watchlist', info.title);
       }
       await load();
+      if (adding) answered(vs.querySelector('[data-key="watchlist"]'));
     } catch (err) { toast('Couldn\'t change your Watchlist', err.message, 'bad'); }
     saving = false;
   };
@@ -2728,6 +2824,7 @@ function detailsScreen(sc, kind, id) {
       season = seasons[i];
       tabs.forEach((t, j) => t.classList.toggle('sel', j === i));
       fill();
+      sway(list, [{ opacity: 0 }, { opacity: 1 }], 240);
     }));
     fill();
     return h('section', { class: 'section' }, h('div', { class: 'seasons', 'data-group': 'seasons' }, tabs), list);
@@ -2737,6 +2834,7 @@ function detailsScreen(sc, kind, id) {
       const r = await api('/api/tv/progress/mark', { method: 'POST', body });
       toast(r.watched ? 'Marked watched' : 'Marked unwatched', r.count > 1 ? `${r.count} episodes` : '');
       await load();
+      if (r.watched && body.kind === kind) answered(vs.querySelector('[data-key="watched"].seen'));
     } catch (err) { toast('Couldn\'t save that', err.message, 'bad'); }
   };
   // From a show's page: the season on screen, or all of it
@@ -2812,6 +2910,7 @@ function pickStars(title, stars) {
     current = null;
     fill(stars || 3);
     focus(btns[(stars || 3) - 1]);
+    starsUp(btns, stars || 3);
   });
 }
 function pick({ kicker = '', title, items, start = 0 }) {
@@ -3057,12 +3156,20 @@ function playerScreen(sc, kind, id, opts = {}) {
   const tNow = h('span', { text: '0:00' }), tEnd = h('span', { text: '' });
   const hint = h('div', { class: 'hint' });
   const state = h('div', { class: 'state', hidden: true });
+  const mark = h('div', { class: 'state vmark', 'aria-hidden': 'true' });
+  /** What a press just did, for a moment. Pausing has its own sign, which stays. */
+  const flash = (what, side = '') => {
+    mark.className = `state vmark ${side}`;
+    mark.replaceChildren(what === 'play' ? icon('play') : what);
+    if (mark._a) mark._a.cancel();
+    mark._a = sway(mark, [{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none', offset: 0.2 }, { opacity: 1, transform: 'none', offset: 0.6 }, { opacity: 0, transform: 'scale(1.12)' }], 560, { easing: 'ease-out' });
+  };
   const osd = h('div', { class: 'osd' }, h('div', { class: 'top' }, title, sub), state,
     h('div', { class: 'bottom' }, h('div', { class: 'track' }, buf, pos, knob), h('div', { class: 'times' }, tNow, tEnd), hint));
   const capLine = h('span'), cap = h('div', { class: 'cap', hidden: true }, capLine);
   const picBox = h('div', { class: 'capics' }); // picture subtitles, laid over the video
   const waitEl = h('div', { class: 'wait' }, rolling());
-  sc.el.append(h('div', { class: 'player' }, video, picBox, osd, cap, waitEl));
+  sc.el.append(h('div', { class: 'player' }, video, picBox, osd, mark, cap, waitEl));
   let hls = null, plan = null, duration = 0, osdTimer = 0, saveTimer = 0, tried = false, seekTo = null, seekTimer = 0, cues = [], pics = null, picTick = 0, upNext = null, ended = false;
   let tg = null, endTogether = null, loaded = false, heading = null, tgFlash = '', tgFlashT = 0; // watching together (../together.js); heading: where the video is on its way to
   const key = `${kind}:${id}`;
@@ -3228,7 +3335,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   for (const e of ['play', 'pause']) video.addEventListener(e, () => { if (tg) tg.happened(e); });
   video.addEventListener('canplay', () => { if (tg) waitEl.hidden = true; });
   video.addEventListener('playing', () => { waitEl.hidden = true; state.hidden = true; showOsd(); });
-  video.addEventListener('pause', () => { state.replaceChildren(icon('pause')); state.hidden = false; showOsd(true); save(); });
+  video.addEventListener('pause', () => { state.replaceChildren(icon('pause')); if (state.hidden) { state.hidden = false; sway(state, [{ opacity: 0, transform: 'scale(.8)' }, { opacity: 1, transform: 'none' }], 160); } showOsd(true); save(); });
   video.addEventListener('timeupdate', paint);
   video.addEventListener('progress', paint);
 
@@ -3506,6 +3613,7 @@ function playerScreen(sc, kind, id, opts = {}) {
   const skip = (by) => {
     const d = dur();
     if (!d) return;
+    flash(by < 0 ? `−${-by}` : `+${by}`, by < 0 ? 'l' : 'r');
     seekTo = Math.max(0, Math.min(d - 2, (seekTo != null ? seekTo : video.currentTime) + by));
     paint();
     showOsd();
@@ -3519,7 +3627,7 @@ function playerScreen(sc, kind, id, opts = {}) {
       return false;
     }
     if (k === 'ok' && !skipBtn.hidden) { doSkip(); return true; }
-    if (k === 'ok' || k === 'play') { playPause(); showOsd(); return true; }
+    if (k === 'ok' || k === 'play') { if (loaded || video.currentTime > 0) { if (video.paused) flash('play'); } playPause(); showOsd(); return true; }
     if (k === 'left' || k === 'rew') { skip(-10); return true; }
     if (k === 'right' || k === 'ff') { skip(30); return true; }
     if (k === 'up') { pickSubs(); return true; }

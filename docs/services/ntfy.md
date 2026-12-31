@@ -23,6 +23,8 @@ SignalBox checks your services every minute. It sends an alert when:
 - the VPN behind Gluetun stops, a monitor goes down in Uptime Kuma or Gatus, or a Proxmox node goes offline (and again when it's fixed)
 - Home Assistant reports smoke, gas, a water leak or an alarm going off
 - a download is stuck on its way into Radarr or Sonarr
+- Radarr or Sonarr reports an error of its own
+- someone reports a problem in Seerr
 - someone's request is waiting for your approval, here or in Seerr, Pulsarr or Ombi
 - a library disk is almost full, which you only hear about again if it had room in between
 - there's a new version of SignalBox

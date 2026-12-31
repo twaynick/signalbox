@@ -42,7 +42,7 @@ export async function sessions() {
   const r = await call('getNowPlaying');
   const list = (r.nowPlaying && r.nowPlaying.entry) || [];
   return list.map((e) => ({
-    id: `nd-${e.playerId != null ? e.playerId : ''}-${e.id}`, server: 'navidrome', kind: 'music',
+    id: `nd-${e.playerId != null ? e.playerId : ''}-${e.id}`, server: 'navidrome', kind: 'music', link: null,
     title: e.title || '', detail: [e.artist, e.album].filter(Boolean).join(' · '),
     user: e.username || '', device: e.playerName || e.client || '', state: 'playing',
     quality: e.suffix ? `${String(e.suffix).toUpperCase()}${e.bitRate ? ` ${num(e.bitRate)} kbps` : ''}` : '', method: '',

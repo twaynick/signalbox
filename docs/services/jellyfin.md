@@ -3,7 +3,9 @@
 1. In Jellyfin, go to **Dashboard → API Keys** and press **+**. Call it "SignalBox".
 2. In SignalBox, open **Settings → Services → Watch → Jellyfin**, enter its address (usually port `8096`), paste the key and press **Test and save**.
 
-**Now playing** then shows what people are watching on Jellyfin, with the poster, episode, quality and bandwidth, and whether it's Direct Play or Transcoding. New titles are in **Recently added**.
+**Now playing** then shows what people are watching on Jellyfin, with the poster, episode, quality and bandwidth, and whether it's Direct Play or Transcoding. Music is there too, with the album cover, artist and album. New titles are in **Recently added**.
+
+To stop someone's stream, press the ✕ next to it. You can add a message, which shows up where they're watching if the app can show one. Jellyfin passes this on to the app, and an app can ignore it. SignalBox checks for a few seconds and tells you if it's still playing. If there's no ✕, that app doesn't take commands from Jellyfin.
 
 SignalBox matches Jellyfin users to people by name. If it gets one wrong, fix it in **Settings → People**. For everyone it can match, watch progress syncs both ways. [People and requests](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin) explains how that works.
 

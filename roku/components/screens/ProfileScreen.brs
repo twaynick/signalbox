@@ -28,7 +28,7 @@ sub build(profiles as dynamic)
     else if p.avatar <> invalid then
       av = avatarUrl(p.avatar)
     end if
-    item(root, { title: shown, pid: p.id.ToStr(), color: hexColor(p.color), pname: p.name, pin: p.pin = true, pic: av, bg: bgc })
+    item(root, { title: shown, pid: p.id.ToStr(), color: hexColor(p.color), pname: p.name, pin: p.pin = true, pic: av, bg: bgc, avatarId: orEmpty(p.avatar) })
   end for
   n = profiles.Count()
   if n > 6 then n = 6

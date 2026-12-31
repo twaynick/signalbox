@@ -15,7 +15,11 @@ sub init()
   m.menu.ObserveField("picked", "onMenuPicked")
   m.menu.ObserveField("lookingAt", "onMenuLooking")
   m.menu.ObserveField("closed", "closeMenu")
+  m.global.AddField("barSeen", "node", false)
+  m.global.barSeen = CreateObject("roSGNode", "Node") ' how far each progress bar was: items/tile.brs
   m.toast = m.top.FindNode("toast")
+  m.toastAnim = m.top.FindNode("toastAnim")
+  m.toastAnim.ObserveField("state", "onToastMoved")
   m.top.FindNode("toastText").font = fnt("semibold", 30)
   m.top.FindNode("toastSub").font = fnt("regular", 24)
   m.toastTimer = m.top.FindNode("toastTimer")
@@ -517,6 +521,13 @@ sub onToast()
     m.toastTimer.duration = 5
     toastSize(580)
   end if
+  if not m.toast.visible or m.toastGoes = true then
+    m.toastGoes = false
+    m.toastAnim.control = "stop"
+    m.top.FindNode("toastFade").keyValue = [0.0, 1.0]
+    m.top.FindNode("toastRise").keyValue = [[0, 26], [0, 0]]
+    m.toastAnim.control = "start"
+  end if
   m.toast.visible = true
   m.toastTimer.control = "stop"
   m.toastTimer.control = "start"
@@ -532,6 +543,15 @@ sub toastSize(w as integer)
 end sub
 
 sub hideToast()
+  m.toastGoes = true
+  m.top.FindNode("toastFade").keyValue = [1.0, 0.0]
+  m.top.FindNode("toastRise").keyValue = [[0, 0], [0, 20]]
+  m.toastAnim.control = "start"
+end sub
+
+sub onToastMoved()
+  if m.toastAnim.state <> "stopped" or m.toastGoes <> true then return
+  m.toastGoes = false
   m.toast.visible = false
 end sub
 

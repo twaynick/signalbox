@@ -7,6 +7,7 @@ sub init()
   m.top.FindNode("initials").font = fnt("mono", 48)
   m.top.FindNode("badgeText").font = fnt("mono", 20)
   m.ring = m.top.FindNode("ring")
+  tileInit()
   m.shape = "square"
 end sub
 
@@ -29,10 +30,10 @@ sub show()
     m.sub.horizAlign = align
   end if
   if c.HDPosterUrl = invalid or c.HDPosterUrl = "" then
-    art.uri = "pkg:/images/poster_blank.png"
+    showArt("pkg:/images/poster_blank.png")
     initials.text = UCase(Left(c.title, 2))
   else
-    art.uri = c.HDPosterUrl
+    showArt(c.HDPosterUrl)
   end if
   m.title.text = c.title
   m.sub.text = c.ShortDescriptionLine1
@@ -42,7 +43,7 @@ sub show()
   if c.pct <> invalid then pct = c.pct
   m.top.FindNode("track").visible = pct > 0 and pct < 100
   m.top.FindNode("fill").visible = pct > 0 and pct < 100
-  m.top.FindNode("fill").width = Int(220 * pct / 100) + 1 ' never 0: that means the picture's own size
+  showBar(c, pct) ' never 0 wide: that means the picture's own size
   badge = m.top.FindNode("badge")
   if c.badge <> invalid and c.badge <> "" then
     badge.visible = true
@@ -58,6 +59,7 @@ sub onFocus()
   on = m.top.focusPercent
   if m.top.gridHasFocus <> true and m.top.rowListHasFocus <> true and m.top.listHasFocus <> true then on = 0
   m.ring.opacity = on
+  lift(on)
   if on > 0.5 then
     m.title.color = "0xFFFFFFFF"
   else

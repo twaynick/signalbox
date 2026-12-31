@@ -4,6 +4,7 @@ import { need, svc } from './catalog.js';
 import { blockQueued, queue as arrQueue } from './arr.js';
 import * as more from './clients.js';
 import { blockMusic, musicQueue } from './lidarr.js';
+import { isSettled, needsHelp } from '../imports.js';
 import { cached, num, request, UpstreamError } from '../util.js';
 
 const caches = [];
@@ -89,10 +90,11 @@ async function importsNow() {
     const seen = new Set();
     for (const r of p.value) {
       const stage = IMPORT_STATE[r.state];
-      if (!stage || seen.has(r.title)) continue; // a season pack is one download, listed once per episode
-      seen.add(r.title);
+      const key = r.downloadId || r.title;
+      if (!stage || seen.has(key) || isSettled(r)) continue; // a season pack is one download, listed once per episode
+      seen.add(key);
       const problem = r.health === 'warning' || r.health === 'error' || r.state === 'importblocked' || r.state === 'failedpending';
-      out.push({ client: kinds[i] === 'movie' ? 'radarr' : 'sonarr', name: r.title, by: kinds[i] === 'movie' ? 'Radarr' : 'Sonarr', stage, problem, detail: String(r.problem || '').slice(0, 160) });
+      out.push({ client: kinds[i] === 'movie' ? 'radarr' : 'sonarr', name: r.title, by: kinds[i] === 'movie' ? 'Radarr' : 'Sonarr', stage, problem, detail: String(r.problem || '').slice(0, 160), ...(r.queueId && needsHelp(r) ? { queueId: r.queueId } : {}) });
     }
   });
   if (svc('lidarr')) {
@@ -104,7 +106,8 @@ async function importsNow() {
       out.push({ client: 'lidarr', name: r.title, by: 'Lidarr', stage, problem: r.problem != null && r.problem !== '' || r.state === 'importblocked' || r.state === 'failedpending', detail: String(r.problem || '').slice(0, 160) });
     }
   }
-  return out.slice(0, 8);
+  // The ones that wait for a person first: they'd never leave the list by themselves
+  return out.sort((a, b) => Number(b.problem) - Number(a.problem)).slice(0, 20);
 }
 
 /** Data downloaded today and this month (SABnzbd counts these itself). */
@@ -340,7 +343,7 @@ async function tracked() {
   parts.forEach((p, i) => {
     if (p.status !== 'fulfilled') return;
     for (const r of p.value) {
-      if (!r.queueId) continue;
+      if (!r.queueId || r.unknown) continue;
       const hit = { app: apps[i][0], name: apps[i][1], queueId: r.queueId };
       for (const k of [r.downloadId && `id:${r.downloadId.toLowerCase()}`, r.title && `name:${r.title}`]) if (k && !found.has(k)) found.set(k, hit);
     }

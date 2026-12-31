@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A profile picture that moves once (2.4 s) when "on" turns true. It lies over the still picture and shows itself only
+     while it moves; its first and last frames are the still picture, so nothing jumps. The server has the frames
+     (public/avatars/move/<id>.png, 36 of them); with an older server that doesn't, the picture just stays still. -->
+<component name="MovingFace" extends="Group">
+  <interface>
+    <field id="avatar" type="string" />
+    <!-- ownColor: the picture has its own color behind it. Otherwise only the drawing moves, over what's already there -->
+    <field id="ownColor" type="boolean" value="true" />
+    <field id="size" type="integer" value="150" onChange="onSize" />
+    <field id="on" type="boolean" value="false" onChange="onOn" />
+    <!-- true while it moves: hide the still picture then -->
+    <field id="showing" type="boolean" value="false" />
+  </interface>
+  <script type="text/brightscript" uri="pkg:/components/common.brs" />
+  <script type="text/brightscript" uri="pkg:/components/widgets/MovingFace.brs" />
+  <children>
+    <Group id="all" visible="false">
+      <Poster id="back" />
+      <Sprite id="frames" cols="6" rows="6" />
+    </Group>
+    <!-- Only when you stay on a picture, not for the ones you pass on the way -->
+    <Timer id="pause" duration="0.35" />
+    <Timer id="tick" duration="0.04" repeat="true" />
+  </children>
+</component>

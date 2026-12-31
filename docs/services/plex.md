@@ -11,7 +11,9 @@ You need your Plex token first.
 
 ## What SignalBox does with it
 
-**Now playing** shows what people are streaming from Plex, whether it's Direct Play or Transcoding, and how much bandwidth it takes. New titles are in **Recently added**.
+**Now playing** shows what people are streaming from Plex, whether it's Direct Play or Transcoding, and how much bandwidth it takes. Music is there too, with the album cover, artist and album. New titles are in **Recently added**.
+
+To stop someone's stream, press the ✕ next to it. You can add a message, and they see it when the stream ends. Plex only allows this if the server's owner has Plex Pass, and the token has to be the owner's.
 
 What you started in Plex is in Continue watching here, and what you watch in SignalBox goes back to Plex. This works for your account right away. Other people have to connect their Plex account first, and [People and requests](/docs/people-and-requests/#watch-progress-from-plex-and-jellyfin) explains how.
 

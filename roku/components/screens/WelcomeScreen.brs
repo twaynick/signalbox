@@ -103,6 +103,10 @@ sub showStep()
       ring.translation = [-4, -4]
       m.items.Push({ pic: pic, base: base, shade: shade, ring: ring, hex: accent().hex })
     end for
+    ' The picture you're on moves for a moment
+    m.mover = m.box.CreateChild("MovingFace")
+    m.mover.ObserveField("showing", "onMoving")
+    m.movingAt = -1
     ' The background colors: the pictures' own, then SignalBox's list
     hd = lbl(m.box, "BACKGROUND", "mono", 22, "0x8798ADFF", 0, 372, 200)
     m.bgList = [""]
@@ -220,7 +224,25 @@ sub paint()
       m.bgItems[i].ring.visible = (m.zone = "bgs" and i = m.bgIndex) or (m.zone <> "bgs" and m.bgList[i] = m.bg)
       if m.zone = "bgs" and i = m.bgIndex then m.bgItems[i].ring.blendColor = accent().hex + "FF" else m.bgItems[i].ring.blendColor = "0x3A4655FF"
     end for
+    movePic()
   end if
+end sub
+
+sub movePic()
+  at = -1
+  if m.zone = "pics" and m.list[m.index] <> "" then at = m.index
+  if at = m.movingAt then return
+  m.mover.on = false ' the one it was on gets its still picture back first
+  m.movingAt = at
+  if at < 0 then return
+  m.mover.translation = [(at Mod 9) * 176, Int(at / 9) * 172]
+  m.mover.avatar = m.list[at]
+  m.mover.ownColor = (m.bg = "")
+  m.mover.on = true
+end sub
+
+sub onMoving()
+  if m.step = "pic" and m.movingAt >= 0 then m.items[m.movingAt].pic.visible = not m.mover.showing
 end sub
 
 ' The pictures as they'll look: on the background color picked (line art over it), or each with its own color

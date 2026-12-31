@@ -52,7 +52,7 @@ try:
             card = page.locator("#github")
             row = lambda r: card.locator(f'[data-repo="{r}"]')
             dlg = page.get_by_role("dialog", name="Import zip")
-            repo_dlg = page.locator('dialog.gh-sheet[aria-label="homelab"]')
+            repo_dlg = page.locator('dialog.gh-sheet[open][aria-label="homelab"]')
             form = page.locator("dialog:not(.gh-sheet)")
             toast = lambda t: expect(page.locator("#toasts")).to_contain_text(t)
             shot = lambda n: dlg.screenshot(path=str(OUT / f"zip-{n}-{name}.png"))

@@ -16,9 +16,19 @@ steps:
     - press: down
     - press: ok
     - pause: 3
-    # Settings: down past the colour themes to the buttons, then right to "Change server"
+    # Settings: down past the colour themes to the row of buttons, then right to the last one, "Change server"
     - press: down
     - press: down
+    - press: down
+    - press: right
+    - press: right
+    - press: right
+    - press: right
+    - press: right
+    - press: right
+    - press: right
+    - press: right
+    - press: right
     - press: right
     - press: ok
     - pause: 5

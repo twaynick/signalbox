@@ -1,6 +1,6 @@
 # Home Assistant
 
-You can control your lights, plugs, locks, thermostat, alarm and TVs from SignalBox, and see your cameras.
+You can control your lights, scenes, plugs, locks, thermostat, vacuum, alarm and TVs from SignalBox, and see your cameras.
 
 ## Connect it
 
@@ -14,11 +14,13 @@ The token can do anything your user can. If you'd rather limit that, make a sepa
 The top of the card says whether any doors are open, an alarm is going off or a battery is low, and what your smoke, CO and leak sensors report. There's also a button to open Home Assistant. Below that, SignalBox sorts what it finds into sections:
 
 - **Security** has your alarm, locks, garage doors, door and window sensors, and any battery under 20%. **Unlock** and **Open** ask you to confirm, but locking doesn't.
-- **Lights & fans** has a tile for each one. Tap to switch it, or slide to dim it. **All lights off** does what it says.
+- **Scenes & scripts** has a button for each scene and script you've made in Home Assistant. More on that below.
+- **Lights & fans** has a tile for each one. Tap to switch it, or slide to dim it. A light that can change color has a round button in the color it is now. Press it for colors, warm to cool whites and brightness. **All lights off** does what it says.
 - **Switches & plugs** has a switch for each one. Settings that come with other devices, like a camera's motion detection, are left out until you pick them.
 - **Blinds** has Open, Stop and Close, and a slider if yours can stop halfway. If Home Assistant doesn't say what kind of cover something is, SignalBox asks before it moves, since it could be a door.
 - **Climate** has your thermostat, with − and + for the temperature and whatever modes it supports (heat, cool, off and so on).
 - **Temperatures** shows the temperature and humidity in each room that has a sensor.
+- **Vacuum** says what your robot is doing and how full its battery is, with buttons to start, pause, send it back to its dock and find it, and a menu for the suction. It only has the buttons yours supports.
 - **Alexa** sends commands to your Echos and starts your Alexa routines. More on that below.
 - **Recent activity** lists the last three things that happened, and a button under it shows more.
 - **TVs & speakers** shows what's on, with power, playback and volume. More on that below.
@@ -33,6 +35,16 @@ New devices show up by themselves a few seconds after you add them in Home Assis
 The names come from Home Assistant, so rename things there.
 
 The alarm, smoke and leak sensors and low batteries aren't in the list, so you can't hide one of those by accident.
+
+## Scenes and scripts
+
+One press starts a scene or script. If the name has a word like "open", "unlock", "garage" or "restart" in it, you press twice, since it could open a door. That check only looks at the name, so give anything like that a clear one in Home Assistant.
+
+While a script is running, its button says **Stop**. SignalBox can't fill in values, so a script that needs some to work won't do much from here.
+
+A Philips Hue bridge can add a lot of scenes. The card shows the first 12 scenes and the first 12 scripts, and you can pick others under **Customize**.
+
+If you want your vacuum to clean just one room, make a script for that in Home Assistant and it gets a button too.
 
 ## TVs
 

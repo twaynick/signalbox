@@ -573,3 +573,28 @@ img { display: block; }
 .tgc b { font-size: 48px; letter-spacing: .1em; }
 .tgnote { position: absolute; left: 50%; top: 60px; -webkit-transform: translateX(-50%); transform: translateX(-50%); max-width: 1100px; padding: 18px 34px; border-radius: 34px; background: rgba(12,15,21,.88); font-size: 28px; white-space: nowrap; }
 .tgcard[hidden], .tgnote[hidden] { display: none; }
+
+
+/* ---------- Small movements ----------
+   Short, and only as an answer to the remote. The rest is in ../motion.js. Only opacity and transform move, which TVs can do smoothly. */
+.state.vmark { opacity: 0; font-weight: 600; font-size: 44px; color: var(--white); pointer-events: none; }
+.state.vmark.l { left: 24%; }
+.state.vmark.r { left: 76%; }
+.card .pic img.coming { opacity: 0; }
+.card .bar i { transform-origin: 0 0; }
+@keyframes tv-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes tv-rise { from { opacity: 0; transform: translateY(24px) scale(.97); } to { opacity: 1; transform: none; } }
+.dialog { animation: tv-fade .18s ease-out; }
+.dialog .box { animation: tv-rise .22s cubic-bezier(.2,.8,.2,1); }
+.toast { animation: tv-rise .26s cubic-bezier(.2,.8,.2,1); }
+.osd .top, .osd .bottom { transition: transform .25s ease-out; }
+.osd.off .top { transform: translateY(-20px); }
+.osd.off .bottom { transform: translateY(20px); }
+@media (prefers-reduced-motion: reduce) {
+  .dialog, .dialog .box, .toast { animation: none; }
+  .osd .top, .osd .bottom { transition: none; }
+  .osd.off .top, .osd.off .bottom { transform: none; }
+}
+.blackout { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 11; background: #000; }
+.screen.going[hidden] { display: block !important; }
+.btn.sliding { background: none !important; border-color: transparent !important; box-shadow: none !important; }

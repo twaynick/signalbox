@@ -1,4 +1,4 @@
-// Home Assistant: the alarm (arm, disarm), lights and fans (on/off, dim), switches and plugs, blinds, locks, garage doors, door and
+// Home Assistant: the alarm (arm, disarm), scenes and scripts, lights and fans (on/off, dim, color), vacuums, switches and plugs, blinds, locks, garage doors, door and
 // window sensors, smoke/leak alarms, low batteries, the thermostat (set point and mode), temperature and humidity, TVs and
 // speakers (power, volume, playback, apps and a remote), typed commands for Amazon Echos, recent activity and camera snapshots.
 // Uses a long-lived access token (your HA profile → Security → Long-lived access tokens).
@@ -197,6 +197,51 @@ function rooms(list, who, climateDevices) {
 const NOT_PLUGS = new Set(['adguard', 'pi_hole', 'unifi', 'browser_mod', 'hacs', 'uptime_kuma', 'nextdns', 'qbittorrent', 'transmission', 'sabnzbd']);
 const COVERS = { opens: 1, closes: 2, position: 4, stop: 8 };
 
+/* ---------- Light colors, vacuums, scenes and scripts ---------- */
+
+const COLOR_MODES = ['hs', 'xy', 'rgb', 'rgbw', 'rgbww'];
+const numbers = (v, n) => (Array.isArray(v) && v.length === n && v.every((x) => Number.isFinite(x)) ? v : null);
+/** What color a light has now and what it could have. Home Assistant works out whites for color bulbs that don't have their own. */
+function colorsOf(e) {
+  const a = e.attributes || {};
+  const modes = Array.isArray(a.supported_color_modes) ? a.supported_color_modes : [];
+  const color = modes.some((m) => COLOR_MODES.includes(m));
+  const temp = modes.includes('color_temp');
+  const on = e.state === 'on';
+  const min = temp ? num(a.min_color_temp_kelvin, 2000) : 2000;
+  const max = temp ? num(a.max_color_temp_kelvin, 6500) : 6500;
+  const white = on && a.color_mode === 'color_temp';
+  return {
+    color, whites: (color || temp) && min > 0 && max > min ? { min, max } : null,
+    kelvin: white && num(a.color_temp_kelvin) > 0 ? Math.round(num(a.color_temp_kelvin)) : null,
+    hs: on && color && !white ? numbers(a.hs_color, 2) : null, rgb: on ? numbers(a.rgb_color, 3) : null,
+  };
+}
+
+// What a vacuum can do is a sum of these (Home Assistant's VacuumEntityFeature)
+const VAC = { pause: 4, stop: 8, dock: 16, speed: 32, find: 512, start: 8192 };
+function vacuum(e, all, who) {
+  const a = e.attributes || {};
+  const f = num(a.supported_features);
+  const me = who && who.get(e.entity_id);
+  // The battery is its own sensor on the same device now. Older versions of Home Assistant had it on the vacuum itself.
+  const own = me && me.device && all.find((x) => x.entity_id.startsWith('sensor.') && x.attributes && x.attributes.device_class === 'battery' && Number.isFinite(parseFloat(x.state)) && (who.get(x.entity_id) || {}).device === me.device);
+  const battery = own ? Number(own.state) : a.battery_level;
+  return {
+    id: e.entity_id, name: nameOf(e), state: e.state, battery: Number.isFinite(battery) ? Math.round(battery) : null,
+    can: { start: !!(f & VAC.start), pause: !!(f & VAC.pause), stop: !!(f & VAC.stop), dock: !!(f & VAC.dock), find: !!(f & VAC.find) },
+    speeds: f & VAC.speed && Array.isArray(a.fan_speed_list) ? a.fan_speed_list.filter((x) => typeof x === 'string' && x).slice(0, 20) : [],
+    speed: typeof a.fan_speed === 'string' ? a.fan_speed : null, auto: !(me && (me.extra || me.hidden)),
+  };
+}
+
+// A scene or script with a name like this could unlock, open or stop something, so its button asks first
+const CAREFUL = /\b(unlock|open|disarm|doors?|gates?|garage|restart|reboot|shut ?down|reset)\b/i;
+function preset(e, who) {
+  const me = who && who.get(e.entity_id);
+  return { id: e.entity_id, name: nameOf(e), ask: CAREFUL.test(nameOf(e)), auto: !(me && (me.extra || me.hidden)) };
+}
+
 const everything = remember(3000, async () => {
   const [raw, who] = await Promise.all([states(), whoIsWho()]);
   const all = raw.filter((e) => ENTITY.test(e.entity_id || ''));
@@ -215,6 +260,7 @@ const everything = remember(3000, async () => {
       id: e.entity_id, name: nameOf(e), on: e.state === 'on',
       dimmable: modes.some((m) => m !== 'onoff'),
       percent: e.state === 'on' && e.attributes.brightness != null ? Math.round((num(e.attributes.brightness) / 255) * 100) : null,
+      ...colorsOf(e),
     };
   }).sort((a, b) => a.name.localeCompare(b.name));
   const locks = of('lock').map((e) => ({ id: e.entity_id, name: nameOf(e), state: e.state }));
@@ -260,13 +306,17 @@ const everything = remember(3000, async () => {
       ask: !['blind', 'curtain', 'shade', 'shutter', 'awning', 'window', 'damper'].includes(cls(e)), auto: !(me && (me.extra || me.hidden)),
     };
   }).sort(byName);
+  // A scene is "unknown" until the first time somebody uses it
+  const scenes = all.filter((e) => e.entity_id.startsWith('scene.') && e.state !== 'unavailable').map((e) => preset(e, who)).sort(byName);
+  const scripts = of('script').map((e) => ({ ...preset(e, who), on: e.state === 'on' })).sort(byName);
+  const vacuums = of('vacuum').map((e) => vacuum(e, all, who)).sort(byName);
   // A TV that's off is often "unavailable", so TVs stay on the card then and say so
   const tvs = all.filter((e) => e.entity_id.startsWith('media_player.') && (usable(e) || ['tv', 'receiver', 'projector'].includes(cls(e)))).map((e) => player(e, all, who))
     .sort((a, b) => (b.kind === 'tv') - (a.kind === 'tv') || byName(a, b));
   const sensors = rooms(of('sensor'), who, devicesOf('climate'));
   const cameras = of('camera').filter((e) => e.state !== 'unavailable').map((e) => ({ id: e.entity_id, name: nameOf(e), image: `/api/img/homeassistant?entity=${encodeURIComponent(e.entity_id)}` }));
   const o = {
-    alarms, lights, fans, switches, blinds, locks, garages, climate, sensors, cameras, tvs, doors, echos: echosOf(all, who), routines: routinesOf(all, who),
+    alarms, scenes, scripts, lights, fans, vacuums, switches, blinds, locks, garages, climate, sensors, cameras, tvs, doors, echos: echosOf(all, who), routines: routinesOf(all, who),
     links: links('homeassistant'), safety: [...safety].sort((a, b) => b.alert - a.alert).slice(0, 12), alerts: safety.filter((s) => s.alert).length + alarms.filter((a) => a.state === 'triggered').length,
     issues: issues.slice(0, 12), issueCount: issues.length, watched: safety.length + issueSensors.length + alarms.length, lowBatteries: lowBatteries.slice(0, 20),
   };
@@ -278,7 +328,7 @@ const everything = remember(3000, async () => {
 
 // The kinds a person can pick from, in the picker's order, and how many show by themselves. The alarm, smoke and leak
 // sensors and low batteries aren't here on purpose: those can't be switched off one by one.
-const KINDS = { tvs: 12, lights: 40, fans: 12, switches: 24, blinds: 16, climate: 12, sensors: 8, locks: 20, garages: 20, doors: 20, cameras: 8, routines: 12 };
+const KINDS = { scenes: 12, scripts: 12, tvs: 12, lights: 40, fans: 12, vacuums: 6, switches: 24, blinds: 16, climate: 12, sensors: 8, locks: 20, garages: 20, doors: 20, cameras: 8, routines: 12 };
 
 /** One kind's devices for this person: theirs first, in their order, then the rest (new ones too) in the usual order. */
 function pick(list, kind, { hide, show, order }) {
@@ -394,6 +444,37 @@ export async function act(b, mine = NONE) {
       [domain, service, data] = ['light', 'turn_on', { entity_id: entity, brightness_pct: pct }];
       break;
     }
+    case 'light.color': {
+      const l = find(o.lights);
+      const hs = numbers(b.value, 2);
+      if (!l.color) throw new UpstreamError(`${l.name} can't change color`, 400);
+      if (!hs || hs[0] < 0 || hs[0] > 360 || hs[1] < 0 || hs[1] > 100) throw new UpstreamError('That isn\'t a color', 400);
+      [domain, service, data] = ['light', 'turn_on', { entity_id: entity, hs_color: hs }];
+      break;
+    }
+    case 'light.white': {
+      const l = find(o.lights);
+      const k = Math.round(num(b.value, -1));
+      if (!l.whites) throw new UpstreamError(`${l.name} only has one white`, 400);
+      if (!(k >= l.whites.min && k <= l.whites.max)) throw new UpstreamError(`Pick ${l.whites.min} to ${l.whites.max} K`, 400);
+      [domain, service, data] = ['light', 'turn_on', { entity_id: entity, color_temp_kelvin: k }];
+      break;
+    }
+    case 'scene.run': find(o.scenes); [domain, service, data] = ['scene', 'turn_on', { entity_id: entity }]; break;
+    case 'script.run': case 'script.stop': find(o.scripts); [domain, service, data] = ['script', action === 'script.run' ? 'turn_on' : 'turn_off', { entity_id: entity }]; break;
+    case 'vacuum.start': case 'vacuum.pause': case 'vacuum.stop': case 'vacuum.dock': case 'vacuum.find': {
+      const v = find(o.vacuums);
+      const what = action.slice(7);
+      if (!v.can[what]) throw new UpstreamError(`${v.name} can't do that`, 400);
+      [domain, service, data] = ['vacuum', { dock: 'return_to_base', find: 'locate' }[what] || what, { entity_id: entity }];
+      break;
+    }
+    case 'vacuum.speed': {
+      const v = find(o.vacuums);
+      if (!v.speeds.includes(b.value)) throw new UpstreamError(`${v.name} doesn't have that setting`, 400);
+      [domain, service, data] = ['vacuum', 'set_fan_speed', { entity_id: entity, fan_speed: b.value }];
+      break;
+    }
     case 'fan.toggle': find(o.fans); [domain, service, data] = ['fan', 'toggle', { entity_id: entity }]; break;
     case 'climate.mode': {
       const c = find(o.climate);
@@ -447,7 +528,7 @@ export async function act(b, mine = NONE) {
     }
   }
   try {
-    await call(`/services/${domain}/${service}`, { method: 'POST', body: data, timeout: /^(echo|routine)\./.test(action) ? 20000 : 8000 });
+    await call(`/services/${domain}/${service}`, { method: 'POST', body: data, timeout: /^(echo|routine|scene|vacuum)\./.test(action) ? 20000 : 8000 });
   } catch (err) {
     if (action === 'echo.say' && /answered 400/.test(err.message)) throw new UpstreamError('Home Assistant didn\'t take that. It may need an update before it can send commands to an Echo.', 502, err.detail);
     if (/^(echo|routine)\./.test(action) && /answered 5\d\d/.test(err.message)) throw new UpstreamError('Alexa didn\'t take that. Try again in a minute, and check that the Echo is online.', 502, err.detail);
@@ -483,13 +564,18 @@ const logbook = remember(10000, async () => {
 /** What happened in the last 24 hours to the things on the card (newest first, at most 8) */
 export async function activity(mine = NONE) {
   const o = await overview(mine);
-  const ids = new Set([...o.alarms, ...o.lights, ...o.fans, ...o.switches, ...o.blinds, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate, ...o.tvs].map((x) => x.id));
+  const ids = new Set([...o.alarms, ...o.scenes, ...o.scripts, ...o.lights, ...o.fans, ...o.vacuums, ...o.switches, ...o.blinds, ...o.locks, ...o.garages, ...o.doors, ...o.safety, ...o.climate, ...o.tvs].map((x) => x.id));
   if (!ids.size) return { items: [] };
   const doors = new Set(o.doors.map((x) => x.id)); // Home Assistant only says "on" and "off" for these
+  // A scene's state is the time it was used, and a script's is on while it runs
+  const used = (id) => /^(scene|script)\./.test(id);
   const items = (await logbook())
-    .filter((x) => x && ids.has(x.entity_id) && x.when)
+    .filter((x) => x && ids.has(x.entity_id) && x.when && !(used(x.entity_id) && ['off', 'unknown', 'unavailable'].includes(x.state)))
+    .map((x) => (used(x.entity_id) ? { ...x, message: 'was used' } : x))
     .map((x) => ({ at: Date.parse(x.when), text: `${String(x.name || x.entity_id).slice(0, 80)} ${String(x.message || (doors.has(x.entity_id) && { on: 'opened', off: 'closed' }[x.state]) || x.state || '').slice(0, 80).replace(/_/g, ' ')}`.trim() }))
     .filter((x) => Number.isFinite(x.at))
-    .sort((a, b) => b.at - a.at).slice(0, 8);
+    .sort((a, b) => b.at - a.at)
+    // A script is in there twice: when it was started and when it began to run
+    .filter((x, i, list) => !(x.text.endsWith(' was used') && list.slice(0, i).some((y) => y.text === x.text && y.at - x.at < 5000))).slice(0, 8);
   return { items };
 }

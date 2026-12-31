@@ -244,7 +244,7 @@ function queueState(items, app, post = [], live = []) {
   const secs = items.map((x) => x.secondsLeft).filter((x) => x != null);
   const secondsLeft = secs.length ? Math.max(...secs) : null;
   const stuck = items.find((x) => x.health === 'warning' || x.health === 'error' || x.state === 'failedpending' || x.state === 'failed');
-  if (stuck && (stuck.state === 'importpending' || stuck.state === 'failedpending' || stuck.state === 'failed')) {
+  if (stuck && (stuck.state === 'importpending' || stuck.state === 'importblocked' || stuck.state === 'failedpending' || stuck.state === 'failed')) {
     return out('stuck', 'Needs the admin', pct, `Downloaded, but ${app} couldn't move it into the library${stuck.problem ? ` (${stuck.problem.slice(0, 120)})` : ''}. The admin can see this too.`, { problem: stuck.problem });
   }
   // Radarr/Sonarr still call a download "downloading" while SABnzbd unpacks it, so ask the client what it's doing

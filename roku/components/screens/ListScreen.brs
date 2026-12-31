@@ -370,6 +370,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     paintButtons()
     return true
   else if key = "OK" and m.actions.Count() > 0 then
+    m.btns[m.btnIndex].pressed = true
     runAction(m.actions[m.btnIndex])
     return true
   else if key = "down" then

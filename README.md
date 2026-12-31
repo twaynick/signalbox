@@ -2,7 +2,7 @@
 
 SignalBox is a free app you run on your own server, in one Docker container. It plays your movies, shows, music, audiobooks and photos on the web, on phones and on TVs. People at home can ask for new things to watch, and you can see how the rest of your homelab is doing. It has no ads and no paid tier, and the only accounts are the ones on your own server.
 
-**v0.123.0.** The [changelog](CHANGELOG.md) says what's new in each version.
+**v0.130.0.** The [changelog](CHANGELOG.md) says what's new in each version.
 
 If you're setting it up for the first time, the docs start with [installing it](https://signalbox.site/docs/install/) and the [first setup](https://signalbox.site/docs/first-setup/).
 
@@ -41,7 +41,7 @@ Each person has their own Watchlist, picture, color and place in what they're wa
 
 ### Music, books and photos
 
-Music comes from Navidrome and audiobooks from Audiobookshelf. Both keep playing while you look around, and both work on TVs. Admins can read comics and ebooks from Kavita, Komga and Calibre-Web right in the browser.
+Music comes from Navidrome, and audiobooks and podcasts from Audiobookshelf. They keep playing while you look around, and they work on TVs too. Admins can read comics and ebooks from Kavita, Komga and Calibre-Web right in the browser.
 
 For photos, point SignalBox at folders on your server, or connect Immich. The admin who connected Immich can browse, search, upload, make albums and delete photos, and look through the library on their own TVs.
 
@@ -49,12 +49,12 @@ For photos, point SignalBox at folders on your server, or connect Immich. The ad
 
 Each service you connect adds something here, and everyone can choose their own cards, sizes and order, and add their own links. For example:
 
-- Now playing shows who's watching or listening on SignalBox, Plex, Jellyfin, Emby and Navidrome.
+- Now playing shows who's watching or listening on SignalBox, Plex, Jellyfin, Emby and Navidrome. You can stop a stream on Plex, Jellyfin or Emby.
 - SignalBox stats shows admins who's been watching what in SignalBox over the last week, month or year.
 - Downloads shows every client together. You can pause, move up or remove a single download.
 - On the Proxmox card you can start, shut down and reboot VMs and containers, make new ones, open a terminal, and use a VM's screen. Press one's name for its charts, snapshots, backups and settings, or a node's name for its storage and tasks.
 - Docker containers and Compose stacks have Start, Stop and Restart.
-- The Home Assistant card has your lights, locks, thermostat, cameras and alarm.
+- The Home Assistant card has your lights, scenes, locks, thermostat, cameras and alarm.
 - Pi-hole, AdGuard Home and Technitium DNS share a card, with one button to pause blocking on all of them.
 
 When something goes down or needs you, it's under the bell at the top.
@@ -217,6 +217,8 @@ python3 tests/ui_together.py tests/out # browser check: watching together, two p
 python3 tests/ui_sleep.py tests/out    # browser check: the sleep timer, web and TV page (tests/roku/sleep.py: on a Roku)
 python3 tests/ui_tvplaymenu.py tests/out # browser check: the player's settings on the TV page (tests/roku/playmenu.py: on a Roku)
 python3 tests/ui_tv.py tests/out       # browser check: the TV page (ui_tvapps.py: the LG and Samsung apps)
+python3 tests/ui_motion.py tests/out   # browser check: the small animations, and none with reduced motion on
+python3 tests/ui_faces.py tests/out    # browser check: moving profile pictures, web and TV page (tests/roku/faces.py: on a Roku)
 python3 tests/ui_polish.py tests/out   # browser check: going back keeps your place, finding a service, folded settings
 node tests/dev.js                  # run against pretend services with sample people and requests
 ```
