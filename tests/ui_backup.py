@@ -78,6 +78,7 @@ try:
         page.fill("#pw", PASS)
         page.fill("#pw2", PASS)
         page.get_by_role("button", name="Create admin account").click()
+        page.get_by_role("button", name="Continue").click()
         page.wait_for_url("**/#/settings/services**")
         add(page, "mom")
 
@@ -155,6 +156,7 @@ try:
         ph.get_by_role("button", name="Restore", exact=True).click()
         expect(ph.locator(".gate")).to_contain_text("Your backup is restored. Sign in", timeout=30000)
         sign_in(ph, "mom", "mom-password-1")
+        ph.get_by_role("button", name="Continue").click()
         expect(ph.locator(".gate")).to_have_count(0)
         check(True, "someone from the backup signs in on the new server")
         bak.unlink()

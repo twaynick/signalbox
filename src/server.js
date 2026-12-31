@@ -249,13 +249,15 @@ function togetherRoutes(base) {
 
 // [method, path, who may call it, handler(match, body, query, user, req, res)]
 const routes = [
-  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), play: auth.playPrefsOf(u.id), bar: auth.barOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), discover: discover.enabled(), photos: photos.enabled(u), immich: immichlib.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
+  ['GET', /^\/api\/me$/, ANY, async (_m, _b, _q, { sessionHash, ...u }) => ({ user: u, dashboard: auth.dashboardOf(u.id), theme: auth.themeOf(u.id), letters: auth.lettersOf(u.id), welcome: auth.needsWelcome(u.id), play: auth.playPrefsOf(u.id), bar: auth.barOf(u.id), connected: services.connected(), version: VERSION, logos: logos.enabled(), discover: discover.enabled(), photos: photos.enabled(u), immich: immichlib.enabled(u), canConvert: transcode.settings().enabled && !!(await transcode.tools()).ffmpeg })],
   // Year in review: always their own
   ['GET', /^\/api\/me\/year$/, ANY, (_m, _b, q, u) => year.review(u, q.get('year'))],
   ['GET', /^\/api\/me\/year\/banner$/, ANY, (_m, _b, _q, u) => year.banner(u)],
   ['POST', /^\/api\/me\/year\/hide$/, ANY, (_m, b, _q, u) => year.hideBanner(u, b.year)],
   ['POST', /^\/api\/me\/dashboard$/, ANY, (_m, b, _q, u) => auth.setDashboard(u, b)],
   ['POST', /^\/api\/me\/theme$/, ANY, (_m, b, _q, u) => auth.setTheme(u, b.theme)],
+  ['POST', /^\/api\/me\/letters$/, ANY, (_m, b, _q, u) => auth.setLetters(u, b.letters)],
+  ['POST', /^\/api\/me\/welcome$/, ANY, (_m, _b, _q, u) => auth.welcomed(u)],
   ['POST', /^\/api\/me\/pin$/, ANY, (_m, b, _q, u) => auth.setOwnPin(u, b)],
   ['POST', /^\/api\/me\/name$/, ANY, (_m, b, _q, u) => auth.setOwnName(u, b.name)],
   ['POST', /^\/api\/me\/avatar$/, ANY, (_m, b, _q, u) => auth.setAvatar(u, b.avatar, b.bg)],
@@ -782,7 +784,7 @@ function guide(u) {
     tv: tvs.length > 0,
     away: !!process.env.SB_PUBLIC_URL || catalog.CATALOG.some((x) => { const s = catalog.svc(x.id); return !!(s && s.publicUrl); }),
     alerts: !!(ntfyConn && ntfyConn.alertTopic) || !!catalog.svc('gotify') || push.adminsWant('alerts'),
-    layout: (() => { const d = auth.dashboardOf(u.id); return d.order.length > 0 || d.hidden.length > 0 || Object.keys(d.cards).length > 0; })(),
+    layout: (() => { const d = auth.dashboardOf(u.id); return !!d.tabs || d.order.length > 0 || d.hidden.length > 0 || Object.keys(d.cards).length > 0; })(),
   };
 }
 

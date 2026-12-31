@@ -126,8 +126,11 @@ sub askUsername()
   d.message = ["The one you use to sign in on a phone or computer"]
   d.keyboardDomain = "generic"
   d.text = orEmpty(m.username)
-  d.buttons = ["Next", "Cancel"]
+  ' One button only (Back cancels), so pressing Down any number of times from the keyboard lands on it.
+  ' Roku's sign-in scripts rely on that, whatever the keyboard's layout on a given TV.
+  d.buttons = ["Next"]
   d.ObserveField("buttonSelected", "onUsername")
+  d.ObserveField("wasClosed", "onDialogClosed")
   m.dialog = d
   m.top.GetScene().dialog = d
 end sub
@@ -144,8 +147,9 @@ sub onUsername()
   p.title = "Password for " + name
   p.keyboardDomain = "password"
   p.textEditBox.secureMode = true
-  p.buttons = ["Sign in", "Cancel"]
+  p.buttons = ["Sign in"]
   p.ObserveField("buttonSelected", "onPassword")
+  p.ObserveField("wasClosed", "onDialogClosed")
   m.dialog = p
   m.top.GetScene().dialog = p
 end sub
@@ -174,8 +178,9 @@ sub askCode(problem as string)
   if problem <> "" then msg = problem
   d.message = [msg]
   d.keyboardDomain = "numeric"
-  d.buttons = ["Sign in", "Cancel"]
+  d.buttons = ["Sign in"]
   d.ObserveField("buttonSelected", "onCode")
+  d.ObserveField("wasClosed", "onDialogClosed")
   m.dialog = d
   m.top.GetScene().dialog = d
 end sub
@@ -191,6 +196,11 @@ sub onCode()
     return
   end if
   signIn(code)
+end sub
+
+' Back on a keyboard closes it without a button: the buttons get the focus again
+sub onDialogClosed()
+  if m.top.GetScene().dialog = invalid then m.buttons.SetFocus(true)
 end sub
 
 sub onButton()

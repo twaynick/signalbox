@@ -83,7 +83,8 @@ try:
                 check(page.evaluate("document.scrollingElement.scrollWidth <= innerWidth + 1"), f"{name}: no sideways scroll")
                 if w >= 1000:
                     check(page.locator(".top").bounding_box()["height"] < 70, f"{name}: the menu is on one line")
-                check(page.evaluate("new Set([...document.querySelectorAll('.dash > .tiles > .tile')].map((e) => e.offsetTop)).size") == 1, f"{name}: the numbers are on one row")
+                if w >= 1000:
+                    check(page.evaluate("document.querySelector('.dash-hi h1').offsetHeight") < 40, f"{name}: the greeting is on one line")
                 page.screenshot(path=str(OUT / f"layout-{layout}-{w}.png"), full_page=True)
         # Pulling a card's edge on a tablet snaps to the size under the pointer
         page.evaluate(SAVE, ["third"])

@@ -765,7 +765,7 @@ test('the Library sorts by size, and admins can delete files to free space; memb
 
 test('each person keeps their own dashboard layout, and the guide ticks off what is set up', async () => {
   const before = (await admin.call('/api/me')).data.dashboard;
-  assert.deepEqual(before, { order: [], hidden: [], cards: {}, guide: 'open' });
+  assert.deepEqual(before, { order: [], hidden: [], cards: {}, tabs: null, guide: 'open' });
   const saved = await admin.call('/api/me/dashboard', { method: 'POST', body: { order: ['servers', 'playing', 'playing'], hidden: ['photos'] } });
   assert.equal(saved.status, 200);
   assert.deepEqual(saved.data.order, ['servers', 'playing'], 'duplicates dropped');
@@ -783,6 +783,15 @@ test('each person keeps their own dashboard layout, and the guide ticks off what
   assert.deepEqual(sorted.data.cards, { home: { order: ['tvs', 'activity'] } });
   for (const cards of [{ home: { order: 'tvs' } }, { home: { order: ['<b>'] } }, [], null, 'x', { home: null }, { home: { size: 'huge' } }, { home: { off: 'cameras' } }, { home: { off: ['<b>'] } }, { '<b>': {} }, Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`c${i}`, {}]))]) {
     assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { cards } })).status, 400, JSON.stringify(cards).slice(0, 60));
+  }
+
+  // Tabs, each with its own cards and its own look for them
+  const tabs = await admin.call('/api/me/dashboard', { method: 'POST', body: { tabs: [{ id: 'overview', name: ' Overview ', cards: ['home', 'home', 'playing'], look: { home: { size: 'wide', off: ['cameras'] }, playing: {} } }, { id: 'tabc1', name: 'Kids\n', cards: [], junk: 1 }] } });
+  assert.deepEqual(tabs.data.tabs, [{ id: 'overview', name: 'Overview', cards: ['home', 'playing'], look: { home: { size: 'wide', off: ['cameras'] }, playing: {} } }, { id: 'tabc1', name: 'Kids', cards: [], look: {} }]);
+  assert.deepEqual(tabs.data.hidden, ['photos'], 'the rest is left alone');
+  const tab = { id: 'a', name: 'A', cards: [] };
+  for (const bad of [[], null, 'x', [null], [tab, tab], [{ ...tab, id: '<b>' }], [{ ...tab, name: '  ' }], [{ ...tab, name: 'x'.repeat(25) }], [{ ...tab, name: 7 }], [{ ...tab, cards: 'home' }], [{ ...tab, cards: ['<b>'] }], [{ ...tab, look: { home: { size: 'huge' } } }], Array.from({ length: 13 }, (_, i) => ({ ...tab, id: `a${i}` }))]) {
+    assert.equal((await admin.call('/api/me/dashboard', { method: 'POST', body: { tabs: bad } })).status, 400, JSON.stringify(bad).slice(0, 60));
   }
 
   // Someone else's layout is theirs
@@ -803,9 +812,30 @@ test('each person keeps their own dashboard layout, and the guide ticks off what
   assert.equal(g.people, true);
   assert.equal(g.layout, true, 'they hid a card');
   const reset = await admin.call('/api/me/dashboard', { method: 'POST', body: { reset: true } });
-  assert.deepEqual([reset.data.order, reset.data.hidden], [[], []]);
+  assert.deepEqual([reset.data.order, reset.data.hidden, reset.data.tabs], [[], [], null]);
   assert.equal((await admin.call('/api/guide')).data.layout, false);
   assert.equal((await client().call('/api/guide')).status, 401);
+});
+
+test('new people are asked once how it should look, and a shared demo account never is', async () => {
+  const [ann, demo] = [client(), client()];
+  for (const [c, username] of [[ann, 'ann-look'], [demo, 'demo-look']]) {
+    assert.equal((await admin.call('/api/people', { method: 'POST', body: { displayName: username, username, password: 'look-password-1' } })).status, 200);
+    assert.equal((await c.call('/api/login', { method: 'POST', body: { username, password: 'look-password-1' } })).status, 200);
+  }
+  const me = async (c) => { const d = (await c.call('/api/me')).data; return [d.welcome, d.letters]; };
+  assert.deepEqual(await me(ann), [true, 'classic'], 'the spaced-out capitals are how it comes');
+  process.env.SB_LOCKED_USERS = 'demo-look';
+  assert.deepEqual(await me(demo), [false, 'classic']);
+  delete process.env.SB_LOCKED_USERS;
+  for (const letters of ['plain', 'system']) assert.deepEqual((await ann.call('/api/me/letters', { method: 'POST', body: { letters } })).data, { letters });
+  for (const letters of ['comic', '', null, 3]) assert.equal((await ann.call('/api/me/letters', { method: 'POST', body: { letters } })).status, 400);
+  assert.deepEqual(await me(ann), [true, 'system'], 'picking one doesn\'t end the questions');
+  await ann.call('/api/me/welcome', { method: 'POST', body: {} });
+  assert.deepEqual(await me(ann), [false, 'system']);
+  assert.equal((await admin.call('/api/me')).data.letters, 'classic', 'only their own');
+  assert.equal((await client().call('/api/me/welcome', { method: 'POST', body: {} })).status, 401);
+  assert.ok(!('greet' in (await ann.call('/api/me')).data.user), 'the note about it stays on the server');
 });
 
 test('everyone picks the buttons in their own bottom bar', async () => {

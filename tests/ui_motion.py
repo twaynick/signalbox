@@ -194,7 +194,7 @@ try:
             edit.wait_for()
             p.wait_for_timeout(1200)
             check(edit.count() == 1, f"{tag}: back on the dashboard, its buttons are all there")
-            check(p.locator(".hero .glow").first.evaluate("(e) => getComputedStyle(e).position") == "static", f"{tag}: and so is its headline")
+            check(p.locator(".dash-hi h1").is_visible(), f"{tag}: and so is its headline")
             # The bell: once for something new
             more = {"n": 0}
 

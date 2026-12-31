@@ -250,6 +250,8 @@ try:
         check(home.locator(".ha-grid > .ha-col").count() == 2, "two columns are left")
         page.get_by_role("button", name="Reset to default").click()
         page.locator(".layout-bar").get_by_role("button", name="Done").click()
+        # Reset brought the first tabs back, and all of the Home card is on Home
+        page.locator(".rooms [data-tab=home]").click()
         # Recent activity is short until somebody wants more
         act = home.locator(".ha-activity")
         expect(act.locator(".ha-line")).to_have_count(3)

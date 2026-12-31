@@ -81,6 +81,7 @@ const auth = await import('../src/auth.js');
 const { createServer } = await import('../src/server.js');
 store.load();
 const server = createServer();
+server.keepAliveTimeout = 60000; // making the photos below can take longer than the usual 5 seconds, and the next call would hit a closed line
 await new Promise((r) => server.listen(port, '127.0.0.1', r));
 const base = `http://127.0.0.1:${server.address().port}`;
 
@@ -130,6 +131,9 @@ if (!blank) {
   for (const id of ['kodi', 'jellystat', 'maintainerr', 'storyteller', 'lazylibrarian', 'autobrr', 'ombi', 'jdownloader', 'photoprism', 'filebrowser', 'seafile', 'scrypted', 'technitium', 'opnsense', 'pfsense', 'wgeasy', 'caddy', 'cloudflared', 'pangolin', 'netdata', 'healthchecks', 'authelia', 'pocketid', 'crowdsec', 'tandoor', 'karakeep', 'linkwarden', 'actual', 'gitea', 'forgejo', 'n8n', 'gotify', 'romm', 'minecraft']) {
     conns[id] = { url: mocks.urls[id], ...(KEYS2[id] != null ? { key: KEYS2[id] } : {}), ...(LOGINS2[id] || {}), ...(id === 'cloudflared' ? { account: CF_ACCOUNT } : id === 'pangolin' ? { org: 'home' } : {}) };
   }
+  // SB_KEEP=radarr,plex: only these services
+  const keep = process.env.SB_KEEP && process.env.SB_KEEP.split(',');
+  if (keep) for (const id of Object.keys(conns)) if (!keep.includes(id)) delete conns[id];
   for (const [id, b] of Object.entries(conns)) await call('admin', `/api/settings/services/${id}/save`, b);
   await call('admin', '/api/people', { displayName: 'Mom', username: 'mom', password: 'mom-password-1' });
   await call('admin', '/api/people', { displayName: 'Jake', username: 'jake', password: 'jake-password-1', autoApprove: true });
@@ -178,6 +182,10 @@ if (!blank) {
     store.get().added = [105, 402431, 516729].map((extId) => ({ u: 1, type: 'movie', extId, at: Date.now() - 1000 }));
   }
   store.get().playsSince = store.get().plays[0].at;
+  // The questions on a first sign-in are answered already, unless a test is about them
+  if (process.env.SB_WELCOME !== '1') for (const u of store.get().users) delete u.greet;
+  // One tab with every card on it, so a test finds its card without looking for the tab. SB_TABS=1: the tabs people get
+  if (process.env.SB_TABS !== '1') auth.setDashboard(store.get().users[0], { tabs: [{ id: 'all', name: 'Everything', cards: [] }] });
   store.saveNow();
 }
 

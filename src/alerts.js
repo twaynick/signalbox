@@ -88,7 +88,7 @@ async function inside(health) {
   await Promise.allSettled([
     up('gluetun') && gluetun.overview().then((v) => {
       if (v.up) fine.add('vpn');
-      else if (v.status !== 'unknown') add({ key: 'vpn', kind: 'vpn', svc: 'gluetun', svcName: 'Gluetun', title: 'The VPN isn\'t connected', back: 'The VPN is connected again', detail: `Gluetun says it's ${v.status}.` });
+      else if (v.status !== 'unknown') add({ key: 'vpn', kind: 'vpn', href: '#/?card=vpn', svc: 'gluetun', svcName: 'Gluetun', title: 'The VPN isn\'t connected', back: 'The VPN is connected again', detail: `Gluetun says it's ${v.status}.` });
     }),
     up('uptimekuma', 'gatus') && uptimekuma.combined().then((d) => {
       for (const m of d.monitors) {
@@ -99,26 +99,26 @@ async function inside(health) {
         const same = health.filter((x) => low(m.name).includes(low(x.name)) || (low(m.name).length > 3 && low(x.name).includes(low(m.name))));
         if (same.some((x) => !x.up)) continue;
         const by = m.source === 'gatus' ? 'Gatus' : 'Uptime Kuma';
-        add({ key, kind: 'monitor', svc: m.source, svcName: by, title: `${m.name} is down`, back: `${m.name} is back up`, detail: `${by} can't reach it.`, twin: same.length > 0 });
+        add({ key, kind: 'monitor', href: '#/?card=uptime', svc: m.source, svcName: by, title: `${m.name} is down`, back: `${m.name} is back up`, detail: `${by} can't reach it.`, twin: same.length > 0 });
       }
     }),
     up('proxmox') && proxmox.overview().then((d) => {
       for (const n of d.nodes) {
         if (n.online) fine.add(`node:${n.name}`);
-        else add({ key: `node:${n.name}`, kind: 'node', svc: 'proxmox', svcName: 'Proxmox VE', title: `${n.name} is offline`, back: `${n.name} is online again`, detail: 'Proxmox can\'t reach that node.' });
+        else add({ key: `node:${n.name}`, kind: 'node', href: '#/?card=servers', svc: 'proxmox', svcName: 'Proxmox VE', title: `${n.name} is offline`, back: `${n.name} is online again`, detail: 'Proxmox can\'t reach that node.' });
       }
     }),
     up('proxmox') && pveguest.failedTasks().then((ts) => {
       const did = { vzdump: 'Backup failed', vzrestore: 'Restore failed', qmrestore: 'Restore failed', replication: 'Replication failed' };
-      for (const t of ts) add({ key: `task:${t.upid}`, kind: 'task', svc: 'proxmox', svcName: 'Proxmox VE', title: `${did[t.type] || 'Move to another node failed'}: ${t.about || t.node}`, detail: `${t.error || 'Proxmox didn\'t say why'}. Its log is in the Servers card, under ${t.node}.` });
+      for (const t of ts) add({ key: `task:${t.upid}`, kind: 'task', href: '#/?card=servers', svc: 'proxmox', svcName: 'Proxmox VE', title: `${did[t.type] || 'Move to another node failed'}: ${t.about || t.node}`, detail: `${t.error || 'Proxmox didn\'t say why'}. Its log is in the Servers card, under ${t.node}.` });
     }),
     up('homeassistant') && homeassistant.overview().then((d) => {
       const what = { smoke: 'Smoke', carbon_monoxide: 'Carbon monoxide', gas: 'Gas', moisture: 'Water leak' };
       for (const s of d.safety) {
-        if (s.alert && what[s.kind]) add({ key: `danger:${s.id}`, kind: 'danger', svc: 'homeassistant', svcName: 'Home Assistant', title: `${what[s.kind]}: ${s.name}`, detail: 'Home Assistant says this sensor is going off.' });
+        if (s.alert && what[s.kind]) add({ key: `danger:${s.id}`, kind: 'danger', href: '#/?card=home', svc: 'homeassistant', svcName: 'Home Assistant', title: `${what[s.kind]}: ${s.name}`, detail: 'Home Assistant says this sensor is going off.' });
       }
       for (const a of d.alarms) {
-        if (a.state === 'triggered') add({ key: `danger:${a.id}`, kind: 'danger', svc: 'homeassistant', svcName: 'Home Assistant', title: `${a.name} is going off`, detail: 'Home Assistant says the alarm was triggered.' });
+        if (a.state === 'triggered') add({ key: `danger:${a.id}`, kind: 'danger', href: '#/?card=home', svc: 'homeassistant', svcName: 'Home Assistant', title: `${a.name} is going off`, detail: 'Home Assistant says the alarm was triggered.' });
       }
     }),
   ]);
@@ -152,7 +152,7 @@ async function gather() {
   if (h.services.some((x) => x.id === 'proxmox' && x.up)) {
     for (const s of (await proxmox.overview().catch(() => ({ storages: [] }))).storages) {
       const level = s.pct >= 95 ? 'bad' : s.pct >= 90 ? 'warn' : null;
-      if (level) add({ key: `disk:pve:${s.key}`, kind: 'disk', level, svc: 'proxmox', svcName: 'Proxmox VE', title: `Proxmox storage almost full: ${s.id}${s.node ? ` on ${s.node}` : ''}`, detail: `${fmtGB(s.free)} free of ${fmtGB(s.total)}. Old backups and snapshots are the usual cause.`, href: '#/' });
+      if (level) add({ key: `disk:pve:${s.key}`, kind: 'disk', level, svc: 'proxmox', svcName: 'Proxmox VE', title: `Proxmox storage almost full: ${s.id}${s.node ? ` on ${s.node}` : ''}`, detail: `${fmtGB(s.free)} free of ${fmtGB(s.total)}. Old backups and snapshots are the usual cause.`, href: '#/?card=servers' });
     }
   }
   // The disk SignalBox itself is on (often a small container disk): updates and conversions fail when it's full
@@ -272,7 +272,7 @@ async function checkInside({ list, fine }, send) {
     const page = kind === 'stuck' || kind === 'health' ? '#/downloads' : '#/';
     // A power cut or a full disk breaks a lot at once: that's one message, not twenty
     if (more[kind] && some.length > 3) await send({ title: more[kind](some.length), message: some.map((a) => a.title.replace(/ is down$/, '')).join(', ').slice(0, 280), priority, tags: [tag], page, tag: `many:${kind}` });
-    else for (const a of some) await send({ title: a.title, message: a.detail, priority, tags: [tag], click: (links(a.svc) || {}).local || '', page: page === '#/' ? page : a.href, tag: a.key });
+    else for (const a of some) await send({ title: a.title, message: a.detail, priority, tags: [tag], click: (links(a.svc) || {}).local || '', page: a.href, tag: a.key });
   }
   if (back.length > 3) await send({ title: `${back.length} things are working again`, message: back.map((a) => a.back).join(', ').slice(0, 280), priority: 3, tags: ['white_check_mark'], page: '#/', tag: 'many:back' });
   else for (const a of back) await send({ title: a.back, message: 'Everything there looks fine again.', priority: 3, tags: ['white_check_mark'], page: '#/', tag: a.key });

@@ -11,9 +11,9 @@ The only thing reachable from the internet is SignalBox itself, through a free C
 
 ## 1. Make the tunnel
 
-In the Cloudflare dashboard, go to **Zero Trust → Networks → Tunnels → Create a tunnel**, pick **Cloudflared**, and name it `signalbox-demo`. On the install step choose **Docker** and copy just the token (the long string after `--token`).
+In the Cloudflare dashboard, go to **Zero Trust → Networks → Tunnels → Create a tunnel**, pick **Cloudflared**, and name it `signalbox-demo`. On the install step choose **Docker**, copy the command and keep just the token (the long string after `--token`).
 
-Then add a **Public hostname**: subdomain `demo`, domain `signalbox.site`, service type **HTTP**, URL `signalbox:1111`.
+Leave that page open. Cloudflare's **Continue** button stays grey until the tunnel connects, and it only connects once step 2 has started it.
 
 ## 2. Start it
 
@@ -33,6 +33,8 @@ Deep Linking (contentId / mediaType):
   ...
   3      episode   Caminandes S01E02 Gran Dillama
 ```
+
+Now go back to the Cloudflare page. It shows the tunnel as connected, so press **Continue** and add a **Public hostname**: subdomain `demo`, domain `signalbox.site`, service type **HTTP**, URL `signalbox:1111`.
 
 Running it again is safe, and prints that list again.
 

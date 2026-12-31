@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.131.1 · 2026-12-31
+Fixes for Roku's App Behavior Analysis, which kept ending up on the Link this TV screen.
+- On the Roku, the keyboards for the server address, your username, your password and a two-factor code now have just one button (Connect, Next or Sign in). Press Back to cancel. Roku's sign-in script presses Down to reach the button, and with two buttons a different keyboard layout could leave it on a key or on Cancel, so the TV never signed in. Now extra Down presses always stop on the one button.
+- The demo's sign-in script presses Down 8 times on each keyboard and waits a little longer on slower Rokus.
+- The demo README makes the Cloudflare tunnel in the right order. Cloudflare won't let you add the hostname until the tunnel has connected, so that step now comes after `setup.sh`.
+
+## 0.131.0 · 2026-12-31
+The dashboard has tabs, and you can pick how the lettering looks.
+- **Tabs:** your cards are sorted into Overview, Media, Home, Server and Stats, so there's a lot less to scroll through. Overview has the everyday things, and the tabs stay at the top while you scroll.
+- **Make them yours:** in **Edit layout** you can rename, move and delete tabs, or make your own with **+ New tab**. **Add cards** lists every card there is, **Take off** removes one from a tab, and you can drag a card onto another tab. A card can be on more than one, with a different size on each.
+- If you'd already moved, resized or hidden cards, that carries over to the tabs.
+- **What needs you** is next to the greeting now: services that are down, requests that are waiting, a disk that's filling up. Click one to go to its card. A tab shows a number when something on it needs a look. These replace the big headline and the row of number boxes.
+- Alerts under the bell and on your phone open the right tab and card too.
+- **Lettering:** keep the small spaced-out capitals, or switch to normal words, either in SignalBox's font or in the one your device uses. It's under **Account → How it looks**, and each person picks their own. New people are asked on their first sign-in on the web.
+- Shared demo accounts aren't asked anything, same as before.
+- Nothing has changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.130.1 · 2026-12-31
+- The planet profile picture's ring now goes around the planet. Before, the whole ring rocked back and forth. It's the same on the web and in the TV apps, and it still plays once and stops.
+- Nothing else has changed. The Roku app's number went up to match.
+
 ## 0.130.0 · 2026-12-30
 Fix stuck imports and answer reported problems without leaving SignalBox.
 - **Needs a manual import:** there's a **Fix** button next to it on the Downloads page. You see the files, what Radarr or Sonarr thinks they are and what bothered it. Pick the right movie or episodes if it guessed wrong, then press **Import**.

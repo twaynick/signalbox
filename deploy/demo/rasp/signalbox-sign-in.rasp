@@ -17,18 +17,26 @@ steps:
     - press: ok
     - pause: 2
     - text: https://demo.signalbox.site
-    # Down from the keyboard to its first button, "Connect"
+    # Down from the keyboard to its only button, "Connect" (extra presses stay on it)
+    - press: down
+    - press: down
+    - press: down
+    - press: down
     - press: down
     - press: down
     - press: down
     - press: down
     - press: ok
     # The link screen: "New code", then "Sign in on the TV"
-    - pause: 5
+    - pause: 8
     - press: down
     - press: ok
     - pause: 2
     - text: script-login
+    - press: down
+    - press: down
+    - press: down
+    - press: down
     - press: down
     - press: down
     - press: down
@@ -40,6 +48,10 @@ steps:
     - press: down
     - press: down
     - press: down
+    - press: down
+    - press: down
+    - press: down
+    - press: down
     - press: ok
     # Signed in: Home loads
-    - pause: 10
+    - pause: 15

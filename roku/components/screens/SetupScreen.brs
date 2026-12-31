@@ -79,7 +79,8 @@ sub openKeyboard()
   d.message = ["Like 192.168.1.130:1111 (the same one you use in a browser)"]
   d.text = m.address
   if d.textEditBox <> invalid then d.textEditBox.hintText = "192.168.1.130:1111"
-  d.buttons = ["Connect", "Cancel"]
+  ' One button only (Back cancels), so any number of Down presses from the keyboard lands on it
+  d.buttons = ["Connect"]
   d.ObserveField("buttonSelected", "onKeyboardButton")
   d.ObserveField("wasClosed", "onKeyboardClosed")
   m.dialog = d

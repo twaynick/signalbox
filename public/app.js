@@ -245,6 +245,8 @@ async function loadMe() {
   S.discover = d.discover !== false;
   S.dash = { order: [], hidden: [], cards: {}, guide: 'open', ...d.dashboard };
   setTheme(d.theme);
+  setLetters(d.letters);
+  S.welcome = !!d.welcome;
   offlineResume();
 }
 
@@ -256,6 +258,15 @@ function setTheme(t) {
   try { localStorage.setItem('sb.theme', name); } catch { /* private mode */ }
 }
 try { setTheme(localStorage.getItem('sb.theme')); } catch { /* private mode */ }
+
+// The lettering is their own too: the small spaced-out capitals, or normal words (html[data-letters] in app.css)
+const LETTERS = [['classic', 'SignalBox', 'Small spaced-out capitals'], ['plain', 'Everyday', 'Normal words, a little bigger'], ['system', 'Your device\'s font', 'Normal words, in the font this device uses']];
+function setLetters(t) {
+  const name = LETTERS.some((x) => x[0] === t) ? t : 'classic';
+  document.documentElement.dataset.letters = name;
+  try { localStorage.setItem('sb.letters', name); } catch { /* private mode */ }
+}
+try { setLetters(localStorage.getItem('sb.letters')); } catch { /* private mode */ }
 
 window.addEventListener('hashchange', () => { if (S.me) route(true); });
 
@@ -445,6 +456,7 @@ function enter(main) {
 }
 
 function openPage() {
+  if (S.welcome) return renderWelcome();
   stopTimers();
   themeFollow();
   S.cleanup.splice(0).forEach((fn) => { try { fn(); } catch { /* keep going */ } });
@@ -545,6 +557,21 @@ function renderSetup() {
   });
   gate('Welcome to SignalBox', 'Create the admin account. You\'ll connect your services next.', form);
   code.focus();
+}
+
+/** The first time a new person signs in: how should it look? Every pick shows right away and is saved right away. */
+function renderWelcome() {
+  document.title = 'Welcome · SignalBox';
+  const out = h('div');
+  const go = h('button', { class: 'btn primary', type: 'button', style: 'width:100%', text: 'Continue', onclick: async () => {
+    busy(go, true, 'One moment…');
+    try { await api('/me/welcome', { method: 'POST', body: {} }); } catch (err) { busy(go, false); return msg(out, err.message); }
+    S.welcome = false;
+    route();
+  } });
+  gate(`Hi, ${S.me.displayName}`, 'Make it look the way you like. You can change both later, under Account.', h('div', { class: 'stack welcome' },
+    h('section', { role: 'group', 'aria-labelledby': 'w-letters' }, h('h2', { id: 'w-letters', text: 'Lettering' }), letterPicks(out)),
+    h('section', { role: 'group', 'aria-labelledby': 'w-color' }, h('h2', { id: 'w-color', text: 'Color' }), themePicks(out)), out, go));
 }
 
 function renderLogin(note) {
@@ -670,11 +697,16 @@ function shell(active, ...content) {
   S.barLinks = links;
   S.drawBar = () => { const next = tabBar(links, active, tabCount); tabs.replaceWith(next); tabs = next; };
   if (admin) {
+    const paintPending = () => {
+      for (const b of [pendingBadge, tabCount]) { b.hidden = !S.pending; b.textContent = S.pending; }
+      pendingBadge.setAttribute('aria-label', `${S.pending} waiting`);
+    };
+    if (S.pending) paintPending();
     every(15000, async () => {
       try {
-        const l = await api('/live');
-        for (const b of [pendingBadge, tabCount]) { b.hidden = !l.pending; b.textContent = l.pending; }
-        pendingBadge.setAttribute('aria-label', `${l.pending} waiting`);
+        S.pending = (await api('/live')).pending;
+        paintPending();
+        if (S.onNeeds) S.onNeeds();
       } catch { /* the page shows its own errors */ }
     });
     every(30000, async () => {
@@ -695,7 +727,7 @@ function alertBell() {
   const btn = h('button', { type: 'button', class: 'bell', 'aria-label': 'Alerts', 'aria-expanded': 'false', 'aria-controls': 'alert-panel', title: 'Alerts' }, icon('bell'), count);
   const panel = h('div', { class: 'alert-panel', id: 'alert-panel', role: 'region', 'aria-label': 'Alerts', hidden: true });
   const el = h('div', { class: 'bell-wrap' }, btn, panel);
-  let last = { alerts: [], unseen: 0 };
+  let last = { alerts: S.alerts || [], unseen: S.unseen || 0 }; // what the last page knew
   const paint = () => {
     const d = last;
     count.hidden = !d.unseen;
@@ -715,6 +747,9 @@ function alertBell() {
   const fresh = new Set();
   const refresh = async () => {
     try { last = await api('/alerts'); } catch { return; }
+    S.alerts = last.alerts;
+    S.unseen = last.unseen;
+    if (S.onNeeds) S.onNeeds();
     // Something that wasn't there the last time this page looked: one swing, once for each alert
     const news = last.alerts.filter((a) => a.new).map((a) => a.key);
     const rings = S.rung && panel.hidden && last.unseen > 0 && news.some((k) => !S.rung.has(k));
@@ -731,6 +766,7 @@ function alertBell() {
     if (!last.unseen) return;
     api('/alerts/seen', { method: 'POST', body: { keys: last.alerts.map((a) => a.key) } }).catch(() => {});
     last = { ...last, unseen: 0 };
+    S.unseen = 0;
   };
   const close = () => { panel.hidden = true; btn.setAttribute('aria-expanded', 'false'); fresh.clear(); last = { ...last, alerts: last.alerts.map((a) => ({ ...a, new: false })) }; paint(); };
   btn.addEventListener('click', (e) => {
@@ -1024,7 +1060,7 @@ function wideOnly(n, rows) {
 
 /** Put a person's choices for one card (size, parts turned off) on the card itself. */
 function applyChoices(sec) {
-  const c = S.dash.cards[sec.dataset.card] || {};
+  const c = choiceOf(sec.dataset.card);
   if (c.size) sec.dataset.size = c.size; else delete sec.dataset.size;
   if (c.off && c.off.length) sec.dataset.off = c.off.join(' '); else delete sec.dataset.off;
 }
@@ -1102,45 +1138,196 @@ function foldCard(sec) {
 }
 phone.addEventListener('change', () => document.querySelectorAll('.g > section.card > .card-fold').forEach((b) => { foldCard(b.parentElement); scrollEdge(b.previousElementSibling); }));
 
-/** Apply this person's layout to the grid. Hidden cards come out of the page (and their loaders never start). */
-function arrangeCards(grid, editing) {
-  const cards = [...grid.children].filter((el) => el.matches('section.card'));
-  cards.forEach((sec) => { cardKey(sec); if (!sec.dataset.span) sec.dataset.span = SPANS.find((x) => sec.classList.contains(x)) || 's12'; applyChoices(sec); scrollBody(sec); });
-  const byKey = new Map(cards.map((sec) => [sec.dataset.card, sec]));
+/* Tabs: the dashboard's cards sorted into pages. Until somebody changes theirs they get these, and only the ones with a card on
+   them show. A card can be on more than one. Each tab keeps its own order, and its own sizes and parts for its cards (look). */
+const TAB_PRESETS = [
+  ['overview', 'Overview', ['continue-watching', 'playing', 'waiting-for-your-ok', 'home', 'downloads', 'links']],
+  ['media', 'Media', ['library', 'continue-watching', 'recently-added', 'trending', 'my-list', 'books', 'coming-up', 'music', 'reading', 'storyteller', 'lazylibrarian', 'photos', 'photoprism', 'kodi', 'maintainerr', 'trailarr', 'subtitles', 'indexers', 'autobrr', 'tdarr']],
+  ['home', 'Home', ['home', 'cameras', 'meals', 'news', 'documents', 'bookmarks', 'games']],
+  ['server', 'Server', ['servers', 'uptime', 'services', 'containers', 'stacks', 'hosts', 'netdata', 'nas', 'drives', 'cloud', 'files', 'sync', 'caddy', 'proxy', 'tunnels', 'tailnet', 'vpn', 'wgeasy', 'network', 'firewall', 'crowdsec', 'adblock', 'speed', 'github', 'code', 'healthchecks', 'n8n', 'notify', 'identity']],
+  ['stats', 'Stats', ['signalbox-stats', 'plex-week', 'jellystat']],
+];
+const MAX_TABS = 12;
+/** The preset tab a card belongs to, for one that isn't on any tab yet (a service that was just connected) */
+const homeTab = (key) => (TAB_PRESETS.find(([id, , keys]) => id !== 'overview' && keys.includes(key)) || TAB_PRESETS.find(([, , keys]) => keys.includes(key)) || TAB_PRESETS[3])[0];
+
+/** This person's tabs, for the cards on their dashboard right now (in their usual order). */
+function dashTabs(defaults) {
   const hidden = new Set(S.dash.hidden);
-  const keys = orderedKeys(cards.map((sec) => sec.dataset.card), S.dash.order);
-  for (const k of keys) {
-    const sec = byKey.get(k);
-    sec.classList.toggle('card-off', hidden.has(k));
-    if (hidden.has(k) && !editing) sec.remove();
-    else grid.append(sec);
+  const keys = orderedKeys(defaults, S.dash.order);
+  let tabs;
+  if (S.dash.tabs) tabs = S.dash.tabs.map((t) => ({ ...t, cards: [...t.cards], look: { ...t.look } }));
+  else if (S.me.role !== 'admin') tabs = [{ id: 'overview', name: 'Overview', cards: [], look: {} }]; // a handful of cards: one page
+  else {
+    tabs = TAB_PRESETS.map(([id, name, list]) => ({ id, name, cards: list.filter((k) => !hidden.has(k)), look: {} }));
+    // They had put their cards in order before there were tabs: keep it on each one
+    if (S.dash.order.length) for (const t of tabs) t.cards = [...keys.filter((k) => t.cards.includes(k)), ...t.cards.filter((k) => !keys.includes(k))];
+    // Overview has the everyday part of the Home card. All of it is on the Home tab
+    const mine = S.dash.cards.home || {};
+    const off = new Set([...HOME_PARTS.filter((k) => !['security', 'lights', 'climate'].includes(k)), ...(mine.off || [])]);
+    if (HOME_PARTS.some((k) => !off.has(k))) tabs[0].look.home = { ...mine, size: 'wide', off: [...off] };
   }
-  fitSpans([...grid.children].filter((el) => el.matches('section.card') && (editing || !el.classList.contains('card-off'))));
-  return { hiddenCount: cards.filter((sec) => hidden.has(sec.dataset.card)).length };
+  const placed = new Set(tabs.flatMap((t) => t.cards));
+  for (const k of keys) if (!placed.has(k) && !hidden.has(k)) (tabs.find((t) => t.id === homeTab(k)) || tabs[0]).cards.push(k);
+  return tabs;
+}
+/** Size and parts of a card on the open tab */
+const choiceOf = (key) => (S.dashTab && S.dashTab.look[key]) || S.dash.cards[key] || {};
+/** Keep the tabs as they are now. One save after another, so a slower earlier one can't land on top of a newer one. */
+function saveTabs(hidden = S.dash.hidden) {
+  const body = { tabs: S.dashTabs.map(({ id, name, cards, look }) => ({ id, name, cards, look })), hidden };
+  S.dash = { ...S.dash, ...body };
+  S.dashSaving = (S.dashSaving || Promise.resolve()).then(() => api('/me/dashboard', { method: 'POST', body }));
+  const done = S.dashSaving;
+  S.dashSaving = done.catch((err) => toast('Couldn\'t save your layout', err.message, 'err'));
+  return done;
+}
+/** A card on no tab at all has been put away: remember that, so it isn't taken for a new one. */
+function putAway(keys) {
+  const placed = new Set(S.dashTabs.flatMap((t) => t.cards));
+  return [...new Set([...S.dash.hidden, ...keys])].filter((k) => !placed.has(k));
+}
+function openTab(id, first) {
+  setHash(id === first ? '#/' : `#/?tab=${id}`);
+  route();
+}
+
+/** The row of tabs. In edit mode it has all of them, a card can be dropped on one, and there's a button to make another. */
+function tabStrip(tabs, editing) {
+  const btns = tabs.map((t) => {
+    const n = h('span', { class: 'cnt', hidden: true });
+    const b = h('button', { type: 'button', 'data-tab': t.id, 'aria-pressed': String(t === S.dashTab), onclick: () => { if (t !== S.dashTab) { openTab(t.id, tabs[0].id); const on = document.querySelector('.rooms [aria-pressed=true]'); if (on) on.focus({ preventScroll: true }); } } }, h('span', { text: t.name }), n);
+    b._count = n;
+    return b;
+  });
+  if (editing && tabs.length < MAX_TABS) btns.push(h('button', { type: 'button', class: 'room-new', onclick: () => {
+    const id = `t${Date.now().toString(36)}`;
+    S.dashTabs.push({ id, name: 'New tab', cards: [], look: {} });
+    saveTabs();
+    openTab(id);
+    const name = document.querySelector('.tab-name');
+    if (name) name.select();
+  } }, '+ New tab'));
+  const el = h('div', { class: 'seg rooms', role: 'group', 'aria-label': 'Dashboard tabs' }, btns);
+  const on = btns.find((b) => b.getAttribute('aria-pressed') === 'true');
+  requestAnimationFrame(() => { if (on && el.scrollWidth > el.clientWidth) el.scrollLeft = on.offsetLeft - (el.clientWidth - on.offsetWidth) / 2; });
+  return { el, count: (id, n, bad) => {
+    const b = btns.find((x) => x.dataset.tab === id);
+    if (!b) return;
+    b._count.hidden = !n;
+    b._count.textContent = n;
+    b._count.classList.toggle('bad', !!bad);
+    if (n) b.setAttribute('aria-label', `${b.firstChild.textContent}, ${n} need${n === 1 ? 's' : ''} attention`); else b.removeAttribute('aria-label');
+  } };
+}
+
+/** Edit mode: the open tab's name, its place, what's on it, and a way to remove it. */
+function tabTools(secs) {
+  const t = S.dashTab;
+  const i = S.dashTabs.indexOf(t);
+  const name = h('input', { class: 'input tab-name', value: t.name, maxlength: 24, 'aria-label': 'Name of this tab' });
+  name.addEventListener('change', () => {
+    t.name = name.value.trim() || t.name;
+    name.value = t.name;
+    const b = document.querySelector('.rooms [aria-pressed=true]');
+    if (b) b.firstChild.textContent = t.name;
+    saveTabs();
+  });
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
+  const shift = (by) => { S.dashTabs.splice(i, 1); S.dashTabs.splice(i + by, 0, t); saveTabs(); openTab(t.id); const b = document.querySelector(`[data-by="${by}"]`); if (b && !b.disabled) b.focus(); };
+  const arrow = (by, text, label) => h('button', { class: 'btn small icon', type: 'button', 'data-by': by, 'aria-label': label, title: label, text, disabled: S.dashTabs[i + by] ? null : '', onclick: () => shift(by) });
+  const del = S.dashTabs.length > 1 ? twoStep('Delete tab', `Delete ${t.name}?`, () => {
+    S.dashTabs.splice(i, 1);
+    const away = putAway(t.cards.filter((k) => secs.some((x) => x.dataset.card === k)));
+    const gone = away.length - S.dash.hidden.length;
+    saveTabs(away);
+    openTab(S.dashTabs[Math.max(0, i - 1)].id);
+    if (gone > 0) toast(`${t.name} is gone`, `${plural(gone, 'card')} from it ${gone === 1 ? 'isn\'t' : 'aren\'t'} on another tab. Add cards has ${gone === 1 ? 'it' : 'them'}.`);
+  }) : null;
+  return h('div', { class: 'tab-tools' }, name, arrow(-1, '←', 'Move this tab left'), arrow(1, '→', 'Move this tab right'), h('button', { class: 'btn primary small', type: 'button', text: 'Add cards', onclick: () => pickCards(secs) }), del);
+}
+
+/** Every card there is, with a switch for the open tab. */
+function pickCards(secs) {
+  const t = S.dashTab;
+  const close = h('button', { class: 'btn small', type: 'button', text: 'Done' });
+  let changed = false;
+  const names = TAB_PRESETS.map(([id, name]) => [id === 'overview' ? 'Everyday' : name, secs.filter((x) => homeTab(x.dataset.card) === id)]);
+  const list = names.filter(([, of]) => of.length).map(([name, of]) => h('section', { class: 'hd-kind' }, h('h3', { class: 'lbl', text: name }), h('div', { class: 'hd-rows' }, of.map((sec) => {
+    const k = sec.dataset.card;
+    const on = h('input', { type: 'checkbox', checked: t.cards.includes(k) ? '' : null, 'aria-label': `${cardTitle(sec)} on ${t.name}` });
+    const where = h('small', { class: 'muted' });
+    const say = () => { const also = S.dashTabs.filter((x) => x !== t && x.cards.includes(k)).map((x) => x.name); where.textContent = also.length ? `${on.checked ? 'Also on' : 'On'} ${also.join(', ')}` : on.checked ? '' : 'Not on any tab'; };
+    say();
+    on.addEventListener('change', () => {
+      changed = true;
+      t.cards = on.checked ? [...t.cards, k] : t.cards.filter((x) => x !== k);
+      saveTabs(putAway(on.checked ? [] : [k]));
+      say();
+    });
+    const logos = sec.querySelector('.head-logos');
+    return h('div', { class: 'hd-row' }, h('label', { class: 'switch' }, on, logos ? logos.cloneNode(true) : null, h('span', { class: 'grow ellipsis' }, cardTitle(sec), where)));
+  }))));
+  const dlg = h('dialog', { class: 'sheet hd-sheet', 'aria-label': `Cards on ${t.name}` },
+    h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Dashboard' }), h('h2', { text: `Cards on ${t.name}` })), close),
+    h('p', { class: 'hint', text: 'A card can be on more than one tab. Services you connect later show up on a tab by themselves.' }), h('div', { class: 'hd-list' }, list));
+  close.addEventListener('click', () => dlg.close());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  dlg.addEventListener('close', () => { takeAway(dlg); if (changed) route(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  close.focus();
+}
+
+/** Apply this person's layout to the grid. Only the open tab's cards stay on the page (the loaders of the others never start). */
+function arrangeCards(grid, editing) {
+  const secs = [...grid.children].filter((el) => el.matches('section.card'));
+  secs.forEach(cardKey);
+  const byKey = new Map(secs.map((sec) => [sec.dataset.card, sec]));
+  S.dashTabs = dashTabs([...byKey.keys()]);
+  const filled = (t) => t.cards.some((k) => byKey.has(k));
+  const some = S.dashTabs.filter((t) => editing || filled(t));
+  const tabs = some.length ? some : S.dashTabs.slice(0, 1);
+  // #/?tab=server opens a tab, and #/?card=uptime the one with that card on it (the open one first, and Overview last)
+  const q = new URLSearchParams(location.hash.split('?')[1] || '');
+  const card = byKey.get(q.get('card'));
+  const has = (t) => t.cards.includes(q.get('card'));
+  const last = card && S.dashTab && tabs.find((t) => t.id === S.dashTab.id && has(t));
+  S.dashTab = last || (card && (tabs.find((t) => t.id !== 'overview' && has(t)) || tabs.find(has))) || tabs.find((t) => t.id === q.get('tab')) || tabs[0];
+  if (q.has('card')) setHash(S.dashTab === tabs[0] ? '#/' : `#/?tab=${S.dashTab.id}`);
+  const mine = S.dashTab.cards.map((k) => byKey.get(k)).filter(Boolean);
+  secs.forEach((sec) => { if (!mine.includes(sec)) sec.remove(); });
+  for (const sec of mine) {
+    if (!sec.dataset.span) sec.dataset.span = SPANS.find((x) => sec.classList.contains(x)) || 's12';
+    applyChoices(sec);
+    scrollBody(sec);
+    grid.append(sec);
+  }
+  fitSpans(mine);
+  return { tabs, secs, target: card && mine.includes(card) ? card : null };
 }
 // A loader only runs for a card that's on the page
-const shown = (el) => !!el && el.isConnected && !el.closest('.card-off');
+const shown = (el) => !!el && el.isConnected;
 
 async function saveLayout(body) {
   try { S.dash = await api('/me/dashboard', { method: 'POST', body }); } catch (err) { toast('Couldn\'t save your layout', err.message, 'err'); }
 }
 
-/** Edit mode: arrows, a hide/show switch, and drag and drop on each card. Saved as they go. */
+/** Edit mode: arrows, a button to take it off this tab, and drag and drop on each card. Saved as they go. */
 function editCards(grid) {
   const cards = () => [...grid.children].filter((el) => el.matches('section.card'));
   const save = () => {
     fitSpans(cards());
-    // Saved one after another, so a slower earlier save can't land on top of a newer one
-    const body = { order: cards().map((x) => x.dataset.card), hidden: cards().filter((x) => x.classList.contains('card-off')).map((x) => x.dataset.card), cards: S.dash.cards };
-    S.dashSaving = (S.dashSaving || Promise.resolve()).then(() => api('/me/dashboard', { method: 'POST', body })).catch((err) => toast('Couldn\'t save your layout', err.message, 'err'));
-    S.dash = { ...S.dash, ...body };
+    // Cards of a service that isn't connected right now keep their place on the tab, after the rest
+    const now = cards().map((x) => x.dataset.card);
+    S.dashTab.cards = [...now, ...S.dashTab.cards.filter((k) => !now.includes(k) && !gone.has(k))];
+    saveTabs(putAway([...gone])).catch(() => {});
   };
+  const gone = new Set(); // taken off this tab, or moved to another
+  const takeOut = (sec) => { gone.add(sec.dataset.card); sec.remove(); save(); if (!cards().length) route(); };
   const choose = (sec, change) => {
-    const { size, off = [], order } = { ...S.dash.cards[sec.dataset.card], ...change };
-    const all = { ...S.dash.cards };
-    delete all[sec.dataset.card];
-    if (size || off.length || order) all[sec.dataset.card] = { ...(size ? { size } : {}), ...(off.length ? { off } : {}), ...(order ? { order } : {}) };
-    S.dash.cards = all;
+    const { size, off = [], order } = { ...choiceOf(sec.dataset.card), ...change };
+    S.dashTab.look[sec.dataset.card] = { ...(size ? { size } : {}), ...(off.length ? { off } : {}), ...(order ? { order } : {}) };
     applyChoices(sec);
     save();
     if (sec.dataset.card === 'home' && change.off && S.homeAgain) S.homeAgain();
@@ -1150,17 +1337,14 @@ function editCards(grid) {
     const name = cardTitle(sec);
     const up = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${name} up`, title: 'Move up', text: '↑' });
     const down = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${name} down`, title: 'Move down', text: '↓' });
-    const eye = h('button', { class: 'btn small card-eye', type: 'button' });
-    const paintEye = () => {
-      const off = sec.classList.contains('card-off');
-      eye.textContent = off ? 'Show' : 'Hide';
-      eye.setAttribute('aria-label', `${off ? 'Show' : 'Hide'} ${name}`);
-      eye.setAttribute('aria-pressed', off ? 'true' : 'false');
-    };
-    paintEye();
+    const out = h('button', { class: 'btn small', type: 'button', 'aria-label': `Take ${name} off this tab`, text: 'Take off' });
     up.addEventListener('click', () => { const p = sec.previousElementSibling; if (p && p.matches('section.card')) { grid.insertBefore(sec, p); save(); up.focus(); } });
     down.addEventListener('click', () => { const n = sec.nextElementSibling; if (n && n.matches('section.card')) { grid.insertBefore(n, sec); save(); down.focus(); } });
-    eye.addEventListener('click', () => { sec.classList.toggle('card-off'); paintEye(); save(); });
+    out.addEventListener('click', () => {
+      takeOut(sec);
+      const left = S.dashTabs.filter((t) => t.cards.includes(sec.dataset.card)).map((t) => t.name);
+      toast(`${name} is off this tab`, left.length ? `It's still on ${left.join(', ')}.` : 'Add cards puts it back.');
+    });
     // Size: auto, or a width they pick
     const sizes = [['', 'Auto', 'automatic'], ...SIZES].map(([k, text, label]) => h('button', { type: 'button', 'data-size': k, 'aria-label': `Make ${name} ${label}`, title: k ? label[0].toUpperCase() + label.slice(1) : 'Automatic: fills its row', text }));
     const paintSize = () => sizes.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.size === (sec.dataset.size || ''))));
@@ -1169,19 +1353,19 @@ function editCards(grid) {
     paintSize();
     // Parts: tap one to leave it out
     const { parts = [], all = false } = CARD_PARTS[sec.dataset.card] || (LAB_CARDS.some(([k]) => k === sec.dataset.card) ? LAB_PARTS : {});
-    const off = () => (S.dash.cards[sec.dataset.card] || {}).off || [];
+    const off = () => choiceOf(sec.dataset.card).off || [];
     const chips = parts.map(([k, label]) => {
       const b = h('button', { class: 'part', type: 'button', 'data-k': k, 'aria-pressed': String(!off().includes(k)), text: label });
       b.addEventListener('click', () => {
         const next = off().includes(k) ? off().filter((x) => x !== k) : [...off(), k];
         // "Stopped ones" and the status chips can't stand on their own
-        if (all && !parts.some(([x]) => x !== 'stopped' && x !== 'chips' && !next.includes(x))) return toast('One part has to stay', `To take the whole card away, press Hide on ${name}.`);
+        if (all && !parts.some(([x]) => x !== 'stopped' && x !== 'chips' && !next.includes(x))) return toast('One part has to stay', `To take the whole card away, press Take off on ${name}.`);
         choose(sec, { off: next });
         b.setAttribute('aria-pressed', String(!next.includes(k)));
       });
       return b;
     });
-    sec.prepend(h('div', { class: 'card-edit' }, h('div', { class: 'ce-top' }, h('span', { class: 'grip', 'aria-hidden': 'true', text: '⠿' }), h('b', { class: 'grow ellipsis', text: name }), up, down, eye),
+    sec.prepend(h('div', { class: 'card-edit' }, h('div', { class: 'ce-top' }, h('span', { class: 'grip', 'aria-hidden': 'true', text: '⠿' }), h('b', { class: 'grow ellipsis', text: name }), up, down, out),
       h('div', { class: 'seg small ce-size', role: 'group', 'aria-label': `Size of ${name}` }, sizes),
       chips.length ? h('div', { class: 'ce-parts', role: 'group', 'aria-label': `What ${name} shows` }, chips) : null,
       sec.dataset.card === 'home' ? h('button', { class: 'btn small', type: 'button', text: 'Sections & devices', onclick: pickHomeDevices }) : null));
@@ -1229,6 +1413,24 @@ function editCards(grid) {
       grid.insertBefore(dragging, after ? sec.nextSibling : sec);
     });
   }
+  // Dropped on another tab: it moves there
+  for (const b of document.querySelectorAll('.rooms [data-tab]')) {
+    const to = S.dashTabs.find((t) => t.id === b.dataset.tab);
+    if (!to || to === S.dashTab) continue;
+    b.addEventListener('dragover', (e) => { if (dragging) { e.preventDefault(); b.classList.add('drop'); } });
+    b.addEventListener('dragleave', () => b.classList.remove('drop'));
+    b.addEventListener('drop', (e) => {
+      e.preventDefault();
+      b.classList.remove('drop');
+      if (!dragging) return;
+      const sec = dragging;
+      const k = sec.dataset.card;
+      dragging = null;
+      if (!to.cards.includes(k)) to.cards.push(k);
+      takeOut(sec);
+      toast(`${cardTitle(sec)} moved to ${to.name}`);
+    });
+  }
 }
 
 /** Getting started: what's set up already ticks itself off. Admins get the full list; everyone else a short one. */
@@ -1259,12 +1461,12 @@ function guideCard(force) {
     ['tv', 'Link a TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows or type its code in Settings → TVs.', '#/tvs', 'Link a TV', docs('roku')],
     ['away', 'Reach it from away', 'Optional. Put SignalBox behind your reverse proxy or Tailscale, and give services a remote address so Open links work away from home.', '#/settings/services', 'Settings', docs('remote-access'), true],
     ['alerts', 'Get alerts on your phone', 'Optional. Turn on notifications on your Account page, and SignalBox tells you when a service goes down or a request needs approving.', '#/account?go=notifications', 'Set up', docs('notifications'), true],
-    ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need. Each person\'s layout is their own.', null, 'Edit layout', null, true],
+    ['layout', 'Make the dashboard yours', 'Make your own tabs, move cards around and take off the ones you don\'t need. Each person\'s layout is their own.', null, 'Edit layout', null, true],
   ] : [
     ['list', 'Add something to your Watchlist', 'Search for a movie or show and add it. You\'ll see it come in, and it shows up in the Library when it\'s ready.', '#/list', 'Find something', docs('people-and-requests')],
     ['avatar', 'Pick a profile picture', 'It shows on the TV when someone picks who\'s watching.', '#/account?go=picture', 'Pick one', null, true],
     ['tv', 'Link your TV', 'Get the SignalBox app from the Roku Streaming Store, then scan the QR code it shows with your phone.', '#/tvs', 'Link a TV', docs('roku')],
-    ['layout', 'Make the dashboard yours', 'Move cards around and hide the ones you don\'t need.', null, 'Edit layout', null, true],
+    ['layout', 'Make the dashboard yours', 'Move cards around, take off the ones you don\'t need, or sort them into tabs.', null, 'Edit layout', null, true],
   ];
   const paint = (state) => {
     let left = 0;
@@ -1297,12 +1499,16 @@ function renderDashboard() {
   const admin = S.me.role === 'admin';
   const c = S.connected;
   const anyService = Object.values(c).some(Boolean);
-  const now = new Date();
   const heroTitle = h('h1');
-  const heroLbl = h('p', { class: 'lbl', text: `// ${now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })} · ${now.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}` });
-  const hero = h('div', { class: 'hero' }, heroLbl, heroTitle);
-  if (admin) add(heroTitle, ['All signals ', h('span', { class: 'glow', text: 'green.' })]);
-  else add(heroTitle, ['Hi ', h('span', { class: 'glow', text: `${S.me.displayName}.` })]);
+  const day = h('p', { class: 'muted' });
+  const hero = h('div', { class: 'dash-top' }, h('div', { class: 'dash-hi' }, heroTitle, day));
+  const greet = () => {
+    const now = new Date();
+    const hour = now.getHours();
+    const hi = hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+    if (heroTitle.dataset.hi !== hi) { heroTitle.dataset.hi = hi; clear(heroTitle, `${hi}, ${S.me.displayName}`); }
+    day.textContent = now.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  };
 
   const main = shell('/', hero);
   main.classList.add('dash');
@@ -1313,37 +1519,20 @@ function renderDashboard() {
     add(main, guideCard(true));
     return;
   }
+  every(60000, greet);
 
   const grid = h('div', { class: 'g' });
 
-  // Stat tiles (admin)
-  const tiles = h('div', { class: 'tiles' });
-  const tile = (label, href) => {
-    const big = h('div', { class: 'big', text: '–' });
-    const sub = h('div', { class: 'sub', text: ' ' });
-    const el = h('a', { class: 'card tile', href }, h('div', { class: 'lbl', text: label }), big, sub);
-    tiles.append(el);
-    return { el, big, sub };
-  };
-  let tStream, tDown, tReq, tSvc, tBooks;
-  if (admin) {
-    if (c.plex || c.jellyfin || c.emby || c.navidrome || c.radarr || c.sonarr) tStream = tile('Streaming now', '#playing');
-    if (anyDl(c)) tDown = tile('Downloading', '#/downloads');
-    if (c.radarr || c.sonarr) tReq = tile('Requests', '#/requests');
-    if (c.audiobookshelf) tBooks = tile('Listening', '#books');
-    tSvc = tile('Services', '#/settings/services');
-    add(main, tiles);
-  }
   add(main, grid);
-  yearBanner(grid);
 
   // Continue watching (everyone)
+  let watching;
   if (c.radarr || c.sonarr) {
     const sec = card('Continue watching', h('a', { class: 'lbl', href: '#/library', style: 'color:var(--cyan)', text: 'Library →' }), h('div', { class: 'row-scroll' }));
     sec.classList.add('s12');
     sec.hidden = true;
     grid.append(sec);
-    paintContinue(sec);
+    watching = sec;
   }
 
   // Library: find something you have, or add something new (everyone)
@@ -1532,15 +1721,15 @@ function renderDashboard() {
   if (admin && mealsOn) labCard('meals', { title: 'Meals', logos: ['mealie', 'tandoor'] }, h('span', { class: 'lbl', id: 'meals-sum' }), c.freshrss ? 's7' : 's12');
   if (admin && c.freshrss) labCard('news', { title: 'News', logos: ['freshrss'] }, h('span', { class: 'lbl', id: 'news-sum' }), mealsOn ? 's5' : 's12');
   if (admin && c.github && /^#\/\?zip=[0-9a-f]{32}$/.test(location.hash)) { const id = location.hash.slice(7); history.replaceState(history.state, '', '#/'); zipSheet({ id }); }
-  if (admin && c.github) labCard('github', { title: 'GitHub', logos: ['github'] }, h('span', { class: 'lbl', id: 'github-sum' }), 's12');
+  if (admin && c.github) labCard('github', { title: 'GitHub', logos: ['github'] }, h('span', { class: 'lbl', id: 'github-sum' }), 's6');
   // 0.28.0: the simpler services share one card shape (paintLab)
   for (const [key, title, ids] of LAB_CARDS) {
     const on = ids.filter((x) => c[x]);
-    if (admin && on.length) labCard(key, { title, logos: on }, h('span', { class: 'lbl', id: `${key}-sum` }), key === 'trailarr' ? 's6' : 's12');
+    if (admin && on.length) labCard(key, { title, logos: on }, h('span', { class: 'lbl', id: `${key}-sum` }), 's6');
   }
   if (admin && c.gluetun) labCard('vpn', { title: 'VPN', logos: ['gluetun'] }, null, 's6'); // short, like Trailers above it, so they share a row
   if (admin && c.unifi) labCard('network', { title: 'Network', logos: ['unifi'] }, h('span', { class: 'lbl', id: 'network-sum' }), c.tailscale ? 's6' : 's12');
-  if (admin && c.tailscale) labCard('tailnet', { title: 'Tailnet', logos: ['tailscale'] }, h('span', { class: 'lbl', id: 'tailnet-sum' }), c.unifi ? 's6' : 's12');
+  if (admin && c.tailscale) labCard('tailnet', { title: 'Tailnet', logos: ['tailscale'] }, h('span', { class: 'lbl', id: 'tailnet-sum' }), 's6');
   if (admin && c.homeassistant) labCard('home', { title: 'Home', logos: ['homeassistant'] }, null, 's12');
   if (admin && (c.docker || c.portainer)) labCard('containers', { title: 'Containers', logos: ['docker', 'portainer'] }, h('span', { class: 'lbl', id: 'containers-sum' }), 's12');
   if (admin && c.immich) labCard('photos', { title: 'Photos', logos: ['immich'] }, null, 's12');
@@ -1562,7 +1751,8 @@ function renderDashboard() {
 
   /* --- this person's layout --- */
   const editing = !!S.dashEdit;
-  const { hiddenCount } = arrangeCards(grid, editing);
+  const { tabs, secs, target } = arrangeCards(grid, editing);
+  const strip = tabStrip(tabs, editing);
   const layoutBar = h('div', { class: 'layout-bar' });
   if (editing) {
     grid.classList.add('editing');
@@ -1572,52 +1762,39 @@ function renderDashboard() {
     reset.addEventListener('click', async () => { await S.dashSaving; await saveLayout({ reset: true }); route(); });
     const guideBtn = S.dash.guide === 'hidden' ? h('button', { class: 'btn small', type: 'button', text: 'Show the getting-started guide' }) : null;
     if (guideBtn) guideBtn.addEventListener('click', async () => { await saveLayout({ guide: 'open' }); route(); });
-    add(layoutBar, [h('p', { class: 'grow muted', text: 'Drag cards, or use the arrows, to put them in order. Pick a size for each one, or pull its right edge, and tap the parts you don\'t need. This only changes your own dashboard.' }), guideBtn, reset, done]);
+    add(layoutBar, [h('p', { class: 'grow muted', text: 'Put cards in order by dragging them or with the arrows, or drop one on another tab. Pick a size, or pull the right edge, and tap the parts you don\'t need. This only changes your own dashboard.' }), guideBtn, reset, done]);
     layoutBar.classList.add('card', 'editing');
+    hero.after(layoutBar, strip.el, tabTools(secs));
+    if (!grid.children.length) grid.append(h('div', { class: 'tab-empty' }, h('b', { text: 'Nothing on this tab yet' }), h('p', { class: 'muted', text: 'It shows on your dashboard once it has a card.' }), h('button', { class: 'btn primary', type: 'button', text: 'Add cards', onclick: () => pickCards(secs) })));
     editCards(grid);
   } else {
     const edit = h('button', { class: 'btn small ghost', type: 'button', text: 'Edit layout' });
     edit.addEventListener('click', () => { S.dashEdit = true; route(); });
-    add(layoutBar, [hiddenCount ? h('span', { class: 'lbl', text: `${hiddenCount} hidden` }) : null, edit]);
+    add(layoutBar, [edit]);
+    hero.firstChild.append(layoutBar);
+    if (tabs.length > 1) hero.after(strip.el);
   }
-  hero.after(layoutBar);
-  // The boxes about a card further down go to it. Following the link instead would change the address, which draws the whole page
-  // again and puts you back at the top. If the card is hidden, the box opens the full page, when there is one.
-  for (const [box, id, page] of [[tStream, 'playing', null], [tBooks, 'books', '#/books']]) {
-    if (!box) continue;
-    const sec = [...grid.children].find((el) => el.id === id);
-    if (!sec) { if (page) box.el.href = page; else box.el.removeAttribute('href'); continue; }
-    box.el.addEventListener('click', (e) => {
-      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-      e.preventDefault();
-      jumpTo(sec);
-    });
-  }
-  if (S.dash.guide !== 'hidden' && !editing) main.insertBefore(guideCard(false), grid);
+  // Year in review and the getting-started guide are on the first tab
+  const first = S.dashTab === tabs[0] && !editing;
+  if (first) yearBanner(grid);
+  if (admin && !editing) needsYou(hero, strip, tabs);
+  if (target) requestAnimationFrame(() => jumpTo(target));
+  if (S.dash.guide !== 'hidden' && first) main.insertBefore(guideCard(false), grid);
 
   /* --- loaders --- */
-  if (admin) {
+  if (watching && shown(watching)) paintContinue(watching);
+  if (shown(playingBody) || shown(downBody)) {
     every(3000, async () => {
       let l;
       try { l = await api('/live'); } catch { return; }
-      if (tReq) {
-        tReq.big.textContent = l.pending;
-        tReq.sub.textContent = l.pending ? 'waiting on you' : 'nothing waiting';
-        tReq.sub.className = `sub${l.pending ? ' amber' : ''}`;
-      }
-      if (playingBody && l.playing) paintPlaying(playingBody, l.playing, tStream);
-      if (downBody && l.downloads) { paintDownloadsMini(downBody, l.downloads, tDown, pauseBtn); limitSeg.show(l.downloads.limit); }
+      if (shown(playingBody) && l.playing) paintPlaying(playingBody, l.playing);
+      if (shown(downBody) && l.downloads) { paintDownloadsMini(downBody, l.downloads, pauseBtn); limitSeg.show(l.downloads.limit); }
     });
+  }
+  if (shown(svcBody)) {
     every(30000, async () => {
       let hlt;
       try { hlt = await api('/health'); } catch { return; }
-      const down = hlt.services.filter((x) => !x.up);
-      tSvc.big.replaceChildren(String(hlt.up), h('small', { text: ` / ${hlt.total} up` }));
-      tSvc.sub.textContent = down.length ? `${down.map((x) => x.name).join(', ')} down` : 'all answering';
-      tSvc.sub.className = `sub${down.length ? ' amber' : ''}`;
-      clear(heroTitle, ...(down.length
-        ? [`${down.length} signal${down.length === 1 ? '' : 's'} `, h('span', { style: 'color:var(--red);text-shadow:0 0 22px rgba(255,84,112,.5)', text: 'down.' })]
-        : ['All signals ', h('span', { class: 'glow', text: 'green.' })]));
       // The tile opens the service itself (its remote address when away from home); the gear goes to its settings
       refill(svcBody, hlt.services, hlt.services.map((x) => {
         const open = x.links ? pickUrl(x.links.local, x.links.remote) : null;
@@ -1676,7 +1853,7 @@ function renderDashboard() {
         const color = STATE_COLOR[it.progress.state] || 'var(--cyan)';
         return maybeLink(listHref(it), { class: 'li' }, poster(it.poster, it.title),
           h('div', { class: 'grow' },
-            h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: it.title }), h('span', { class: 'mono', style: `color:${color};font-size:12px;letter-spacing:.12em;text-transform:uppercase;white-space:nowrap`, text: it.progress.label })),
+            h('div', { class: 'row', style: 'justify-content:space-between' }, h('b', { class: 'ellipsis', text: it.title }), h('span', { class: 'mono', style: `color:${color};font-size:12px;letter-spacing:calc(.12em * var(--spread, 1));text-transform:var(--caps, uppercase);white-space:nowrap`, text: it.progress.label })),
             h('div', { style: 'margin:8px 0 6px' }, bar(it.progress.pct, color)),
             h('div', { class: 'meta', text: it.progress.why })));
       })));
@@ -1727,7 +1904,6 @@ function renderDashboard() {
       try { d = await api('/continue'); } catch { return; }
       const l = d.listening || {};
       if (l.error) return clear(booksBody, h('p', { class: 'err-line', text: l.error }));
-      if (tBooks) { tBooks.big.textContent = (l.items || []).length; tBooks.sub.textContent = `${(l.items || []).some((x) => x.podcast) ? 'books and episodes' : 'books'} in progress (yours)`; }
       if ((l.items || []).length) {
         clear(booksBody, h('div', { class: 'divided' }, l.items.slice(0, 4).map((b) => h('a', { class: 'li', href: `#/book/${b.id}`, style: 'color:inherit' },
           poster(b.cover, b.title, 'book'),
@@ -1745,6 +1921,32 @@ function renderDashboard() {
           h('div', { class: 'grow' }, h('b', { class: 'ellipsis', style: 'display:block', text: b.title }), h('div', { class: 'meta', text: [b.author, b.durationSec ? hoursMin(b.durationSec) : ''].filter(Boolean).join(' · ') }))))));
     })();
   }
+}
+
+/** What needs an admin, next to the greeting: requests that are waiting and what's under the bell. Each one goes to its card or
+ *  page, and a tab with something wrong on it says how many. Plain news, like a new version, stays under the bell. */
+function needsYou(hero, strip, tabs) {
+  const box = h('div', { class: 'needs' });
+  hero.append(box);
+  const chip = (level, text, href) => h(href ? 'a' : 'span', { class: `need ${level}`, href: href || null, title: text }, h('span', { class: 'd', 'aria-hidden': 'true' }), h('span', { class: 'ellipsis', text }));
+  let was = '';
+  S.onNeeds = () => {
+    if (!box.isConnected || !S.alerts) return;
+    const now = JSON.stringify([S.alerts, S.pending]);
+    if (now === was) return;
+    was = now;
+    const all = S.alerts.filter((a) => a.level !== 'info');
+    const list = [...all.filter((a) => a.level === 'bad'), ...(S.pending ? [{ level: 'warn', title: `${plural(S.pending, 'request')} waiting`, href: '#/requests' }] : []), ...all.filter((a) => a.level !== 'bad')];
+    const max = list.length > 4 ? 3 : 4;
+    clear(box, list.length ? list.slice(0, max).map((a) => chip(a.level, a.title, a.href)) : chip('ok', 'All signals green'),
+      list.length > max ? h('button', { class: 'need', type: 'button', text: `${list.length - max} more`, onclick: (e) => { e.stopPropagation(); const b = document.querySelector('.top .bell'); if (b && b.getAttribute('aria-expanded') !== 'true') b.click(); } }) : null);
+    for (const t of tabs) {
+      if (t.id === 'overview') continue; // it has the list itself
+      const here = all.filter((a) => { const key = a.kind === 'down' ? 'services' : (/[?&]card=([a-z0-9-]+)/.exec(a.href) || [])[1]; return key && t.cards.includes(key); });
+      strip.count(t.id, here.length, here.some((a) => a.level === 'bad'));
+    }
+  };
+  S.onNeeds();
 }
 
 /* Prowlarr: are the indexers working, and what did they do today */
@@ -2904,7 +3106,7 @@ async function pickHomeDevices() {
   const reset = h('button', { class: 'btn small', type: 'button', text: 'Reset' });
   const dlg = h('dialog', { class: 'sheet hd-sheet', 'aria-label': 'Customize Home' },
     h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Home' }), h('h2', { text: 'Customize' })), reset, close),
-    h('p', { class: 'hint', text: 'Turn on what you want on your Home card, and use the arrows or drag to put things in order. The sections come first, then the devices in each one. This only changes your own dashboard. New devices from Home Assistant show up by themselves.' }), find, note, list);
+    h('p', { class: 'hint', text: 'Turn on what you want on your Home card, and use the arrows or drag to put things in order. The sections come first, and count for this tab. Then the devices in each one, which are the same on every tab. This only changes your own dashboard. New devices from Home Assistant show up by themselves.' }), find, note, list);
   let kinds = [];
   const mine = { hide: new Set(), show: new Set(), order: [] };
   let saving = Promise.resolve();
@@ -2923,15 +3125,13 @@ async function pickHomeDevices() {
   // The sections are kept with the card's size, so they're saved with the layout
   const putHome = (order, off) => {
     const { size } = homeChoice();
-    const { home, ...cards } = S.dash.cards;
-    if (size || order || off.length) cards.home = { ...(size ? { size } : {}), ...(off.length ? { off } : {}), ...(order ? { order } : {}) };
-    S.dash.cards = cards;
+    S.dashTab.look.home = { ...(size ? { size } : {}), ...(off.length ? { off } : {}), ...(order ? { order } : {}) };
     const sec = document.getElementById('home');
     if (sec) {
       applyChoices(sec);
       sec.querySelectorAll('.ce-parts .part').forEach((b) => b.setAttribute('aria-pressed', String(!off.includes(b.dataset.k))));
     }
-    S.dashSaving = (S.dashSaving || Promise.resolve()).then(() => api('/me/dashboard', { method: 'POST', body: { cards } })).then(() => msg(note, ''), (err) => msg(note, `That wasn't saved: ${err.message}`));
+    saveTabs().then(() => msg(note, ''), (err) => msg(note, `That wasn't saved: ${err.message}`));
   };
   const saveSections = (k) => {
     const order = k.items.map((x) => x.id);
@@ -2957,7 +3157,7 @@ async function pickHomeDevices() {
       add(box, k.items.map((x) => {
         const on = h('input', { type: 'checkbox', checked: x.on ? '' : null, 'aria-label': `Show ${x.name}` });
         on.addEventListener('change', () => {
-          if (k.sections && !on.checked && k.items.filter((y) => y.on).length === 1) { on.checked = true; msg(note, 'One section has to stay. To take the whole card away, use Edit layout.'); return; }
+          if (k.sections && !on.checked && k.items.filter((y) => y.on).length === 1) { on.checked = true; msg(note, 'One section has to stay. To take the whole card off, use Edit layout.'); return; }
           x.on = on.checked;
           row.classList.toggle('off', !x.on);
           if (k.sections) { saveSections(k); return; }
@@ -3011,7 +3211,7 @@ async function pickHomeDevices() {
 const HOME_WIDE = new Set(['tvs', 'cameras']);
 const HOME_COLUMNS = [['security', 'scenes'], ['lights', 'switches', 'blinds'], ['climate', 'sensors', 'vacuums', 'alexa', 'activity']];
 const HOME_PARTS = [...HOME_COLUMNS.flat(), ...HOME_WIDE];
-const homeChoice = () => S.dash.cards.home || {};
+const homeChoice = () => choiceOf('home');
 const homeOrder = () => (homeChoice().order ? orderedKeys(HOME_PARTS, homeChoice().order) : HOME_PARTS);
 function homeRows(order, off, make, tall) {
   const usual = order.join() === HOME_PARTS.join();
@@ -3642,7 +3842,7 @@ async function paintHome(body) {
     if (had) { had.cam = cam; return had.el; }
     const img = h('img', { alt: `${cam.name} camera` });
     const el = h('button', { class: 'ha-cam', type: 'button', 'aria-label': `Open the ${cam.name} camera` },
-      h('span', { class: 'ha-cam-img' }, img, h('span', { class: 'ha-cam-tag', text: cam.name.toUpperCase() })), h('span', { class: 'ha-cam-name', text: cam.name }));
+      h('span', { class: 'ha-cam-img' }, img, h('span', { class: 'ha-cam-tag', text: cam.name })), h('span', { class: 'ha-cam-name', text: cam.name }));
     const tile = { el, img, cam };
     el.addEventListener('click', () => openCamera(tile.cam));
     camTiles.set(cam.id, tile);
@@ -5227,17 +5427,12 @@ function tickStreams(body) {
   }
 }
 
-function paintPlaying(body, p, t) {
+function paintPlaying(body, p) {
   if (p.error) return clear(body, h('p', { class: 'err-line', text: p.error }));
   const ss = p.sessions || [];
   const sum = document.getElementById('playing-sum');
   const tc = ss.filter((s) => s.method === 'Transcoding').length;
   if (sum) sum.textContent = p.totalKbps ? `${(p.totalKbps / 1000).toFixed(1)} Mbps total` : ss.length ? `${ss.length} stream${ss.length === 1 ? '' : 's'}${tc ? ` · ${tc} transcode` : ''}` : '';
-  if (t) {
-    t.big.textContent = ss.length;
-    const n = (srv) => ss.filter((s) => s.server === srv).length;
-    t.sub.textContent = ss.length ? [[n('signalbox'), 'SignalBox'], [n('plex'), 'Plex'], [n('jellyfin'), 'Jellyfin'], [n('emby'), 'Emby'], [n('navidrome'), 'Navidrome']].filter(([k]) => k).map(([k, l]) => `${k} ${l}`).join(' · ') + (tc ? ` · ${tc} transcode` : '') : 'nothing playing';
-  }
   if (!ss.length) {
     if (body.dataset.idle === '1') return; // already says so; it doesn't need redrawing every few seconds
     body.dataset.idle = '1';
@@ -5265,16 +5460,11 @@ function paintPlaying(body, p, t) {
   if (!body._ticking) { body._ticking = true; every(1000, () => tickStreams(body)); }
 }
 
-function paintDownloadsMini(body, d, t, pauseBtn) {
+function paintDownloadsMini(body, d, pauseBtn) {
   if (d.error) return clear(body, h('p', { class: 'err-line', text: d.error }));
   const [n, u] = fmtSpeed(d.speedBps);
   const paused = d.clients.length > 0 && d.clients.every((c) => c.paused);
   if (pauseBtn && !pauseBtn.disabled) { pauseBtn.dataset.paused = paused ? '1' : '0'; pauseBtn.textContent = paused ? 'Resume all' : 'Pause all'; }
-  if (t) {
-    t.big.replaceChildren(paused ? 'Paused' : n, paused ? '' : h('small', { text: ` ${u}` }));
-    const busyN = (d.postProcessing || []).length + (d.imports || []).length;
-    t.sub.textContent = `${d.items.length} in queue${busyN ? ` · ${busyN} unpacking` : ''} · ${d.clients.length > 3 ? `${d.clients.length} clients` : d.clients.map((c) => c.name).join(' + ')}`;
-  }
   const errs = (d.errors || []).map((e) => h('p', { class: 'err-line', text: e }));
   const stat = (label, value) => (value == null ? null : h('div', { class: 'dl-stat' }, h('div', { class: 'lbl', text: label }), h('b', { text: value })));
   const head = h('div', { class: 'dl-hero' },
@@ -7311,7 +7501,7 @@ function settingsAccount(body) {
       h('div', { class: 'grow' }, h('b', { style: 'font-size:18px;display:block', text: S.me.displayName }), h('span', { class: 'muted mono', text: `@${S.me.username} · ${S.me.role === 'admin' ? 'Admin' : 'Member'}` })),
       h('button', { class: 'btn', type: 'button', text: 'Sign out', onclick: signOut }))),
     part('You'), nameCard(), at('picture', avatarCard()),
-    part('How it looks'), themeCard(), barCard(), tvRowsCard(),
+    part('How it looks'), themeCard(), lettersCard(), barCard(), tvRowsCard(),
     part('Watching'), yearCard(), playCard(), at('notifications', pushCard()), plexCard(),
     part('Signing in'), h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Password' })), form),
     twoFactorCard(), pinCard());
@@ -7874,18 +8064,32 @@ function avatarCard() {
     h('div', { class: 'lbl', style: 'margin:18px 0 10px', text: 'Background color' }), bgs, out);
 }
 
+/** A row of choices where a tap shows it and saves it, and puts the old one back if saving fails. */
+function lookPicks(cls, out, list, cur, set, save) {
+  const picks = list.map(([id, ...inside]) => h('button', { class: cls, type: 'button', 'data-pick': id, onclick: async () => {
+    const before = cur();
+    const show = (v) => { set(v); picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pick === v))); };
+    show(id);
+    try { await save(id); clear(out); } catch (err) { show(before); msg(out, err.message); }
+  } }, inside));
+  picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.pick === cur())));
+  return picks;
+}
+const themePicks = (out) => h('div', { class: 'themes' }, lookPicks('theme-pick', out, THEMES.map(([id, name, color]) => [id, h('span', { class: 'theme-dot', style: `color:${color}` }), h('span', { text: name })]),
+  () => document.documentElement.dataset.theme || 'cyan', setTheme, (theme) => api('/me/theme', { method: 'POST', body: { theme } })));
+const letterPicks = (out) => h('div', { class: 'letters' }, lookPicks('theme-pick letter-pick', out, LETTERS.map(([id, name, about]) => [id, h('span', { class: `sample as-${id}`, 'aria-hidden': 'true', text: 'Now playing' }), h('b', { text: name }), h('small', { class: 'muted', text: about })]),
+  () => document.documentElement.dataset.letters, setLetters, (letters) => api('/me/letters', { method: 'POST', body: { letters } })));
+
 function themeCard() {
   const out = h('div');
-  const cur = () => document.documentElement.dataset.theme || 'cyan';
-  const picks = THEMES.map(([id, name, color]) => h('button', { class: 'theme-pick', type: 'button', 'aria-pressed': String(cur() === id), 'data-theme-id': id,
-    onclick: async () => {
-      const before = cur();
-      setTheme(id);
-      picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeId === id)));
-      try { await api('/me/theme', { method: 'POST', body: { theme: id } }); out.textContent = ''; } catch (err) { setTheme(before); picks.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeId === before))); msg(out, err.message); }
-    } }, h('span', { class: 'theme-dot', style: `color:${color}` }), h('span', { text: name })));
   return h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Theme' })),
-    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Pick the color SignalBox uses for you. Your TVs follow it too.' }), h('div', { class: 'themes' }, picks), out);
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Pick the color SignalBox uses for you. Your TVs follow it too.' }), themePicks(out), out);
+}
+
+function lettersCard() {
+  const out = h('div');
+  return h('section', { class: 'card', id: 'letters-card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'Lettering' })),
+    h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'How buttons, labels and numbers are written. This is for the web app; your TVs stay as they are.' }), letterPicks(out), out);
 }
 
 /* ================= Stage 2: shared bits ================= */

@@ -148,6 +148,7 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
     autoApprove: !!autoApprove,
     color: COLORS[db.users.length % COLORS.length],
     createdAt: Date.now(),
+    greet: true, // how should it look? Asked on their first web sign-in (needsWelcome)
   };
   db.users.push(user);
   store.saveNow();
@@ -278,12 +279,12 @@ const CARD_KEY = /^[a-z0-9-]{1,40}$/;
 
 export function dashboardOf(id) {
   const d = (userById(id) || {}).dashboard || {};
-  return { order: d.order || [], hidden: d.hidden || [], cards: d.cards || {}, guide: d.guide === 'hidden' ? 'hidden' : 'open' };
+  return { order: d.order || [], hidden: d.hidden || [], cards: d.cards || {}, tabs: d.tabs || null, guide: d.guide === 'hidden' ? 'hidden' : 'open' };
 }
 
 const CARD_SIZES = new Set(['third', 'half', 'wide', 'full']);
 /** Per card: { size: 'half', off: ['cameras'] }: how wide it is, and the parts of it this person turned off. */
-function cardChoices(v) {
+function cardChoices(v, keepEmpty = false) {
   const bad = () => new UpstreamError('That layout doesn\'t look right', 400);
   if (!v || typeof v !== 'object' || Array.isArray(v) || Object.keys(v).length > 100) throw bad();
   const out = {};
@@ -300,12 +301,27 @@ function cardChoices(v) {
       if (!Array.isArray(c.order) || c.order.length > 20 || !c.order.every((k) => typeof k === 'string' && CARD_KEY.test(k))) throw bad();
       if (c.order.length) one.order = [...new Set(c.order)];
     }
-    if (one.size || one.off || one.order) out[key] = one;
+    if (keepEmpty || one.size || one.off || one.order) out[key] = one;
   }
   return out;
 }
 
-/** Save the card order, the hidden cards, each card's size and parts, and whether the getting-started guide is put away. */
+/** Their tabs: [{ id, name, cards: ['servers'], look: { servers: { size: 'half' } } }]. `look` is a card's size and parts on that
+ *  tab only. An empty one counts too: it says the card is back to normal there. */
+function tabList(v, keys) {
+  const bad = () => new UpstreamError('Those tabs don\'t look right', 400);
+  if (!Array.isArray(v) || !v.length || v.length > 12) throw bad();
+  const ids = new Set();
+  return v.map((t) => {
+    if (!t || typeof t !== 'object' || typeof t.id !== 'string' || !CARD_KEY.test(t.id) || ids.has(t.id) || typeof t.name !== 'string') throw bad();
+    ids.add(t.id);
+    const name = t.name.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (!name || name.length > 24) throw new UpstreamError('A tab needs a name of up to 24 letters', 400);
+    return { id: t.id, name, cards: keys(t.cards), look: cardChoices(t.look || {}, true) };
+  });
+}
+
+/** Save the tabs, the card order, the hidden cards, each card's size and parts, and whether the getting-started guide is put away. */
 export function setDashboard(actor, body) {
   const u = userById(actor.id);
   if (!u) throw new UpstreamError('Sign in again', 401);
@@ -314,10 +330,11 @@ export function setDashboard(actor, body) {
     return [...new Set(v)];
   };
   const d = { ...(u.dashboard || {}) };
-  if (body.reset === true) { delete d.order; delete d.hidden; delete d.cards; }
+  if (body.reset === true) { delete d.order; delete d.hidden; delete d.cards; delete d.tabs; }
   if (body.order !== undefined) d.order = keys(body.order);
   if (body.hidden !== undefined) d.hidden = keys(body.hidden);
   if (body.cards !== undefined) d.cards = cardChoices(body.cards);
+  if (body.tabs !== undefined) d.tabs = tabList(body.tabs, keys);
   if (body.guide !== undefined) {
     if (body.guide !== 'open' && body.guide !== 'hidden') throw new UpstreamError('That layout doesn\'t look right', 400);
     d.guide = body.guide;
@@ -427,6 +444,35 @@ export function setTheme(actor, theme) {
   u.theme = theme;
   store.save();
   return { theme };
+}
+
+/* ---------- Their lettering in the web app ---------- */
+
+// classic: small spaced-out capitals; plain: normal words in the same font as the titles; system: normal words in the device's own font
+export const LETTERS = ['classic', 'plain', 'system'];
+
+export function lettersOf(id) {
+  const t = (userById(id) || {}).letters;
+  return LETTERS.includes(t) ? t : 'classic';
+}
+
+export function setLetters(actor, letters) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (!LETTERS.includes(letters)) throw new UpstreamError('That lettering isn\'t one of the choices', 400);
+  u.letters = letters;
+  store.save();
+  return { letters };
+}
+
+/** Whether to ask a new person how they like it to look. Accounts from before 0.131.0 aren't asked, and neither is a shared demo account. */
+export const needsWelcome = (id) => { const u = userById(id); return !!u && !!u.greet && !isLocked(u); };
+
+export function welcomed(actor) {
+  const u = userById(actor.id);
+  if (!u) throw new UpstreamError('Sign in again', 401);
+  if (u.greet) { delete u.greet; store.save(); }
+  return { welcome: false };
 }
 
 /* ---------- The buttons along the bottom of the screen on their phone ---------- */
