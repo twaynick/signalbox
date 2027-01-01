@@ -1377,6 +1377,8 @@ span.np-srv { width: 22px; height: 22px; }
 .hd-row .switch { flex: 1; min-width: 0; justify-content: flex-start; padding: 8px 0; cursor: pointer; color: var(--bright); }
 .hd-row.off .switch { color: var(--muted); }
 .hd-row.dragging { opacity: .4; }
+.who-row { gap: 10px; padding: 8px 0; }
+.who-row[draggable] { cursor: grab; }
 @media (pointer: coarse) { .hd-row .btn.icon { width: 40px; min-height: 40px; } }
 .ha-activity { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 /* Cameras share the card's full width, up to 4 to a row (2 at least, so one camera isn't huge); each opens a big live view */
@@ -2660,6 +2662,16 @@ details.fold > summary > .svc-logo { width: 28px; height: 28px; }
 .tr-row .tr-state.failed { color: var(--amber); }
 .tr-state .tr-why { flex-basis: 100%; color: var(--muted); }
 .tr-unsure { margin-top: 14px; }
+.trl-bar { position: sticky; top: 84px; z-index: 8; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; margin: 6px -8px 4px; padding: 6px 8px 6px 14px; border-radius: 24px; background: var(--g-sheen), rgba(18,22,30,.82); box-shadow: var(--g-edge), 0 8px 24px rgba(0,0,0,.3); -webkit-backdrop-filter: var(--g-blur); backdrop-filter: var(--g-blur); }
+.trl-bar[hidden] { display: none; }
+.trl-bar .mini-switch { margin: 0; min-height: 44px; }
+.trl-pick { display: flex; gap: 12px; align-items: center; flex: none; cursor: pointer; }
+.trl-pick input { width: 20px; height: 20px; margin: 0; accent-color: var(--cyan); }
+.trl-pick input:disabled { opacity: .35; }
+.trl-name { color: var(--white); font-weight: 700; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .rel-row.trl-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: start; } .trl-row > .btns { grid-column: 2; margin: 0; } }
+.trl-work { margin-bottom: 14px; }
+.trl-names { margin: 0; padding: 0 0 0 18px; max-height: 24vh; overflow-y: auto; color: var(--text); }
 .tr-unsure summary { cursor: pointer; }
 .tr-link { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; }
 .tr-link .input { width: 100%; font-size: 16px; }

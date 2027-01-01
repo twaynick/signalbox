@@ -9,7 +9,7 @@
 
 import { randomBytes, createHash, randomInt } from 'node:crypto';
 import * as store from './store.js';
-import { publicUser, userById, verify, checkPin, avatarOf, avatarBgOf } from './auth.js';
+import { publicUser, userById, verify, checkPin, avatarOf, avatarBgOf, addFromTv, addNeedsPin, checkAdminPin } from './auth.js';
 import { safeEqual, UpstreamError } from './util.js';
 
 const PAIR_MINUTES = 10;
@@ -34,7 +34,7 @@ function prune() {
 // A Roku lowercases the keys of the objects the app builds (BrightScript object literals aren't
 // case-preserving), so "pairId" arrives as "pairid". TV request bodies are matched to SignalBox's
 // field names whatever their case, which keeps already-installed copies of the app working.
-const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched', 'avatar', 'bg', 'previews', 'themeMusic', 'nextBook', 'act'].map((f) => [f.toLowerCase(), f]));
+const TV_FIELDS = new Map(['ip', 'channel', 'deviceName', 'model', 'pairId', 'poll', 'type', 'extId', 'key', 'pos', 'dur', 'mode', 'paused', 'done', 'skipIntro', 'skipCredits', 'autoplay', 'askAfter', 'pin', 'id', 'indexerId', 'season', 'fresh', 'guid', 'job', 'kind', 'watched', 'avatar', 'bg', 'previews', 'themeMusic', 'nextBook', 'act', 'name', 'limit'].map((f) => [f.toLowerCase(), f]));
 export function tvBody(body) {
   const out = {};
   for (const [k, v] of Object.entries(body || {})) out[TV_FIELDS.get(k.toLowerCase()) || k] = v;
@@ -235,9 +235,36 @@ export function fromMediaKey(url) {
   return u ? { tv, user: tvUser(u, tv) } : null;
 }
 
+/** Everyone, in the order set under Settings → People (the same on every shared TV). People added since come last. */
+const inOrder = () => {
+  const at = (u) => (Number.isInteger(u.tvPlace) ? u.tvPlace : Infinity);
+  return [...store.get().users].sort((a, b) => (at(a) === at(b) ? 0 : at(a) - at(b)));
+};
+export const order = () => inOrder().map((u) => u.id);
+
+/** From Settings → People: { order: [ids] }. Ids that are gone are left out, and people it doesn't name keep their order after the rest. */
+export function setOrder(body) {
+  if (!Array.isArray(body.order) || body.order.length > 1000) throw new UpstreamError('That order doesn\'t look right', 400);
+  const was = inOrder();
+  const now = [...new Set(body.order.map(Number))].map((id) => was.find((u) => u.id === id)).filter(Boolean);
+  [...now, ...was.filter((u) => !now.includes(u))].forEach((u, i) => { u.tvPlace = i; });
+  store.saveNow();
+  return { order: order() };
+}
+
 export function profiles(tv) {
   if (!tv.shared) return [];
-  return store.get().users.map((u) => ({ id: u.id, name: u.displayName, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), pin: !!u.pinHash }));
+  return inOrder().map((u) => ({ id: u.id, name: u.displayName, color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), pin: !!u.pinHash }));
+}
+
+const onShared = (tv) => { if (!tv.shared) throw new UpstreamError('Only shared TVs pick profiles', 400); };
+
+/** "Add profile" on Who's watching: { name, limit, pin }. The PIN is an admin's, when every admin has one (addPin in /api/tv/me). */
+export async function addProfile(tv, body) {
+  onShared(tv);
+  if (addNeedsPin() && !(await checkAdminPin(String(body.pin || ''), `tv:${tv.id}:add`))) throw new UpstreamError('That isn\'t an admin\'s PIN', 403);
+  const u = addFromTv({ name: body.name, limit: body.limit });
+  return { id: u.id, profiles: profiles(tv) };
 }
 
 /* ---------- Play on a Roku from a phone ---------- */

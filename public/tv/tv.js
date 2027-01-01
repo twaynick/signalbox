@@ -869,10 +869,14 @@ function signInScreen(sc) {
 
 /* ---------- Who's watching (shared TVs) ---------- */
 
+// Pick someone, or add someone (the last one, "Add profile"). The order comes from Settings → People on the web.
+const PER_ROW = 6;
 function profileScreen(sc) {
-  const faces = (S.me.profiles || []).map((p) => h('button', { class: 'face-pick f', type: 'button', onclick: () => pick(p) },
+  const tiles = (S.me.profiles || []).map((p) => h('button', { class: 'face-pick f', type: 'button', onclick: () => pick(p) },
     face(p),
     h('div', { class: 'nm', text: p.pin ? `${p.name} · PIN` : p.name })));
+  tiles.push(h('button', { class: 'face-pick add f', type: 'button', onclick: () => show(addProfileScreen) },
+    h('div', { class: 'av' }, icon('plus')), h('div', { class: 'nm', text: 'Add profile' })));
   const pick = async (p) => {
     let profile = String(p.id);
     if (p.pin) {
@@ -884,12 +888,61 @@ function profileScreen(sc) {
         try { profile = (await api('/api/tv/profile', { method: 'POST', body: { id: p.id, pin } })).profile; break; } catch (err) { msg = err.message; }
       }
     }
-    S.profile = profile;
-    sessionStorage.setItem('sbtv.profile', S.profile);
-    boot();
+    enter(profile);
   };
-  sc.el.append(h('div', { class: 'profiles' }, h('h1', { text: 'Who\'s watching?' }), h('div', { class: 'faces', 'data-group': 'faces' }, faces)));
-  focus(faces[0]);
+  sc.el.classList.toggle('manyfaces', tiles.length > PER_ROW);
+  sc.el.append(h('div', { class: 'profiles' }, h('h1', { text: 'Who\'s watching?' }),
+    h('div', { class: `faces${tiles.length > 2 * PER_ROW ? ' vs' : ''}`, 'data-group': 'faces' }, tiles))); // more than two rows: they scroll
+  focus(tiles[0]);
+}
+const enter = (profile) => {
+  S.profile = profile;
+  sessionStorage.setItem('sbtv.profile', S.profile);
+  boot();
+};
+
+/** Add profile: a name, what they can watch, and an admin's PIN when every admin has one. Then straight in as them,
+ *  where the first-time questions (picture, color) come next. */
+function addProfileScreen(sc) {
+  const name = h('input', { class: 'f', id: 'tv-new', type: 'text', maxlength: '40', autocomplete: 'off', spellcheck: 'false' });
+  const err = h('div', { class: 'err' });
+  let busy = false;
+  const go = async () => {
+    if (busy) return;
+    const who = name.value.trim();
+    if (!who) { err.textContent = 'Type a name'; return; }
+    err.textContent = '';
+    busy = true;
+    try {
+      const i = await ask({ kicker: 'Add profile', title: 'What can they watch?', text: 'An admin can change this later on the web.',
+        buttons: ['Anything', 'Teens: up to PG-13 and TV-14', 'Kids: up to PG and TV-PG', 'Little kids: G, TV-Y7 and TV-G'] });
+      if (i < 0) return;
+      let pin = '', msg = '', wants = S.me.addPin;
+      for (;;) {
+        if (wants) {
+          pin = await pinPad('', msg, { kicker: 'Add profile', title: 'Admin PIN', note: 'Adding a profile needs an admin\'s 4-number PIN.' });
+          if (pin == null) return;
+        }
+        try {
+          const r = await api('/api/tv/profiles/add', { method: 'POST', body: { name: who, limit: ['', 'teens', 'kids', 'little'][i], pin } });
+          enter(String(r.id));
+          return;
+        } catch (e) {
+          // 403: a wrong PIN, or one is wanted since this page was drawn
+          if (e.status !== 403 && e.status !== 429) throw e;
+          msg = wants ? e.message : '';
+          wants = S.me.addPin = true;
+        }
+      }
+    } catch (e) { err.textContent = e.message; } finally { busy = false; }
+  };
+  name.addEventListener('done', go);
+  sc.el.append(h('div', { class: 'signin' },
+    h('h1', { text: 'Add profile' }),
+    h('p', { class: 'note', text: 'They get their own Watchlist and their own place in what they\'re watching.' }),
+    h('div', { class: 'field' }, h('label', { for: 'tv-new', text: 'Name' }), name),
+    err, h('div', { class: 'actions' }, h('button', { class: 'btn primary f', type: 'button', text: 'Next', onclick: go }), h('button', { class: 'btn f', type: 'button', text: 'Back', onclick: () => back() }))));
+  focus(name);
 }
 
 /* ---------- The main screen: menu on the left, a section on the right ---------- */
@@ -1858,7 +1911,7 @@ function npFit() {
   if (!MU.np) return;
   const top = screens[screens.length - 1];
   const make = top && top.make;
-  let on = npWant && ![playerScreen, profileScreen, welcomeScreen, pairScreen, signInChoice, signInScreen, errorScreen].includes(make);
+  let on = npWant && ![playerScreen, profileScreen, addProfileScreen, welcomeScreen, pairScreen, signInChoice, signInScreen, errorScreen].includes(make);
   if (on && make === photoViewer) on = npTimer !== 0;
   if (!on && current && current === MU.np) npLeave();
   MU.np.hidden = !on;

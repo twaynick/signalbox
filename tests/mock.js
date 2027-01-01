@@ -2624,6 +2624,8 @@ function trailarrHandler(state, media) {
     }
     const vid = /^\/media\/(\d+)\/videos$/.exec(p);
     if (vid && req.method === 'POST') { state.trailarr.videos.push([Number(vid[1]), url.searchParams.get('yt_id')]); return json(res, 201, {}); }
+    const mon = /^\/media\/(\d+)\/monitor$/.exec(p);
+    if (mon && req.method === 'POST') { const it = items.find((x) => x.id === Number(mon[1])); it.monitor = url.searchParams.get('monitor') !== 'false'; state.trailarr.monitored.push([it.id, it.monitor]); return json(res, 200, 'ok'); }
     if (/^\/media\/\d+\/videos\/[\w-]+$/.test(p) && req.method === 'DELETE') return json(res, 200, 'removed');
     if (p === '/files/delete' && req.method === 'DELETE') {
       // false when there's no such file (or it isn't allowed to), and then its database stays as it was
@@ -2664,7 +2666,7 @@ function trailarrHandler(state, media) {
 
 export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
-  state.trailarr = { downloads: [], asked: [], files: [], videos: [], deleted: [], logs: [] };
+  state.trailarr = { downloads: [], asked: [], files: [], videos: [], deleted: [], logs: [], monitored: [] };
   // YouTube is never really asked in tests: a pretend yt-dlp, and pretend titles for videos
   process.env.SB_YTDLP ||= new URL('./fake-ytdlp.mjs', import.meta.url).pathname;
   state.youtube = { 'wrongMovie1': ['The Bear (1988) Official Trailer', 'Classic Trailers'], 'networkOwn1': ['The Bear | Official Trailer | FX', 'FX Networks'], 'bearTrailer1': ['The Bear | Trailer | FX', 'FX Networks'],

@@ -7,7 +7,8 @@ import * as extras from './extras.js';
 import * as shows from './showtrailers.js';
 import * as movies from './movietrailers.js';
 import * as trailarr from './services/trailarr.js';
-import { pick } from './trailerpicks.js';
+import { pick, pickOf } from './trailerpicks.js';
+import { seasonOf } from './trailermatch.js';
 import { svc } from './services/catalog.js';
 import { allMovies, allShows, clearCaches as forgetLibrary } from './library.js';
 import { UpstreamError } from './util.js';
@@ -145,12 +146,13 @@ export const choices = async (kind, id) => KIND[kind].choices(await titleBy(kind
 
 /** An admin's choice for one title. video: a YouTube link or id, "none" for no trailer, "auto" to let SignalBox find it
  *  again, or "again" to have Trailarr try the same one once more. */
-export async function choose(kind, id, video) {
+export async function choose(kind, id, video, { many = false } = {}) {
   const k = KIND[kind];
   const x = await titleBy(kind, id);
   const key = `${kind}:${x.id}`;
   const how = String(video || '').trim();
   const before = work.get(key);
+  const hadNone = pickOf(kind, k.ext(x)) === 'none';
   let right;
   if (how === 'again' && before) right = before.next.id;
   else if (how === 'auto' || how === 'again') {
@@ -163,14 +165,14 @@ export async function choose(kind, id, video) {
     if (right && (await shows.videoInfo(right))?.gone) throw new UpstreamError('YouTube doesn\'t have that video, or doesn\'t let other sites play it', 400);
     pick(kind, k.ext(x), right || 'none');
   }
-  if (kind === 'movie') forgetLibrary(); // the movie list carries its trailer
+  if (kind === 'movie' && !many) forgetLibrary(); // the movie list carries its trailer
   const settle = (message) => { jobs[kind].items = jobs[kind].items.filter((i) => i.id !== x.id); jobs[kind].unsure = (jobs[kind].unsure || []).filter((i) => i.id !== x.id); return { ok: true, youtube: right, message }; };
   const plain = right ? `That's the trailer for ${x.title} now` : `${x.title} has no trailer now`;
   if (!svc('trailarr')) return settle(plain);
   const mine = { kind, id: x.id, title: x.title, year: x.year, at: Date.now(), quiet: 0, seen: false };
   let r;
   // Saved either way: without a file, the web and TVs play it from YouTube
-  try { r = await trailarr.replaceTrailer(kind, x.id, right); } catch (err) {
+  try { r = await trailarr.replaceTrailer(kind, x.id, right, right ? (hadNone ? true : undefined) : false); } catch (err) {
     // In the list it has to say that this one didn't work
     if (right && (before || jobs[kind].items.some((i) => i.id === x.id))) work.set(key, { ...mine, next: await label(right), state: 'failed', why: err.message });
     throw new UpstreamError(how === 'auto' || how === 'again' ? err.message : `Your choice is saved, but Trailarr didn't change the file: ${err.message}`, 502);
@@ -178,6 +180,80 @@ export async function choose(kind, id, video) {
   if (r.getting) { work.set(key, { ...mine, next: await label(right), item: r.item, mark: r.mark, state: 'waiting' }); lookLater(); } else work.delete(key);
   const left = r.left ? ' There\'s also a trailer file Trailarr didn\'t download itself. SignalBox left that one alone, and it may still be the one that plays.' : '';
   return settle((r.getting ? `Trailarr is getting the trailer for ${x.title}. It takes a minute or two.` : `${plain}.`) + left);
+}
+
+/* ---------- Every trailer in one list ---------- */
+
+let bulk = null; // the last time several were deleted: { state, then, done, total, deleted, replaced, kept: [titles], failed: [{ title, why }], at }
+
+/** Every trailer Trailarr knows of, by title. A file without a video id is one Trailarr didn't download: `own`. */
+export async function everyTrailer() {
+  if (!svc('trailarr')) throw new UpstreamError('Trailarr isn\'t connected', 409);
+  const kinds = [svc('radarr') && 'movie', svc('sonarr') && 'show'].filter(Boolean);
+  const items = new Map();
+  for (const kind of kinds) {
+    const [{ files }, list] = await Promise.all([trailarr.trailerFiles(kind), KIND[kind].list()]);
+    for (const f of files) {
+      const x = trailarr.titleOf(kind, f.item, list);
+      if (!x) continue;
+      const key = `${kind}:${x.id}`;
+      if (!items.has(key)) items.set(key, { key, kind, id: x.id, title: x.title, year: x.year, poster: x.poster || null, files: [] });
+      items.get(key).files.push({ name: f.path.split(/[\\/]/).pop(), own: !f.video, video: f.video, size: f.size, seconds: f.seconds, height: f.height, channel: f.channel, added: f.added });
+    }
+  }
+  return {
+    items: [...items.values()].sort((a, b) => a.title.localeCompare(b.title)), bulk,
+    work: kinds.flatMap((kind) => status(kind).work.map((w) => ({ ...w, kind }))),
+  };
+}
+
+/** Another trailer than the ones in `not`: the one SignalBox would take, or else the next one it's sure about */
+async function another(kind, x, not) {
+  const k = KIND[kind];
+  const had = pickOf(kind, k.ext(x));
+  if (had) pick(kind, k.ext(x), null);
+  try {
+    const right = await k.right(x).catch(() => null);
+    if (right && !not.has(right)) return { video: right, how: 'auto' };
+    for (const v of (await k.choices(x)).videos) {
+      // A later season's trailer gives the story away
+      if (!v.sure || not.has(v.id) || (kind === 'show' && seasonOf(v.title) > 1)) continue;
+      if (!(await shows.videoInfo(v.id))?.gone) return { video: v.id, how: v.id };
+    }
+    return null;
+  } finally { if (had) pick(kind, k.ext(x), had); }
+}
+
+/** Deletes the trailers Trailarr saved for some titles. keys: "movie:2", "show:10". then: "better" gets another one (a title
+ *  where there's none keeps what it has), "none" leaves them without. It goes on when the page is closed. */
+export function removeMany(keys, then) {
+  if (!svc('trailarr')) throw new UpstreamError('Trailarr isn\'t connected', 409);
+  const list = [...new Set(Array.isArray(keys) ? keys.map(String) : [])];
+  if (!list.length || list.length > 5000 || !list.every((k) => /^(movie|show):\d{1,10}$/.test(k))) throw new UpstreamError('Pick at least one trailer', 400);
+  if (then !== 'better' && then !== 'none') throw new UpstreamError('Say what should happen after that', 400);
+  if (bulk && bulk.state === 'running') throw new UpstreamError('SignalBox is still deleting the last ones', 409);
+  const j = { state: 'running', then, done: 0, total: list.length, deleted: 0, replaced: 0, kept: [], failed: [], at: Date.now() };
+  bulk = j;
+  (async () => {
+    for (const key of list) {
+      const [kind, id] = key.split(':');
+      let title = '';
+      try {
+        const x = await titleBy(kind, id);
+        title = x.title;
+        const now = new Set((await trailarr.trailerFiles(kind)).files.filter((f) => f.video && trailarr.titleOf(kind, f.item, [x])).map((f) => f.video));
+        if (!now.size) { j.done++; continue; } // gone by now, or only files someone added
+        const next = then === 'better' ? await another(kind, x, now) : { how: 'none' };
+        if (!next) j.kept.push(title);
+        else { await choose(kind, id, next.how, { many: true }); j[then === 'better' ? 'replaced' : 'deleted']++; }
+      } catch (err) { j.failed.push({ title: title || 'A title that\'s gone', why: err.message }); }
+      j.done++;
+    }
+    if (list.some((k) => k.startsWith('movie'))) forgetLibrary();
+    j.state = 'done';
+    j.at = Date.now();
+  })();
+  return { ok: true };
 }
 
 /* ---------- Trailarr's own searching ---------- */

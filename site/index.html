@@ -7,6 +7,12 @@
 <meta name="description" content="SignalBox is a free app you run on your own server. It plays your movies, shows and audiobooks, takes requests, and shows how the rest of your homelab is doing.">
 <link rel="icon" href="/logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta property="og:title" content="SignalBox">
+<meta property="og:description" content="SignalBox is a free app you run on your own server. It plays your movies, shows and audiobooks, takes requests, and shows how the rest of your homelab is doing.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://signalbox.site/">
+<meta property="og:image" content="https://signalbox.site/img/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="/site.css">
 </head>
 <body class="home">
@@ -15,24 +21,83 @@
   <nav><a href="/" aria-current="page">Home</a><a href="/docs/">Docs</a><a href="https://github.com/twaynick/signalbox">GitHub</a></nav>
 </header>
 <main>
-<p class="lbl">// Free and open source</p>
-<h1>Watch your movies and keep an eye on your server</h1>
-<p>SignalBox runs on your own server and gives everyone at home one place to go for movies, shows, audiobooks and requests. If you're the one who looks after that server, you also get a dashboard for the services running on it.</p>
-<ul class="what">
-  <li><b>Asking for something to watch</b>People search for a movie or show and add it to their own Watchlist. From then on they can see how the download is going. If it's stuck, or just isn't out yet, SignalBox tells them that too.</li>
-  <li><b>Playing it</b>Your Radarr and Sonarr library plays right in the browser. When a phone or laptop can't handle a file, your server converts it while you watch. Audiobooks from Audiobookshelf work as well.</li>
-  <li><b>On the TV</b>There's a Roku app with your Watchlist, your library and a player. Fire TV, Android TV, LG and Samsung have apps too, and most other TVs can open SignalBox in their web browser.</li>
-  <li><b>If you run the server</b>Requests wait for your OK unless you'd rather they didn't. You can pause or remove downloads in SABnzbd, qBittorrent and other clients, see which services are down, and manage everyone's accounts.</li>
-</ul>
-<div class="card">
-  <p class="lbl">On Proxmox, run this on the host</p>
-  <pre>bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"</pre>
-  <p class="lbl gap">On anything else with Docker</p>
-  <pre>curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/docker-compose.yml
-docker compose up -d</pre>
+<section class="hero">
+  <h1>Your movies, your house and your server in one app</h1>
+  <p>SignalBox runs on your own server. Everyone at home uses it to watch things and ask for more, and you use it to look after the rest.</p>
+  <div class="btns"><a class="btn go" href="/docs/install/">Install SignalBox</a><a class="btn" href="https://github.com/twaynick/signalbox">See the code</a></div>
+</section>
+<div class="screens">
+  <div class="tv"><img src="/img/tv-library.webp" width="1400" height="788" alt="The library on a TV"></div>
+  <div class="stand"></div>
+  <div class="laptop"><div><img src="/img/dashboard.webp" width="1200" height="750" alt="The dashboard on a laptop"></div><i></i></div>
+  <div class="phone"><img src="/img/phone-movie.webp" width="600" height="1298" alt="A movie page on a phone"></div>
 </div>
-<p>The <a href="/docs/">docs</a> cover installing it, setting it up, and connecting each service.</p>
+<section class="row">
+  <div><h2>Everyone keeps their own place</h2>
+  <p>Each person has their own sign-in, Watchlist and spot in every show. On a shared TV you pick who's watching.</p>
+  <p>You can limit what a child can watch by rating, and put a PIN on any profile.</p></div>
+  <div class="tv"><img src="/img/tv-who.webp" width="1200" height="675" alt="Picking who is watching on a TV" loading="lazy"></div>
+</section>
+<section class="row flip">
+  <div><h2>Ask for it, then watch it</h2>
+  <p>Search for a movie or show and add it to your Watchlist. Once it's approved, Radarr or Sonarr finds it, and you can follow the download until it's ready to play.</p>
+  <p>If it's stuck or isn't out yet, SignalBox tells you that too.</p></div>
+  <div class="cards"><img src="/img/card-requests.webp" width="640" height="420" alt="A request waiting for an OK" loading="lazy"><img src="/img/card-downloads.webp" width="640" height="967" alt="Downloads with their progress" loading="lazy"></div>
+</section>
+<section class="row">
+  <div><h2>Play it on any screen</h2>
+  <p>Your Radarr and Sonarr library plays in the browser, on your phone and on the TV. If a screen can't handle a file, your server converts it while you watch.</p>
+  <p>There's a Roku app, and there are apps for Fire TV, Android TV, LG and Samsung. Most other TVs can open SignalBox in their web browser.</p></div>
+  <div class="tv"><img src="/img/tv-home.webp" width="1200" height="675" alt="SignalBox on a TV, with a movie ready to continue" loading="lazy"></div>
+</section>
+<section class="row flip">
+  <div><h2>Lights, locks and the thermostat</h2>
+  <p>Connect Home Assistant and the things you use every day show up next to your movies. You can lock the front door or dim the lights on your way to the couch.</p></div>
+  <div class="cards one"><img src="/img/card-home.webp" width="1200" height="739" alt="The Home card with the alarm, locks, lights and thermostat" loading="lazy"></div>
+</section>
+<section class="row">
+  <div><h2>The server behind it</h2>
+  <p>See how your Proxmox machines are doing, open a terminal, or restart something that's stuck. When a service goes down, you can get a notification on your phone.</p></div>
+  <div class="cards"><img src="/img/card-servers.webp" width="640" height="742" alt="A Proxmox server with its processor, memory and disk" loading="lazy"><img src="/img/card-uptime.webp" width="640" height="506" alt="Uptime, with one service down" loading="lazy"></div>
+</section>
+<section class="works">
+  <h2>It works with what you already run</h2>
+  <p>There are more than 90 services you can connect, and you only add the ones you have. <a href="/docs/services/">Each one has a page in the docs</a> that shows how to set it up.</p>
+  <div class="logos">
+    <span><img src="/img/radarr.webp" width="112" height="112" alt="Radarr" loading="lazy"><img src="/img/sonarr.webp" width="112" height="112" alt="Sonarr" loading="lazy"></span>
+    <span><img src="/img/plex.webp" width="112" height="112" alt="Plex" loading="lazy"><img src="/img/jellyfin.webp" width="112" height="112" alt="Jellyfin" loading="lazy"><img src="/img/emby.webp" width="112" height="112" alt="Emby" loading="lazy"></span>
+    <img src="/img/sabnzbd.webp" width="112" height="112" alt="SABnzbd" loading="lazy">
+    <img src="/img/qbittorrent.webp" width="112" height="112" alt="qBittorrent" loading="lazy">
+    <img src="/img/home-assistant.webp" width="112" height="112" alt="Home Assistant" loading="lazy">
+    <img src="/img/proxmox.webp" width="112" height="97" alt="Proxmox" loading="lazy">
+    <img src="/img/docker.webp" width="112" height="68" alt="Docker" loading="lazy">
+    <img src="/img/unraid.webp" width="112" height="65" alt="Unraid" loading="lazy">
+    <img src="/img/truenas.webp" width="112" height="88" alt="TrueNAS" loading="lazy">
+    <img src="/img/synology.webp" width="112" height="112" alt="Synology" loading="lazy">
+    <img src="/img/pi-hole.webp" width="76" height="112" alt="Pi-hole" loading="lazy">
+    <img src="/img/adguard-home.webp" width="112" height="112" alt="AdGuard Home" loading="lazy">
+    <img src="/img/tailscale.webp" width="112" height="112" alt="Tailscale" loading="lazy">
+    <img src="/img/immich.webp" width="112" height="112" alt="Immich" loading="lazy">
+    <img src="/img/audiobookshelf.webp" width="112" height="112" alt="Audiobookshelf" loading="lazy">
+    <img src="/img/navidrome.webp" width="112" height="112" alt="Navidrome" loading="lazy">
+    <img src="/img/uptime-kuma.webp" width="112" height="112" alt="Uptime Kuma" loading="lazy">
+    <img src="/img/github.webp" width="112" height="112" alt="GitHub" loading="lazy">
+    <img src="/img/portainer.webp" width="86" height="112" alt="Portainer" loading="lazy">
+    <img src="/img/nextcloud.webp" width="112" height="51" alt="Nextcloud" loading="lazy">
+  </div>
+</section>
+<section class="install">
+  <h2>Put it on your server</h2>
+  <p>SignalBox runs in one Docker container. It's free, and there are no ads or paid plans. The <a href="/docs/first-setup/">setup guide</a> takes over once it's running.</p>
+  <div class="two">
+    <div class="card"><h3>On Proxmox</h3><p>Run this on the host. It makes a small container and installs SignalBox in it.</p>
+    <pre>bash -c "$(curl -fsSL https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/proxmox/signalbox-lxc.sh)"</pre></div>
+    <div class="card"><h3>Anywhere else with Docker</h3><p>Download the Compose file and start it.</p>
+    <pre>curl -fsSLO https://raw.githubusercontent.com/twaynick/signalbox/main/deploy/docker-compose.yml
+docker compose up -d</pre></div>
+  </div>
+</section>
 </main>
-<footer><span>SignalBox is free, open-source software (AGPL-3.0).</span><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a><a href="https://github.com/twaynick/signalbox/issues">Report a problem</a></footer>
+<footer><span>SignalBox is free, open-source software (AGPL-3.0).</span><a href="/privacy/">Privacy policy</a><a href="/terms/">Terms of use</a><a href="https://github.com/twaynick/signalbox/issues">Report a problem</a><span class="credit">The movies in these pictures are open films by the Blender Foundation and Blender Studio.</span></footer>
 </body>
 </html>

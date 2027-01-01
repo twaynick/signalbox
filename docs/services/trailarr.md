@@ -30,6 +30,17 @@ If you've deleted a wrong trailer yourself, the title is listed with **Get it** 
 
 You can also pick one yourself with **Choose the trailer** in the ⋯ menu on the movie or show's page. Use one from the list, paste a YouTube link, or choose to have no trailer.
 
+## All your trailers, and deleting them
+
+**Settings → Video playback → See them all** opens a list of every trailer Trailarr has for whole movies and shows. Season trailers aren't in it. You can search it, sort it by date or size, and tick the ones you want gone. **Select all** only picks what the search is showing.
+
+**Delete** asks once before anything happens, because Trailarr deletes the file from your disk and it can't be undone. You also choose what comes next:
+
+- **Get a better trailer** looks for a different one that SignalBox is sure about and has Trailarr download it. If there isn't one, the trailer you have stays.
+- **Leave it without a trailer** means SignalBox shows none for that title, and Trailarr stops monitoring it so it doesn't download one again. Trailarr then also stops getting other videos for that title, like featurettes. To undo it, use **Choose the trailer** on the title's page.
+
+Trailers you added yourself are marked, and this page never deletes them. SignalBox goes by the YouTube id that Trailarr finds in a file. If you downloaded a trailer yourself with yt-dlp, the file can have one too, and then it looks like one of Trailarr's.
+
 ## The dashboard card
 
 The **Trailers** card on the dashboard shows how many of your movies and shows have a trailer and what's downloading. If one keeps failing, it's listed with Trailarr's reason.

@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.136.0 · 2027-01-01
+The order of the profiles is set in the web app now.
+- **Settings → People → Who's watching** lists everyone in the order Shared TVs show them. Drag people up or down, or use the arrows. An order you already set on a TV is kept.
+- **Move profiles** is gone from the Roku app and the other TV apps. **Add profile** stays.
+
+## 0.135.0 · 2027-01-01
+Add profiles from the TV, and put them in the order you like.
+- **Add profile** is the last one on "Who's watching?" on a Shared TV. Type a name, choose what they can watch, and then pick their picture and color like anyone else. It's in the Roku app and the other TV apps.
+- If every admin has a PIN on their profile, adding someone asks for an admin's PIN. Without one, anyone in the room could already open the admin's profile, so it doesn't ask.
+- **Move profiles** is the button underneath. Press OK on a profile, move it with the arrows and press OK again. The order is the same on all your Shared TVs.
+- A profile made on a TV is a member without a password, so it only works on Shared TVs. **Settings → People** marks it **Shared TVs only**, and **Set a password** there lets that person sign in on the web and on their own TV. SignalBox doesn't match it to a Plex or Jellyfin account by name until then.
+- "Who's watching?" now shows two rows at a time when you have more than five people.
+- The Roku app needs this version on your server for both. With an older server it looks the way it did.
+
+## 0.134.0 · 2027-01-01
+All your trailers in one list, where you can delete them.
+- **Settings → Video playback → See them all** lists every trailer Trailarr has for your movies and shows, with its length, size and a link to watch it. You can search the list, sort it by date or size, and pick one, several or all of them.
+- **Delete** asks once, and lets you say what happens next. SignalBox can get a better trailer, or leave the title without one. If it finds no other trailer it's sure about, the one you have stays.
+- Trailers you added yourself are marked. This page never deletes them.
+- **No trailer for this movie** (or show) now also tells Trailarr to stop monitoring the title. Before, Trailarr could download a trailer again by itself. Choosing a trailer later turns that back on.
+- Nothing has changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
+## 0.133.1 · 2027-01-01
+A new front page for signalbox.site.
+- It opens with SignalBox on a TV, a laptop and a phone, and then goes through watching, requests, your home and your server with pictures of the real app.
+- Sharing a link to the site now shows a picture.
+- Nothing has changed in the app itself or in the TV apps. The Roku app's number went up to match.
+
 ## 0.133.0 · 2027-01-01
 Replacing a wrong trailer works now, and movies get the same check.
 - **Replace** put shows back in the list. Trailarr remembers every trailer it ever had, and SignalBox took the deleted ones for files that were still there. When it then tried to delete one of those again, it stopped and never asked for the new trailer.

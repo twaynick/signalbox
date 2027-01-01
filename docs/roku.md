@@ -30,6 +30,10 @@ Typing a password with a remote is slow, so you can do it on your phone. Pick **
 
 A TV belongs to whoever links it, and opens in their profile. An admin can make any TV a **Shared TV**. It then asks "Who's watching?" when it starts, and everyone has their own list and their own place in what they're watching. To switch to someone else, open the side menu, go down past Settings to your picture and name at the bottom and press OK.
 
+**Add profile**, after everyone on "Who's watching?", makes a profile for someone new. Type their name and choose what they can watch, and it opens as them. If every admin has a PIN on their profile, the TV asks for an admin's PIN first. Someone added this way has no password, so their profile only works on Shared TVs. To let them sign in on the web or on a TV of their own, an admin can press **Set a password** next to their name under **Settings → People**.
+
+An admin can change the order of the profiles in the web app, in the **Who's watching** box under **Settings → People**. Drag people up or down, or use the arrows. All your Shared TVs show the same order.
+
 The first time each person uses a TV, it asks them to pick a profile picture, a color and how they like subtitles. Press Back to skip that. The picture appears on "Who's watching?" and next to their requests. It moves for a moment when you highlight it. If you'd rather not have a picture, the first choice is the first letter of your name, and the colors below change what's behind it. You can change it later under **Settings → Picture** on the TV or **Account** on the web. On your own TV, you can also change your name under **Settings → Name**.
 
 ## Getting around

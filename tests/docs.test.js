@@ -80,6 +80,15 @@ test('links inside the docs point at pages that exist', () => {
   assert.deepEqual(bad, []);
 });
 
+test('the front page only uses files that are there, and nothing its CSP blocks', () => {
+  const html = readFileSync(join(SITE, 'index.html'), 'utf8');
+  assert.doesNotMatch(html, /<script|<style|style="/);
+  for (const [, , src] of html.matchAll(/(src|href|content)="(?:https:\/\/signalbox\.site)?(\/[^"#?]*)"/g)) {
+    assert.ok(existsSync(src.endsWith('/') ? join(SITE, src, 'index.html') : join(SITE, src)), `the front page points at ${src}`);
+  }
+  for (const [tag] of html.matchAll(/<img[^>]*>/g)) if (!tag.includes('logo.svg')) assert.match(tag, /width="\d+" height="\d+" alt="[^"]+"/, tag);
+});
+
 test('the Markdown renderer escapes HTML and handles the parts the docs use', () => {
   const html = render('# Title\n\nSome **bold**, *it*, `a<b>` and [link](/docs/).\n\n- one\n  - sub\n- two\n\n> Note here\n\n```\n<raw>\n```\n').html;
   assert.match(html, /<b>bold<\/b>/);

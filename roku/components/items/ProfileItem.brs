@@ -14,7 +14,9 @@ sub show()
   pic = m.top.FindNode("pic")
   has = c.pic <> invalid and c.pic <> ""
   pic.visible = has
-  m.top.FindNode("initial").visible = not has
+  ' "Add profile", after everyone: a plus instead of a letter
+  m.top.FindNode("plus").visible = (c.add = true)
+  m.top.FindNode("initial").visible = (not has and c.add <> true)
   if has then m.top.FindNode("pic").uri = c.pic
   ' A background colour they picked goes behind the drawing (or their letter); a picture's own colour is in the picture
   bg = ""

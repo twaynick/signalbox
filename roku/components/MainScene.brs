@@ -172,7 +172,8 @@ sub handleApi(id as string, r as object)
     writeReg("shared", flag(m.global.shared))
     if m.global.shared then
       m.global.profileId = ""
-      push("ProfileScreen", { profiles: r.data.profiles })
+      ' addPin is there from server 0.135.0 on, which can add and move profiles
+      push("ProfileScreen", { profiles: r.data.profiles, manage: r.data.addPin <> invalid, addPin: r.data.addPin = true })
     else
       m.global.profileId = ""
       m.global.profileName = r.data.user.name

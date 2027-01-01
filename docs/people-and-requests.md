@@ -6,6 +6,8 @@ Go to **Settings → People → Add person**. Give them a starting password of a
 
 Most people should be **members**. A member can search, add things to their own Watchlist and watch what's in the library. They don't see downloads, settings, other people's Watchlists, or the address or key of any service. **Admins** can do everything a member can, and they also approve requests, see downloads and change settings.
 
+You can also add someone from a Shared TV, with **Add profile** on "Who's watching?" (see the [Roku guide](/docs/roku/)). They don't get a password, so they have a **Shared TVs only** tag here until you press **Set a password**. SignalBox doesn't look for a Plex or Jellyfin account with their name before that either, because anyone with the remote could have typed it. You can still pick their accounts by hand.
+
 ## Names
 
 Your name is what people see on "Who's watching?" and next to your requests. You can change it under **Account → Name** on the web, or under **Settings** on your own TV. The username you sign in with stays the same. Two people can't have the same name, and you can't change names from a Shared TV, since anyone in the room could do it.

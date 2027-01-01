@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- One person on the "Who's watching?" screen.
-     The tile is 244 wide with a 12-pixel margin all round: the grid cuts off anything drawn outside a tile, so the focus ring has to fit inside it -->
+     The tile is 244 wide with a 12-pixel margin all round, which the focus ring fits in. The screen sets itemContent and the focus fields itself. -->
 <component name="ProfileItem" extends="Group">
   <interface>
     <field id="itemContent" type="node" onChange="show" />
@@ -14,6 +14,7 @@
     <Poster id="shade" uri="pkg:/images/face_shade.png" width="220" height="220" translation="[12,12]" visible="false" />
     <Label id="initial" width="220" height="220" translation="[12,12]" horizAlign="center" vertAlign="center" color="0x0A0C10FF" />
     <Poster id="pic" width="220" height="220" translation="[12,12]" visible="false" />
+    <Poster id="plus" uri="pkg:/images/nav_plus.png" width="88" height="88" translation="[78,78]" visible="false" />
     <MovingFace id="mover" size="220" translation="[12,12]" />
     <Poster id="ring" uri="pkg:/images/ring_round.png" width="232" height="232" translation="[6,6]" blendColor="0xFFFFFFFF" opacity="0" />
     <Label id="name" width="244" horizAlign="center" translation="[0,262]" color="0xC8D6E5FF" />

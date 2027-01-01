@@ -514,6 +514,7 @@ function openPage() {
   if (path === '/account') return renderSettings('account');
   if (path === '/tvs') return renderSettings('tvs');
   if (admin && path === '/requests') return renderRequests(new URLSearchParams(query || ''));
+  if (admin && path === '/trailers') return renderTrailers();
   if (admin && path === '/downloads') return renderDownloads(new URLSearchParams(query || ''));
   if (admin && path.startsWith('/settings')) return renderSettings(path.split('/')[2] || 'services', new URLSearchParams(query || ''));
   return renderDashboard();
@@ -7169,7 +7170,47 @@ function serviceCard(s, open) {
   return det;
 }
 
+/** The order of "Who's watching?" on Shared TVs: drag, or the arrows. Saved as you go. */
+function profileOrder(people, order) {
+  const note = h('div');
+  const box = h('div', { class: 'hd-rows' });
+  let saved = order.join();
+  let saving = Promise.resolve();
+  const keep = () => {
+    const ids = [...box.children].map((x) => Number(x.dataset.id));
+    if (ids.join() === saved) return;
+    saved = ids.join();
+    saving = saving.then(() => api('/people/order', { method: 'POST', body: { order: ids } })).then(() => msg(note, 'Saved. Shared TVs show it the next time they ask who\'s watching.', 'ok'), (err) => { saved = ''; msg(note, `That wasn't saved: ${err.message}`); });
+  };
+  const move = (row, by, btn) => {
+    const to = by < 0 ? row.previousElementSibling : row.nextElementSibling;
+    if (!to) return;
+    if (by < 0) to.before(row); else to.after(row);
+    keep();
+    btn.focus();
+  };
+  let dragging = null;
+  add(box, order.map((id) => people.find((p) => p.id === id)).filter(Boolean).map((p) => {
+    const up = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${p.displayName} up`, title: 'Move up', text: '↑', onclick: () => move(row, -1, up) });
+    const down = h('button', { class: 'btn small icon', type: 'button', 'aria-label': `Move ${p.displayName} down`, title: 'Move down', text: '↓', onclick: () => move(row, 1, down) });
+    const row = h('div', { class: 'hd-row who-row', 'data-id': p.id, draggable: 'true' }, avatar(p.displayName, p.color, 34, p.avatar, p.avatarBg), h('b', { class: 'grow ellipsis', text: p.displayName }), up, down);
+    row.addEventListener('dragstart', (e) => { dragging = row; row.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', p.displayName); });
+    row.addEventListener('dragend', () => { row.classList.remove('dragging'); if (dragging) { dragging = null; keep(); } });
+    row.addEventListener('dragover', (e) => {
+      if (!dragging) return;
+      e.preventDefault();
+      if (dragging === row) return;
+      const r = row.getBoundingClientRect();
+      if (e.clientY < r.top + r.height / 2) row.before(dragging); else row.after(dragging);
+    });
+    return row;
+  }));
+  return [h('div', { class: 'card-head' }, h('h2', { text: 'Who\'s watching' }), h('span', { class: 'lbl', text: 'On Shared TVs' })),
+    h('p', { class: 'muted', style: 'margin:0 0 12px;font-size:14px', text: 'The order of the profiles when a Shared TV asks who\'s watching. Drag them, or use the arrows.' }), box, note];
+}
+
 async function settingsPeople(body) {
+  const orderCard = h('section', { class: 'card', style: 'margin-bottom:20px', hidden: true });
   const listBox = h('div', { class: 'divided' });
   const out = h('div');
   const name = h('input', { class: 'input', placeholder: 'Mom', autocomplete: 'off' });
@@ -7207,6 +7248,7 @@ async function settingsPeople(body) {
   });
   clear(body,
     h('section', { class: 'card', style: 'margin-bottom:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'People' }), h('span', { class: 'lbl', text: 'Everyone has their own Watchlist' })), listBox),
+    orderCard,
     h('section', { class: 'card' }, h('div', { class: 'card-head' }, h('h2', { text: 'Add someone' })), form));
 
   async function load() {
@@ -7214,6 +7256,8 @@ async function settingsPeople(body) {
     try { d = await api('/people'); } catch (err) { return clear(listBox, h('p', { class: 'err-line', text: err.message })); }
     const links = await api('/people/links').catch(() => null);
     clear(listBox, d.people.map((p) => personRow(p, load, links)));
+    orderCard.hidden = d.people.length < 2;
+    clear(orderCard, profileOrder(d.people, d.order));
   }
   load();
 }
@@ -7378,10 +7422,10 @@ function personRow(p, reload, links) {
   const pwRow = h('div', { class: 'row', hidden: true, style: 'margin-top:8px' }, newPw, setPw);
   setPw.addEventListener('click', async () => {
     busy(setPw, true);
-    try { await api(`/people/${p.id}`, { method: 'POST', body: { password: newPw.value } }); msg(out, `Password changed. ${self ? '' : `${p.displayName} was signed out everywhere.`}`, 'ok'); pwRow.hidden = true; newPw.value = ''; } catch (err) { msg(out, err.message); }
+    try { await api(`/people/${p.id}`, { method: 'POST', body: { password: newPw.value } }); if (p.noPassword) { toast(`${p.displayName} can sign in as ${p.username} now`); return reload(); } msg(out, `Password changed. ${self ? '' : `${p.displayName} was signed out everywhere.`}`, 'ok'); pwRow.hidden = true; newPw.value = ''; } catch (err) { msg(out, err.message); }
     busy(setPw, false, 'Set');
   });
-  const pwBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Reset password', onclick: () => { pwRow.hidden = !pwRow.hidden; if (!pwRow.hidden) newPw.focus(); } });
+  const pwBtn = h('button', { class: 'btn small ghost', type: 'button', text: p.noPassword ? 'Set a password' : 'Reset password', onclick: () => { pwRow.hidden = !pwRow.hidden; if (!pwRow.hidden) newPw.focus(); } });
   // Their name, and whether they can change it themselves (admins always can)
   const nameIn = h('input', { class: 'input', type: 'text', maxlength: 40, autocomplete: 'off', value: p.displayName, style: 'min-height:34px', 'aria-label': `New name for ${p.displayName}` });
   const nameLock = h('input', { type: 'checkbox', checked: p.nameLocked, 'aria-label': `Stop ${p.displayName} from changing their name` });
@@ -7400,7 +7444,7 @@ function personRow(p, reload, links) {
   });
   const nameBtn = h('button', { class: 'btn small ghost', type: 'button', text: 'Change name', 'aria-label': `Change ${p.displayName}'s name`, onclick: () => { nameRow.hidden = !nameRow.hidden; if (!nameRow.hidden) nameIn.select(); } });
   // Kids' limit: members only. Little kids G / TV-Y7, Kids PG / TV-PG, Teens PG-13 / TV-14. Unrated things are hidden too.
-  const limit = p.role === 'admin' ? null : h('select', { class: 'input', style: 'width:auto;min-height:34px', 'aria-label': `What ${p.displayName} can watch` },
+  const limit = p.role === 'admin' ? null : h('select', { class: 'input', style: 'width:auto;min-width:0;min-height:34px', 'aria-label': `What ${p.displayName} can watch` },
     [['', 'Can watch anything'], ['teens', 'Teens: up to PG-13 and TV-14'], ['kids', 'Kids: up to PG and TV-PG'], ['little', 'Little kids: G, TV-Y7 and TV-G']].map(([v, t]) => h('option', { value: v, text: t, selected: (p.limit || '') === v })));
   if (limit) {
     limit.addEventListener('change', async () => {
@@ -7445,6 +7489,7 @@ function personRow(p, reload, links) {
       h('div', { class: 'row wrap' }, h('b', { text: p.displayName }), h('span', { class: 'muted mono', text: `@${p.username}` }), p.role === 'admin' ? h('span', { class: 'tag', style: 'color:var(--cyan)', text: 'Admin' }) : null, self ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'You' }) : null,
         p.limit ? h('span', { class: 'tag', style: 'color:var(--amber)', text: { teens: 'Teens', kids: 'Kids', little: 'Little kids' }[p.limit] }) : null, p.hasPin ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'PIN' }) : null,
         p.twoFactor ? h('span', { class: 'tag', style: 'color:var(--green)', text: 'Two-factor' }) : null,
+        p.noPassword ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'Shared TVs only', title: 'Made on a TV. Set a password to let them sign in here and on their own TV.' }) : null,
         p.nameLocked && p.role !== 'admin' ? h('span', { class: 'tag', style: 'color:var(--muted)', text: 'Name locked' }) : null),
       p.role === 'admin' ? h('p', { class: 'muted', style: 'margin-top:10px;font-size:14px', text: 'Admins never need approval' })
         : h('div', { class: 'row wrap', style: 'margin-top:10px;gap:10px 24px' }, autoSwitch('movie'), autoSwitch('show')),
@@ -8737,6 +8782,164 @@ function trailerPicker(kind, show, done) {
 }
 const watchLink = (id, title) => h('a', { class: 'btn small ghost', href: `https://www.youtube.com/watch?v=${id}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch ${title || 'it'} on YouTube`, text: 'Watch ↗' });
 
+/** The pieces both trailer pages are made of. look: fetches the page's list again */
+function trailerParts(kind, look) {
+  const named = (x) => `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}`;
+  const video = (label, v) => h('p', { class: 'hint tr-line' }, h('b', { text: `${label} ` }), v.title ? `${v.title}${v.channel ? ` · ${v.channel}` : ''} ` : 'A YouTube video ', watchLink(v.id, v.title));
+  const send = (x, v) => api(`/trailers/${kind}/${x.id}`, { method: 'POST', body: { video: v } });
+  const act = (x, text, v, cls = '') => {
+    const b = h('button', { class: `btn small ${cls}`, type: 'button', text, 'aria-label': `${text}: ${x.title}` });
+    b.addEventListener('click', async () => {
+      busy(b, true);
+      try { await send(x, v); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+      busy(b, false);
+      look();
+    });
+    return b;
+  };
+  const choose = (x) => h('button', { class: 'btn small', type: 'button', text: 'Choose…', 'aria-label': `Choose a trailer: ${x.title}`, onclick: () => trailerPicker(kind, x, look) });
+  const row = (x, lines, btns) => h('div', { class: 'rel-row tr-row' }, h('div', { class: 'grow' }, h('b', { text: named(x) }), lines), h('div', { class: 'btns' }, btns));
+  const STATE = { waiting: 'Waiting for Trailarr', downloading: 'Trailarr is downloading it', done: 'Done. The new trailer is there', failed: 'The new trailer didn\'t download' };
+  const workRow = (w) => row(w, [
+    h('p', { class: `hint tr-state ${w.state}` }, w.state === 'waiting' || w.state === 'downloading' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATE[w.state], w.state === 'failed' && w.why ? h('span', { class: 'tr-why', text: w.why }) : null),
+    video('New:', w.next),
+  ], w.state === 'failed' ? [act(w, 'Try again', 'again', 'primary'), choose(w)] : null);
+  return { named, video, send, act, choose, row, workRow };
+}
+
+/** Every trailer Trailarr has (admin): look through them, and delete one or several at once */
+function renderTrailers() {
+  document.title = 'Trailers · SignalBox';
+  const PAGE = 100;
+  const picked = new Set();
+  const opened = Date.now();
+  let d = null; let shown = ''; let many = PAGE; let timer = null;
+  const find = h('input', { class: 'input', type: 'search', placeholder: 'Search', 'aria-label': 'Search trailers', autocomplete: 'off' });
+  const order = h('select', { class: 'input', 'aria-label': 'Sort' }, [['title', 'A to Z'], ['added', 'Newest first'], ['size', 'Biggest first']].map(([v, t]) => h('option', { value: v, text: t })));
+  const tabs = segTabs([['all', 'All'], ['movie', 'Movies'], ['show', 'Shows']], 'all', () => { many = PAGE; paint(); });
+  const going = h('div', { role: 'status' });
+  const list = h('div', { class: 'rel-list' });
+  const more = h('div', { class: 'btns', style: 'margin-top:14px' });
+  const all = h('input', { type: 'checkbox' });
+  const allText = h('span');
+  const del = h('button', { class: 'btn small danger', type: 'button' });
+  const bar = h('div', { class: 'trl-bar' }, h('label', { class: 'mini-switch' }, all, allText), del);
+  shell('/settings/services',
+    h('div', { class: 'title-row' }, h('h1', { text: 'Trailers' }), h('a', { class: 'btn', href: '#/settings/playback', text: 'Trailer settings' })),
+    h('section', { class: 'card' },
+      h('p', { class: 'muted', style: 'margin-bottom:14px', text: 'Every trailer Trailarr knows of, for whole movies and shows. Trailers you added yourself are marked, and this page never deletes those.' }),
+      h('div', { class: 'toolbar' }, find, order), tabs.el, going, bar, list, more));
+
+  const mine = (x) => x.files.filter((f) => !f.own); // what can be deleted: Trailarr downloaded it
+  const sizeOf = (x) => mine(x).reduce((a, f) => a + f.size, 0);
+  const matches = () => {
+    const t = find.value.trim().toLowerCase();
+    const out = d.items.filter((x) => (tabs.value() === 'all' || x.kind === tabs.value()) && (!t || x.title.toLowerCase().includes(t)));
+    if (order.value === 'added') out.sort((a, b) => Math.max(...b.files.map((f) => f.added)) - Math.max(...a.files.map((f) => f.added)));
+    if (order.value === 'size') out.sort((a, b) => b.files.reduce((n, f) => n + f.size, 0) - a.files.reduce((n, f) => n + f.size, 0));
+    return out;
+  };
+  const named = (x) => `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}`;
+  const fileLine = (f) => h('p', { class: 'hint tr-line' }, [f.seconds ? `${Math.floor(f.seconds / 60)}:${String(f.seconds % 60).padStart(2, '0')}` : null, f.height ? `${f.height}p` : null, f.size ? fmtBytes(f.size) : null, f.channel || null].filter(Boolean).join(' · '), ' ',
+    f.own ? h('span', { class: 'chip', text: 'You added this one' }) : watchLink(f.video, f.name));
+  const row = (x) => {
+    const can = mine(x).length > 0;
+    const box = h('input', { type: 'checkbox', checked: picked.has(x.key), disabled: !can, 'aria-label': `Select ${x.title}` });
+    box.addEventListener('change', () => { if (box.checked) picked.add(x.key); else picked.delete(x.key); paintBar(); });
+    return h('div', { class: 'rel-row tr-row trl-row' }, h('label', { class: 'trl-pick' }, box, poster(x.poster, x.title)),
+      h('div', { class: 'grow' }, h('a', { class: 'trl-name', href: `#/${x.kind}/${x.id}`, text: named(x) }), h('p', { class: 'hint', text: x.kind === 'movie' ? 'Movie' : 'Show' }), x.files.map(fileLine)),
+      can ? h('div', { class: 'btns' }, h('button', { class: 'btn small ghost', type: 'button', text: 'Delete…', 'aria-label': `Delete the trailer: ${x.title}`, onclick: () => trailerDelete([x], after) })) : null);
+  };
+  // Only what the search and the tabs show right now counts, so nothing that's out of sight gets deleted
+  const chosen = () => matches().filter((x) => picked.has(x.key) && mine(x).length);
+  function paintBar() {
+    const can = matches().filter((x) => mine(x).length);
+    const sel = chosen();
+    bar.hidden = !can.length;
+    all.checked = can.length > 0 && sel.length === can.length;
+    all.indeterminate = sel.length > 0 && sel.length < can.length;
+    allText.textContent = sel.length ? `${sel.length} selected · ${fmtBytes(sel.reduce((a, x) => a + sizeOf(x), 0))}` : `Select all ${can.length}`;
+    del.disabled = !sel.length || !!(d.bulk && d.bulk.state === 'running');
+    del.textContent = sel.length ? `Delete ${sel.length}…` : 'Delete…';
+  }
+  all.addEventListener('change', () => { for (const x of matches()) if (mine(x).length) { if (all.checked) picked.add(x.key); else picked.delete(x.key); } paint(); });
+  del.addEventListener('click', () => { const sel = chosen(); if (sel.length) trailerDelete(sel, after); });
+  find.addEventListener('input', () => { many = PAGE; paint(); });
+  order.addEventListener('change', () => paint());
+  const after = () => { picked.clear(); look(); };
+
+  function paintGoing() {
+    const b = d.bulk;
+    const some = (titles) => (titles.length > 6 ? `${titles.slice(0, 6).join(', ')} and ${titles.length - 6} more` : titles.join(', '));
+    const said = [];
+    if (b && b.state === 'running') said.push(h('p', { class: 'hint tr-state' }, h('span', { class: 'spin', 'aria-hidden': 'true' }), `${b.then === 'better' ? 'Replacing' : 'Deleting'}: ${b.done} of ${b.total}`));
+    else if (b && b.at > opened) {
+      if (b.deleted) said.push(h('p', { class: 'ok-line', text: `Deleted ${plural(b.deleted, 'trailer')}.` }));
+      if (b.replaced) said.push(h('p', { class: 'ok-line', text: `${plural(b.replaced, 'title')} ${b.replaced === 1 ? 'is' : 'are'} getting another trailer.` }));
+      if (b.kept.length) said.push(h('p', { class: 'muted', text: `SignalBox found no better trailer it's sure about for ${some(b.kept)}, so nothing was deleted there.` }));
+      b.failed.slice(0, 6).forEach((f) => said.push(h('p', { class: 'err-line', text: `${f.title}: ${f.why}` })));
+      if (b.failed.length > 6) said.push(h('p', { class: 'err-line', text: `${b.failed.length - 6} more didn't work either.` }));
+    }
+    const work = d.work.filter((w) => w.state !== 'done');
+    clear(going, said, work.length ? h('div', { class: 'rel-list trl-work' }, work.map((w) => trailerParts(w.kind, look).workRow(w))) : null);
+  }
+  function paint() {
+    if (!d) return;
+    const out = matches();
+    tabs.count('all', d.items.length); tabs.count('movie', d.items.filter((x) => x.kind === 'movie').length); tabs.count('show', d.items.filter((x) => x.kind === 'show').length);
+    clear(list, out.length ? out.slice(0, many).map(row) : h('div', { class: 'empty' }, h('b', { text: d.items.length ? 'Nothing matches' : 'No trailers yet' }), d.items.length ? 'Try another search.' : 'Trailarr hasn\'t saved any trailers.'));
+    clear(more, out.length > many ? h('button', { class: 'btn', type: 'button', text: `Show more (${out.length - many})`, onclick: () => { many += PAGE; paint(); } }) : null);
+    paintBar();
+  }
+  async function look() {
+    clearTimeout(timer);
+    if (!list.isConnected) return;
+    try { d = await api('/trailers/list'); } catch (err) { if (!d) bar.hidden = true; clear(going, h('p', { class: 'err-line', text: err.message })); return; }
+    for (const k of [...picked]) if (!d.items.some((x) => x.key === k)) picked.delete(k);
+    paintGoing();
+    const now = JSON.stringify(d.items);
+    if (now !== shown) { shown = now; paint(); } else paintBar();
+    clearTimeout(timer);
+    if ((d.bulk && d.bulk.state === 'running') || d.work.some((w) => w.state === 'waiting' || w.state === 'downloading')) timer = setTimeout(look, 2500);
+  }
+  bar.hidden = true;
+  clear(going, h('p', { class: 'muted' }, rolling(), ' Asking Trailarr…'));
+  onLeave(() => clearTimeout(timer));
+  look();
+}
+
+/** Asks once before trailers are deleted, and what should happen after that */
+function trailerDelete(items, done) {
+  const one = items.length === 1;
+  const what = one ? 'Delete this trailer?' : `Delete ${items.length} trailers?`;
+  const count = items.reduce((a, x) => a + x.files.filter((f) => !f.own).length, 0);
+  const own = items.filter((x) => x.files.some((f) => f.own)).length;
+  const out = h('div');
+  const close = () => { if (dlg.open) dlg.close(); };
+  let then = 'better';
+  const opt = (v, head, text) => h('label', { class: 'del-opt' }, h('input', { type: 'radio', name: 'trl-then', checked: v === then, onchange: () => { then = v; } }), h('span', { class: 'grow' }, h('b', { text: head }), h('span', { class: 'hint', text })));
+  const go = h('button', { class: 'btn danger', type: 'submit', text: one ? 'Delete' : `Delete ${items.length}` });
+  const f = h('form', { class: 'stack', novalidate: true },
+    h('ul', { class: 'trl-names' }, items.map((x) => h('li', { text: `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}` }))),
+    h('div', { class: 'del-opts', role: 'radiogroup', 'aria-label': 'What happens after that' },
+      opt('better', 'Get a better trailer', `SignalBox looks for a different one it's sure about, and Trailarr downloads it. ${one ? 'If there isn\'t one, this trailer stays.' : 'Where there isn\'t one, the trailer stays.'}`),
+      opt('none', one ? 'Leave it without a trailer' : 'Leave them without a trailer', `SignalBox won't show a trailer for ${one ? 'this title' : 'these titles'}, and Trailarr stops looking for one. You can change that with Choose the trailer in the ⋯ menu.`)),
+    h('p', { class: 'hint', text: `Trailarr deletes ${count === 1 ? 'the file' : `${count} files`} from your disk. This can't be undone.${own ? ` Trailers you added yourself stay${one ? '' : `, also for the ${own === 1 ? 'one title' : `${own} titles`} here that ${own === 1 ? 'has' : 'have'} both`}.` : ''}` }), out,
+    h('div', { class: 'btns' }, go, h('button', { class: 'btn ghost', type: 'button', text: 'Cancel', onclick: close })));
+  const dlg = h('dialog', { class: 'sheet del', 'aria-label': what }, h('div', { class: 'sheet-head' }, h('div', { class: 'grow' }, h('p', { class: 'lbl', text: '// Trailers' }), h('h2', { text: what })),
+    h('button', { class: 'btn small ghost', type: 'button', 'aria-label': 'Close', text: '✕', onclick: close })), f);
+  dlg.addEventListener('close', () => takeAway(dlg));
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) close(); });
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    busy(go, true, 'Deleting…');
+    try { await api('/trailers/delete', { method: 'POST', body: { items: items.map((x) => x.key), then } }); close(); done(); } catch (err) { msg(out, err.message); busy(go, false); }
+  });
+  document.body.append(dlg);
+  dlg.showModal();
+  onLeave(close);
+}
+
 /** Settings, with Trailarr connected: stop it from guessing trailers, and go through the ones it already saved.
  *  kind: 'movie' or 'show', each has its own card */
 function trailerCare(kind) {
@@ -8760,26 +8963,7 @@ function trailerCare(kind) {
   });
   const go = h('button', { class: 'btn', type: 'button', text: `Check ${kind} trailers` });
   const res = h('div', { role: 'status' });
-  const named = (x) => `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}`;
-  const video = (label, v) => h('p', { class: 'hint tr-line' }, h('b', { text: `${label} ` }), v.title ? `${v.title}${v.channel ? ` · ${v.channel}` : ''} ` : 'A YouTube video ', watchLink(v.id, v.title));
-  const send = (x, v) => api(`/trailers/${kind}/${x.id}`, { method: 'POST', body: { video: v } });
-  const act = (x, text, v, cls = '') => {
-    const b = h('button', { class: `btn small ${cls}`, type: 'button', text, 'aria-label': `${text}: ${x.title}` });
-    b.addEventListener('click', async () => {
-      busy(b, true);
-      try { await send(x, v); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
-      busy(b, false);
-      look();
-    });
-    return b;
-  };
-  const choose = (x) => h('button', { class: 'btn small', type: 'button', text: 'Choose…', 'aria-label': `Choose a trailer: ${x.title}`, onclick: () => trailerPicker(kind, x, look) });
-  const row = (x, lines, btns) => h('div', { class: 'rel-row tr-row' }, h('div', { class: 'grow' }, h('b', { text: named(x) }), lines), h('div', { class: 'btns' }, btns));
-  const STATE = { waiting: 'Waiting for Trailarr', downloading: 'Trailarr is downloading it', done: 'Done. The new trailer is there', failed: 'The new trailer didn\'t download' };
-  const workRow = (w) => row(w, [
-    h('p', { class: `hint tr-state ${w.state}` }, w.state === 'waiting' || w.state === 'downloading' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATE[w.state], w.state === 'failed' && w.why ? h('span', { class: 'tr-why', text: w.why }) : null),
-    video('New:', w.next),
-  ], w.state === 'failed' ? [act(w, 'Try again', 'again', 'primary'), choose(w)] : null);
+  const { video, send, act, choose, row, workRow } = trailerParts(kind, () => look());
 
   let all = false; // "Replace all" is going through the list
   let shown = '';
@@ -13771,7 +13955,10 @@ async function settingsTrailers(box) {
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play YouTube trailers on Roku TVs' }),
       h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for trailers.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for trailers.' })), fetchIt),
     ytBox(d), out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, remove));
-  clear(box, form, S.connected.trailarr ? [trailerCare('movie'), trailerCare('show')] : null);
+  clear(box, form, S.connected.trailarr ? [
+    h('section', { class: 'card', style: 'margin-top:20px' }, h('div', { class: 'card-head' }, h('h2', { text: 'All your trailers' }), h('a', { class: 'btn small', href: '#/trailers', text: 'See them all' })),
+      h('p', { class: 'muted', text: 'Every trailer Trailarr has in one list, where you can delete one or several.' })),
+    trailerCare('movie'), trailerCare('show')] : null);
 }
 
 /** How the server's YouTube fetching is doing: the last fetch that worked or didn't (in yt-dlp's own words), and a Test button */

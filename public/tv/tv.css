@@ -225,7 +225,14 @@ img { display: block; }
 /* ---------- Pick a profile ---------- */
 .profiles { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 70px; }
 .profiles h1 { font-size: 70px; font-weight: 800; }
-.faces { display: flex; gap: 60px; }
+.faces { display: flex; flex-wrap: wrap; justify-content: center; width: 1680px; margin-bottom: -40px; }
+.faces.vs { position: relative; padding: 24px 0 0; max-height: 690px; }
+.face-pick { margin: 0 30px 40px; }
+.manyfaces .profiles { gap: 36px; }
+.manyfaces .face-pick { padding: 10px 10px; margin-bottom: 20px; }
+.manyfaces .faces { margin-bottom: -20px; }
+.face-pick.add .av { background: rgba(255,255,255,.1); color: var(--bright); }
+.face-pick.add .av svg { width: 84px; height: 84px; }
 .face-pick { width: 220px; text-align: center; border-radius: 24px; padding: 20px 10px; }
 .face-pick .av { width: 180px; height: 180px; margin: 0 auto 20px; border-radius: 50%; display: grid; place-items: center; font-size: 80px; font-weight: 800; color: #111; }
 .face-pick .av.pic, .wav.pic { background: none; overflow: hidden; }
@@ -362,19 +369,19 @@ img { display: block; }
 .nofgap .seasons > :not(:last-child) { margin-right: 16px; }
 .nofgap .ep > :not(:last-child) { margin-right: 30px; }
 .nofgap .pair .logo > :not(:last-child), .nofgap .signin .logo > :not(:last-child) { margin-right: 26px; }
-.nofgap .faces > :not(:last-child) { margin-right: 60px; }
 .nofgap .toast > :not(:last-child) { margin-right: 24px; }
 .nofgap .rail > :not(:last-child) { margin-bottom: 14px; }
 .nofgap .eps > :not(:last-child) { margin-bottom: 18px; }
 .nofgap .pair .side > :not(:last-child) { margin-bottom: 30px; }
 .nofgap .field > :not(:last-child) { margin-bottom: 10px; }
 .nofgap .signin > :not(:last-child) { margin-bottom: 30px; }
-.nofgap .profiles > :not(:last-child) { margin-bottom: 70px; }
+.nofgap .profiles > h1 { margin-bottom: 70px; } .nofgap .profiles .faces { margin-bottom: 30px; }
+.nofgap .manyfaces .profiles > h1 { margin-bottom: 36px; } .nofgap .manyfaces .profiles .faces { margin-bottom: 16px; }
 .nofgap .dialog .list > :not(:last-child) { margin-bottom: 14px; }
 .nofgap .actions > * { margin: 0 22px 22px 0; }
 .nofgap .chips > * { margin: 0 12px 12px 0; }
 .nofgap .themes > * { margin: 0 18px 18px 0; }
-.nofgap .rail .ri, .nofgap .hs, .nofgap .head, .nofgap .tabs, .nofgap .btn, .nofgap .seasons, .nofgap .ep, .nofgap .pair .logo, .nofgap .faces, .nofgap .toast, .nofgap .rail, .nofgap .eps, .nofgap .pair .side, .nofgap .field, .nofgap .signin, .nofgap .profiles, .nofgap .dialog .list, .nofgap .actions, .nofgap .chips, .nofgap .themes { gap: 0; } /* so ?oldtv=1 on a new browser looks like an old TV */
+.nofgap .rail .ri, .nofgap .hs, .nofgap .head, .nofgap .tabs, .nofgap .btn, .nofgap .seasons, .nofgap .ep, .nofgap .pair .logo, .nofgap .toast, .nofgap .rail, .nofgap .eps, .nofgap .pair .side, .nofgap .field, .nofgap .signin, .nofgap .profiles, .nofgap .dialog .list, .nofgap .actions, .nofgap .chips, .nofgap .themes { gap: 0; } /* so ?oldtv=1 on a new browser looks like an old TV */
 .nofgap .actions { margin-bottom: -22px; } .nofgap .chips { margin-bottom: -12px; } .nofgap .themes { margin-bottom: -18px; }
 .nofgap .rail > .mark { margin-bottom: 84px; }
 

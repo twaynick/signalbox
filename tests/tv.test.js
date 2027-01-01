@@ -577,6 +577,76 @@ test('a shared TV shows everyone\'s profiles and acts as whoever is picked', { s
   assert.equal((await call(`/api/stream/movie/2?k=${t.mediaKey}&p=${momId}`, { raw: true })).status, 401);
 });
 
+test('on a shared TV: profiles in the order set on the web, and adding one', async () => {
+  const link = async (shared) => {
+    const start = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: 'Loft TV' } });
+    await call('/api/tvs/link', { method: 'POST', body: { code: start.data.code, shared }, cookie: adminCookie });
+    return (await call('/api/tv/pair/poll', { method: 'POST', body: { pairId: start.data.pairId, poll: start.data.poll } })).data.token;
+  };
+  const tok = await link(true), other = await link(true), own = await link(false);
+  const post = (path, body, t = tok) => call(path, { method: 'POST', body, headers: { Authorization: `Bearer ${t}` } });
+  const names = async (t = tok) => (await tvGet('/api/tv/me', t)).data.profiles.map((x) => x.name);
+  const gone = [];
+  assert.deepEqual(await names(), ['tanner', 'Mom']);
+  const adminId = (await tvGet('/api/tv/me', tok)).data.profiles[0].id;
+
+  // An admin sets it, and it's the same on every shared TV. Unknown and repeated ids don't matter, and whoever isn't named comes after
+  const order = (ids, cookie = adminCookie) => call('/api/people/order', { method: 'POST', body: { order: ids }, cookie });
+  assert.deepEqual((await order([momId, momId, 9999])).data.order, [momId, adminId]);
+  assert.deepEqual((await call('/api/people', { cookie: adminCookie })).data.order, [momId, adminId]);
+  assert.deepEqual(await names(other), ['Mom', 'tanner']);
+  assert.deepEqual(await names(), ['Mom', 'tanner']);
+  assert.equal((await order('x')).status, 400);
+  assert.equal((await order([adminId, momId], momCookie)).status, 403);
+  assert.equal((await post('/api/tv/profiles/order', { order: [adminId, momId] })).status, 404, 'not from a TV');
+  assert.equal((await post('/api/tv/profiles/add', { name: 'Eve' }, own)).status, 400);
+
+  // Nobody guards the admin's profile, so adding doesn't either. A Roku sends the field names in small letters
+  assert.equal((await tvGet('/api/tv/me', tok)).data.addPin, false);
+  const zoe = await post('/api/tv/profiles/add', { name: ' Zoë  Ann ', limit: 'kids', role: 'admin', autoapprove: true });
+  assert.equal(zoe.status, 200);
+  gone.push(zoe.data.id);
+  assert.deepEqual(zoe.data.profiles.map((x) => x.name), ['Mom', 'tanner', 'Zoë Ann'], 'new ones come last');
+  const person = async (id) => (await call('/api/people', { cookie: adminCookie })).data.people.find((x) => x.id === id);
+  const p = await person(zoe.data.id);
+  assert.deepEqual([p.username, p.role, p.limit, p.autoApprove, p.noPassword], ['zoe-ann', 'member', 'kids', { movie: false, show: false }, true]);
+  const me = await tvGet('/api/tv/me', tok, zoe.data.id);
+  assert.deepEqual([me.data.user.name, me.data.welcome, me.data.pickAvatar], ['Zoë Ann', true, true], 'her first-time questions come next');
+  for (const [name, status] of [['', 400], ['\u200b', 400], ['x'.repeat(41), 400], ['zoë ann', 409], ['MOM', 409]]) assert.equal((await post('/api/tv/profiles/add', { name })).status, status, name);
+  assert.equal((await post('/api/tv/profiles/add', { name: 'Eve', limit: 'grownups' })).status, 400);
+  const jp = await post('/api/tv/profiles/add', { name: '美咲' });
+  const jp2 = await post('/api/tv/profiles/add', { name: '健' });
+  gone.push(jp.data.id, jp2.data.id);
+  assert.deepEqual([(await person(jp.data.id)).username, (await person(jp2.data.id)).username], ['profile', 'profile-2']);
+
+  // No password: nobody signs in as her, and she isn't matched to a Plex or Jellyfin account called the same
+  for (const password of ['', undefined, 'zoe-ann']) assert.equal((await call('/api/login', { method: 'POST', body: { username: 'zoe-ann', password } })).status, 401);
+  const auth = await import('../src/auth.js');
+  assert.deepEqual(auth.matchNames({ id: zoe.data.id }), []);
+  assert.equal((await call(`/api/people/${zoe.data.id}`, { method: 'POST', body: { role: 'admin' }, cookie: adminCookie })).status, 400, 'an admin has to be able to sign in');
+  assert.equal((await call(`/api/people/${zoe.data.id}`, { method: 'POST', body: { password: 'zoe-password-1' }, cookie: adminCookie })).status, 200);
+  assert.equal((await call('/api/login', { method: 'POST', body: { username: 'zoe-ann', password: 'zoe-password-1' } })).status, 200);
+  assert.deepEqual(auth.matchNames({ id: zoe.data.id }), ['zoe-ann', 'zoë ann']);
+
+  // With a PIN on every admin's profile, adding takes one of those
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '2468' }, cookie: adminCookie })).status, 200);
+  assert.equal((await tvGet('/api/tv/me', tok)).data.addPin, true);
+  assert.equal((await post('/api/tv/profiles/add', { name: 'Eve' })).status, 403);
+  assert.equal((await post('/api/tv/profiles/add', { name: 'Eve', pin: '1111' })).status, 403);
+  const eve = await post('/api/tv/profiles/add', { name: 'Eve', pin: '2468' });
+  assert.equal(eve.status, 200);
+  gone.push(eve.data.id);
+  const tries = await Promise.all(Array.from({ length: 8 }, () => post('/api/tv/profiles/add', { name: 'Mallory', pin: '0000' })));
+  assert.equal(tries.filter((x) => x.status === 403).length, 5, 'five wrong ones, even all at once');
+  assert.equal((await post('/api/tv/profiles/add', { name: 'Mallory', pin: '2468' })).status, 429);
+
+  assert.equal((await call('/api/me/pin', { method: 'POST', body: { pin: '', password: 'correct-horse-battery' }, cookie: adminCookie })).status, 200);
+  for (const id of gone) await call(`/api/people/${id}/remove`, { method: 'POST', body: {}, cookie: adminCookie });
+  await order([adminId, momId]);
+  for (const t of (await call('/api/tvs', { cookie: adminCookie })).data.tvs.filter((x) => x.name === 'Loft TV')) await call(`/api/tvs/${t.id}/remove`, { method: 'POST', body: {}, cookie: adminCookie });
+  assert.deepEqual(await names(tok).catch(() => 'unlinked'), 'unlinked');
+});
+
 test('Downloads on the TV: an admin\'s own TV only, with pause and resume', { skip }, async () => {
   const link = async (name, cookie, shared = false) => {
     const st = await call('/api/tv/pair/start', { method: 'POST', body: { deviceName: name } });

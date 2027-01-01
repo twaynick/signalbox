@@ -590,6 +590,8 @@ const routes = [
   // Admin: which trailer a show gets, and the ones Trailarr saved that aren't the show's own
   ['GET', /^\/api\/trailers\/(movie|show)\/(\d{1,10})$/, ADMIN, (m) => trailercheck.choices(m[1], m[2])],
   ['POST', /^\/api\/trailers\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => trailercheck.choose(m[1], m[2], b.video)],
+  ['GET', /^\/api\/trailers\/list$/, ADMIN, () => trailercheck.everyTrailer()],
+  ['POST', /^\/api\/trailers\/delete$/, ADMIN, (_m, b) => trailercheck.removeMany(b.items, b.then)],
   // Without a kind it's shows, like before 0.133.0 (a page that was still open)
   ['GET', /^\/api\/trailers\/check(?:\/(movie|show))?$/, ADMIN, (m) => trailercheck.status(m[1] || 'show')],
   ['POST', /^\/api\/trailers\/check(?:\/(movie|show))?$/, ADMIN, (m) => trailercheck.start(m[1] || 'show')],
@@ -707,7 +709,9 @@ const routes = [
   ['POST', /^\/api\/settings\/photos\/rescan$/, ADMIN, () => photos.rescan()],
 
   // Settings → People
-  ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers() })],
+  ['GET', /^\/api\/people$/, ADMIN, () => ({ people: auth.listUsers(), order: tv.order() })],
+  // The order of "Who's watching?" on Shared TVs
+  ['POST', /^\/api\/people\/order$/, ADMIN, (_m, b) => tv.setOrder(b)],
   ['POST', /^\/api\/people$/, ADMIN, async (_m, b) => ({ person: await auth.addMember(b) })],
   ['GET', /^\/api\/people\/links$/, ADMIN, async () => { const [l, watch] = await Promise.all([synced.linkOptions(), watchsync.options()]); return { ...l, watch: withBooks(watch) }; }],
   ['POST', /^\/api\/people\/(\d+)\/sync$/, ADMIN, async (m) => { const r = await watchsync.syncNow(id(m)); if ((booksync.owner() || {}).id === id(m)) await booksync.syncNow(); return { now: [...r.now, ...booksync.status(id(m))] }; }],
@@ -866,7 +870,7 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/hello$/, false, (_m, b, _q, _u, t) => tv.hello(t, b)],
   ['GET', /^\/api\/tv\/me$/, false, (_m, _b, _q, u, t) => ({
     tv: { id: t.id, name: t.name, shared: t.shared }, user: u ? { id: u.id, name: u.displayName, color: u.color, avatar: auth.avatarOf(u), avatarBg: auth.avatarBgOf(u), role: u.role, limit: u.limit || null, rename: !t.shared && auth.canRename(auth.userById(u.id)) } : null,
-    profiles: tv.profiles(t), connected: services.connected(), version: VERSION,
+    profiles: tv.profiles(t), addPin: t.shared && auth.addNeedsPin(), connected: services.connected(), version: VERSION,
     downloads: !!u && u.role === 'admin' && !t.shared,
     // On a Shared TV only for an admin profile with a PIN (anyone in the room can pick a profile without one)
     releases: !!u && u.role === 'admin' && (!t.shared || sharedOk(u)) && !!(services.connected().radarr || services.connected().sonarr),
@@ -889,6 +893,8 @@ const tvRoutes = [
   ['POST', /^\/api\/tv\/welcome$/, true, (_m, _b, _q, u) => auth.tvWelcomed(u)],
   // A shared TV picking a profile that has a PIN
   ['POST', /^\/api\/tv\/profile$/, false, (_m, b, _q, _u, t) => tv.unlockProfile(t, b)],
+  // Who's watching: adding someone
+  ['POST', /^\/api\/tv\/profiles\/add$/, false, (_m, b, _q, _u, t) => tv.addProfile(t, b)],
   ['POST', /^\/api\/tv\/play$/, true, (_m, b, _q, u) => ({ play: auth.setPlayPrefs(u, b) })],
   // The colour theme, picked on the TV: the person's own, so the web app follows it too
   ['POST', /^\/api\/tv\/theme$/, true, (_m, b, _q, u) => auth.setTheme(u, b.theme)],

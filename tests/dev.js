@@ -53,11 +53,12 @@ if (hub) {
   git(at('dotfiles'), 'commit', '-qm', 'Add an ls shortcut');
 }
 if (process.env.SB_MOCK_WRONG_TRAILER === '1') {
-  const had = (media_id, path, youtube_id, file_exists = 1) => mocks.state.trailarr.files.push({ media_id, path, youtube_id, file_exists, video_type: 'trailer', season_number: null });
+  const had = (media_id, path, youtube_id, file_exists = 1) => mocks.state.trailarr.files.push({ media_id, path, youtube_id, file_exists, size: 42e6, duration: 141, resolution: 1080, youtube_channel: 'Some Channel', video_type: 'trailer', season_number: null });
   had(2, '/data/tv/The Bear/The Bear (2022)-trailer.mkv', 'wrongMovie0', 0); // deleted long ago
   had(2, '/data/tv/The Bear/The Bear (2022)-trailer.mkv', 'wrongMovie1');
   had(1, '/data/movies/Paddington in Peru (2024)/Paddington in Peru (2024)-trailer.mkv', 'wrongMovie2');
   had(3, '/data/movies/Wicked (2024)/Wicked (2024)-trailer.mkv', 'wrongMovie3');
+  if (process.env.SB_MOCK_OWN_TRAILER === '1') had(2, '/data/tv/The Bear/Trailers/From the DVD.mkv', 'unknown0000');
 }
 process.env.SB_LOGO_SOURCE ||= mocks.urls.logos;
 process.env.SB_UPDATE_URL ||= `${mocks.urls.github}/tags`;

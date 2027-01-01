@@ -228,6 +228,56 @@ test('movies get the same check, and a choice there wins everywhere', async () =
   assert.equal((await call('/api/library/movie/2/extras')).data.youtube, 'NTvudSGfHRI');
 });
 
+test('every trailer in one list, and deleting several at once', async () => {
+  const P = '/movies/Paddington in Peru (2024)/p-trailer.mkv';
+  const W = '/movies/Wicked/w-trailer.mkv';
+  Object.assign(T(), { asked: [], deleted: [], monitored: [], files: [row(P, 'NTvudSGfHRI', { media_id: 1, size: 5e7, duration: 141, resolution: 1080 }), row(W, 'wrongMovie3', { media_id: 3 }),
+    row(BEAR, 'wrongMovie0', { file_exists: 0 }), row(BEAR, 'wrongMovie1'), row('/tv/The Bear/mine-trailer.mkv', 'unknown0000')] });
+  trailarr.clearCaches();
+  const list = async () => (await call('/api/trailers/list')).data;
+  const bulk = async (items, then) => {
+    const r = await call('/api/trailers/delete', { items, then });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    for (let i = 0; i < 80; i++) { const { bulk: b } = await list(); if (b.state === 'done') return b; await wait(50); }
+    return assert.fail('still deleting');
+  };
+  let d = await list();
+  assert.deepEqual(Object.fromEntries(d.items.map((x) => [x.key, x.files.map((f) => f.own)])), { 'movie:2': [false], 'movie:6': [false], 'show:10': [false, true] });
+  assert.deepEqual(d.items.find((x) => x.key === 'movie:2').files[0].seconds, 141);
+  for (const bad of [{ items: [], then: 'none' }, { items: ['movie:2'] }, { items: ['movie:2', '../x'], then: 'none' }]) assert.equal((await call('/api/trailers/delete', bad)).status, 400);
+  assert.deepEqual(T().deleted, []);
+
+  // The right one is there already, and there's no other one to be had: it stays. The wrong one gets replaced
+  let b = await bulk(['movie:2', 'show:10'], 'better');
+  assert.deepEqual([b.replaced, b.kept, b.failed], [1, ['Paddington in Peru'], []]);
+  assert.deepEqual([T().deleted, T().asked], [[BEAR], [[2, 'bearTrailer1']]]);
+  await settled();
+  // And once the usual one is there, "better" means another one
+  mocks.state.seerrTitles['tv:136316'].relatedVideos.push({ site: 'YouTube', key: 'bearSecond1', type: 'Trailer', name: 'Trailer 2' });
+  await call('/api/settings/trailers', { fetch: true }); // forgets what TMDB listed
+  b = await bulk(['show:10'], 'better');
+  assert.deepEqual([b.replaced, b.kept, b.failed], [1, [], []]);
+  assert.equal(T().asked.at(-1)[1], 'bearSecond1');
+  await settled();
+
+  T().deleted = [];
+  b = await bulk(['movie:2', 'show:10'], 'none');
+  assert.deepEqual([b.deleted, b.failed], [2, []]);
+  assert.deepEqual(T().monitored, [[1, false], [2, false]], 'Trailarr doesn\'t get one again by itself');
+  d = await list();
+  assert.deepEqual(d.items.map((x) => x.key).sort(), ['movie:6', 'show:10'], 'the one someone added is still there');
+  assert.deepEqual(d.items.find((x) => x.key === 'show:10').files.map((f) => f.own), [true]);
+  assert.equal((await call('/api/trailer/movie/516729')).data.youtube, null);
+  const before = T().deleted.length;
+  await bulk(['show:10'], 'none');
+  assert.equal(T().deleted.length, before, 'never the ones someone added');
+  mocks.state.seerrTitles['tv:136316'].relatedVideos.pop();
+  await call('/api/settings/trailers', { fetch: true });
+  for (const t of ['movie/2', 'show/10']) assert.equal((await call(`/api/trailers/${t}`, { video: 'auto' })).status, 200);
+  assert.deepEqual(T().monitored.slice(2), [[1, true], [2, true]], 'choosing one again lets Trailarr look again');
+  await settled();
+});
+
 test('a choice of the admin\'s wins, also when that\'s no trailer', async () => {
   mocks.state.trailarr.files = [];
   mocks.state.trailarr.downloads = [];

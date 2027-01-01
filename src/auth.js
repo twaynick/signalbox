@@ -110,6 +110,8 @@ const nameKey = (s) => String(s || '').normalize('NFKC').replace(/[\p{Cc}\p{Cf}\
  *  admin gave them. Never one they picked themselves, or calling yourself "Dad" would show you Dad's watchlist. */
 export function matchNames(who) {
   const u = userById(who.id) || who; // the signed-in person's copy doesn't carry matchName
+  // Made on a TV: whoever held the remote typed that name, so it isn't matched until an admin gives them a password or a name
+  if (u.fromTv) return [];
   return [u.username, u.matchName || u.displayName].map((x) => String(x || '').trim().toLowerCase()).filter(Boolean);
 }
 
@@ -168,11 +170,40 @@ async function newUser({ username, password, displayName, role, autoApprove = fa
   return user;
 }
 
+/** A profile made on a shared TV ("Add profile" on Who's watching): always a member, without a password, so it only works on
+ *  shared TVs until an admin gives it one under Settings → People. */
+export function addFromTv({ name, limit }) {
+  const db = store.get();
+  const shown = typeof name === 'string' ? cleanName(name) : '';
+  const key = nameKey(shown);
+  if (!key) throw new UpstreamError('Type a name', 400);
+  if ([...shown].length > MAX_NAME) throw new UpstreamError(`Names can be up to ${MAX_NAME} characters`, 400);
+  if (limit && !LIMIT_NAMES.includes(limit)) throw new UpstreamError('That limit isn\'t one of the choices', 400);
+  if (db.users.some((x) => [x.displayName, x.username, x.matchName].some((n) => n && nameKey(n) === key))) throw new UpstreamError('Someone else here goes by that name', 409);
+  if (db.users.length >= MAX_FROM_TV) throw new UpstreamError('There are too many profiles to add more from a TV. An admin can add people under Settings > People on the web.', 409);
+  // A username they'd sign in with if they get a password one day: "Zoë Ann" → zoe-ann, zoe-ann-2
+  const plain = shown.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim().replace(/ /g, '-').slice(0, 24).replace(/-+$/, '');
+  const base = plain.length >= 2 ? plain : 'profile';
+  const taken = (n) => isLocked({ username: n }) || db.users.some((x) => x.username.toLowerCase() === n);
+  let username = base;
+  for (let i = 2; taken(username); i++) username = `${base}-${i}`;
+  const user = {
+    id: store.nextId(), username, displayName: shown, role: 'member', pass: '', fromTv: true,
+    color: COLORS[db.users.length % COLORS.length], createdAt: Date.now(), greet: true,
+  };
+  if (limit) user.limit = limit;
+  setAuto(user, false);
+  db.users.push(user);
+  store.saveNow();
+  return user;
+}
+const MAX_FROM_TV = 30;
+
 export const publicUser = (u) => u && ({
   id: u.id, username: u.username, displayName: u.displayName, role: u.role, autoApprove: autoOf(u), color: u.color, avatar: avatarOf(u), avatarBg: avatarBgOf(u), createdAt: u.createdAt,
   links: { plex: (u.links && u.links.plex) || 'auto', jellyfin: (u.links && u.links.jellyfin) || 'auto' },
   limit: u.role !== 'admin' && LIMIT_NAMES.includes(u.limit) ? u.limit : null, hasPin: !!u.pinHash, twoFactor: !!u.tfa,
-  nameLocked: !!u.nameLocked, canRename: canRename(u),
+  nameLocked: !!u.nameLocked, canRename: canRename(u), noPassword: !u.pass,
 });
 
 /* ---------- Kids' limits and profile PINs ---------- */
@@ -180,6 +211,20 @@ export const publicUser = (u) => u && ({
 // The rating limits an admin can put on a member (what each allows is in library.js)
 export const LIMIT_NAMES = ['little', 'kids', 'teens'];
 const PIN = /^\d{4}$/;
+
+/** Adding a profile on a shared TV takes an admin's PIN, unless an admin's profile has none: then anyone in the room can already be them. */
+export const addNeedsPin = () => store.get().users.every((u) => u.role !== 'admin' || u.pinHash);
+/** Whether this is the PIN of any admin. Wrong ones count toward the same kind of lockout as a profile's. */
+export async function checkAdminPin(pin, where) {
+  const f = pinFails.get(where) || { n: 0, at: 0 };
+  if (f.n >= 5 && Date.now() - f.at < 5 * 60000) throw new UpstreamError('Too many wrong PINs. Try again in a few minutes.', 429);
+  // Counted before the check, so many sent at once don't all get past the line above
+  pinFails.set(where, { n: (Date.now() - f.at < 5 * 60000 ? f.n : 0) + 1, at: Date.now() });
+  let ok = false;
+  if (typeof pin === 'string' && PIN.test(pin)) for (const u of store.get().users) if (u.role === 'admin' && u.pinHash && await checkPassword(pin, u.pinHash)) ok = true;
+  if (ok) pinFails.delete(where);
+  return ok;
+}
 
 /** A 4-digit PIN guards picking this profile on a shared TV. '' takes it off. */
 async function setPin(u, pin) {
@@ -235,7 +280,7 @@ export async function updateUser(actor, id, body) {
   if (body.displayName !== undefined) {
     const next = cutName(cleanName(body.displayName)) || u.username;
     // A name from an admin is one to match accounts by again (see matchNames)
-    if (next !== u.displayName) { u.displayName = next; delete u.matchName; }
+    if (next !== u.displayName) { u.displayName = next; delete u.matchName; delete u.fromTv; }
   }
   if (body.nameLocked !== undefined) { if (body.nameLocked === true) u.nameLocked = true; else delete u.nameLocked; }
   if (body.autoApprove !== undefined) setAuto(u, body.autoApprove);
@@ -254,12 +299,14 @@ export async function updateUser(actor, id, body) {
   if (body.links && typeof body.links === 'object') u.links = { ...(u.links || {}), ...body.links };
   if (body.role !== undefined) {
     const role = body.role === 'admin' ? 'admin' : 'member';
+    if (role === 'admin' && !u.pass && body.password === undefined) throw new UpstreamError('Give them a password first, so they can sign in', 400);
     if (u.role === 'admin' && role !== 'admin' && db.users.filter((x) => x.role === 'admin').length === 1) throw new UpstreamError('SignalBox needs at least one admin', 400);
     u.role = role;
   }
   if (body.password !== undefined) {
     validPassword(body.password);
     u.pass = await hashPassword(body.password);
+    delete u.fromTv;
     endSessionsFor(u.id, actor.id === u.id ? actor.sessionHash : null);
   }
   // For someone who lost their phone. Turning it on takes their phone, so only they can; and for yourself it takes a code, under Account.

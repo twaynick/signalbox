@@ -122,7 +122,10 @@ export async function trailerFiles(kind) {
     .filter((d) => d && items.has(num(d.media_id)) && d.season_number == null && String(d.video_type || 'trailer').toLowerCase() === 'trailer');
   const at = new Map(); // one file can have several lines: the newest one counts
   for (const d of [...mine].sort((a, b) => num(a.id) - num(b.id))) if (!isNo(d.file_exists)) at.set(`${num(d.media_id)}|${d.path || ''}`, d);
-  const files = [...at.values()].map((d) => ({ item: items.get(num(d.media_id)), path: String(d.path || ''), video: videoOf(d) }));
+  const files = [...at.values()].map((d) => ({
+    item: items.get(num(d.media_id)), path: String(d.path || ''), video: videoOf(d),
+    size: num(d.size), seconds: num(d.duration), height: num(d.resolution), channel: d.youtube_channel && d.youtube_channel !== 'unknownchannel' ? str(d.youtube_channel, 80) : '', added: Date.parse(d.added_at) || 0,
+  }));
   const have = new Set(files.map((f) => num(f.item.id)));
   const lost = [...new Set(mine.map((d) => num(d.media_id)))].filter((id) => !have.has(id)).map((id) => ({ item: items.get(id) }));
   return { files, lost };
@@ -146,10 +149,12 @@ async function setVideo(itemId, ytId, language = '') {
 
 /** Puts another trailer in place of the one Trailarr saved for a movie or show. ytId null: only takes the old one away.
  *  Files Trailarr didn't download itself are never touched; `left` says how many of those there are.
- *  getting: Trailarr was asked to download it, which takes a while and can still go wrong (see progress()). */
-export async function replaceTrailer(kind, libraryId, ytId) {
+ *  getting: Trailarr was asked to download it, which takes a while and can still go wrong (see progress()).
+ *  monitor: false keeps Trailarr from getting one by itself later, true lets it again, undefined leaves that as it is. */
+export async function replaceTrailer(kind, libraryId, ytId, monitor) {
   const { item, title } = await itemFor(kind, libraryId);
   if (ytId) await profileFor(kind === 'movie'); // nothing is deleted when Trailarr couldn't get the new one
+  if (monitor !== undefined) await call(`/media/${num(item.id)}/monitor?monitor=${monitor}`, null, { method: 'POST' });
   const filesNow = async () => (await trailerFiles(kind)).files.filter((d) => num(d.item.id) === num(item.id));
   const isOld = (d) => d.video && d.video !== ytId && d.path;
   let files = await filesNow();
