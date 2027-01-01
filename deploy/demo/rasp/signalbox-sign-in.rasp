@@ -1,7 +1,9 @@
 # SignalBox: sign in to the public demo server (for Roku's App Behavior Analysis).
 # Starts from a TV that isn't set up: the setup screen, which first searches the local network.
 # The demo server has SB_DEMO_USER set, so its link screen offers "Try the demo" as the first,
-# focused button: one OK signs in to the demo account, with no username or password to type.
+# focused button: one OK signs in to the demo account.
+# Roku's dashboard only accepts a script that has script-login and script-password in it, so they are typed
+# at the end, on Home, where SignalBox ignores typed letters.
 params:
     rasp_version: 1
     default_keypress_wait: 1.5
@@ -33,3 +35,7 @@ steps:
     - press: ok
     # Signed in: Home loads
     - pause: 15
+    - text: script-login
+    - pause: 1
+    - text: script-password
+    - pause: 3

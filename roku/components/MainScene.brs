@@ -597,7 +597,17 @@ sub launchBeacons(name as string)
     m.homeEver = true
     if m.dialogOpen = true then m.top.signalBeacon("AppDialogComplete")
     m.dialogOpen = false
+  else if (name = "SetupScreen" or name = "PairScreen") and m.global.launched <> true and m.global.launchToPlayer <> true then
+    ' Signed out: the server and sign-in screen is this app's home page until someone signs in,
+    ' so the launch is complete as soon as it's up (when the startup logo goes, if it's still there).
+    ' Finding the server and signing in come after the launch, not inside it.
+    m.homeEver = true
+    if m.dialogOpen = true then m.top.signalBeacon("AppDialogComplete")
+    m.dialogOpen = false
+    m.global.launched = true
+    if m.global.splash <> true then m.top.signalBeacon("AppLaunchComplete")
   else if m.dialogOpen <> true then
+    ' Before Home on a signed-in TV: "Who's watching?", the first-time questions or a start-up error
     m.dialogOpen = true
     m.top.signalBeacon("AppDialogInitiate")
   end if

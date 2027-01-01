@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.132.1 · 2027-01-01
+For Roku's launch-time test, which timed the whole first setup as the app's launch.
+- On a Roku that isn't set up or signed in, the app now counts as launched when the server and sign-in screen is up. That screen is the app's home until someone signs in, so finding the server and typing a password no longer count toward Roku's 15 seconds. A Roku that's already signed in still counts the launch when Home has its rows.
+- The demo's sign-in script types `script-login` and `script-password` on Home at the end. Roku's dashboard won't take a sign-in script without them, and SignalBox ignores typed letters on Home.
+
 ## 0.132.0 · 2026-12-31
 Approve movies automatically and keep shows waiting for you.
 - **Movies and shows have their own switch** for automatic approval, for each person in **Settings → People** and for everyone in **Settings → Requests**. If you had automatic approval on, both start out on.

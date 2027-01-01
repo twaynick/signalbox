@@ -51,7 +51,7 @@ The compose file sets `SB_DEMO_USER` to the demo account. With that set, the Rok
 3. **Deep Linking:** add one movie and one episode from the list `setup.sh` printed, with mediaType `movie` and `episode`.
 4. **App Behavior Analysis → Sign In/Out Scripts → Edit:** upload `rasp/signalbox-sign-in.rasp` and `rasp/signalbox-sign-out.rasp`, pick the test credentials, save, and run the analysis again.
 
-It's worth playing both scripts on your own TV with the Roku Remote Tool first (sideloaded build, starting from a TV that isn't set up), since the number of Down presses depends on Roku's keyboard layout. If one is off, record your own with the Remote Tool and keep `script-login` and `script-password` where the username and password go.
+It's worth playing both scripts on your own TV with the Roku Remote Tool first (sideloaded build, starting from a TV that isn't set up), since the number of Down presses depends on Roku's keyboard layout. If one is off, record your own with the Remote Tool. A sign-in script has to contain `script-login` and `script-password`, or Roku's dashboard won't accept it. Ours doesn't need them, so it types both on Home at the end, where typed letters do nothing.
 
 ## Looking after it
 
