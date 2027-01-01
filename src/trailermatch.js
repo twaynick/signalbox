@@ -121,3 +121,50 @@ export function rank(list, { show = false, year = null } = {}) {
   return (list || []).filter((v) => v && /youtube/i.test(v.site || '') && /^[\w-]{6,20}$/.test(v.key || '') && /^(trailer|teaser)$/i.test(v.type || '') && !/\b(reaction|review|fan[- ]?made|concept|recap)\b/i.test(v.name || ''))
     .map((v, i) => ({ v, i, n: score(v) })).sort((a, b) => b.n - a.n || a.i - b.i).map((x) => ({ ...x.v, score: x.n }));
 }
+
+/* ---------- Movies ---------- */
+
+// Nearly every movie has a trailer on TMDB, so this only has to judge the ones Trailarr found by searching
+const NOT_TRAILER = /\b(reactions?|reacts?|reacting|reviews?|fan ?made|concept|parody|spoof|breakdown|explained|recap|theory|easter eggs?|behind the scenes|making of|interviews?|bloopers?|outtakes|gameplay|video ?game|game trailer|soundtrack|ost|theme song|opening credits|deleted scenes?|full movie|full film|clips?|featurettes?|unofficial|ai generated|honest trailer|side by side|comparison|podcast|series|season \d+|episodes?)\b/;
+const MOVIE_FILLER = new Set(['official', 'trailer', 'trailers', 'teaser', 'promo', 'preview', 'first', 'look', 'sneak', 'peek', 'final', 'new', 'movie', 'film', 'hd', '4k', 'uhd', '1080p', '720p', 'main', 'extended', 'exclusive', 'theatrical', 'international', 'us', 'uk', 'us uk', 'english', 'subtitled', 'announcement', 'original', 'classic', 'in', 'on', 'only', 'from', 'imax', 'red', 'band', 'green', 'version']);
+const NEXT_PART = /^(?:\d{1,2}|ii|iii|iv|v|vi|vii|viii|ix|x|part|chapter|vol|volume|two|three|four|five|returns|reloaded)$/;
+const STUDIOS = ['warner bros', 'universal pictures', 'sony pictures', 'columbia pictures', 'paramount pictures', 'paramount movies', '20th century', 'marvel entertainment', 'walt disney', 'disney', 'pixar', 'lionsgate', 'a24', 'netflix', 'dreamworks', 'focus features', 'searchlight pictures', 'mgm', 'amazon mgm studios', 'prime video', 'apple tv', 'neon', 'blumhouse', 'stx', 'studiocanal', 'ifc films', 'magnolia pictures', 'bleecker street'];
+
+/** Is this video a movie's own trailer? "yes", "no", or "unsure" when its title doesn't settle it (a remake with the same name, say).
+ *  video: { title, channel }, movie: { names: [every title it has], year, studio } */
+export function judgeMovie(video, { names = [], year = null, studio = '' }) {
+  const title = String(video.title || '');
+  const list = words(title);
+  const t = list.filter((w) => w !== SEP);
+  const channel = plain(video.channel);
+  // Where its name ends, for each of its names: what comes right after tells a sequel from the movie itself
+  const ends = [];
+  let own = [];
+  for (const raw of names) {
+    const name = nameOf(raw);
+    for (let i = 0; name.length && i < list.length; i++) {
+      let j = i; let n = 0;
+      while (j < list.length && n < name.length && (list[j] === name[n] || (n > 0 && list[j] === SEP))) { if (list[j] !== SEP) n++; j++; }
+      if (n === name.length) { ends.push({ before: list[i - 1], after: list[j], then: list[j + 1] }); if (name.length > own.length) own = name; }
+    }
+  }
+  const years = t.filter((w) => YEAR.test(w) && !own.includes(w)).map(Number);
+  const near = !!year && years.some((y) => Math.abs(y - year) <= 1);
+  if (year && years.length && !near) return 'no';
+  if (!ends.length) {
+    // Another spelling of the name shares most of its words; a different movie doesn't
+    const share = Math.max(0, ...names.map((raw) => { const name = nameOf(raw).filter((w) => w.length > 2 || /\d/.test(w)); return name.length ? name.filter((w) => t.includes(w)).length / name.length : 0; }));
+    return share >= 0.6 || (near && share > 0) ? 'unsure' : 'no';
+  }
+  const rest = ` ${t.join(' ')} `.replace(` ${own.join(' ')} `, ' ');
+  if (NOT_TRAILER.test(rest) || BAD_CHANNEL.test(channel.join(' '))) return 'no';
+  const fine = (w) => !w || w === SEP || MOVIE_FILLER.has(w) || YEAR.test(w);
+  if (ends.every((e) => e.after && NEXT_PART.test(e.after))) return 'no'; // "Paddington 2" isn't Paddington
+  if (!KIND.some(([w]) => has(t, w))) return 'unsure';
+  // After a colon or dash can come the name of a sequel ("Wicked: For Good")
+  const alone = ends.some((e) => fine(e.after) && (e.after !== SEP || fine(e.then)) && (!e.before || fine(e.before)));
+  if (!alone) return 'unsure';
+  const ch = channel.join(' ');
+  const maker = plain(studio).slice(0, 2).join(' ');
+  return near || (maker.length > 2 && has(channel, maker)) || STUDIOS.some((x) => ch.startsWith(x)) ? 'yes' : 'unsure';
+}

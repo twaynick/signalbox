@@ -8637,6 +8637,7 @@ async function renderMovie(id) {
           { label: 'Refresh from Radarr', post: `/library/movie/${m.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           S.connected.bazarr && m.file ? { label: 'Find subtitles', post: `/subtitles/movie/${m.id}/search`, sub: 'Reload the page to see what it found.' } : null,
           S.connected.trailarr ? { label: 'Get the trailer (Trailarr)', post: `/trailarr/get/movie/${m.id}`, sub: 'Trailarr saves it next to the movie. It shows up here in a minute or two.' } : null,
+          { label: 'Choose the trailer…', run: () => trailerPicker('movie', m) },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'movie', id: m.id, title: m.title, app: 'Radarr', options: [
             m.file ? { what: 'file', head: 'Delete the file, keep the movie', text: 'Frees the space. It stays in Radarr, so Find releases can grab a smaller copy later.', size: m.file.size, unmonitor: true } : null,
             { what: 'all', head: 'Remove the movie and its file', text: 'Gone from Radarr and the library. You can add it again any time.', size: m.file ? m.file.size : 0 },
@@ -8685,23 +8686,23 @@ function extrasRow(kind, id, btns) {
   return sec;
 }
 
-/** Admin: which trailer a show gets. What TMDB lists comes first, then what YouTube finds, and a link works too.
+/** Admin: which trailer a movie or show gets. kind: 'movie' or 'show'. What TMDB lists comes first, then what YouTube finds, and a link works too.
  *  done: called once something was chosen (the list in Settings takes the show off). */
-function trailerPicker(show, done) {
+function trailerPicker(kind, show, done) {
   const out = h('div');
   const list = h('div', { class: 'rel-list' }, h('p', { class: 'muted' }, rolling(), ' Looking for trailers…'));
   const link = h('input', { class: 'input', type: 'text', inputmode: 'url', autocomplete: 'off', spellcheck: false, placeholder: 'https://www.youtube.com/watch?v=…', 'aria-label': 'YouTube link' });
   const use = h('button', { class: 'btn', type: 'submit', text: 'Use this link' });
   const auto = h('button', { class: 'btn small ghost', type: 'button', text: 'Let SignalBox choose' });
-  const none = h('button', { class: 'btn small ghost', type: 'button', text: 'No trailer for this show' });
+  const none = h('button', { class: 'btn small ghost', type: 'button', text: `No trailer for this ${kind}` });
   const close = () => { if (dlg.open) dlg.close(); };
   const send = async (video, btn) => {
     busy(btn, true, 'Saving…');
     try {
-      const r = await api(`/trailers/show/${show.id}`, { method: 'POST', body: { video } });
+      const r = await api(`/trailers/${kind}/${show.id}`, { method: 'POST', body: { video } });
       toast('Saved', r.message);
       close();
-      if (done) done(); else if (location.hash.startsWith(`#/show/${show.id}`)) renderShow(show.id);
+      if (done) done(); else if (location.hash === `#/${kind}/${show.id}`) (kind === 'movie' ? renderMovie : renderShow)(show.id);
     } catch (err) { msg(out, err.message); busy(btn, false); }
   };
   auto.addEventListener('click', () => send('auto', auto));
@@ -8719,8 +8720,8 @@ function trailerPicker(show, done) {
   document.body.append(dlg);
   dlg.showModal();
   onLeave(close);
-  api(`/trailers/show/${show.id}`).then((d) => {
-    if (!d.videos.length) { clear(list, h('p', { class: 'muted', text: d.searched ? 'Nothing turned up. You can still paste a link.' : 'TMDB lists none for this show. You can still paste a link.' })); return; }
+  api(`/trailers/${kind}/${show.id}`).then((d) => {
+    if (!d.videos.length) { clear(list, h('p', { class: 'muted', text: d.searched ? 'Nothing turned up. You can still paste a link.' : `TMDB lists none for this ${kind}. You can still paste a link.` })); return; }
     clear(list, d.videos.map((v) => {
       const mine = d.picked === v.id;
       const b = h('button', { class: 'btn small', type: 'button', text: mine ? 'Chosen' : 'Use', disabled: mine, 'aria-label': `Use ${v.title}` });
@@ -8728,74 +8729,115 @@ function trailerPicker(show, done) {
       const length = v.seconds ? `${Math.floor(v.seconds / 60)}:${String(v.seconds % 60).padStart(2, '0')}` : null;
       return h('div', { class: 'rel-row tr-row' },
         h('div', { class: 'grow' }, h('b', { text: v.title }),
-          h('span', { class: 'hint', text: [v.from === 'tmdb' ? 'Listed on TMDB for this show' : v.channel, length].filter(Boolean).join(' · ') }),
-          v.sure ? null : h('span', { class: 'hint tr-doubt', text: 'Might not be this show\'s trailer' })),
+          h('span', { class: 'hint', text: [v.from === 'tmdb' ? `Listed on TMDB for this ${kind}` : v.from === 'radarr' ? 'The one Radarr has' : v.channel, length].filter(Boolean).join(' · ') }),
+          v.sure ? null : h('span', { class: 'hint tr-doubt', text: `Might not be this ${kind}'s trailer` })),
         h('div', { class: 'btns' }, watchLink(v.id, v.title), b));
     }));
   }).catch((err) => clear(list, h('p', { class: 'err-line', text: err.message })));
 }
 const watchLink = (id, title) => h('a', { class: 'btn small ghost', href: `https://www.youtube.com/watch?v=${id}`, target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Watch ${title || 'it'} on YouTube`, text: 'Watch ↗' });
 
-/** Settings, with Trailarr connected: stop it from guessing show trailers, and go through the ones it already saved */
-function showTrailerCare() {
-  const box = h('section', { class: 'card', style: 'margin-top:20px', id: 'show-trailers', 'aria-label': 'Show trailers from Trailarr' });
+/** Settings, with Trailarr connected: stop it from guessing trailers, and go through the ones it already saved.
+ *  kind: 'movie' or 'show', each has its own card */
+function trailerCare(kind) {
+  const Kind = kind === 'movie' ? 'Movie' : 'Show';
+  const box = h('section', { class: 'card', style: 'margin-top:20px', id: `${kind}-trailers`, 'aria-label': `${Kind} trailers from Trailarr` });
   const out = h('div');
   const sw = h('input', { type: 'checkbox', disabled: true });
-  const swHint = h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: 'Trailarr takes the first YouTube result when it searches by itself, and that can be another show or a movie. With this on, SignalBox tells it which video to get. If SignalBox isn\'t sure, the show stays without a trailer until you choose one.' });
-  api('/trailers/searching').then((d) => {
+  const swHint = h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: kind === 'movie'
+    ? 'When Trailarr can\'t use the trailer Radarr has for a movie, it takes the first YouTube result, and that can be another movie. With this on, SignalBox tells it which video to get. If SignalBox isn\'t sure, the movie stays without a trailer until you choose one.'
+    : 'Trailarr takes the first YouTube result when it searches by itself, and that can be another show or a movie. With this on, SignalBox tells it which video to get. If SignalBox isn\'t sure, the show stays without a trailer until you choose one.' });
+  api(`/trailers/searching/${kind}`).then((d) => {
     if (!d) return;
     sw.checked = !d.guessing;
     sw.disabled = !d.can;
-    if (!d.can) swHint.append(' This needs a trailer profile for shows in Trailarr 0.14 or newer.');
+    if (!d.can) swHint.append(` This needs a trailer profile for ${kind}s in Trailarr 0.14 or newer.`);
   }).catch((err) => msg(out, err.message));
   sw.addEventListener('change', async () => {
     sw.disabled = true;
-    try { await api('/trailers/searching', { method: 'POST', body: { on: !sw.checked } }); msg(out, 'Saved in Trailarr.', 'ok'); } catch (err) { msg(out, err.message); sw.checked = !sw.checked; }
+    try { await api(`/trailers/searching/${kind}`, { method: 'POST', body: { on: !sw.checked } }); msg(out, 'Saved in Trailarr.', 'ok'); } catch (err) { msg(out, err.message); sw.checked = !sw.checked; }
     sw.disabled = false;
   });
-  const go = h('button', { class: 'btn', type: 'button', text: 'Check show trailers' });
+  const go = h('button', { class: 'btn', type: 'button', text: `Check ${kind} trailers` });
   const res = h('div', { role: 'status' });
-  const paint = (d) => {
-    busy(go, d.state === 'running', d.state === 'running' ? 'Checking…' : d.state === 'none' ? 'Check show trailers' : 'Check again');
-    if (d.state === 'none') return;
-    if (d.state === 'running') { clear(res, h('p', { class: 'hint', text: d.total ? `${d.done} of ${d.total}` : 'Asking Trailarr…' })); return; }
-    if (d.state === 'failed') { clear(res, h('p', { class: 'err-line', text: d.why })); return; }
-    const some = d.unknown ? ` SignalBox couldn't tell for ${d.unknown}, because Trailarr or YouTube doesn't say which video it is.` : '';
-    if (!d.items.length) { clear(res, h('p', { class: 'muted', text: `No wrong trailers found in ${plural(d.total, 'show trailer')}.${some}` })); return; }
-    const send = async (x, video) => { await api(`/trailers/show/${x.id}`, { method: 'POST', body: { video } }); d.items = d.items.filter((y) => y !== x); };
-    const sure = d.items.filter((x) => x.next);
-    const all = sure.length > 1 ? h('button', { class: 'btn small primary', type: 'button', text: `Replace all ${sure.length}` }) : null;
-    if (all) all.addEventListener('click', async () => {
-      busy(all, true, 'Replacing…');
-      let bad = null;
-      for (const x of sure) { try { await send(x, 'auto'); } catch (err) { bad = bad || `${x.title}: ${err.message}`; } }
-      if (bad) toast('Not all of them worked', bad, 'err'); else toast('Trailarr is getting the right trailers', 'It downloads them one at a time.');
-      paint(d);
+  const named = (x) => `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}`;
+  const video = (label, v) => h('p', { class: 'hint tr-line' }, h('b', { text: `${label} ` }), v.title ? `${v.title}${v.channel ? ` · ${v.channel}` : ''} ` : 'A YouTube video ', watchLink(v.id, v.title));
+  const send = (x, v) => api(`/trailers/${kind}/${x.id}`, { method: 'POST', body: { video: v } });
+  const act = (x, text, v, cls = '') => {
+    const b = h('button', { class: `btn small ${cls}`, type: 'button', text, 'aria-label': `${text}: ${x.title}` });
+    b.addEventListener('click', async () => {
+      busy(b, true);
+      try { await send(x, v); } catch (err) { toast('That didn\'t work', err.message, 'err'); }
+      busy(b, false);
+      look();
     });
-    const video = (label, v) => h('p', { class: 'hint tr-line' }, h('b', { text: `${label} ` }), v.title ? `${v.title}${v.channel ? ` · ${v.channel}` : ''} ` : 'A YouTube video ', watchLink(v.id, v.title));
-    clear(res, h('div', { class: 'tr-top' }, h('p', { class: 'muted', text: `${plural(d.items.length, 'trailer')} out of ${d.total} ${d.items.length === 1 ? 'looks' : 'look'} wrong.${some}` }), all),
-      h('div', { class: 'rel-list' }, d.items.map((x) => {
-        const act = (text, video, cls = '') => {
-          const b = h('button', { class: `btn small ${cls}`, type: 'button', text, 'aria-label': `${text}: ${x.title}` });
-          b.addEventListener('click', async () => { busy(b, true); try { await send(x, video); paint(d); } catch (err) { toast('That didn\'t work', err.message, 'err'); busy(b, false); } });
-          return b;
-        };
-        return h('div', { class: 'rel-row tr-row' },
-          h('div', { class: 'grow' }, h('b', { text: `${x.title}${x.year && !x.title.includes(String(x.year)) ? ` (${x.year})` : ''}` }), video('Now:', x.now),
-            x.next ? video('Instead:', x.next) : h('p', { class: 'hint tr-line', text: 'SignalBox found nothing it\'s sure about.' })),
-          h('div', { class: 'btns' }, x.next ? act('Replace', 'auto', 'primary') : null,
-            h('button', { class: 'btn small', type: 'button', text: 'Choose…', 'aria-label': `Choose a trailer: ${x.title}`, onclick: () => trailerPicker(x, () => { d.items = d.items.filter((y) => y !== x); paint(d); }) }), act('Keep it', x.now.id, 'ghost')));
-      })));
+    return b;
   };
-  const poll = async () => {
+  const choose = (x) => h('button', { class: 'btn small', type: 'button', text: 'Choose…', 'aria-label': `Choose a trailer: ${x.title}`, onclick: () => trailerPicker(kind, x, look) });
+  const row = (x, lines, btns) => h('div', { class: 'rel-row tr-row' }, h('div', { class: 'grow' }, h('b', { text: named(x) }), lines), h('div', { class: 'btns' }, btns));
+  const STATE = { waiting: 'Waiting for Trailarr', downloading: 'Trailarr is downloading it', done: 'Done. The new trailer is there', failed: 'The new trailer didn\'t download' };
+  const workRow = (w) => row(w, [
+    h('p', { class: `hint tr-state ${w.state}` }, w.state === 'waiting' || w.state === 'downloading' ? h('span', { class: 'spin', 'aria-hidden': 'true' }) : null, STATE[w.state], w.state === 'failed' && w.why ? h('span', { class: 'tr-why', text: w.why }) : null),
+    video('New:', w.next),
+  ], w.state === 'failed' ? [act(w, 'Try again', 'again', 'primary'), choose(w)] : null);
+
+  let all = false; // "Replace all" is going through the list
+  let shown = '';
+  const paint = (d) => {
+    const now = JSON.stringify(d);
+    if (now === shown || all) return;
+    shown = now;
+    busy(go, d.state === 'running', d.state === 'running' ? 'Checking…' : d.state === 'none' ? `Check ${kind} trailers` : 'Check again');
+    const work = d.work || [];
+    const followed = work.length ? h('div', { class: 'rel-list' }, work.map(workRow)) : null;
+    if (d.state === 'none') { clear(res, followed); return; }
+    if (d.state === 'running') { clear(res, h('p', { class: 'hint', text: d.total ? `${d.done} of ${d.total}` : 'Asking Trailarr…' }), followed); return; }
+    if (d.state === 'failed') { clear(res, h('p', { class: 'err-line', text: d.why }), followed); return; }
+    const wrong = d.items.filter((x) => x.now);
+    const lost = d.items.length - wrong.length;
+    const text = [
+      wrong.length ? `${plural(wrong.length, kind)} ${wrong.length === 1 ? 'has' : 'have'} a trailer that looks wrong.` : work.length ? '' : `No wrong trailers found in ${plural(d.total, `${kind} trailer`)}.`,
+      lost ? `${plural(lost, kind)} ${lost === 1 ? 'has' : 'have'} no trailer, because the old one was deleted.` : '',
+      d.unknown ? `SignalBox couldn't tell for ${d.unknown}.` : '',
+    ].filter(Boolean).join(' ');
+    const sure = d.items.filter((x) => x.next);
+    const every = sure.length > 1 ? h('button', { class: 'btn small primary', type: 'button', text: lost ? `Get the right one for all ${sure.length}` : `Replace all ${sure.length}` }) : null;
+    if (every) every.addEventListener('click', async () => {
+      all = true;
+      let bad = 0;
+      for (const [i, x] of sure.entries()) { busy(every, true, `${i + 1} of ${sure.length}`); try { await send(x, 'auto'); } catch { bad++; } }
+      all = false;
+      if (bad) toast(`${bad} of ${sure.length} didn't work`, 'The list says why.', 'err'); else toast('Trailarr is getting the right trailers', 'It downloads them one at a time.');
+      look();
+    });
+    const unsure = d.unsure || [];
+    clear(res, text || every ? h('div', { class: 'tr-top' }, h('p', { class: 'muted', text }), every) : null, followed,
+      d.items.length ? h('div', { class: 'rel-list' }, d.items.map((x) => row(x, [
+        x.now ? video('Now:', x.now) : h('p', { class: 'hint tr-line', text: 'The old trailer was deleted.' }),
+        x.next ? video(x.now ? 'Instead:' : 'The right one:', x.next) : h('p', { class: 'hint tr-line', text: 'SignalBox found nothing it\'s sure about.' }),
+      ], [x.next ? act(x, x.now ? 'Replace' : 'Get it', 'auto', 'primary') : null, choose(x), x.now ? act(x, 'Keep it', x.now.id, 'ghost') : act(x, 'No trailer', 'none', 'ghost')]))) : null,
+      unsure.length ? h('details', { class: 'tr-unsure', open: !!res.querySelector('.tr-unsure[open]') }, h('summary', { text: `${plural(unsure.length, kind)} to look at yourself` }),
+        h('p', { class: 'hint', text: 'The video\'s title doesn\'t settle which one it\'s for, or YouTube doesn\'t have it anymore.' }),
+        h('div', { class: 'rel-list' }, unsure.map((x) => row(x, video('Now:', x.now), [choose(x), act(x, 'Keep it', x.now.id, 'ghost')])))) : null);
+  };
+  let timer = null;
+  const look = async () => {
+    clearTimeout(timer);
     if (!box.isConnected) return;
-    try { const d = await api('/trailers/check'); paint(d); if (d.state === 'running') setTimeout(poll, 1200); } catch (err) { paint({ state: 'failed', why: err.message }); }
+    let wait = 0;
+    try {
+      const d = await api(`/trailers/check/${kind}`);
+      paint(d);
+      wait = d.state === 'running' ? 1200 : (d.work || []).some((w) => w.state === 'waiting' || w.state === 'downloading') ? 3000 : 0;
+    } catch (err) { paint({ state: 'failed', why: err.message }); }
+    clearTimeout(timer);
+    if (wait) timer = setTimeout(look, wait);
   };
   go.addEventListener('click', async () => {
-    try { paint(await api('/trailers/check', { method: 'POST', body: {} })); setTimeout(poll, 600); } catch (err) { msg(out, err.message); }
+    try { paint(await api(`/trailers/check/${kind}`, { method: 'POST', body: {} })); clearTimeout(timer); timer = setTimeout(look, 600); } catch (err) { msg(out, err.message); }
   });
-  setTimeout(poll, 0);
-  box.append(h('div', { class: 'card-head' }, h('h2', { text: 'Show trailers from Trailarr' })),
+  setTimeout(look, 0);
+  box.append(h('div', { class: 'card-head' }, h('h2', { text: `${Kind} trailers from Trailarr` })),
     h('label', { class: 'switch' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Only get trailers SignalBox is sure about' }), swHint), sw),
     out, h('p', { class: 'muted', style: 'margin-top:16px', text: 'This goes through the trailers Trailarr already saved and lists the ones that look like they\'re for something else. Nothing changes until you say so.' }),
     h('div', { class: 'btns', style: 'margin-top:10px' }, go), res);
@@ -9154,7 +9196,7 @@ async function renderShow(id) {
           { label: 'Search for missing episodes', post: `/library/show/${s.id}/search`, sub: 'New episodes show up here once they download.' },
           S.connected.bazarr && start ? { label: 'Find subtitles', post: `/subtitles/show/${s.id}/search`, sub: 'Bazarr looks for every missing episode subtitle.' } : null,
           S.connected.trailarr ? { label: 'Get the trailer (Trailarr)', post: `/trailarr/get/show/${s.id}`, sub: 'Trailarr saves it next to the show. It shows up here in a minute or two.' } : null,
-          { label: 'Choose the trailer…', run: () => trailerPicker(s) },
+          { label: 'Choose the trailer…', run: () => trailerPicker('show', s) },
           { label: 'Refresh from Sonarr', post: `/library/show/${s.id}/refresh`, sub: 'Reload this page in a minute to see changes.' },
           { label: 'Delete files…', run: () => deleteFiles({ kind: 'show', id: s.id, title: s.title, app: 'Sonarr', options: [
             seasons.length ? { what: 'files', head: 'Pick episodes to delete', text: 'Tick the ones you\'re done with. The rest stay.', unmonitor: true } : null,
@@ -13727,9 +13769,9 @@ async function settingsTrailers(box) {
     h('label', { class: 'f', style: 'margin-top:14px;max-width:520px' }, h('span', { class: 'lbl', text: 'TMDB key (optional)' }), key,
       h('p', { class: 'hint' }, 'Make a free account at themoviedb.org, then copy the API key from ', h('a', { href: 'https://www.themoviedb.org/settings/api', target: '_blank', rel: 'noopener noreferrer', text: 'Settings → API' }), '.')),
     h('label', { class: 'switch', style: 'margin-top:16px' }, h('span', null, h('b', { style: 'color:var(--white)', text: 'Play YouTube trailers on Roku TVs' }),
-      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for show trailers.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for show trailers.' })), fetchIt),
+      h('span', { class: 'hint', style: 'display:block;margin:2px 0 0', text: d.fetchOff ? 'Turned off with SB_YTDLP=off.' : S.connected.trailarr ? 'For titles that aren\'t in Radarr or Sonarr (Trailarr handles those). A Roku can\'t open YouTube, so the server fetches the trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for trailers.' : 'A Roku can\'t open YouTube, so the server fetches each trailer once (with yt-dlp) and keeps it. Off, the Roku shows a QR code to watch on a phone, and SignalBox doesn\'t search YouTube for trailers.' })), fetchIt),
     ytBox(d), out, h('div', { class: 'btns', style: 'margin-top:10px' }, save, remove));
-  clear(box, form, S.connected.trailarr ? showTrailerCare() : null);
+  clear(box, form, S.connected.trailarr ? [trailerCare('movie'), trailerCare('show')] : null);
 }
 
 /** How the server's YouTube fetching is doing: the last fetch that worked or didn't (in yt-dlp's own words), and a Test button */

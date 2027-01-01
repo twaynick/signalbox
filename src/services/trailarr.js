@@ -77,7 +77,7 @@ async function itemFor(kind, libraryId) {
 }
 
 const forTrailers = (list, isMovie) => (Array.isArray(list) ? list : [])
-  .filter((p) => p && p.enabled !== false && (p.for_movies === undefined || !!p.for_movies === isMovie) && String(p.video_type || 'trailer').toLowerCase() === 'trailer');
+  .filter((p) => p && !isNo(p.enabled) && (p.for_movies === undefined || !!p.for_movies === isMovie) && String(p.video_type || 'trailer').toLowerCase() === 'trailer');
 
 /** Trailarr's trailer profile for movies or shows: the highest priority one turned on */
 async function profileFor(isMovie) {
@@ -107,14 +107,29 @@ export async function getTrailer(kind, libraryId, ytId) {
   return { ok: true, message: `Trailarr is getting the trailer for ${title}`, title };
 }
 
-/** Every trailer file Trailarr has for whole shows (not one season's): [{ item, path, video }]. video is null when Trailarr doesn't know which one it is. */
-export async function showTrailers() {
-  const [media, files] = await Promise.all([allMedia(), call('/media/downloads_raw', null, { timeout: 15000 })]);
-  const shows = new Map(media.filter((m) => !m.is_movie).map((m) => [num(m.id), m]));
-  return (Array.isArray(files) ? files : [])
-    .filter((d) => d && shows.has(num(d.media_id)) && d.file_exists !== false && d.season_number == null && String(d.video_type || 'trailer').toLowerCase() === 'trailer')
-    .map((d) => ({ item: shows.get(num(d.media_id)), path: String(d.path || ''), video: YT.test(d.youtube_id || '') && d.youtube_id !== 'unknown0000' ? d.youtube_id : null }));
+// Trailarr's "raw" lists come straight from its database, where yes and no are 1 and 0. Older versions leave some out.
+const isNo = (v) => v === false || v === 0 || v === '0' || v === 'false';
+const videoOf = (d) => (YT.test(d.youtube_id || '') && d.youtube_id !== 'unknown0000' ? d.youtube_id : null);
+
+/** The trailers Trailarr has for whole movies or shows (not one season's): { files: [{ item, path, video }], lost: [{ item }] }.
+ *  video is null when Trailarr doesn't know which one it is. Trailarr keeps a line for every trailer it ever had, also
+ *  after it's deleted: those aren't files. `lost` has the titles where nothing but such lines is left. */
+export async function trailerFiles(kind) {
+  const isMovie = kind === 'movie';
+  const [media, rows] = await Promise.all([allMedia(), call('/media/downloads_raw', null, { timeout: 15000 })]);
+  const items = new Map(media.filter((m) => !!m.is_movie === isMovie).map((m) => [num(m.id), m]));
+  const mine = (Array.isArray(rows) ? rows : [])
+    .filter((d) => d && items.has(num(d.media_id)) && d.season_number == null && String(d.video_type || 'trailer').toLowerCase() === 'trailer');
+  const at = new Map(); // one file can have several lines: the newest one counts
+  for (const d of [...mine].sort((a, b) => num(a.id) - num(b.id))) if (!isNo(d.file_exists)) at.set(`${num(d.media_id)}|${d.path || ''}`, d);
+  const files = [...at.values()].map((d) => ({ item: items.get(num(d.media_id)), path: String(d.path || ''), video: videoOf(d) }));
+  const have = new Set(files.map((f) => num(f.item.id)));
+  const lost = [...new Set(mine.map((d) => num(d.media_id)))].filter((id) => !have.has(id)).map((id) => ({ item: items.get(id) }));
+  return { files, lost };
 }
+
+/** Trailarr looks in a title's folder again, so a file someone deleted outside Trailarr is gone from its list too */
+export const rescan = (itemId) => call(`/media/${num(itemId)}/rescan_files`, null, { method: 'POST', timeout: 20000 }).catch(() => null);
 
 /** Tells Trailarr which video is a show's trailer. It tries that one before anything else. */
 async function setVideo(itemId, ytId, language = '') {
@@ -129,33 +144,63 @@ async function setVideo(itemId, ytId, language = '') {
   }
 }
 
-/** Puts another trailer in place of the one Trailarr saved for a show. ytId null: only takes the old one away.
- *  Files Trailarr didn't download itself are never touched; `left` says how many of those there are. */
-export async function replaceTrailer(libraryId, ytId) {
-  const { item, title } = await itemFor('show', libraryId);
-  if (ytId) await profileFor(false); // nothing is deleted when Trailarr couldn't get the new one
-  const files = (await showTrailers()).filter((d) => num(d.item.id) === num(item.id));
+/** Puts another trailer in place of the one Trailarr saved for a movie or show. ytId null: only takes the old one away.
+ *  Files Trailarr didn't download itself are never touched; `left` says how many of those there are.
+ *  getting: Trailarr was asked to download it, which takes a while and can still go wrong (see progress()). */
+export async function replaceTrailer(kind, libraryId, ytId) {
+  const { item, title } = await itemFor(kind, libraryId);
+  if (ytId) await profileFor(kind === 'movie'); // nothing is deleted when Trailarr couldn't get the new one
+  const filesNow = async () => (await trailerFiles(kind)).files.filter((d) => num(d.item.id) === num(item.id));
+  const isOld = (d) => d.video && d.video !== ytId && d.path;
+  let files = await filesNow();
   if (ytId) await setVideo(item.id, ytId);
-  const old = files.filter((d) => d.video && d.video !== ytId && d.path);
+  const old = files.filter(isOld);
+  let missed = false;
   for (const d of old) {
     const ok = await call(`/files/delete?${new URLSearchParams({ path: d.path, media_id: String(num(item.id)) })}`, null, { method: 'DELETE', timeout: 15000 });
-    if (ok === false) throw new UpstreamError(`Trailarr couldn't delete the old trailer for ${title}`, 502);
+    if (ok === false) missed = true;
   }
-  if (ytId && !files.some((d) => d.video === ytId)) await getTrailer('show', libraryId, ytId);
+  if (missed) {
+    // Trailarr answers the same for "it's already gone" and "I'm not allowed to", so let it look at the folder
+    await rescan(item.id);
+    files = await filesNow();
+    if (files.some(isOld)) throw new UpstreamError(`Trailarr couldn't delete the old trailer for ${title}. Check that it's allowed to change files in that folder.`, 502);
+  }
+  // Trailarr remembers the videos it found by searching and would try the wrong one again some day
+  for (const v of new Set(old.map((d) => d.video))) await call(`/media/${num(item.id)}/videos/${v}`, null, { method: 'DELETE' }).catch(() => null);
+  const getting = !!ytId && !files.some((d) => d.video === ytId);
+  const mark = getting ? await lastLog() : 0;
+  if (getting) await getTrailer(kind, libraryId, ytId);
   clear();
-  return { title, removed: old.length, left: files.filter((d) => !d.video).length };
+  return { title, item: num(item.id), getting, mark, left: files.filter((d) => !d.video).length };
+}
+
+const lastLog = async () => num(((await call('/logs/raw?limit=1&level=INFO').catch(() => null)) || [])[0]?.id);
+
+/** How far Trailarr is with what it was asked for: { has(item, ytId), now: Map(item → "waiting" | "downloading") } */
+export async function progress() {
+  const [rows, going] = await Promise.all([call('/media/downloads_raw', null, { timeout: 15000 }), call('/media/downloading')]);
+  const there = new Set((Array.isArray(rows) ? rows : []).filter((d) => d && !isNo(d.file_exists)).map((d) => `${num(d.media_id)}|${d.youtube_id}`));
+  return { has: (item, ytId) => there.has(`${item}|${ytId}`), now: new Map((Array.isArray(going) ? going : []).map((d) => [num(d.media_id), d.queued ? 'waiting' : 'downloading'])) };
+}
+
+/** What Trailarr's log says went wrong with a title since `mark`, or "" */
+export async function whyNot(item, mark) {
+  const list = await call('/logs/raw?level=ERROR&limit=200').catch(() => null);
+  const mine = (Array.isArray(list) ? list : []).filter((l) => num(l.mediaid) === item && num(l.id) > mark).sort((a, b) => num(a.id) - num(b.id));
+  return mine.length ? str(mine[0].message, 240) : '';
 }
 
 const canStop = (p) => typeof p.search_youtube === 'boolean';
-/** Does Trailarr search YouTube by itself for show trailers? { guessing, can }. can: false when this Trailarr is too old to be told not to. */
-export async function guessing() {
-  const list = forTrailers(await call('/trailerprofiles/'), false);
+/** Does Trailarr search YouTube by itself for movie or show trailers? { guessing, can }. can: false when this Trailarr is too old to be told not to. */
+export async function guessing(kind) {
+  const list = forTrailers(await call('/trailerprofiles/'), kind === 'movie');
   return { guessing: list.some((p) => !canStop(p) || p.search_youtube || p.always_search === true), can: list.length > 0 && list.every(canStop), language: list.map((p) => String(p.language || '')) };
 }
-/** Turns that searching off, or on again, in every profile for show trailers. `always`: the profiles that had Always Search on. */
-export async function setGuessing(on, always = []) {
-  const list = forTrailers(await call('/trailerprofiles/'), false);
-  if (!list.length) throw new UpstreamError('Trailarr has no trailer profile for shows turned on', 409);
+/** Turns that searching off, or on again, in every profile for movie or show trailers. `always`: the profiles that had Always Search on. */
+export async function setGuessing(kind, on, always = []) {
+  const list = forTrailers(await call('/trailerprofiles/'), kind === 'movie');
+  if (!list.length) throw new UpstreamError(`Trailarr has no trailer profile for ${kind === 'movie' ? 'movies' : 'shows'} turned on`, 409);
   if (!list.every(canStop)) throw new UpstreamError('Trailarr can only do that from version 0.14 on. Update Trailarr first.', 409);
   const set = (id, key, value) => call(`/trailerprofiles/${num(id)}/setting`, null, { method: 'POST', body: { key, value } });
   const had = [];
@@ -168,18 +213,18 @@ export async function setGuessing(on, always = []) {
 }
 
 const told = new Map(); // Trailarr's id → when it was given a video, or when none was found (looked for again after a day)
-/** Gives Trailarr the right video for shows it's still looking for. find(show) → a video id or null; show: one from Sonarr. */
-export async function handOver(find, max = 40) {
-  const st = await guessing();
-  if (st.guessing) return 0; // only when it's been told to leave shows to SignalBox
+/** Gives Trailarr the right video for titles it's still looking for. find(x) → a video id or null; x: one from Radarr or Sonarr. */
+export async function handOver(kind, find, max = 40) {
+  const st = await guessing(kind);
+  if (st.guessing) return 0; // only when it's been told to leave them to SignalBox
   const language = st.language.every((l) => l === 'en') && st.language.length ? 'en' : '';
-  const have = new Set((await showTrailers()).map((d) => num(d.item.id)));
-  const want = (await allMedia()).filter((m) => !m.is_movie && m.monitor !== false && !have.has(num(m.id)));
-  const shows = await allShows();
+  const have = new Set((await trailerFiles(kind)).files.map((d) => num(d.item.id)));
+  const want = (await allMedia()).filter((m) => !!m.is_movie === (kind === 'movie') && !isNo(m.monitor) && !have.has(num(m.id)));
+  const list = kind === 'movie' ? await allMovies() : await allShows();
   let n = 0;
   for (const m of want) {
     if (n >= max) break;
-    const x = showOf(m, shows);
+    const x = titleOf(kind, m, list);
     if (!x || Date.now() - (told.get(num(m.id)) || 0) < 24 * 3600e3) continue;
     n++;
     const yt = await find(x).catch(() => null);
@@ -187,9 +232,10 @@ export async function handOver(find, max = 40) {
   }
   return n;
 }
-/** The Sonarr show behind one of Trailarr's items */
-export function showOf(item, shows) {
-  return shows.find((x) => (x.tvdbId && String(x.tvdbId) === String(item.txdb_id)) || (x.imdbId && x.imdbId === item.imdb_id)) || null;
+/** The Radarr movie or Sonarr show behind one of Trailarr's items */
+export function titleOf(kind, item, list) {
+  const id = kind === 'movie' ? 'tmdbId' : 'tvdbId';
+  return list.find((x) => (x[id] && String(x[id]) === String(item.txdb_id)) || (x.imdbId && x.imdbId === item.imdb_id)) || null;
 }
 
 /** Trailarr's last error for this title, if it keeps failing ("" when it isn't on that list) */

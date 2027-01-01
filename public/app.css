@@ -2655,6 +2655,12 @@ details.fold > summary > .svc-logo { width: 28px; height: 28px; }
 .tr-row .tr-doubt { color: var(--amber); }
 .tr-row .tr-line .btn { margin-left: 4px; }
 .tr-row > .btns { flex: none; }
+.tr-row .hint.tr-state { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.tr-row .tr-state.done { color: var(--green); }
+.tr-row .tr-state.failed { color: var(--amber); }
+.tr-state .tr-why { flex-basis: 100%; color: var(--muted); }
+.tr-unsure { margin-top: 14px; }
+.tr-unsure summary { cursor: pointer; }
 .tr-link { display: flex; gap: 10px; align-items: flex-end; margin-top: 16px; }
 .tr-link .input { width: 100%; font-size: 16px; }
 .tr-top { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 14px; }

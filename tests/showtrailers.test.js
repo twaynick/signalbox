@@ -1,4 +1,4 @@
-// Show trailers: which YouTube videos count as a show's own, choosing one, and putting right what Trailarr guessed.
+// Trailers: which YouTube videos count as a title's own, choosing one, and putting right what Trailarr guessed.
 // Run: node --test tests/showtrailers.test.js
 
 import { test, before, after } from 'node:test';
@@ -7,11 +7,13 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startMocks, KEYS } from './mock.js';
-import { fits, rank, seasonOf } from '../src/trailermatch.js';
+import { fits, judgeMovie, rank, seasonOf } from '../src/trailermatch.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'sb-tr-'));
 process.env.SB_CONFIG_DIR = dir;
 process.env.TZ = 'America/Chicago';
+process.env.SB_TRAILARR_LOOK_MS = '40';
+process.env.SB_MOCK_TRAILARR_MS = '150';
 process.env.SB_FAKE_YT_SEARCH = join(dir, 'search.json');
 const results = (list) => writeFileSync(process.env.SB_FAKE_YT_SEARCH, JSON.stringify(list));
 let mocks, server, base, cookie, shows, trailarr;
@@ -93,24 +95,137 @@ test('nothing sure: no trailer, and Trailarr isn\'t left to guess', async () => 
   assert.deepEqual(c.videos.map((v) => [v.id, v.sure]), [['wrongMovie1', false]]);
 });
 
+const T = () => mocks.state.trailarr;
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function check(kind = 'show') {
+  trailarr.clearCaches();
+  let st = (await call(`/api/trailers/check/${kind}`, {})).data;
+  for (let i = 0; i < 80 && st.state === 'running'; i++) { await wait(50); st = (await call(`/api/trailers/check/${kind}`)).data; }
+  assert.equal(st.state, 'done', st.why);
+  return st;
+}
+async function settled(kind = 'show') {
+  for (let i = 0; i < 80; i++) {
+    const st = (await call(`/api/trailers/check/${kind}`)).data;
+    if (st.work.length && st.work.every((w) => w.state === 'done' || w.state === 'failed')) return st;
+    await wait(50);
+  }
+  assert.fail('still downloading');
+}
+const row = (path, youtube_id, more) => ({ media_id: 2, path, youtube_id, file_exists: 1, video_type: 'trailer', season_number: null, ...more });
+const BEAR = '/tv/The Bear/bear-trailer.mkv';
+
 test('the check finds a wrong trailer, and replacing it only touches what Trailarr downloaded', async () => {
   assert.equal((await call('/api/settings/services/seerr/save', { url: mocks.urls.seerr, key: KEYS.seerr })).status, 200);
-  const file = (path, youtube_id, more) => ({ media_id: 2, path, youtube_id, file_exists: true, video_type: 'trailer', season_number: null, ...more });
-  mocks.state.trailarr.files = [file('/tv/The Bear/bear-trailer.mkv', 'wrongMovie1'), file('/tv/The Bear/own-trailer.mkv', 'unknown0000'),
-    file('/tv/The Bear/Season 02/s2-trailer.mkv', 'season2trl', { season_number: 2 }), file('/tv/The Bear/making.mkv', 'featurette1', { video_type: 'featurette' })];
-  let st = (await call('/api/trailers/check', {})).data;
-  for (let i = 0; i < 50 && st.state === 'running'; i++) { await new Promise((r) => setTimeout(r, 100)); st = (await call('/api/trailers/check')).data; }
-  assert.equal(st.state, 'done', st.why);
+  // Trailarr keeps a line for every trailer it ever had: the first one is long gone
+  T().files = [row(BEAR, 'oldOneGone1', { file_exists: 0 }), row(BEAR, 'wrongMovie1'), row('/tv/The Bear/own-trailer.mkv', 'unknown0000'),
+    row('/tv/The Bear/Season 02/s2-trailer.mkv', 'season2trl', { season_number: 2 }), row('/tv/The Bear/making.mkv', 'featurette1', { video_type: 'featurette' })];
+  let st = await check();
   assert.equal(st.total, 2);
   assert.equal(st.unknown, 1);
   assert.deepEqual(st.items.map((x) => [x.id, x.now.title, x.next.id]), [[10, 'The Bear (1988) Official Trailer', 'bearTrailer1']]);
-  assert.deepEqual(mocks.state.trailarr.deleted, [], 'looking changes nothing');
+  assert.deepEqual(T().deleted, [], 'looking changes nothing');
   const r = await call('/api/trailers/show/10', { video: 'auto' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.match(r.data.message, /didn't download itself/);
-  assert.deepEqual(mocks.state.trailarr.deleted, ['/tv/The Bear/bear-trailer.mkv']);
-  assert.deepEqual(mocks.state.trailarr.downloads.map((d) => [d.id, d.yt]), [[2, 'bearTrailer1']]);
-  assert.deepEqual((await call('/api/trailers/check')).data.items, []);
+  assert.deepEqual(T().deleted, [BEAR]);
+  assert.deepEqual(T().asked, [[2, 'bearTrailer1']]);
+  st = (await call('/api/trailers/check')).data;
+  assert.deepEqual([st.items, st.work[0].id], [[], 10]);
+  assert.match(st.work[0].state, /waiting|downloading/, 'not done until the file is there');
+  assert.equal((await settled()).work[0].state, 'done');
+  st = await check();
+  assert.deepEqual([st.items, st.work], [[], []], 'checking again finds nothing');
+});
+
+test('trailers someone deleted already, in Trailarr or on the disk', async () => {
+  for (const gone of [{ file_exists: 0 }, { onDisk: false }]) {
+    Object.assign(T(), { files: [row(BEAR, 'wrongMovie1', gone)], asked: [], deleted: [] });
+    const st = await check();
+    assert.deepEqual(st.items.map((x) => [x.id, x.now, x.next.id]), [[10, null, 'bearTrailer1']], 'not called wrong, but it can be fetched');
+    assert.equal((await call('/api/trailers/show/10', { video: 'auto' })).status, 200);
+    assert.deepEqual(T().asked, [[2, 'bearTrailer1']]);
+    assert.equal((await settled()).work[0].state, 'done');
+    assert.deepEqual((await check()).items, []);
+  }
+  // Deleted on the disk after the check: Trailarr says it can't delete it, and the new one still has to come
+  Object.assign(T(), { files: [row(BEAR, 'wrongMovie1')], asked: [] });
+  assert.equal((await check()).items[0].now.id, 'wrongMovie1');
+  T().files[0].onDisk = false;
+  assert.equal((await call('/api/trailers/show/10', { video: 'auto' })).status, 200);
+  assert.deepEqual(T().asked, [[2, 'bearTrailer1']]);
+  await settled();
+});
+
+test('when Trailarr can\'t delete or download something, the list says so', async () => {
+  Object.assign(T(), { files: [row(BEAR, 'wrongMovie1')], asked: [], readOnly: true });
+  await check();
+  const r = await call('/api/trailers/show/10', { video: 'auto' });
+  assert.equal(r.status, 502);
+  assert.match(r.data.error, /couldn't delete the old trailer/);
+  assert.deepEqual(T().asked, []);
+  let st = (await call('/api/trailers/check/show')).data;
+  assert.deepEqual([st.items.length, st.work[0].state], [0, 'failed']);
+  st = await check();
+  assert.deepEqual([st.items.length, st.work.length], [1, 0], 'still there, so it\'s back in the list');
+  T().readOnly = false;
+  mocks.state.youtube.goneTrailr1 = ['The Bear | Trailer | FX', 'FX Networks'];
+  assert.equal((await call('/api/trailers/show/10', { video: 'goneTrailr1' })).status, 200);
+  st = await settled();
+  assert.equal(st.work[0].state, 'failed');
+  assert.match(st.work[0].why, /Video unavailable/);
+  T().asked = [];
+  assert.equal((await call('/api/trailers/show/10', { video: 'again' })).status, 200);
+  assert.deepEqual(T().asked, [[2, 'goneTrailr1']]);
+  await settled();
+  assert.equal((await call('/api/trailers/show/10', { video: 'auto' })).status, 200);
+  assert.equal((await settled()).work[0].state, 'done');
+});
+
+test('which videos count as a movie\'s own', () => {
+  const m = (names, year, studio) => ({ names: [names].flat(), year, studio });
+  const is = (want, movie, title, channel = 'Some Trailers') => assert.equal(judgeMovie({ title, channel }, movie), want, title);
+  const wicked = m('Wicked', 2024, 'Universal Pictures');
+  is('yes', wicked, 'Wicked - Official Trailer', 'Universal Pictures');
+  is('yes', wicked, 'WICKED Official Trailer (2024) Ariana Grande');
+  is('unsure', wicked, 'Wicked | Official Trailer');
+  is('unsure', wicked, 'Wicked: For Good | Official Trailer', 'Universal Pictures');
+  is('no', wicked, 'Wicked (1998) Trailer');
+  is('no', wicked, 'Wicked Trailer Reaction');
+  is('no', wicked, 'Something Else Entirely | Official Trailer', 'Universal Pictures');
+  is('no', m('Paddington', 2014, 'StudioCanal'), 'Paddington 2 | Official Trailer', 'StudioCanal UK');
+  is('no', m('Body Cam', 2020, 'Paramount'), 'Body Cam: Season 3 Trailer', 'Investigation Discovery');
+  is('no', m('Gladiator', 2000, 'DreamWorks'), 'Gladiator II | Official Trailer (2024 Movie)', 'Paramount Pictures');
+  is('yes', m('Gladiator II', 2024, 'Paramount'), 'Gladiator II | Official Trailer (2024 Movie) - Paul Mescal', 'Paramount Pictures');
+  is('yes', m('1917', 2019, 'DreamWorks'), '1917 - Official Trailer [HD]', 'Universal Pictures');
+  is('yes', m(['Parasite', '기생충'], 2019, 'CJ'), '기생충 Official Trailer 2019');
+  is('yes', m('Mission: Impossible - Fallout', 2018, 'Paramount'), 'Mission: Impossible - Fallout (2018) - Official Trailer - Paramount Pictures', 'Paramount Pictures');
+  is('unsure', m('Spider-Man: No Way Home', 2021, 'Marvel'), 'SPIDERMAN No Way Home Official Trailer 2021');
+});
+
+test('movies get the same check, and a choice there wins everywhere', async () => {
+  assert.equal((await call('/api/settings/services/radarr/save', { url: mocks.urls.radarr, key: KEYS.radarr })).status, 200);
+  const path = '/movies/Paddington in Peru (2024)/p-trailer.mkv';
+  Object.assign(T(), { files: [row(path, 'wrongMovie2', { media_id: 1 }), row('/movies/Wicked/w-trailer.mkv', 'wrongMovie3', { media_id: 3 }), row(BEAR, 'wrongMovie1')], asked: [], deleted: [] });
+  const st = await check('movie');
+  assert.equal(st.total, 2);
+  assert.deepEqual(st.items.map((x) => [x.id, x.now.id, x.next.id]), [[2, 'wrongMovie2', 'NTvudSGfHRI']]);
+  assert.deepEqual(st.unsure.map((x) => [x.id, x.now.id]), [[6, 'wrongMovie3']], 'nothing says which Wicked: shown, not called wrong');
+  assert.equal((await call('/api/trailers/movie/2', { video: 'auto' })).status, 200);
+  assert.deepEqual([T().deleted, T().asked], [[path], [[1, 'NTvudSGfHRI']]]);
+  assert.equal((await settled('movie')).work[0].state, 'done');
+  assert.deepEqual((await check('movie')).items, []);
+  assert.equal((await call('/api/trailers/movie/6', { video: 'wrongMovie3' })).status, 200);
+  assert.deepEqual((await check('movie')).unsure, [], 'kept on purpose');
+
+  assert.equal((await call('/api/trailer/movie/516729')).data.youtube, 'NTvudSGfHRI');
+  assert.equal((await call('/api/trailers/movie/2')).data.videos[0].id, 'NTvudSGfHRI');
+  assert.equal((await call('/api/trailers/movie/2', { video: 'none' })).status, 200);
+  assert.equal((await call('/api/trailer/movie/516729')).data.youtube, null);
+  assert.equal((await call('/api/library/movie/2/extras')).data.youtube, null);
+  assert.equal((await call('/api/trailarr/get/movie/2', {})).status, 409);
+  await call('/api/trailers/movie/2', { video: 'auto' });
+  assert.equal((await call('/api/library/movie/2/extras')).data.youtube, 'NTvudSGfHRI');
 });
 
 test('a choice of the admin\'s wins, also when that\'s no trailer', async () => {
@@ -121,7 +236,7 @@ test('a choice of the admin\'s wins, also when that\'s no trailer', async () => 
   assert.equal((await call('/api/trailers/show/10', { video: 'removedVid1' })).status, 400, 'a video that\'s gone');
   assert.equal((await call('/api/trailers/show/10', { video: 'https://youtu.be/networkOwn1' })).status, 200);
   assert.equal((await call('/api/trailer/show/422598')).data.youtube, 'networkOwn1');
-  assert.equal(mocks.state.trailarr.downloads.at(-1).yt, 'networkOwn1');
+  assert.equal(T().asked.at(-1)[1], 'networkOwn1');
   assert.equal((await call('/api/trailers/show/10', { video: 'none' })).status, 200);
   assert.equal((await call('/api/trailer/show/422598')).data.youtube, null);
   assert.equal((await call('/api/trailarr/get/show/10', {})).status, 409);
@@ -136,7 +251,7 @@ test('Trailarr stops searching for shows by itself, and gets the right videos in
   for (let i = 0; i < 30 && !mocks.state.trailarr.videos.length; i++) await new Promise((r) => setTimeout(r, 100));
   assert.deepEqual(mocks.state.trailarr.videos, [[2, 'bearTrailer1']]);
   const profiles = await (await fetch(`${mocks.urls.trailarr}/api/v1/trailerprofiles/`, { headers: { 'X-API-KEY': KEYS.trailarr } })).json();
-  assert.equal(profiles[0].search_youtube, true, 'movies stay as they were');
+  assert.equal(profiles[0].search_youtube, true, 'movies have their own switch');
   assert.deepEqual([profiles[2].search_youtube, profiles[2].always_search], [false, false]);
   await call('/api/trailers/searching', { on: true });
   const back = await (await fetch(`${mocks.urls.trailarr}/api/v1/trailerprofiles/`, { headers: { 'X-API-KEY': KEYS.trailarr } })).json();

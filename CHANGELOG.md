@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.133.0 · 2027-01-01
+Replacing a wrong trailer works now, and movies get the same check.
+- **Replace** put shows back in the list. Trailarr remembers every trailer it ever had, and SignalBox took the deleted ones for files that were still there. When it then tried to delete one of those again, it stopped and never asked for the new trailer.
+- Trailers you deleted yourself don't count as wrong anymore, whether you did that in Trailarr or on the disk. If SignalBox knows the right trailer, the show is listed with **Get it**.
+- The list follows each download. It says when Trailarr is waiting, downloading or done. If a download fails, you see Trailarr's reason and can try again or choose another video.
+- **Check movie trailers** is new, in **Settings → Video playback**. It works like the one for shows. Movies it can't decide on are in a list of their own, so you can have a look yourself.
+- Movies also have **Choose the trailer** in the ⋯ menu, and their own **Only get trailers SignalBox is sure about** switch. It's off until you turn it on.
+- Nothing has changed in the Roku app or the other TV apps. The Roku app's number went up to match.
+
 ## 0.132.1 · 2027-01-01
 For Roku's launch-time test, which timed the whole first setup as the app's launch.
 - On a Roku that isn't set up or signed in, the app now counts as launched when the server and sign-in screen is up. That screen is the app's home until someone signs in, so finding the server and typing a password no longer count toward Roku's 15 seconds. A Roku that's already signed in still counts the launch when Home has its rows.

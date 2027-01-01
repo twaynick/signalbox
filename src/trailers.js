@@ -11,7 +11,9 @@ import { client } from './services/arr.js';
 import * as seerr from './services/seerr.js';
 import * as ytfetch from './ytfetch.js';
 import * as shows from './showtrailers.js';
+import * as movies from './movietrailers.js';
 import { rank } from './trailermatch.js';
+import { pickOf } from './trailerpicks.js';
 import { cached, isInt, num, request, UpstreamError } from './util.js';
 
 const YT = /^[\w-]{6,20}$/;
@@ -33,6 +35,7 @@ export function save(b) {
   store.save();
   found.clear();
   shows.forget();
+  movies.forget();
   return settings();
 }
 
@@ -118,7 +121,7 @@ const found = cached(24 * 3600e3, async (kind, extId, tmdbHint) => {
 /** { youtube } for a movie or show, or { youtube: null, why } when nothing could look one up. */
 export async function find(kind, extId, tmdbHint) {
   if (!['movie', 'show'].includes(kind) || !isInt(extId)) throw new UpstreamError('Bad id', 400);
-  const mine = kind === 'show' && shows.pickOf(extId);
+  const mine = pickOf(kind, extId);
   if (mine) return mine === 'none' ? { youtube: null, none: true, why: 'An admin chose not to have a trailer for this one' } : { youtube: mine };
   const youtube = await found(kind, Number(extId), tmdbHint ? Number(tmdbHint) : null).catch(() => null);
   if (youtube) return { youtube };

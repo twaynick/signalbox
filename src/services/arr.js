@@ -2,6 +2,7 @@
 // They are SignalBox's library: search, add what people request, and read where each title is
 // (downloading, waiting for release, on disk) from their queue and their own records.
 
+import { movieTrailer } from '../trailerpicks.js';
 import { need } from './catalog.js';
 import { cached, isInt, num, request, UpstreamError } from '../util.js';
 
@@ -53,7 +54,7 @@ export const showShape = (s) => ({
 export const movieShape = (m) => ({
   type: 'movie', title: m.title, year: num(m.year) || null, runtime: num(m.runtime), studio: m.studio || '', overview: blurb(m.overview),
   extId: num(m.tmdbId), libraryId: num(m.id) || null, hasFile: !!m.hasFile, poster: poster(m), rating: m.certification || '',
-  trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,
+  trailer: movieTrailer(num(m.tmdbId), m.youTubeTrailerId),
 });
 
 async function searchShows(term) {

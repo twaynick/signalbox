@@ -16,15 +16,19 @@ If you press **Trailer** on a Roku and there isn't one yet, SignalBox asks Trail
 
 SignalBox uses the Trailarr profile that's turned on for movies, or for shows, and has the highest priority. If you've only set one up for movies, add one for shows under **Trailarr → Settings → Profiles**.
 
-## Getting the right trailer for a show
+## Getting the right trailer
 
-When Trailarr searches YouTube by itself, it takes the first video that's about the right length. For a show called Body Cam, that can be the trailer of the movie Body Cam. So SignalBox looks up a show's trailer first and tells Trailarr which video to download. It uses the trailers TMDB lists for the show. If there are none, it searches YouTube and only takes a video with the show's full name from the network's own channel. When it isn't sure, the show has no trailer.
+When Trailarr searches YouTube by itself, it takes the first video that's about the right length. For a show called Body Cam, that can be the trailer of the movie Body Cam. So SignalBox looks up the trailer first and tells Trailarr which video to download.
 
-Trailarr also downloads trailers on its own schedule, and those can still be wrong. To stop that, open **Settings → Video playback** and turn on **Only get trailers SignalBox is sure about**. This turns off **Search YouTube** (and **Always Search**) in Trailarr's trailer profiles for shows. Every hour, SignalBox gives Trailarr the right videos for shows that don't have a trailer yet. Your movie profiles stay the way they are. You need Trailarr 0.14 or newer for this.
+For a movie that's the one Radarr has, or one that TMDB lists. For a show it's one that TMDB lists. If there are none, SignalBox searches YouTube. A show's trailer has to have the show's full name and come from the network's own channel. A movie's has to have its full name, and its year or the studio's channel. When SignalBox isn't sure, there's no trailer.
 
-If you already have some wrong ones, press **Check show trailers** in the same place. It lists the trailers that look like they're for something else, and what SignalBox would use instead. When you replace one, Trailarr deletes the old file and downloads the new one. Trailer files that Trailarr didn't download itself are left alone.
+Trailarr also downloads trailers on its own schedule, and those can still be wrong. To stop that, open **Settings → Video playback** and turn on **Only get trailers SignalBox is sure about**. Movies and shows each have their own switch. It turns off **Search YouTube** (and **Always Search**) in Trailarr's trailer profiles for movies or for shows. Every hour, SignalBox gives Trailarr the right videos for titles that don't have a trailer yet. You need Trailarr 0.14 or newer for this.
 
-You can also pick one yourself with **Choose the trailer** in the ⋯ menu on a show's page. Use one from the list, paste a YouTube link, or choose to have no trailer for that show.
+If you already have some wrong ones, press **Check movie trailers** or **Check show trailers** in the same place. It lists the trailers that look like they're for something else, and what SignalBox would use instead. When you replace one, Trailarr deletes the old file and downloads the new one. Trailarr downloads one at a time, and the list shows how far it is. If one doesn't download, you see Trailarr's reason and can try again or choose another video. Trailer files that Trailarr didn't download itself are left alone.
+
+If you've deleted a wrong trailer yourself, the title is listed with **Get it** when SignalBox knows the right one. Some movies end up under **to look at yourself**, because the video has the right name but nothing says which movie it's for. That happens with remakes.
+
+You can also pick one yourself with **Choose the trailer** in the ⋯ menu on the movie or show's page. Use one from the list, paste a YouTube link, or choose to have no trailer.
 
 ## The dashboard card
 

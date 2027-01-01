@@ -2610,16 +2610,27 @@ function trailarrHandler(state, media) {
     if (p === '/media/downloading') return json(res, 200, state.trailarr.downloads.map((d) => ({ media_id: d.id, profile_id: d.profile, queued: false })));
     if (p === '/media/failing') return json(res, 200, [{ media_id: 3, title: 'Wicked', is_movie: true, profile_id: 1, profile_name: 'Movies', attempt_count: 3, last_error: 'Sign in to confirm you\'re not a bot. Add cookies in Settings > Connections.', next_eligible_at: '2026-12-21T10:00:00', upgrade: false }]);
     if (p === '/trailerprofiles/') return json(res, 200, profiles);
-    if (p === '/media/downloads_raw') return json(res, 200, state.trailarr.files);
+    // Straight from its database: yes and no are 1 and 0, and a deleted trailer keeps its line
+    if (p === '/media/downloads_raw') return json(res, 200, state.trailarr.files.map(({ onDisk, ...f }, i) => ({ id: i + 1, ...f, file_exists: f.file_exists === undefined ? 1 : Number(f.file_exists) })));
+    if (p === '/logs/raw') return json(res, 200, (url.searchParams.get('level') === 'ERROR' ? state.trailarr.logs : [{ id: state.trailarr.logs.length, message: 'x' }]).slice(0, Number(url.searchParams.get('limit'))));
+    const scan = /^\/media\/(\d+)\/rescan_files$/.exec(p);
+    if (scan && req.method === 'POST') {
+      for (const f of state.trailarr.files) if (f.media_id === Number(scan[1]) && f.onDisk === false) f.file_exists = 0;
+      return json(res, 200, 'scanned');
+    }
     const set = /^\/trailerprofiles\/(\d+)\/setting$/.exec(p);
     if (set && req.method === 'POST') {
       return body(req).then((t) => { const b = JSON.parse(t); const pr = profiles.find((x) => x.id === Number(set[1])); pr[b.key] = b.value; json(res, 200, pr); });
     }
     const vid = /^\/media\/(\d+)\/videos$/.exec(p);
     if (vid && req.method === 'POST') { state.trailarr.videos.push([Number(vid[1]), url.searchParams.get('yt_id')]); return json(res, 201, {}); }
+    if (/^\/media\/\d+\/videos\/[\w-]+$/.test(p) && req.method === 'DELETE') return json(res, 200, 'removed');
     if (p === '/files/delete' && req.method === 'DELETE') {
+      // false when there's no such file (or it isn't allowed to), and then its database stays as it was
+      const at = state.trailarr.files.filter((f) => f.path === url.searchParams.get('path'));
+      if (state.trailarr.readOnly || !at.some((f) => f.file_exists && f.onDisk !== false)) return json(res, 200, false);
+      for (const f of at) f.file_exists = 0;
       state.trailarr.deleted.push(url.searchParams.get('path'));
-      state.trailarr.files = state.trailarr.files.filter((f) => f.path !== url.searchParams.get('path'));
       return json(res, 200, true);
     }
     const dl = /^\/media\/(\d+)\/download$/.exec(p);
@@ -2628,16 +2639,23 @@ function trailarrHandler(state, media) {
       if (!it) return json(res, 404, { detail: 'Media not found' });
       const profile = profiles.find((x) => x.id === Number(url.searchParams.get('profile_id')));
       if (!profile || profile.for_movies !== it.is_movie) return json(res, 409, { detail: 'The profile does not suit the media item' });
-      state.trailarr.downloads.push({ id: it.id, profile: profile.id, yt: url.searchParams.get('yt_id') || '' });
+      const yt = url.searchParams.get('yt_id') || '';
+      state.trailarr.downloads.push({ id: it.id, profile: profile.id, yt });
+      state.trailarr.asked.push([it.id, yt]);
+      const done = () => {
+        state.trailarr.downloads = state.trailarr.downloads.filter((d) => d.id !== it.id);
+        if (yt.startsWith('gone')) state.trailarr.logs.unshift({ id: state.trailarr.logs.length + 1, level: 'ERROR', mediaid: it.id, message: `Trailarr could not download the trailer for '${it.title}': Video unavailable` });
+        else state.trailarr.files.push({ media_id: it.id, path: `/data/${it.is_movie ? 'movies' : 'tv'}/${it.title}/${it.title} (${it.year})-trailer.mkv`, youtube_id: yt, file_exists: 1, video_type: 'trailer', season_number: null });
+      };
       // Like Trailarr: "{title} ({year})-trailer.mkv" next to the title, a little later
       if (media && !it.is_movie) {
         setTimeout(() => {
           const dir = join(media.tv, it.title);
           const src = join(media.root, dirname(MOVIE_FILES[2]).replace(/^\/data\//, ''), 'Trailers', 'Official Trailer.mp4');
           if (existsSync(dir) && existsSync(src)) copyFileSync(src, join(dir, `${it.title} (${it.year})-trailer.mp4`));
-          state.trailarr.downloads = state.trailarr.downloads.filter((d) => d.id !== it.id);
+          done();
         }, Number(process.env.SB_MOCK_TRAILARR_MS || 1200)).unref?.();
-      }
+      } else setTimeout(done, Number(process.env.SB_MOCK_TRAILARR_MS || 1200)).unref?.();
       return json(res, 200, 'Downloading trailer for media');
     }
     return json(res, 404, { detail: 'Not Found' });
@@ -2646,10 +2664,11 @@ function trailarrHandler(state, media) {
 
 export async function startMocks({ media = null, hostile = false, art = false } = {}) {
   const state = makeState({ hostile });
-  state.trailarr = { downloads: [], files: [], videos: [], deleted: [] };
+  state.trailarr = { downloads: [], asked: [], files: [], videos: [], deleted: [], logs: [] };
   // YouTube is never really asked in tests: a pretend yt-dlp, and pretend titles for videos
   process.env.SB_YTDLP ||= new URL('./fake-ytdlp.mjs', import.meta.url).pathname;
-  state.youtube = { 'wrongMovie1': ['The Bear (1988) Official Trailer', 'Classic Trailers'], 'networkOwn1': ['The Bear | Official Trailer | FX', 'FX Networks'] };
+  state.youtube = { 'wrongMovie1': ['The Bear (1988) Official Trailer', 'Classic Trailers'], 'networkOwn1': ['The Bear | Official Trailer | FX', 'FX Networks'], 'bearTrailer1': ['The Bear | Trailer | FX', 'FX Networks'],
+    'wrongMovie2': ['Paddington 2 | Official Trailer', 'Trailer Park'], 'wrongMovie3': ['Wicked Trailer', 'Clip Corner'], 'NTvudSGfHRI': ['PADDINGTON IN PERU - Official Trailer', 'Sony Pictures Entertainment'] };
   state.v2 = makeState2();
   // Now playing: music too, the streams that were stopped (by their session's id), and what was asked
   Object.assign(state, { music: false, stopped: [], stops: [], stopIgnored: false, noPlexPass: false });

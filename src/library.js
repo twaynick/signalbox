@@ -8,6 +8,7 @@ import * as categories from './categories.js';
 import * as ratings from './ratings.js';
 import { client, poster, picture, clearCaches as arrClear, matchScore, rank } from './services/arr.js';
 import { svc } from './services/catalog.js';
+import { movieTrailer } from './trailerpicks.js';
 import { cached, isInt, num, UpstreamError } from './util.js';
 
 const caches = [];
@@ -89,7 +90,8 @@ const allMovies = remember(60000, async () => {
     released: Math.min(...[m.inCinemas, m.digitalRelease, m.physicalRelease].map((d) => Date.parse(d) || Infinity)),
     slug: String(m.titleSlug || m.tmdbId || ''),
     tmdbId: num(m.tmdbId) || null, imdbId: m.imdbId || null,
-    folder: m.path || '', trailer: /^[\w-]{6,20}$/.test(m.youTubeTrailerId || '') ? m.youTubeTrailerId : null,
+    folder: m.path || '', trailer: movieTrailer(num(m.tmdbId), m.youTubeTrailerId), radarrTrailer: m.youTubeTrailerId || null,
+    names: [m.title, m.originalTitle, ...(m.alternateTitles || []).map((t) => t && t.title)].filter(Boolean), // what its trailer may be called
   }));
 });
 

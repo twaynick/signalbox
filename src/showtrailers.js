@@ -2,13 +2,13 @@
 // search where a result has to pass strict rules (trailermatch.js). When nothing is sure there's no trailer: a missing
 // one beats the trailer of a movie with the same name. TMDB comes straight from its API with a key, or through Seerr.
 
-import * as store from './store.js';
 import { svc } from './services/catalog.js';
 import { client } from './services/arr.js';
 import * as seerr from './services/seerr.js';
 import * as ytfetch from './ytfetch.js';
 import { askTmdb, tmdb } from './trailers.js';
 import { fits, rank } from './trailermatch.js';
+import { pickOf as picked } from './trailerpicks.js';
 import { cached, num, request, UpstreamError } from './util.js';
 
 /** What Sonarr says about a show, by its TVDB id: { title, year, network, tmdbId } or null */
@@ -46,16 +46,21 @@ const listed = cached(3600e3, async (tvdbId, tmdbHint) => {
 const listedFor = (tvdbId, tmdbHint) => listed(Number(tvdbId), tmdbHint ? Number(tmdbHint) : null).catch(() => []);
 
 /** YouTube's results for a show's trailer, each with how well it fits (0: not this show's trailer, or no way to tell) */
-const searched = cached(24 * 3600e3, async (title, year, network) => {
-  const name = title.replace(/\s*\((?:19|20)\d\d\)$/, '');
-  const hits = await ytfetch.search(`${name} ${network || `${year || ''} series`} official trailer`.replace(/\s+/g, ' '));
-  return hits.map((v) => ({ ...v, score: fits(v, { title, year, network }) })).sort((a, b) => b.score - a.score);
-});
-let searchFailed = 0; // YouTube turned us away: leave it alone for ten minutes
 async function search(info) {
-  if (!info || !info.title || !ytfetch.enabled() || Date.now() - searchFailed < 10 * 60e3) return [];
-  try { return await searched(info.title, info.year, info.network); } catch { searchFailed = Date.now(); return []; }
+  if (!info || !info.title) return [];
+  const name = info.title.replace(/\s*\((?:19|20)\d\d\)$/, '');
+  const hits = await youtube(`${name} ${info.network || `${info.year || ''} series`} official trailer`);
+  return hits.map((v) => ({ ...v, score: fits(v, info) })).sort((a, b) => b.score - a.score);
 }
+const searched = cached(24 * 3600e3, (text) => ytfetch.search(text));
+let searchFailed = 0; // YouTube turned us away: leave it alone for ten minutes
+/** YouTube's results for some words (kept a day), or [] when searching is off or YouTube won't answer */
+export async function youtube(text) {
+  if (!ytfetch.enabled() || Date.now() - searchFailed < 10 * 60e3) return [];
+  try { return await searched(text.replace(/\s+/g, ' ').trim()); } catch { searchFailed = Date.now(); return []; }
+}
+
+const pickOf = (tvdbId) => picked('show', tvdbId);
 
 const oembed = () => process.env.SB_OEMBED_URL || 'https://www.youtube.com/oembed';
 /** A video's own title and channel, from YouTube: { title, channel }, { gone: true } when it can't be watched, or null when YouTube didn't answer */
@@ -77,17 +82,6 @@ export async function forShow(tvdbId, tmdbHint) {
   }
   const hit = (await search(await infoOf(tvdbId)))[0];
   return hit && hit.score ? hit.id : null;
-}
-
-/* An admin's choice for one show, by its TVDB id: a video id, or "none" for no trailer at all */
-const picks = () => (store.get().trailers || {}).picked || {};
-export const pickOf = (tvdbId) => picks()[Number(tvdbId)] || null;
-export function pick(tvdbId, video) {
-  const db = store.get();
-  db.trailers = db.trailers || {};
-  db.trailers.picked = { ...picks() };
-  if (video) db.trailers.picked[Number(tvdbId)] = video; else delete db.trailers.picked[Number(tvdbId)];
-  store.save();
 }
 
 /** A YouTube link or video id someone typed → the id, or null */

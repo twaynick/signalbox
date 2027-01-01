@@ -1,4 +1,4 @@
-"""Browser check for show trailers: choosing one on a show's page, and the check in Settings.
+"""Browser check for trailers: choosing one on a title's page, and the checks in Settings.
 
 Run:  python3 tests/ui_trailers.py [out-dir]
 """
@@ -66,8 +66,9 @@ def main():
             check(not sw.is_checked(), "Trailarr still searches by itself to begin with")
             sw.check()
             expect(card).to_contain_text("Saved in Trailarr")
+            check(not page.locator("#movie-trailers").get_by_role("checkbox").is_checked(), "movies have their own switch")
             card.get_by_role("button", name="Check show trailers").click()
-            expect(card).to_contain_text("1 trailer out of 1 looks wrong", timeout=10000)
+            expect(card).to_contain_text("1 show has a trailer that looks wrong", timeout=10000)
             expect(card).to_contain_text("The Bear (1988) Official Trailer")
             card.scroll_into_view_if_needed()
             check(fits(page), "nothing sticks out on a computer")
@@ -76,7 +77,7 @@ def main():
             phone = sign_in(b, info["base"], 390, 844)
             go(phone, "#/settings/playback")
             pc = phone.locator("#show-trailers")
-            expect(pc).to_contain_text("1 trailer out of 1 looks wrong", timeout=10000)
+            expect(pc).to_contain_text("1 show has a trailer that looks wrong", timeout=10000)
             check(fits(phone), "nothing sticks out on a phone")
             pc.screenshot(path=str(OUT / "trailers-check-phone.png"))
             go(phone, "#/show/10")
@@ -87,8 +88,44 @@ def main():
             phone.screenshot(path=str(OUT / "trailers-choose-phone.png"))
 
             card.get_by_role("button", name="Replace: The Bear").click()
+            expect(card.locator(".tr-state")).to_contain_text("Trailarr", timeout=8000)
+            check(card.get_by_role("button", name="Replace: The Bear").count() == 0, "a replaced one can't be replaced twice")
+            card.screenshot(path=str(OUT / "trailers-downloading.png"))
+            expect(card.locator(".tr-state")).to_contain_text("Done", timeout=15000)
+            card.get_by_role("button", name="Check again").click()
             expect(card).to_contain_text("No wrong trailers found", timeout=8000)
-            check(card.locator(".tr-row").count() == 0, "a replaced one leaves the list")
+            check(card.locator(".tr-row").count() == 0, "checking again doesn't bring it back")
+
+            # A video YouTube took away: the list has to say that it didn't work
+            go(page, "#/settings/playback")
+            films = page.locator("#movie-trailers")
+            films.get_by_role("button", name="Check movie trailers").click()
+            expect(films).to_contain_text("1 movie has a trailer that looks wrong", timeout=10000)
+            expect(films).to_contain_text("Paddington 2")
+            films.get_by_text("1 movie to look at yourself").click()
+            expect(films).to_contain_text("Wicked Trailer")
+            films.screenshot(path=str(OUT / "trailers-movies.png"))
+            films.get_by_role("button", name="Choose a trailer: Paddington in Peru").click()
+            sheet = page.locator(".tr-sheet")
+            expect(sheet.locator(".tr-row").first).to_contain_text("The one Radarr has")
+            sheet.get_by_label("YouTube link").fill("https://youtu.be/goneTrailr1")
+            sheet.get_by_role("button", name="Use this link").click()
+            expect(films.locator(".tr-state")).to_contain_text("didn't download", timeout=20000)
+            expect(films.locator(".tr-state")).to_contain_text("Video unavailable")
+            expect(films.get_by_role("button", name="Try again: Paddington in Peru")).to_be_visible()
+            check(films.locator("details[open]").count() == 1, "an open list stays open")
+            films.screenshot(path=str(OUT / "trailers-failed.png"))
+            go(phone, "#/settings/playback")
+            pf = phone.locator("#movie-trailers")
+            expect(pf.locator(".tr-state")).to_contain_text("didn't download", timeout=8000)
+            check(fits(phone), "a failed one fits a phone")
+            pf.screenshot(path=str(OUT / "trailers-failed-phone.png"))
+
+            go(page, "#/movie/2")
+            page.get_by_role("button", name="More actions").click()
+            page.get_by_role("menuitem", name="Choose the trailer…").click()
+            expect(page.locator(".tr-sheet")).to_contain_text("No trailer for this movie")
+            page.locator(".tr-sheet").get_by_role("button", name="Close").click()
 
             go(page, "#/show/10")
             page.get_by_role("button", name="More actions").click()

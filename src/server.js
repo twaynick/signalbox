@@ -88,6 +88,7 @@ import * as extras from './extras.js';
 import * as themes from './themes.js';
 import * as trailers from './trailers.js';
 import * as trailercheck from './trailercheck.js';
+import * as trailerpicks from './trailerpicks.js';
 import * as discover from './discover.js';
 import * as people from './people.js';
 import * as credits from './credits.js';
@@ -587,12 +588,13 @@ const routes = [
   // Admin: ask Trailarr for this title's trailer now (the ⋯ menu on a movie or show page)
   ['POST', /^\/api\/trailarr\/get\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => askTrailarr(m[1], m[2], String(b.youtube || ''))],
   // Admin: which trailer a show gets, and the ones Trailarr saved that aren't the show's own
-  ['GET', /^\/api\/trailers\/show\/(\d{1,10})$/, ADMIN, (m) => trailercheck.choices(m[1])],
-  ['POST', /^\/api\/trailers\/show\/(\d{1,10})$/, ADMIN, (m, b) => trailercheck.choose(m[1], b.video)],
-  ['GET', /^\/api\/trailers\/check$/, ADMIN, () => trailercheck.status()],
-  ['POST', /^\/api\/trailers\/check$/, ADMIN, () => trailercheck.start()],
-  ['GET', /^\/api\/trailers\/searching$/, ADMIN, () => trailercheck.searching()],
-  ['POST', /^\/api\/trailers\/searching$/, ADMIN, (_m, b) => trailercheck.setSearching(b.on === true)],
+  ['GET', /^\/api\/trailers\/(movie|show)\/(\d{1,10})$/, ADMIN, (m) => trailercheck.choices(m[1], m[2])],
+  ['POST', /^\/api\/trailers\/(movie|show)\/(\d{1,10})$/, ADMIN, (m, b) => trailercheck.choose(m[1], m[2], b.video)],
+  // Without a kind it's shows, like before 0.133.0 (a page that was still open)
+  ['GET', /^\/api\/trailers\/check(?:\/(movie|show))?$/, ADMIN, (m) => trailercheck.status(m[1] || 'show')],
+  ['POST', /^\/api\/trailers\/check(?:\/(movie|show))?$/, ADMIN, (m) => trailercheck.start(m[1] || 'show')],
+  ['GET', /^\/api\/trailers\/searching(?:\/(movie|show))?$/, ADMIN, (m) => trailercheck.searching(m[1] || 'show')],
+  ['POST', /^\/api\/trailers\/searching(?:\/(movie|show))?$/, ADMIN, (m, b) => trailercheck.setSearching(m[1] || 'show', b.on === true)],
   // Downloads for watching offline: how one stands, and starting it (converting for phones if needed)
   ['GET', /^\/api\/offline\/places$/, ANY, (_m, _b, q, u) => progress.places(u, q.get('keys'))],
   ['GET', /^\/api\/offline\/(movie|episode)\/(\d{1,10})$/, ANY, async (m, _b, q, u) => {
@@ -1213,12 +1215,12 @@ async function themeOf(u, id) {
 
 /** Trailarr gets a title's trailer. For a show SignalBox says which video, so the TV and the web have the same one. */
 async function askTrailarr(kind, id, yt) {
-  if (kind === 'show') {
-    const x = (await library.allShows()).find((y) => y.id === Number(id));
-    const d = x && x.tvdbId ? await trailers.find('show', x.tvdbId, x.tmdbId) : {};
-    if (d.none) throw new UpstreamError(d.why, 409);
-    yt = d.youtube || yt;
-  }
+  const x = (kind === 'movie' ? await library.allMovies() : await library.allShows()).find((y) => y.id === Number(id));
+  const extId = x && (kind === 'movie' ? x.tmdbId : x.tvdbId);
+  // A movie Radarr has a trailer for needs no looking up, unless an admin chose something (x.trailer is that choice then)
+  const d = !extId ? {} : kind === 'movie' && x.trailer ? { youtube: x.trailer } : await trailers.find(kind, extId, x.tmdbId);
+  if (d.none) throw new UpstreamError(d.why, 409);
+  yt = (kind === 'movie' && !trailerpicks.pickOf('movie', extId) && yt) || d.youtube || yt;
   return trailarr.getTrailer(kind, id, yt);
 }
 
